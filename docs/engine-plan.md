@@ -118,15 +118,15 @@ Few, and each one argued for. `cargo-deny` enforces the list and the licences.
 ### The interop constants
 
 The rule in `ports/libripcord/README.md` holds unchanged: the bundle in
-`clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json` is the only committed copy. `ripcord-proto`'s
+`engine/data/halyard-v1-constants.json` is the only committed copy. `ripcord-proto`'s
 `build.rs` reads that one file and generates a Rust module into `OUT_DIR`, as `tools/gen_constants.py`
 does for C. No copy is checked in.
 
-The `Client-Type` value is the one constant that already has two homes (`HalyardRegistrationMessage` and
-`halyard_regist_message.h`), and `BundledInteropConstantsTests` asserts that they agree. The Rust engine
-does not add a third: `build.rs` reads the value out of `HalyardRegistrationMessage.cs` at build time, and
-`BundledInteropConstantsTests.ClientType_RustEngineDerivesItFromTheReference` checks that no file under
-`engine/` holds the literal.
+The bundle lives in `engine/data/` since 2026-11-30, beside the reference implementation, and the
+dotnet client embeds it from there. `Client-Type` is in it too, under `clientType`: `build.rs` reads it,
+and the dotnet client generates its constant from it at build time. The C core keeps one literal so its
+message builder can concatenate it at compile time; `BundledInteropConstantsTests` holds that copy to the
+bundle and checks that no other committed file carries the value.
 
 ### The C ABI
 

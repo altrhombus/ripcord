@@ -68,10 +68,10 @@ passes. `demux::tests::random_packets_never_panic` stays as a stable-Rust sweep 
 
 **The interop constants are generated, never copied.** `ripcord-proto/build.rs` reads the one committed
 bundle and writes a Rust module into `OUT_DIR`, with `gen_constants.py`'s checks. `ripcord-diff` builds
-the C core's copy the way the C core does, with `gen_constants.py` itself. `Client-Type` is read the same
-way, from `HalyardRegistrationMessage.ClientTypeHex` at build time, so the engine is not a third home for
-it. `BundledInteropConstantsTests.ClientType_RustEngineDerivesItFromTheReference` checks both that and
-that no file under `engine/` carries the value.
+the C core's copy the way the C core does, with `gen_constants.py` itself. The bundle lives here, in
+`data/halyard-v1-constants.json`. `Client-Type` is its `clientType`, read the same way at build time;
+`BundledInteropConstantsTests.ClientType_HasNoHomeOutsideTheBundle` checks that no other committed file
+carries the value, the C core's checked copy aside.
 
 **An engine without them is one feature.** `interop-constants`, on by default in `ripcord-proto`,
 `ripcord-net` and `ripcord-ffi`, is what reads the bundle. Built with `--no-default-features`:

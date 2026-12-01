@@ -256,6 +256,6 @@ expect a failing build rather than a review comment:
 | The bundled constants carry nothing per-console or per-account | `BundledInteropConstantsTests.Bundle_CarriesNoLiveVectorMaterial` |
 | Each native interop class is named only by its owner file | `NativeCapabilityAccessTests` (reads the class names from the IDL) |
 | The UI thread never waits in a pumping lock | `SpinGateTests` (exclusion); the four sites use `SpinGate` |
-| `Client-Type` has exactly two homes, and the engine reads rather than copies it | `BundledInteropConstantsTests.ClientType_*` |
+| `Client-Type` lives in the bundle; every implementation reads it or is checked against it | `BundledInteropConstantsTests.ClientType_*` |
 | No real address, account id or long hex value in the published tree | `PublishedTreeSweepTests`, plus `tools/leak-guard` at commit and push |
 | Every user-facing string is in the catalogue, with a translator comment | `LocalizationTests` |

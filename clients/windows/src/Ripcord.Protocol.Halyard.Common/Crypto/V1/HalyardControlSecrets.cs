@@ -20,7 +20,7 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 /// source that exists: the file named by <c>RIPCORD_CONTROL_FIXTURE</c>, then
 /// <c>control_crypto_vectors.json</c> in the platform config directory, then the same file in a dev tree's
 /// captures folder, and last the constants bundled with the build
-/// (<c>clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json</c>, embedded as a resource and read by
+/// (<c>engine/data/halyard-v1-constants.json</c>, embedded as a resource and read by
 /// <c>HalyardInteropConstants</c>; <c>NOTICE</c> describes them).
 /// </summary>
 public sealed class HalyardControlSecrets

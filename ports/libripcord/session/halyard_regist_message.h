@@ -30,8 +30,9 @@
 
 /*
  * The Client-Type value: a FIXED 64-hex-character client identifier, not a per-device one. Identical
- * for every client and tied to no account or console, which is why it is in source rather than in the
- * captures folder - see NOTICE, which lists it beside the bundled constants for exactly this reason.
+ * for every client and tied to no account or console (NOTICE). Its home is the bundle's clientType,
+ * engine/data/halyard-v1-constants.json; this literal is a copy so the message builder can concatenate
+ * it at compile time, and BundledInteropConstantsTests holds it to the bundle.
  */
 #define HALYARD_REGIST_CLIENT_TYPE_HEX \
     "dabfa2ec873de5839bee8d3f4c0239c4282c07c25c6077a2931afcf0adc0d34f"

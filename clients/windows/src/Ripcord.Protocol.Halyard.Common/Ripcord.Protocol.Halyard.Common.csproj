@@ -15,4 +15,26 @@
     <InternalsVisibleTo Include="Ripcord.Protocol.Halyard.Tests" />
   </ItemGroup>
 
+  <!--
+    Client-Type (NOTICE): its one home is the interop constants bundle. This writes it into a generated
+    constant before every compile, so HalyardRegistrationMessage.ClientTypeHex stays a compile-time
+    constant without a second literal in source. It is generated whatever BundleInteropConstants says:
+    an inert build omits the tables, not this value, as it always has.
+  -->
+  <Target Name="RipcordGenerateClientType" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_RipcordBundleText>$([System.IO.File]::ReadAllText('$(RipcordInteropBundle)'))</_RipcordBundleText>
+      <_RipcordClientType>$([System.Text.RegularExpressions.Regex]::Replace($(_RipcordBundleText), '(?s)^.*"clientType"\s*:\s*"([0-9a-fA-F]{64})".*$', '$1'))</_RipcordClientType>
+      <_RipcordClientTypeFile>$(IntermediateOutputPath)HalyardClientTypeBundle.g.cs</_RipcordClientTypeFile>
+    </PropertyGroup>
+    <Error Condition="'$(_RipcordClientType.Length)' != '64'"
+           Text="No 64-hex-digit clientType in $(RipcordInteropBundle). Registration cannot be built without it." />
+    <WriteLinesToFile File="$(_RipcordClientTypeFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="// &lt;auto-generated/&gt; From engine/data/halyard-v1-constants.json at build time. Never committed.;namespace Ripcord.Protocol.Halyard.Common.Crypto%3B;internal static class HalyardClientTypeBundle { internal const string Hex = &quot;$(_RipcordClientType)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(_RipcordClientTypeFile)" />
+      <FileWrites Include="$(_RipcordClientTypeFile)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

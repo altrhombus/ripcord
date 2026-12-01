@@ -417,20 +417,21 @@ public class PublishedTreeSweepTests
     /// </summary>
     private static readonly Dictionary<string, string> PinnedDataFiles = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json"] =
-            "776b67b485d47b8dfbdd59e5b62ed5e6d6c68515aaecaa5a185bab0115c2a2f2",
+        ["engine/data/halyard-v1-constants.json"] =
+            "9a23934f1dfa20559feda4ecc0d0aaf57a18682cd4774b3d8041a49f859e7f87",
         ["clients/windows/src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json"] =
             "0befbe2d758c6a9349650ef3412720846d53a41eda3c021721d500cf29595cff",
     };
 
     /// <summary>
-    /// Where the pinned files lived before the tree was arranged by language on 2026-11-30. Every older
-    /// commit carries them under these paths, so the history sweep skips them there too; the hash pin above
-    /// covers the current content.
+    /// Where the pinned files used to live: before the tree was arranged by language, and, for the interop
+    /// constants, before they moved to the engine (both 2026-11-30). Older commits carry them under these
+    /// paths, so the history sweep skips them there too; the hash pin above covers the current content.
     /// </summary>
     private static readonly HashSet<string> PinnedDataFilesFormerPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         "src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json",
+        "clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json",
         "src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json",
     };
 
@@ -716,11 +717,11 @@ public class PublishedTreeSweepTests
     /// <summary>
     /// Values that are not in a file the sweep can usefully read, pinned by the SHA-256 of the value itself.
     ///
-    /// <para><c>ClientTypeHex</c> is the committed constant that lives in source rather than in either
-    /// pinned data file (<c>NOTICE</c> lists it). It sits in a C# string literal with no comment, so the
-    /// prose-scoped rules cannot see it, and the tests that build a message with it assert how the message
-    /// is built rather than what the value is. The hash is of the constant's text, so the value is not
-    /// restated here.</para>
+    /// <para><c>ClientTypeHex</c> is generated from the bundle's <c>clientType</c> at build time
+    /// (<c>NOTICE</c> lists it), and the C core keeps one checked copy as a string literal with no comment,
+    /// which the prose-scoped rules cannot see. The tests that build a message with it assert how the message
+    /// is built rather than what the value is, so this pins the value itself. The hash is of the constant's
+    /// text, so the value is not restated here.</para>
     /// </summary>
     private static readonly Dictionary<string, (string Sha256, Func<string> Read)> PinnedConstants = new()
     {

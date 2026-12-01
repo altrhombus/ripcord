@@ -8,7 +8,7 @@
  * going unnoticed.
  *
  * NOTHING HERE IS A SECRET. The lookup tables live in a generated file (halyard_v1_constants.g.c, built
- * from the committed clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json) and are the generic
+ * from the committed engine/data/halyard-v1-constants.json) and are the generic
  * interoperability constants described in the repository NOTICE. Per-console and per-account material -
  * registration keys, pairing records, session keys - never appears in this tree; it reaches a port as a
  * pairing record, one the port registered for itself or one copied from another Ripcord install.

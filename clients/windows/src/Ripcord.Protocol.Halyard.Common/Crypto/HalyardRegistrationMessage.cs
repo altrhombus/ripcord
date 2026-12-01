@@ -82,9 +82,11 @@ public static class HalyardRegistrationMessage
     /// The <c>Client-Type</c> value: a FIXED 64-hex-char client identifier, not a per-device value. Every
     /// client sends this exact constant. It was read in the clear from our own client's field-encrypt call
     /// (<c>FUN_101f8cc0</c>, cap19), and that plaintext re-encrypts to the request bytes on the wire
-    /// (research log, 2026-11-16). The console validates it, so it must be verbatim.
+    /// (research log, 2026-11-16). The console validates it, so it must be verbatim. Its one home is the
+    /// interop constants bundle, <c>engine/data/halyard-v1-constants.json</c>; the build generates this
+    /// constant from it.
     /// </summary>
-    public const string ClientTypeHex = "dabfa2ec873de5839bee8d3f4c0239c4282c07c25c6077a2931afcf0adc0d34f";
+    public const string ClientTypeHex = HalyardClientTypeBundle.Hex;
 
     /// <summary>
     /// The plaintext of the encrypted request <em>field</em> (the tail of the request body): CRLF

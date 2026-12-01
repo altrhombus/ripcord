@@ -20,7 +20,7 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 /// first source that can serve the requested console family: the file named by
 /// <c>RIPCORD_REGIST_FIXTURE</c>, then <c>registration_crypto_vectors.json</c> in the platform config
 /// directory, then the same file in a dev tree's captures folder, and last the constants bundled with the
-/// build (<c>clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json</c>, read by
+/// build (<c>engine/data/halyard-v1-constants.json</c>, read by
 /// <c>HalyardInteropConstants.Registration</c>; <c>NOTICE</c> describes them).
 /// </para>
 /// </summary>

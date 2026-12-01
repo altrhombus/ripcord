@@ -376,7 +376,7 @@ jobs:
   # ports/ripcord-ps3/SETUP.md section 6 covers the packaging faults.
   #
   # Not path-filtered, deliberately. This build consumes ports/libripcord/** and
-  # clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json, so a change under clients/windows/src/ can break it. A
+  # engine/data/halyard-v1-constants.json, so a change under engine/ can break it. A
   # per-job `paths:` would also need its own workflow file or a third-party filter action, which this
   # repository does not take.
   ps3-package:

@@ -113,5 +113,12 @@
   <PropertyGroup>
     <RipcordNativeInteropDir>$(RipcordRepoRoot)$(RipcordNativePlatform)\$(Configuration)\</RipcordNativeInteropDir>
   </PropertyGroup>
+  <!--
+    The interoperability constants bundle (NOTICE). It lives with the Rust engine, the reference
+    implementation; the dotnet client embeds it from there and keeps no copy.
+  -->
+  <PropertyGroup>
+    <RipcordInteropBundle>$(RipcordRepoRoot)engine\data\halyard-v1-constants.json</RipcordInteropBundle>
+  </PropertyGroup>
 
 </Project>

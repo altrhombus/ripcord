@@ -33,7 +33,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="'$(BundleInteropConstants)' != 'false'">
-    <EmbeddedResource Include="Data\halyard-v1-constants.json" />
+    <EmbeddedResource Include="$(RipcordInteropBundle)" LogicalName="Ripcord.Protocol.Halyard.Data.halyard-v1-constants.json" Link="Data\halyard-v1-constants.json" />
   </ItemGroup>
 
   <ItemGroup>

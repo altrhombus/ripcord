@@ -136,7 +136,7 @@ different CPU and a different OS.
 
 ## The interop constants are generated, never copied
 
-This port keeps no copy of `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, the dotnet
+This port keeps no copy of `engine/data/halyard-v1-constants.json`, the dotnet
 client's bundled constants file. `ports/libripcord/tools/gen_constants.py` reads that file at build time and
 generates a C translation unit into `build/`, which is gitignored.
 

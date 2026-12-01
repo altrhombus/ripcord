@@ -2,7 +2,7 @@
 """Generate halyard_v1_constants.g.c from the committed interoperability-constants bundle.
 
 WHY GENERATE RATHER THAN COPY.  The bundle
-(clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json) is committed for a specific, narrow
+(engine/data/halyard-v1-constants.json) is committed for a specific, narrow
 reason, stated in the repository NOTICE: these are values the console computes against, identical for every user
 and every console, and a client cannot speak the protocol without them.  That reason is stated once, about
 one file.  A second checked-in copy of the same bytes would quietly turn one bounded exception into two,

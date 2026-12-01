@@ -1,5 +1,5 @@
 //! Generates the v1 interoperability constants from the one committed bundle,
-//! `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, into `OUT_DIR`. The same rule as
+//! `engine/data/halyard-v1-constants.json`, into `OUT_DIR`. The same rule as
 //! `ports/libripcord/tools/gen_constants.py`, for the same reason: NOTICE argues for that file, once. A second
 //! committed copy of the bytes would be a second bundle with no argument behind it, so no copy is kept
 //! here, and a corrected bundle reaches this engine on its next build.
@@ -12,29 +12,22 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-const BUNDLE: &str = "../../clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json";
+const BUNDLE: &str = "../data/halyard-v1-constants.json";
 
-/// Where the .NET reference implementation keeps `Client-Type`: the 32-byte value the console parses by content,
-/// generic to the application (NOTICE, "Interoperability constants"). The engine reads it from here at build
-/// time rather than holding a third committed copy.
-const CLIENT_TYPE_SOURCE: &str =
-    "../../clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/HalyardRegistrationMessage.cs";
-
-/// The value of `public const string ClientTypeHex = "...";` in the .NET reference, checked for shape.
+/// `Client-Type`, the 32-byte value the console parses by content, generic to the application (NOTICE,
+/// "Interoperability constants"). Its one home is the bundle's `clientType`. It is read whether or not the
+/// `interop-constants` feature is on: an inert build omits the tables, never this value.
 fn client_type(manifest: &std::path::Path) -> String {
-    let path = manifest.join(CLIENT_TYPE_SOURCE);
+    let path = manifest.join(BUNDLE);
     println!("cargo:rerun-if-changed={}", path.display());
-    let source = std::fs::read_to_string(&path).unwrap_or_else(|e| {
-        panic!("the reference's Client-Type source {} could not be read: {e}", path.display())
-    });
-    let marker = "const string ClientTypeHex = \"";
-    let start =
-        source.find(marker).unwrap_or_else(|| panic!("no ClientTypeHex definition in {}", path.display()))
-            + marker.len();
-    let value = &source[start..start + source[start..].find('"').expect("an unterminated ClientTypeHex")];
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("the interop constants bundle {} could not be read: {e}", path.display()));
+    let bundle: serde_json::Value = serde_json::from_str(&text).expect("the bundle is not valid JSON");
+    let value =
+        bundle["clientType"].as_str().unwrap_or_else(|| panic!("no clientType in {}", path.display()));
     assert!(
         value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()),
-        "ClientTypeHex in {} is not 64 hex digits; it was reshaped, and the registration field would be wrong",
+        "clientType in {} is not 64 hex digits; the registration field would be wrong",
         path.display()
     );
     value.to_owned()
@@ -75,7 +68,7 @@ fn main() {
     );
     // Without the `interop-constants` feature the bundle is not read, every table is `None`, and the
     // derivations report the family as absent: the engine's counterpart of .NET's
-    // -p:BundleInteropConstants=false. Client-Type is not part of the bundle and is emitted either way.
+    // -p:BundleInteropConstants=false. Client-Type is read from the bundle and emitted either way.
     if std::env::var_os("CARGO_FEATURE_INTEROP_CONSTANTS").is_some() {
         emit_bundle(&manifest, &mut out);
     } else {
