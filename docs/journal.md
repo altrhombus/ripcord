@@ -34,6 +34,27 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### Seam 2, PIN pairing on the engine, built ahead of its turn (2026-12-01)
+
+Built on its own branch before seam 1 met hardware, so it's ready the night seam 1 passes, and held until
+then. Tested on loopback only.
+
+- **`NativeConsoleRegistrar`** implements `IConsoleRegistrar` on `ripcord_regist_pin`. It does in .NET what the
+  Mac does in Swift: it normalises the account id through the engine, finds this PC's address toward the
+  console, and runs the blocking call on its own thread. The record comes back serialized the way the managed
+  registrar's does, so the store, the wake and every session read it unchanged. Its failures use the managed
+  registrar's words where the cause is the same, so `FailureCopy` gives the person the same sentence.
+- **ABI 8.** `ripcord_regist_pin` takes `v2`, and `RipcordPairingRecord` carries `supports_gcm`. Without the
+  flag, a record from the engine couldn't say it was a v2 pairing, and the first session reads exactly that.
+  The Mac passes `false`, as before. A new test-support console, `ripcord_loopback_regist_console_*`, answers
+  `/sess/rgst` on loopback as v1 or v2, or refuses, and reports whether `RP-Hmac` verified.
+- **The one behaviour that differs.** The managed registrar asks every PS5 to pair as v2. The engine asks only
+  when `NativeConsoleRegistrar.PairPs5AsV2ByDefault` says so, and it's false until a console answers the
+  engine's `RP-Hmac` with `RP-SupportGcm`. A PS5 paired through the engine is a v1 pairing until then, and
+  streams as v1, which is what the dotnet client streams today.
+- **`ProtocolLab register --engine native`**, with `v1` or `v2` to choose, runs the app's own registrar against
+  a console.
+
 ### ProtocolLab picks its engine, and the shell's route to the protocol is held (2026-12-01)
 
 Two of the jobs Phase 4 lists before its later seams. Neither needs a console.

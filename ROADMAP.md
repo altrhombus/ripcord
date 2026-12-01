@@ -19,7 +19,8 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
    `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
    finished in Rust.
 4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
-   the LAN wake, is built behind `RIPCORD_ENGINE=rust` and waiting for its hardware run.
+   the LAN wake, is built behind `RIPCORD_ENGINE=rust` and waiting for its hardware run. Seam 2, PIN pairing,
+   is built behind the same switch and waits on seam 1's.
 
 Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
 engine. (I knew that going in!)
@@ -278,12 +279,16 @@ purchased signing certificate.
       hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
       the SRCH probe and the LAN wake) is built, not yet on hardware: discovery and wake through the engine
       against managed, on x64 and the ARM64 Surface, and `ProtocolLab discover --engine native` beside
-      `--engine managed`. Then seam 2, PIN pairing.
+      `--engine managed`. **Seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) is built behind the same switch
+      and tested on loopback, waiting on seam 1's run before its own: both families paired through the engine
+      (`ProtocolLab register --engine native`, then the app), a session over the engine's pairing, and the
+      failure copy beside managed's. Then seam 3, the LAN session.
 - [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat` from both
       generators, the LAN sequence, the v2 packet layout and the v2 PIN registration (`PinParams::v2`, off by
       default; `protocol-lab pair --v2`) are in, and `protocol-lab connect --v2` keeps the rolled token with the
       pairing. None of it has streamed. Still to do: v2 on the rendezvous route, whether the engine's PIN
-      pairing should send `RP-Hmac` by default as .NET does, and every `[X]` the hardware run settles:
+      pairing should send `RP-Hmac` by default as .NET does (one constant decides it for the dotnet client,
+      `NativeConsoleRegistrar.PairPs5AsV2ByDefault`, and one argument for the Mac, in `Pairing.swift`), and every `[X]` the hardware run settles:
       RPCS's send schedule, whether 0x0033 gates the stream, the v2 input header's bytes 1 to 11 and the loss
       report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
       v1's offsets (a v2 session counts failures instead of dropping). The .NET v2 path is frozen as it is.

@@ -20,6 +20,7 @@ internal static class LabEngine
     private static readonly Dictionary<string, string> NativeCommands = new(StringComparer.OrdinalIgnoreCase)
     {
         ["discover"] = "seam 1: the engine builds each SRCH and reads each reply",
+        ["register"] = "seam 2: the engine's PIN registration, as the app's NativeConsoleRegistrar",
         ["replay"] = "the engine's stream demuxer, passthrough",
     };
 

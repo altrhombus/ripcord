@@ -47,8 +47,9 @@ public enum Pairing {
 
         var random = EngineRandom.table
         var result = RipcordRegistResult()
+        // v1: whether a PS5 should be asked to pair as v2 by default waits on a console confirming RP-Hmac [X].
         let status = address.withUnsafeBufferPointer { a in
-            ripcord_regist_pin(a.baseAddress, family == .ps5, account, passcode, clientIP, 0, false, &random, &result)
+            ripcord_regist_pin(a.baseAddress, family == .ps5, account, passcode, clientIP, 0, false, false, &random, &result)
         }
         defer { EngineRecords.wipe(&result) }
         guard status == RIPCORD_STATUS_OK, result.status == UInt32(RIPCORD_REGIST_OK) else {

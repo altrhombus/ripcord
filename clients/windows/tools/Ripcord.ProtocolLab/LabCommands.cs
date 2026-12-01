@@ -55,7 +55,7 @@ internal static class LabCommands
     // ---- registration (PIN pairing) ----
 
     /// <summary>
-    /// register &lt;consoleIp&gt; &lt;passcode&gt; &lt;accountId&gt; [clientIdHex(32B)] [ps4|ps5]
+    /// register &lt;consoleIp&gt; &lt;passcode&gt; &lt;accountId&gt; [clientIdHex(32B)] [ps4|ps5] [v1|v2]
     /// Drives a live first-time pairing: derives the transport key from a fresh context + the on-screen
     /// passcode, POSTs the registration request, and decrypts the response into the pairing record
     /// (registkey + companion). Those fields ride in CFB blocks that decrypt from the key alone, so
@@ -65,8 +65,13 @@ internal static class LabCommands
     {
         if (args.Length < 4)
         {
-            Console.Error.WriteLine("usage: register <consoleIp> <passcode> <accountId> [clientIdHex(32B)] [ps4|ps5]");
+            Console.Error.WriteLine("usage: register <consoleIp> <passcode> <accountId> [clientIdHex(32B)] [ps4|ps5] [v1|v2]");
             return 1;
+        }
+
+        if (LabEngine.Native)
+        {
+            return await RegisterNativeAsync(args);
         }
 
         string consoleIp = args[1];
@@ -117,6 +122,53 @@ internal static class LabCommands
         Console.WriteLine($"  companion (RP-Key): {Convert.ToHexString(rec.Companion).ToLowerInvariant()}");
         Console.WriteLine($"  keytype          : {rec.KeyType}");
         Console.WriteLine("  (persist rec.Serialize() as the credential blob for later sessions)");
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>register --engine native</c>: through <see cref="NativeConsoleRegistrar"/>, the object the app builds
+    /// under <c>RIPCORD_ENGINE=rust</c>, so what this puts in front of a console is the app's own seam. A PS5
+    /// pairs as v1 unless <c>v2</c> is given (or <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/>
+    /// changes); the managed path always asks a PS5 for v2. The engine supplies its own client id, so
+    /// <c>clientIdHex</c> is ignored here.
+    /// </summary>
+    private static async Task<int> RegisterNativeAsync(string[] args)
+    {
+        string consoleIp = args[1];
+        bool ps4 = args.Any(a => a.Equals("ps4", StringComparison.OrdinalIgnoreCase));
+        bool? v2 = args.Any(a => a.Equals("v2", StringComparison.OrdinalIgnoreCase)) ? true
+            : args.Any(a => a.Equals("v1", StringComparison.OrdinalIgnoreCase)) ? false
+            : null;
+        var registrar = new NativeConsoleRegistrar(v2);
+        ConsoleFamily family = ps4 ? ConsoleFamily.Ps4 : ConsoleFamily.Ps5;
+
+        RegistrarAvailability availability = registrar.CheckAvailability(family);
+        Console.WriteLine($"registration: available={availability.Available}  family={family.ShortName}  ({availability.Detail})");
+        if (!availability.Available)
+        {
+            return 1;
+        }
+
+        bool asV2 = !ps4 && (v2 ?? NativeConsoleRegistrar.PairPs5AsV2ByDefault);
+        Console.WriteLine($"pairing {family.ShortName} at {consoleIp} as {(asV2 ? "v2 (RP-Hmac sent)" : "v1")}...");
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        ConsoleRegistrationResult result = await registrar.RegisterAsync(
+            new ConsoleRegistration(consoleIp, args[3], args[2], family), cts.Token);
+        if (!result.Succeeded || !HalyardPairingRecord.TryDeserialize(result.CredentialRecord, out HalyardPairingRecord? rec))
+        {
+            Console.Error.WriteLine($"registration FAILED: {result.FailureReason}");
+            return 1;
+        }
+
+        WarnSecretsFollow();
+        Console.WriteLine("registration SUCCEEDED — pairing record:");
+        Console.WriteLine($"  registkey (hex)  : {Convert.ToHexString(rec!.RegistrationKey).ToLowerInvariant()}");
+        Console.WriteLine($"  companion (RP-Key): {Convert.ToHexString(rec.Companion).ToLowerInvariant()}");
+        Console.WriteLine($"  keytype          : {rec.KeyType}");
+        Console.WriteLine($"  family           : {rec.Platform}");
+        Console.WriteLine(asV2
+            ? $"  RP-SupportGcm    : {(rec.SupportsGcm ? "answered: a v2 pairing" : "NOT answered: the console paired us as v1")}"
+            : "  RP-SupportGcm    : not asked for (a v1 pairing)");
         return 0;
     }
 
