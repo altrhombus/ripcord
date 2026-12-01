@@ -3,7 +3,7 @@
  *
  * Reads the vector file produced by
  *
- *     dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+ *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * and checks the core's control-plane crypto against it, line by line. Every answer in that file was
  * computed by the .NET implementation; every answer here is computed by the C one. Where they disagree,
@@ -395,7 +395,7 @@ int main(int argc, char **argv)
     file = fopen(path, "r");
     if (file == NULL) {
         printf("ripcord-3ds vectors: cannot open %s\n", path);
-        printf("  generate it with: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors\n");
+        printf("  generate it with: cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors\n");
         return 1;
     }
 

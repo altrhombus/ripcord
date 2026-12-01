@@ -1,4 +1,4 @@
-//! Runs the `.kat` files `dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors` generates, unchanged,
+//! Runs the `.kat` files `cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors` generates, unchanged,
 //! against `ripcord-proto`. Every answer in a file was computed by the .NET reference; every answer here
 //! is computed by the Rust engine. The format is `ports/libripcord/tests/vector_runner.c`'s: flat text, one
 //! vector per line, fields split on whitespace, `#` comments, and `-` for an empty hex field.

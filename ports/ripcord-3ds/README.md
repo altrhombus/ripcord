@@ -85,7 +85,7 @@ These need no 3DS and no devkitPro, only a C compiler. They verify the crypto. T
 
 ```sh
 # 1. Generate the vectors from the .NET implementation (once, from the repo root)
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 
 # 2. Build and run the C against them
 make -C ports/libripcord/tests

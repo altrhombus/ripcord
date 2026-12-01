@@ -34,6 +34,29 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### The tree by language, the constants with the engine, and the engine writes the vectors (2026-11-30)
+
+Three things landed the same day as the decision above.
+
+**The tree is arranged by language.** `clients/windows/` holds the dotnet client (its `src`, `tests` and
+`tools`), `clients/apple/` the Apple clients, and `ports/` the C core beside the ports that use it. `engine/`
+and `tools/` didn't move. The local checks caught most of the broken paths; CI caught the rest, all in code
+that only builds on a Mac or a console toolchain (the Xcode project's credential copy, a Swift test that climbs
+to the credential from its own file, the 3DS Makefile). Lesson learned: a path built from pieces doesn't show
+up in a search for the path.
+
+**The interop constants live with the engine.** The bundle is `engine/data/halyard-v1-constants.json` now,
+and `Client-Type` is in it, as `clientType`. The engine reads it there, and the dotnet client generates its
+constant from it at build time, so neither keeps a literal. The C core keeps one copy for compile-time string
+pasting, and a test holds it to the bundle. An inert build still compiles `Client-Type` in, as before.
+
+**The engine generates the known-answer vectors.** `protocol-lab vectors`, the first command of the new
+`engine/ripcord-protocol-lab`, writes the same eight files `ProtocolLab vectors` did. Every computed line matched
+the .NET generator's on the first run. CI now generates them with the engine everywhere, and the engine job
+also runs the .NET generator and fails on any byte of difference. That diff is the .NET cross-check, which
+saved writing a second set of readers. (Bonus: the engine writes LF, so the C suite in WSL stops tripping on
+CRLF blank lines.)
+
 ### The Rust engine becomes the reference, and 1.0 waits for it (2026-11-30)
 
 Coming back to the project after a couple of weeks away, the honest picture was this: three implementations of

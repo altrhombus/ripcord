@@ -275,8 +275,6 @@ purchased signing certificate.
       arrives.
 - [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE`, now ahead of 1.0 (see "On hold"
       at the top).
-- [ ] **The engine generates the vectors.** `ripcord-kat` takes over from `ProtocolLab vectors`; the .NET and C
-      suites check against its output.
 - [ ] **The v2 control plane in the engine.** Port the derivations from .NET (they pass vectors from our own
       captures) and finish the sequencing in Rust only. The .NET v2 path is frozen as it is.
 - [ ] **The engine's UDP sockets on Windows,** before Windows moves onto it. `ripcord-net` doesn't switch off

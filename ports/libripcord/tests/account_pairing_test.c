@@ -3,7 +3,7 @@
  *
  * Reads vectors/account-pairing.kat, produced by
  *
- *     dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+ *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * and checks three layers against it: seed recovery from customData1 (halyard_account_seed.h), the
  * account route's material wrap and key (halyard_registration.h), and a whole /sess/rgst exchange,

@@ -677,7 +677,7 @@ static void test_dotnet_vectors(const char *path)
 
     if (f == NULL) {
         printf("control_pipe_test: %s is missing; generate it from the repository root with:\n"
-               "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors\n", path);
+               "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors\n", path);
         g_failed++;
         return;
     }
