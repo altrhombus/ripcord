@@ -34,6 +34,21 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### The release zip would have crashed on launch (2026-12-01)
+
+Good thing we checked before tagging anything! A Release build ran fine, but `dotnet publish` after that build
+gave an app that died two seconds in: `Cannot locate resource from
+'ms-appx:///Microsoft.UI.Xaml/Themes/themeresources.xaml'`. A publish from a clean tree worked. CI's release job
+does exactly the bad thing, build then publish, so `v1.0-rc1` would have shipped two zips that crash on every
+machine, and the job would have passed: it only checks that files exist.
+
+The cause: publishing turns on the self-contained switches, and a self-contained WinUI app needs WinUI's own
+resources merged into `Ripcord.pri`. The build's framework-only `Ripcord.pri` (157 KB) didn't list those
+switches as inputs, so publish reused it instead of making the merged one (2.3 MB). Publishing now gets its own
+intermediate folder, and the release job fails if the published `Ripcord.pri` lacks WinUI's resources. Checked
+on x64 by launching the published app (it stays up) and on ARM64 by its `Ripcord.pri`. The ARM64 zip still needs
+its start-up check on the Surface.
+
 ### The tree by language, the constants with the engine, and the engine writes the vectors (2026-11-30)
 
 Three things landed the same day as the decision above.

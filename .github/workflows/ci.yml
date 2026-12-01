@@ -96,6 +96,11 @@ jobs:
           foreach ($f in 'Ripcord.exe','LICENSE','NOTICE','THIRD-PARTY-NOTICES.txt','PRIVACY.md','GameInputRedist.msi','coreclr.dll','Microsoft.WindowsAppRuntime.dll') {
             if (-not (Test-Path (Join-Path $pub.FullName $f))) { throw "the publish is missing $f" }
           }
+          # A self-contained app's resource index must carry WinUI's own resources, or it crashes at start-up
+          # looking for themeresources.xaml. A framework-dependent index left over from the build above lacked
+          # them, and every file check above still passed.
+          $pri = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $pub.FullName 'Ripcord.pri')))
+          if (-not $pri.Contains('themeresources')) { throw "Ripcord.pri lacks WinUI's resources: the published app would crash at start-up" }
           # Inside a Ripcord folder, so unzipping gives one folder rather than loose files.
           $arch = "${{ matrix.platform }}".ToLowerInvariant()
           $stage = "stage/Ripcord"
