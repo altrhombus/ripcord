@@ -50,6 +50,13 @@ fn a_lan_session_over_loopback_sockets() {
     (cfg.control_port, cfg.senkusha_port, cfg.stream_port) = c.ports;
     cfg.arm_broadcast = false;
     let mut client = Client::new(cfg, Box::new(RustCryptoEcdh), counting());
+    // Every UDP socket the session opens goes through the platform setup (SIO_UDP_CONNRESET on Windows).
+    static SET_UP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    client.set_udp_setup(|s| {
+        assert!(s.local_addr().is_ok_and(|a| a.port() != 0), "set up after binding");
+        SET_UP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    });
     let mut host = Recorder::default();
 
     let stage = client.connect(&mut host);
@@ -68,6 +75,7 @@ fn a_lan_session_over_loopback_sockets() {
         }
     }
     assert!(host.video >= 5, "{} frames", host.video);
+    assert!(SET_UP.load(std::sync::atomic::Ordering::Relaxed) >= 2, "senkusha and the stream at least");
     assert!(client.is_ended());
     assert_eq!(client.stage(), Stage::Streaming, "the furthest stage reached");
     assert_eq!(host.ended, Some(EndReason::UserDisconnect));
@@ -175,4 +183,5 @@ fn account_registration_over_a_pairing_only_client() {
     // With no key it was made only to register: its connect ends at once, saying so.
     assert!(client.connect(&mut host) < Stage::ControlOpen);
     assert!(client.is_ended());
+    assert_eq!(host.ended, Some(EndReason::ChannelError), "the ending reaches the host from connect itself");
 }

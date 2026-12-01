@@ -15,8 +15,11 @@ namespace Ripcord.Presentation.Halyard.Consoles;
 /// profile per console rather than once per page is what makes a mixed PS4/PS5 list work.
 /// </para>
 /// </summary>
-public sealed class HalyardReachabilityProbe : IConsoleReachabilityProbe
+/// <param name="endpoints">Where the probe goes: the LAN unless a test points it at a scripted console.</param>
+public sealed class HalyardReachabilityProbe(HalyardLanEndpoints? endpoints = null) : IConsoleReachabilityProbe
 {
+    private readonly HalyardLanEndpoints _endpoints = endpoints ?? HalyardLanEndpoints.Lan;
+
     /// <summary>
     /// How long to wait for an answer. Short on purpose: this fills in a status dot on a list the user is
     /// already looking at, and a console that has not answered in a second is not going to look any more online
@@ -35,7 +38,8 @@ public sealed class HalyardReachabilityProbe : IConsoleReachabilityProbe
             return null;
         }
 
-        var search = new HalyardSearchClient(HalyardDiscoveryProfile.ForPlatformName(console.Platform));
+        var search = new HalyardSearchClient(
+            _endpoints.ForPlatformName(console.Platform), searchAddress: _endpoints.SearchAddress);
         HalyardSearchResult? result = await search
             .ProbeAsync(address, ProbeWindow, cancellationToken)
             .ConfigureAwait(false);

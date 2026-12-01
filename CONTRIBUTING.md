@@ -6,8 +6,9 @@ Thanks for wanting to help! Here's the quick version, then the details.
 
 1. **Open an issue first** for anything big, so we don't build the same thing twice.
    [`ROADMAP.md`](ROADMAP.md) has what's planned, and [`docs/README.md`](docs/README.md) maps everything else.
-2. **Build it.** The Windows app needs Windows, the .NET 10 SDK and a C++ toolchain; the Rust engine, the C
-   core and both .NET test suites build anywhere, Linux and macOS included. [`README.md`](README.md) has the
+2. **Build it.** The Windows app needs Windows, the .NET 10 SDK, a C++ toolchain and Rust (it builds the
+   engine); the Rust engine, the C core and the .NET test suites build anywhere, Linux and macOS included,
+   and need Rust too, since the protocol suite reaches the engine. [`README.md`](README.md) has the
    commands.
 3. **Sign off every commit** with `git commit -s` (see [§1](#1-sign-off)).
 4. **Touching protocol or crypto code?** Read [§2](#2-the-independence-rule) first. It's the one rule here that
@@ -17,6 +18,7 @@ Thanks for wanting to help! Here's the quick version, then the details.
    ```
    dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
    dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
+   dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj
    ```
 
    After, not before: one test sweeps every commit message, so your message can't be checked until it

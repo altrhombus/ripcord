@@ -550,6 +550,7 @@ dependencies = [
  "ripcord-kat",
  "ripcord-net",
  "ripcord-proto",
+ "windows-sys",
 ]
 
 [[package]]

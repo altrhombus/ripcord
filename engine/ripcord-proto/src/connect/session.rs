@@ -2,11 +2,11 @@
 //! [`Session::advance`], which services the control session, applies deadlines and moves the step on.
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::bandwidth::Rung;
 use super::*;
-use crate::RandomSource;
 use crate::crypto::ecdh::Ecdh;
 use crate::dgram::assoc::Association;
 use crate::dgram::channel::{self, Channel, StageResult};
@@ -30,6 +30,7 @@ use crate::takion::connection::{self, Connection, Message};
 use crate::takion::control::{self as tc, SessionRequest};
 use crate::takion::negotiator::{self, Negotiator, SessionKeys};
 use crate::takion::sealer;
+use crate::{FallibleRandom, RandomSource};
 
 /// Senkusha's whole budget, handshake, legs and probes together: .NET's 8 s box.
 const SENKUSHA_BUDGET_US: u64 = 8_000_000;
@@ -89,11 +90,40 @@ const V2_SESSION_ID_WINDOW_US: u64 = 5_000_000;
 /// The 90 kHz media clock the v2 loss report's timestamp counts in [W].
 const MEDIA_CLOCK_HZ: u64 = 90_000;
 
-type SharedRandom = Arc<Mutex<RandomSource>>;
+/// The host's CSPRNG, shared with the components that draw as they go (the 9303 association, STUN), and
+/// whether it has ever refused a draw. A refused draw is zeroed and latched; the session then ends with
+/// [`EndReason::RandomRefused`] before anything it would have keyed goes out. The session's own draws (the
+/// Takion tags, the handshake key, the key agreement's private scalar) are checked where they are made;
+/// the components' draws are nonces and transaction ids, not secrets, and the latch ends the session on the
+/// next [`Session::advance`].
+struct RandomState {
+    source: Mutex<FallibleRandom>,
+    refused: AtomicBool,
+}
+
+type SharedRandom = Arc<RandomState>;
+
+impl RandomState {
+    /// Fills `out` from the host; false, with `out` zeroed and the refusal latched, if it refused.
+    fn fill(&self, out: &mut [u8]) -> bool {
+        let ok = (self.source.lock().unwrap_or_else(|p| p.into_inner()))(out);
+        if !ok {
+            out.fill(0);
+            self.refused.store(true, Ordering::Relaxed);
+        }
+        ok
+    }
+
+    fn refused(&self) -> bool {
+        self.refused.load(Ordering::Relaxed)
+    }
+}
 
 fn share(random: &SharedRandom) -> RandomSource {
     let r = random.clone();
-    Box::new(move |b: &mut [u8]| (r.lock().unwrap_or_else(|p| p.into_inner()))(b))
+    Box::new(move |b: &mut [u8]| {
+        r.fill(b);
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -372,12 +402,27 @@ fn log(events: &mut VecDeque<Event>, level: LogLevel, text: impl Into<String>) {
 }
 
 impl Session {
-    /// `random` must be the host's CSPRNG; `ecdh` the platform's key agreement.
-    pub fn new(config: Config, ecdh: Box<dyn Ecdh + Send>, random: RandomSource) -> Self {
+    /// `random` must be the host's CSPRNG; `ecdh` the platform's key agreement. A source that cannot fail;
+    /// a host's that can is [`Session::with_fallible_random`]'s.
+    pub fn new(config: Config, ecdh: Box<dyn Ecdh + Send>, mut random: RandomSource) -> Self {
+        Self::with_fallible_random(
+            config,
+            ecdh,
+            Box::new(move |b: &mut [u8]| {
+                random(b);
+                true
+            }),
+        )
+    }
+
+    /// As [`Session::new`], with a CSPRNG that can refuse a draw. A refusal ends the session with
+    /// [`EndReason::RandomRefused`], politely where the stream is up (the DISCONNECT needs no randomness),
+    /// and never lets the refused draw become key material.
+    pub fn with_fallible_random(config: Config, ecdh: Box<dyn Ecdh + Send>, random: FallibleRandom) -> Self {
         Self {
             cfg: config.normalised(),
             ecdh,
-            random: Arc::new(Mutex::new(random)),
+            random: Arc::new(RandomState { source: Mutex::new(random), refused: AtomicBool::new(false) }),
             io: VecDeque::new(),
             events: VecDeque::new(),
             outcome: Outcome::default(),
@@ -434,18 +479,24 @@ impl Session {
     }
 
     /// Bytes from the host's CSPRNG, for what a host builds around the session (a registration request).
-    pub fn fill_random(&self, out: &mut [u8]) {
+    /// False if the host refused: `out` is then zeroed and must not be used, and the session ends.
+    pub fn fill_random(&self, out: &mut [u8]) -> bool {
         self.fill(out)
     }
 
-    fn fill(&self, out: &mut [u8]) {
-        (self.random.lock().unwrap_or_else(|p| p.into_inner()))(out)
+    fn fill(&self, out: &mut [u8]) -> bool {
+        self.random.fill(out)
     }
 
-    fn random_u32(&self) -> u32 {
+    fn random_u32(&self) -> Option<u32> {
         let mut b = [0u8; 4];
-        self.fill(&mut b);
-        u32::from_be_bytes(b)
+        self.fill(&mut b).then(|| u32::from_be_bytes(b))
+    }
+
+    /// Ends the session because the host's CSPRNG refused a draw.
+    fn random_refused(&mut self) {
+        self.log(LogLevel::Error, "the host's random source refused a draw");
+        self.request_end(EndReason::RandomRefused);
     }
 
     fn log(&mut self, level: LogLevel, text: impl Into<String>) {
@@ -1207,15 +1258,22 @@ impl Session {
         };
         let bootstrap = p.rolled_token.is_none();
         let random = self.random.clone();
-        let mut fill = move |b: &mut [u8]| (random.lock().unwrap_or_else(|e| e.into_inner()))(b);
-        let Some((control_private, control_public)) =
-            self.ecdh.generate(halyard_v2::CONTROL_CURVE, &mut fill)
-        else {
+        let mut fill = move |b: &mut [u8]| {
+            random.fill(b);
+        };
+        let pair = self.ecdh.generate(halyard_v2::CONTROL_CURVE, &mut fill);
+        if self.random.refused() {
+            // A refused draw ends the session, as everywhere else: a key pair from zeroes is not a key.
+            return self.random_refused();
+        }
+        let Some((control_private, control_public)) = pair else {
             self.log(LogLevel::Warn, "no P-521 control key pair could be made: v1");
             return;
         };
         let mut verify_key = [0u8; 16];
-        self.fill(&mut verify_key);
+        if !self.fill(&mut verify_key) {
+            return self.random_refused();
+        }
         self.v2 = Some(V2 {
             k16,
             control_private,
@@ -1340,6 +1398,9 @@ impl Session {
             self.service_control();
             self.service_rpcs_keepalive(now_us);
             self.settle_stun();
+            if self.random.refused() && self.end.is_none() && !matches!(self.step, Step::Ended) {
+                self.random_refused();
+            }
             self.flush();
             if matches!(self.step, Step::Ended) {
                 return;
@@ -2360,7 +2421,8 @@ impl Session {
             max_attempts: self.cfg.senkusha_attempts,
             attempt_timeout_us: self.cfg.attempt_interval_us,
         };
-        let mut c = Connection::new(self.random_u32(), config);
+        let Some(tag) = self.random_u32() else { return self.random_refused() };
+        let mut c = Connection::new(tag, config);
         c.connect(now);
         self.senkusha = Some(c);
         self.step = Step::SenkushaHandshake { deadline };
@@ -2545,7 +2607,8 @@ impl Session {
             max_attempts: self.cfg.stream_attempts,
             attempt_timeout_us: self.cfg.attempt_interval_us,
         };
-        let mut c = Connection::new(self.random_u32(), config);
+        let Some(tag) = self.random_u32() else { return self.random_refused() };
+        let mut c = Connection::new(tag, config);
         c.connect(now);
         self.stream = Some(c);
         self.step = Step::TakionHandshake;
@@ -2565,7 +2628,9 @@ impl Session {
 
     fn send_session_request(&mut self, now: u64, version: u32) {
         let mut handshake_key = [0u8; 16];
-        self.fill(&mut handshake_key);
+        if !self.fill(&mut handshake_key) {
+            return self.random_refused();
+        }
         let (mtu, rtt) = self.declared();
         let params = launch_spec::Params {
             width: self.cfg.width,
@@ -2594,7 +2659,9 @@ impl Session {
         field.streaminfo_crypt(0, &mut spec);
         let spec_b64 = crate::base64::encode(&spec);
         let random = self.random.clone();
-        let mut fill = move |b: &mut [u8]| (random.lock().unwrap_or_else(|p| p.into_inner()))(b);
+        let mut fill = move |b: &mut [u8]| {
+            random.fill(b);
+        };
         // §6: field 7 on the v2 path, as the vendor sends it.
         let session_id = self.v2.is_some().then_some(negotiator::V2_SESSION_ID);
         let begun = Negotiator::begin_with(
@@ -2608,6 +2675,10 @@ impl Session {
         );
         handshake_key.fill(0);
         spec.fill(0);
+        if self.random.refused() {
+            // The private scalar was refused: whatever begin built is not sent.
+            return self.random_refused();
+        }
         let Some((neg, request)) = begun else {
             self.log(
                 LogLevel::Error,

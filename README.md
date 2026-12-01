@@ -161,9 +161,12 @@ how everything above came to work. [`docs/README.md`](docs/README.md) maps the r
 
 ### Windows (the dotnet client)
 
-Windows 11 with the .NET 10 SDK, the Windows App SDK and a C++ toolchain (Visual Studio's Desktop C++
-workload, or MSBuild). **x64 and ARM64** are both first-class: an ARM64 machine builds and runs everything
-natively. The two native C++/WinRT projects need MSBuild, not `dotnet build`:
+Windows 11 with the .NET 10 SDK, the Windows App SDK, a C++ toolchain (Visual Studio's Desktop C++
+workload, or MSBuild) and a stable Rust toolchain (`rustup`): the build compiles the Rust engine,
+`ripcord_engine.dll`, and ships it beside the app. **x64 and ARM64** are both first-class: an ARM64 machine
+builds and runs everything natively, and either can cross-build the other once the target is installed
+(`rustup target add aarch64-pc-windows-msvc`, or `x86_64-pc-windows-msvc`). The two native C++/WinRT projects
+need MSBuild, not `dotnet build`:
 
 ```
 msbuild Ripcord.slnx -restore -p:Platform=x64        # or -p:Platform=ARM64
@@ -176,6 +179,10 @@ To make the self-contained release build (it carries its own .NET and Windows Ap
 msbuild Ripcord.slnx -restore -p:Platform=x64 -p:Configuration=Release
 dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=x64
 ```
+
+The dotnet client runs its own managed engine by default. `RIPCORD_ENGINE=rust` moves what has moved so far
+onto the Rust engine, today discovery and the LAN wake ([`docs/engine-plan.md`](docs/engine-plan.md), Phase 4);
+it is a developer setting, read once at start-up.
 
 Build Release for handhelds: Debug builds of the native DLLs link the Visual C++ debug runtime, which a
 machine without Visual Studio doesn't have. From WSL, pass `--artifacts-path` to keep build output off the

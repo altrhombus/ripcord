@@ -12,10 +12,16 @@
 //!   as one.
 //! - **The threading contract.** A handle is used from one thread at a time. The engine creates no
 //!   threads and takes no locks.
+//! - **Re-entrancy.** A callback may call back into the ABI, but not into the handle whose call is running
+//!   it: such a call does no work and returns [`RipcordStatus::Busy`], because the running call holds the
+//!   handle's state exclusively. Its free is the exception, since a free returns nothing: a free from inside
+//!   a callback is deferred, and the handle is freed as the outermost call on it returns. The handle must not
+//!   be used after that free, by the callback or anyone else.
 //! - **Borrowed buffers.** Every pointer passed to a callback is valid for that call only.
 //!
 //! The stream plane, and the client (`client.rs`), whose contract is `halyard_client.h`'s.
 
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -23,6 +29,8 @@ use ripcord_proto::crypto::ecdh::{Curve, Ecdh};
 
 mod client;
 mod pairing;
+#[cfg(windows)]
+mod winsock;
 pub use client::*;
 pub use pairing::*;
 use ripcord_proto::stream::demux::{DemuxSink, PacketOpener, Passthrough, StreamDemux};
@@ -30,7 +38,7 @@ use ripcord_proto::stream::header::StreamHeader;
 use ripcord_proto::stream::packet_crypto::PacketCrypto;
 
 /// Bumped whenever an export's signature or a crossing struct's layout changes.
-pub const RIPCORD_API_VERSION: u32 = 6;
+pub const RIPCORD_API_VERSION: u32 = 7;
 
 /// `repr(C)`, not `repr(i32)`, for the header's sake: cbindgen writes a fixed-width enum as an `enum` tag
 /// plus a same-named integer typedef before C23, and Swift imports those as two different types. A C
@@ -48,6 +56,9 @@ pub enum RipcordStatus {
     Poisoned = 3,
     /// This call panicked. The handle is now poisoned.
     Panicked = 4,
+    /// A callback called into the handle whose call is running it. Nothing was done; the running call is
+    /// unaffected.
+    Busy = 5,
 }
 
 /// Ids for [`ripcord_struct_size`]: every struct that crosses the boundary by value or by layout.
@@ -223,51 +234,107 @@ impl Ecdh for HostEcdh<'_> {
 
 /// One direction's per-packet stream crypto. Opaque.
 pub struct RipcordPacketCrypto {
-    inner: PacketCrypto,
-    poisoned: bool,
+    guarded: Guarded<PacketCrypto>,
 }
 
 /// The A/V demuxer, with its crypto seam. Opaque; about 4.6 MB, all allocated by the constructor.
 pub struct RipcordStreamDemux {
-    inner: StreamDemux<Box<dyn PacketOpener + Send>>,
-    poisoned: bool,
+    guarded: Guarded<StreamDemux<Box<dyn PacketOpener + Send>>>,
 }
 
-/// A handle that a panic poisons.
-trait Handle {
-    fn poisoned(&mut self) -> &mut bool;
+/// A handle's state, and what the ABI needs to keep its calls apart: whether a panic poisoned it, and
+/// whether a callback asked to free it while a call was running.
+///
+/// The state is a `RefCell`, so a call takes it exclusively and a re-entrant call on the same handle finds
+/// it taken and returns [`RipcordStatus::Busy`], instead of making a second `&mut` to it. Only shared
+/// references to the handle itself are ever made, so the running call's borrow stays valid while one of
+/// its callbacks uses the same pointer. `Cell` and `RefCell` are not thread-safe; the threading contract
+/// (one thread at a time) is what makes that unnecessary.
+pub(crate) struct Guarded<T> {
+    state: RefCell<T>,
+    poisoned: Cell<bool>,
+    free_pending: Cell<bool>,
+}
+
+impl<T> Guarded<T> {
+    pub(crate) fn new(state: T) -> Self {
+        Self { state: RefCell::new(state), poisoned: Cell::new(false), free_pending: Cell::new(false) }
+    }
+}
+
+/// A handle the ABI guards.
+pub(crate) trait Handle {
+    type State;
+    fn guarded(&self) -> &Guarded<Self::State>;
 }
 
 impl Handle for RipcordPacketCrypto {
-    fn poisoned(&mut self) -> &mut bool {
-        &mut self.poisoned
+    type State = PacketCrypto;
+    fn guarded(&self) -> &Guarded<PacketCrypto> {
+        &self.guarded
     }
 }
 
 impl Handle for RipcordStreamDemux {
-    fn poisoned(&mut self) -> &mut bool {
-        &mut self.poisoned
+    type State = StreamDemux<Box<dyn PacketOpener + Send>>;
+    fn guarded(&self) -> &Guarded<Self::State> {
+        &self.guarded
     }
 }
 
-/// Runs `f` on the handle behind `handle`, containing any panic: a panic poisons the handle and
-/// reports [`RipcordStatus::Panicked`], and a poisoned or null handle does no work.
-fn with_handle<H: Handle>(handle: *mut H, f: impl FnOnce(&mut H) -> RipcordStatus) -> RipcordStatus {
+/// Runs `f` on the state behind `handle`, containing any panic: a panic poisons the handle and reports
+/// [`RipcordStatus::Panicked`], a poisoned or null handle does no work, and a call made from inside one of
+/// this handle's own callbacks returns [`RipcordStatus::Busy`]. If a callback asked to free the handle
+/// while `f` ran, the handle is freed here, as this outermost call returns.
+fn with_handle<H: Handle>(handle: *mut H, f: impl FnOnce(&mut H::State) -> RipcordStatus) -> RipcordStatus {
     // SAFETY: the caller's contract is that a non-null handle came from this library's constructor, has
-    // not been freed, and is used from one thread at a time.
-    let Some(h) = (unsafe { handle.as_mut() }) else {
+    // not been freed, and is used from one thread at a time. Only a shared reference is made, so a
+    // re-entrant call making its own does not invalidate this one.
+    let Some(h) = (unsafe { handle.as_ref() }) else {
         return RipcordStatus::InvalidArgument;
     };
-    if *h.poisoned() {
+    let g = h.guarded();
+    if g.poisoned.get() {
         return RipcordStatus::Poisoned;
     }
-    match catch_unwind(AssertUnwindSafe(|| f(&mut *h))) {
+    let Ok(mut state) = g.state.try_borrow_mut() else {
+        return RipcordStatus::Busy;
+    };
+    let status = match catch_unwind(AssertUnwindSafe(|| f(&mut state))) {
         Ok(status) => status,
         Err(_) => {
-            *h.poisoned() = true;
+            g.poisoned.set(true);
             RipcordStatus::Panicked
         }
+    };
+    drop(state);
+    if g.free_pending.get() {
+        // SAFETY: a callback freed this handle while `f` ran, and free_handle deferred it to here because
+        // this call held the state. This is the outermost call on the handle: an inner one would have found
+        // the state taken and returned Busy above. Nothing borrows the handle any more (`state` is dropped,
+        // and neither `h` nor `g` is used again), and the pointer came from Box::into_raw.
+        guard((), || drop(unsafe { Box::from_raw(handle) }));
     }
+    status
+}
+
+/// Frees a handle now or, when a call on it is running (one of its callbacks is freeing it), as that call
+/// returns.
+///
+/// # Safety
+/// `handle` null or a live pointer from this library's constructor, not used after this call except by
+/// the running call the free is deferred to.
+unsafe fn free_handle<H: Handle>(handle: *mut H) {
+    // SAFETY: per the contract; a shared reference only, as in with_handle.
+    let Some(h) = (unsafe { handle.as_ref() }) else { return };
+    let g = h.guarded();
+    if g.state.try_borrow_mut().is_err() {
+        g.free_pending.set(true);
+        return;
+    }
+    // SAFETY: no call on this handle is running, so nothing borrows it, and it came from Box::into_raw;
+    // neither `h` nor `g` is used again.
+    guard((), || drop(unsafe { Box::from_raw(handle) }));
 }
 
 /// Runs a call that has no handle yet (constructors, queries), turning a panic into `on_panic`.
@@ -372,7 +439,7 @@ pub unsafe extern "C" fn ripcord_packet_crypto_new(
         let (Some(key), Some(iv)) = (unsafe { key16(aes_key) }, unsafe { key16(base_iv) }) else {
             return std::ptr::null_mut();
         };
-        Box::into_raw(Box::new(RipcordPacketCrypto { inner: PacketCrypto::new(&key, &iv), poisoned: false }))
+        Box::into_raw(Box::new(RipcordPacketCrypto { guarded: Guarded::new(PacketCrypto::new(&key, &iv)) }))
     })
 }
 
@@ -380,10 +447,8 @@ pub unsafe extern "C" fn ripcord_packet_crypto_new(
 /// `ctx` must be null or a live pointer from [`ripcord_packet_crypto_new`], not used after this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ripcord_packet_crypto_free(ctx: *mut RipcordPacketCrypto) {
-    if !ctx.is_null() {
-        // SAFETY: per the contract, `ctx` came from Box::into_raw and is freed once.
-        guard((), || drop(unsafe { Box::from_raw(ctx) }));
-    }
+    // SAFETY: forwarded from this function's contract.
+    unsafe { free_handle(ctx) }
 }
 
 /// Verifies the packet's on-wire 4-byte tag at `tag_offset`. `zero_keystream_offset` selects the control and
@@ -406,7 +471,7 @@ pub unsafe extern "C" fn ripcord_packet_crypto_verify(
         let Some(packet) = (unsafe { bytes(packet, length) }) else {
             return RipcordStatus::InvalidArgument;
         };
-        if c.inner.verify(keystream_offset, packet, tag_offset, zero_keystream_offset) {
+        if c.verify(keystream_offset, packet, tag_offset, zero_keystream_offset) {
             RipcordStatus::Ok
         } else {
             RipcordStatus::Rejected
@@ -432,7 +497,7 @@ pub unsafe extern "C" fn ripcord_packet_crypto_seal(
         let Some(packet) = (unsafe { bytes_mut(packet, length) }) else {
             return RipcordStatus::InvalidArgument;
         };
-        if c.inner.seal(keystream_offset, packet, tag_offset, zero_keystream_offset) {
+        if c.seal(keystream_offset, packet, tag_offset, zero_keystream_offset) {
             RipcordStatus::Ok
         } else {
             RipcordStatus::Rejected
@@ -456,7 +521,7 @@ pub unsafe extern "C" fn ripcord_packet_crypto_crypt_payload(
         let Some(payload) = (unsafe { bytes_mut(payload, length) }) else {
             return RipcordStatus::InvalidArgument;
         };
-        c.inner.crypt_payload(keystream_offset, payload);
+        c.crypt_payload(keystream_offset, payload);
         RipcordStatus::Ok
     })
 }
@@ -464,7 +529,7 @@ pub unsafe extern "C" fn ripcord_packet_crypto_crypt_payload(
 // ---- the demuxer ----
 
 fn new_demux(opener: Box<dyn PacketOpener + Send>) -> *mut RipcordStreamDemux {
-    Box::into_raw(Box::new(RipcordStreamDemux { inner: StreamDemux::new(opener), poisoned: false }))
+    Box::into_raw(Box::new(RipcordStreamDemux { guarded: Guarded::new(StreamDemux::new(opener)) }))
 }
 
 /// A demuxer that verifies and decrypts every media packet with the given direction's keys (the
@@ -492,14 +557,15 @@ pub extern "C" fn ripcord_stream_demux_new_passthrough() -> *mut RipcordStreamDe
     guard(std::ptr::null_mut(), || new_demux(Box::new(Passthrough)))
 }
 
+/// Frees the demuxer. From inside one of its own sink callbacks, the free is deferred until the ingest
+/// running that callback returns.
+///
 /// # Safety
 /// `demux` must be null or a live pointer from a demux constructor, not used after this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ripcord_stream_demux_free(demux: *mut RipcordStreamDemux) {
-    if !demux.is_null() {
-        // SAFETY: per the contract, `demux` came from Box::into_raw and is freed once.
-        guard((), || drop(unsafe { Box::from_raw(demux) }));
-    }
+    // SAFETY: forwarded from this function's contract.
+    unsafe { free_handle(demux) }
 }
 
 /// The out-of-band parameter sets from STREAM_INFO, prepended to every keyframe. Also classifies the
@@ -518,7 +584,7 @@ pub unsafe extern "C" fn ripcord_stream_demux_set_video_header(
         let Some(data) = (unsafe { bytes(data, length) }) else {
             return RipcordStatus::InvalidArgument;
         };
-        d.inner.set_video_header(data);
+        d.set_video_header(data);
         RipcordStatus::Ok
     })
 }
@@ -568,7 +634,7 @@ pub unsafe extern "C" fn ripcord_stream_demux_ingest(
         let (Some(packet), Some(sink)) = (unsafe { bytes(packet, length) }, unsafe { sink.as_ref() }) else {
             return RipcordStatus::InvalidArgument;
         };
-        d.inner.ingest(packet, &mut FfiSink(sink));
+        d.ingest(packet, &mut FfiSink(sink));
         RipcordStatus::Ok
     })
 }
@@ -587,7 +653,7 @@ pub unsafe extern "C" fn ripcord_stream_demux_take_packet_stats(
         if received.is_null() || lost.is_null() {
             return RipcordStatus::InvalidArgument;
         }
-        let (r, l) = d.inner.take_packet_stats();
+        let (r, l) = d.take_packet_stats();
         // SAFETY: non-null and valid for writes per the contract.
         unsafe {
             received.write(r);
@@ -608,7 +674,7 @@ pub unsafe extern "C" fn ripcord_stream_demux_counters(
         if out.is_null() {
             return RipcordStatus::InvalidArgument;
         }
-        let c = d.inner.counters();
+        let c = d.counters();
         // SAFETY: non-null and valid for writes per the contract.
         unsafe {
             out.write(RipcordDemuxCounters {
@@ -632,7 +698,7 @@ pub unsafe extern "C" fn ripcord_stream_demux_video_is_hevc(
             return RipcordStatus::InvalidArgument;
         }
         // SAFETY: non-null and valid for a write per the contract.
-        unsafe { out.write(d.inner.video_is_hevc()) };
+        unsafe { out.write(d.video_is_hevc()) };
         RipcordStatus::Ok
     })
 }
@@ -1019,16 +1085,17 @@ mod tests {
         assert_eq!(seen.control_types, [5]);
     }
 
-    struct Bomb(bool);
+    struct Bomb(Guarded<u32>);
     impl Handle for Bomb {
-        fn poisoned(&mut self) -> &mut bool {
-            &mut self.0
+        type State = u32;
+        fn guarded(&self) -> &Guarded<u32> {
+            &self.0
         }
     }
 
     #[test]
     fn a_panic_poisons_the_handle_and_goes_no_further() {
-        let mut h = Bomb(false);
+        let mut h = Bomb(Guarded::new(0));
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let status = with_handle(&mut h, |_| panic!("a bug"));
@@ -1036,6 +1103,131 @@ mod tests {
         assert_eq!(status, RipcordStatus::Panicked);
         assert_eq!(with_handle(&mut h, |_| RipcordStatus::Ok), RipcordStatus::Poisoned);
         assert_eq!(guard(7, || panic!("constructor bug")), 7);
+    }
+
+    /// A call on a handle from inside a call on the same handle (what a callback calling back into the ABI
+    /// does) finds the state taken: Busy, with no second `&mut`. Miri checks the aliasing.
+    #[test]
+    fn a_reentrant_call_is_busy_and_leaves_the_running_call_intact() {
+        let h = Box::into_raw(Box::new(Bomb(Guarded::new(1))));
+        let status = with_handle(h, |outer| {
+            *outer += 1;
+            let inner = with_handle(h, |s| {
+                *s = 99;
+                RipcordStatus::Ok
+            });
+            assert_eq!(inner, RipcordStatus::Busy);
+            *outer += 1;
+            RipcordStatus::Ok
+        });
+        assert_eq!(status, RipcordStatus::Ok);
+        assert_eq!(
+            with_handle(h, |s| if *s == 3 { RipcordStatus::Ok } else { RipcordStatus::Rejected }),
+            RipcordStatus::Ok
+        );
+        // SAFETY: from Box::into_raw above, freed once.
+        unsafe { free_handle(h) };
+    }
+
+    /// A free from inside a call is deferred to that call's return. Miri's leak check fails the test if it
+    /// never happens, and its use-after-free check if it happens too soon.
+    #[test]
+    fn a_free_from_inside_a_call_waits_for_the_call_to_return() {
+        let h = Box::into_raw(Box::new(Bomb(Guarded::new(1))));
+        let status = with_handle(h, |s| {
+            // SAFETY: a live handle; deferred, since this call holds it.
+            unsafe { free_handle(h) };
+            *s += 1; // the state is still ours until the call returns
+            let nested = with_handle(h, |_| RipcordStatus::Ok);
+            assert_eq!(nested, RipcordStatus::Busy);
+            RipcordStatus::Ok
+        });
+        assert_eq!(status, RipcordStatus::Ok);
+        // `h` is freed now and not touched again.
+    }
+
+    struct Reentry {
+        demux: *mut RipcordStreamDemux,
+        nested: Vec<RipcordStatus>,
+        free: bool,
+    }
+
+    extern "C" fn reenter(user: *mut c_void, _data: *const u8, _length: usize, _key: bool) {
+        // SAFETY: the test passes a live &mut Reentry for the ingest.
+        let r = unsafe { &mut *(user as *mut Reentry) };
+        let mut counters = RipcordDemuxCounters::default();
+        // SAFETY: a live demux; these are the calls a host might make from its sink.
+        unsafe {
+            r.nested.push(ripcord_stream_demux_counters(r.demux, &mut counters));
+            r.nested.push(ripcord_stream_demux_ingest(r.demux, [0u8; 4].as_ptr(), 4, std::ptr::null()));
+            if r.free {
+                ripcord_stream_demux_free(r.demux);
+            }
+        }
+    }
+
+    /// A one-unit video frame. The demuxer hands a frame over when the next one starts.
+    fn frame(index: u16) -> Vec<u8> {
+        let h = StreamHeader { packet_type: 2, frame_index: index, total_units: 1, ..Default::default() };
+        let mut p = h.build().unwrap().to_vec();
+        p.extend_from_slice(&[0, 0, 0, 0, 0, 0xab, 0xcd]);
+        p
+    }
+
+    #[test]
+    fn a_sink_calling_back_into_its_demuxer_is_told_busy() {
+        let demux = ripcord_stream_demux_new_passthrough();
+        let mut r = Reentry { demux, nested: Vec::new(), free: false };
+        let sink = RipcordDemuxSink {
+            user: &mut r as *mut Reentry as *mut c_void,
+            video_frame: Some(reenter),
+            audio_frame: None,
+            video_loss: None,
+            control_packet: None,
+        };
+        let (first, second) = (frame(0), frame(1));
+        unsafe {
+            assert_eq!(
+                ripcord_stream_demux_ingest(demux, first.as_ptr(), first.len(), &sink),
+                RipcordStatus::Ok
+            );
+            assert_eq!(
+                ripcord_stream_demux_ingest(demux, second.as_ptr(), second.len(), &sink),
+                RipcordStatus::Ok
+            );
+            let mut counters = RipcordDemuxCounters::default();
+            assert_eq!(
+                ripcord_stream_demux_counters(demux, &mut counters),
+                RipcordStatus::Ok,
+                "usable after"
+            );
+            ripcord_stream_demux_free(demux);
+        }
+        assert_eq!(r.nested, [RipcordStatus::Busy, RipcordStatus::Busy]);
+    }
+
+    #[test]
+    fn a_sink_freeing_its_demuxer_frees_it_when_the_ingest_returns() {
+        let demux = ripcord_stream_demux_new_passthrough();
+        let mut r = Reentry { demux, nested: Vec::new(), free: true };
+        let sink = RipcordDemuxSink {
+            user: &mut r as *mut Reentry as *mut c_void,
+            video_frame: Some(reenter),
+            audio_frame: None,
+            video_loss: None,
+            control_packet: None,
+        };
+        let (first, second) = (frame(0), frame(1));
+        // SAFETY: a live demux; the sink frees it during the second ingest, and it is not used after that.
+        let status = unsafe {
+            assert_eq!(
+                ripcord_stream_demux_ingest(demux, first.as_ptr(), first.len(), &sink),
+                RipcordStatus::Ok
+            );
+            ripcord_stream_demux_ingest(demux, second.as_ptr(), second.len(), &sink)
+        };
+        assert_eq!(status, RipcordStatus::Ok);
+        assert_eq!(r.nested, [RipcordStatus::Busy, RipcordStatus::Busy]);
     }
 
     extern "C" fn rust_public_key(

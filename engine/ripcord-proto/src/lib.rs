@@ -26,3 +26,8 @@ pub mod testing;
 /// The host's CSPRNG, for the machines that draw bytes as they go rather than being handed them: it
 /// fills the slice. The known-answer transcripts substitute a counting source.
 pub type RandomSource = Box<dyn FnMut(&mut [u8]) + Send>;
+
+/// The host's CSPRNG as a host supplies it: fills the slice and returns true, or returns false when it
+/// cannot. A platform's CSPRNG can fail, and a refused draw must end the work rather than become key
+/// material (`connect::Session::with_fallible_random`).
+pub type FallibleRandom = Box<dyn FnMut(&mut [u8]) -> bool + Send>;

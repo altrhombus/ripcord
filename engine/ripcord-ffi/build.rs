@@ -39,6 +39,7 @@ fn main() {
             "RipcordClientStage",
             "RipcordClientEnd",
             "RipcordDgramConsoleReport",
+            "RipcordDiscoveryConsoleReport",
         ])
         .generate_csharp_file(include.join("NativeMethods.g.cs"))
         .expect("generate NativeMethods.g.cs");

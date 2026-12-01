@@ -133,6 +133,8 @@ pub enum EndReason {
     Refused,
     /// Rendezvous: the host gave up on the media connection, or it never came.
     NoMedia,
+    /// The host's CSPRNG refused a draw. Nothing keyed from it went out.
+    RandomRefused,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

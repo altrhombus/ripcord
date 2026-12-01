@@ -17,6 +17,11 @@ ripcord-proto = { path = "../ripcord-proto", default-features = false }
 ripcord-net = { path = "../ripcord-net", default-features = false }
 ripcord-kat = { path = "../ripcord-kat", optional = true }
 
+# One WSAIoctl, to switch off SIO_UDP_CONNRESET on the session's UDP sockets (src/winsock.rs says why it
+# lives here). socket2 already depends on this crate with this feature, so the graph gains nothing.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinSock"] }
+
 [features]
 default = ["interop-constants"]
 # The v1 interoperability constants (ripcord-proto's feature of the same name). Build with

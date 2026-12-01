@@ -92,6 +92,12 @@ What each project is responsible for:
 - **`Ripcord.Protocol.Halyard`** — the PS5 `IStreamingSession` composition point: wires cloud
   coordination + LAN discovery + transport + handshake + crypto + stream demux into one session
   lifecycle (`HalyardStreamingSession`), plus pairing/registration.
+- **`Ripcord.Protocol.Halyard.Native`** — the Rust engine in the dotnet client
+  ([`engine-plan.md`](engine-plan.md), Phase 4): the generated bindings, the platform's key agreement for the
+  engine (CNG), the load-time layout check, and native implementations of the seams `Ripcord.Presentation`
+  defines, one seam at a time. Building it runs cargo; the app ships the engine as `ripcord_engine.dll`.
+  `HalyardAppServices.Create` chooses between it and the managed implementations once, from
+  `RIPCORD_ENGINE`.
 - **`Ripcord.Media` / `Ripcord.Media.Audio` / `Ripcord.Media.Interop`** — D3D12 video decode/present
   pipeline and WASAPI audio; `.Interop` is the native C++/WinRT half.
 - **`Ripcord.Input` / `Ripcord.Input.Common` / `Ripcord.Input.Interop`** — controller sources

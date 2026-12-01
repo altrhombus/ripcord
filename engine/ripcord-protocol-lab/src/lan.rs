@@ -236,6 +236,7 @@ pub fn pair(
             PinError::Connect => "TCP 9295 was refused or unreachable".to_owned(),
             PinError::Send => "the request could not be sent".to_owned(),
             PinError::NoReply => "the console connected, then said nothing".to_owned(),
+            PinError::NoRandom => "the system's random source refused; nothing was sent".to_owned(),
             PinError::Regist(RegistError::BadParams) => "a parameter was refused before sending".to_owned(),
             PinError::Regist(RegistError::Malformed) => "the console's answer was malformed".to_owned(),
             PinError::Regist(RegistError::Refused { status, reason }) => {
