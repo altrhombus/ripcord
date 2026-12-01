@@ -13,6 +13,10 @@
 //! Everything else holds: one host-owned thread calls connect and then pump until pump returns false;
 //! every callback runs on that thread from inside those calls; every buffer passed to a callback is
 //! borrowed for that call; and the host's commands, the pad and the passcode are pulled, never pushed.
+//!
+//! A callback must not call into its own client: connect, pump, result or any other call on that handle
+//! returns [`RipcordStatus::Busy`] and does nothing. [`ripcord_client_free`] from a callback is deferred
+//! until the running call returns.
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::time::Duration;
@@ -24,7 +28,10 @@ use ripcord_net::{
 use ripcord_proto::crypto::ecdh::{Curve, Ecdh, RustCryptoEcdh};
 use ripcord_proto::input;
 
-use super::{Handle, HostEcdh, RipcordEcdhBackend, RipcordStatus, bytes, bytes_mut, guard, with_handle};
+use super::{
+    Guarded, Handle, HostEcdh, RipcordEcdhBackend, RipcordStatus, bytes, bytes_mut, free_handle, guard,
+    with_handle,
+};
 
 pub const RIPCORD_ROUTE_LOCAL: u32 = 1;
 pub const RIPCORD_ROUTE_RENDEZVOUS: u32 = 3;
@@ -541,12 +548,15 @@ impl Host for FfiHost<'_> {
 
 /// One session. Opaque.
 pub struct RipcordClient {
-    inner: Client,
-    callbacks: RipcordClientCallbacks,
-    poisoned: bool,
+    guarded: Guarded<ClientState>,
 }
 
-impl RipcordClient {
+pub(crate) struct ClientState {
+    inner: Client,
+    callbacks: RipcordClientCallbacks,
+}
+
+impl ClientState {
     pub(crate) fn register(
         &mut self,
         is_ps5: bool,
@@ -560,8 +570,9 @@ impl RipcordClient {
 }
 
 impl Handle for RipcordClient {
-    fn poisoned(&mut self) -> &mut bool {
-        &mut self.poisoned
+    type State = ClientState;
+    fn guarded(&self) -> &Guarded<ClientState> {
+        &self.guarded
     }
 }
 
@@ -694,23 +705,21 @@ pub unsafe extern "C" fn ripcord_client_new(
         });
         let callbacks = RipcordClientCallbacks { ..*callbacks };
         Box::into_raw(Box::new(RipcordClient {
-            inner: Client::new(cfg, backend, source),
-            callbacks,
-            poisoned: false,
+            guarded: Guarded::new(ClientState { inner: Client::new(cfg, backend, source), callbacks }),
         }))
     })
 }
 
+/// Frees the session, closing every socket. From inside one of its own callbacks the free is deferred: the
+/// call running that callback finishes (and may call further callbacks), and the session is freed as that
+/// call returns. Either way the handle must not be used after this call.
+///
 /// # Safety
 /// `client` null or from [`ripcord_client_new`], not used after this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ripcord_client_free(client: *mut RipcordClient) {
-    guard((), || {
-        if !client.is_null() {
-            // SAFETY: from Box::into_raw in ripcord_client_new, freed once. Dropping closes every socket.
-            drop(unsafe { Box::from_raw(client) });
-        }
-    })
+    // SAFETY: forwarded from this function's contract.
+    unsafe { free_handle(client) }
 }
 
 /// Runs the sequence to streaming. Blocking, bounded by the session's budgets, cancellable through
@@ -1049,6 +1058,137 @@ pub unsafe extern "C" fn ripcord_loopback_console_stop(console: *mut RipcordLoop
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ptr::{null, null_mut};
+
+    struct Reentry {
+        client: *mut RipcordClient,
+        stages: Vec<RipcordClientStage>,
+        nested: Vec<RipcordStatus>,
+        free_on_end: bool,
+    }
+
+    extern "C" fn reenter(user: *mut c_void, stage: RipcordClientStage) {
+        // SAFETY: the test passes a live &mut Reentry for the client's life.
+        let r = unsafe { &mut *(user as *mut Reentry) };
+        r.stages.push(stage);
+        let mut result = std::mem::MaybeUninit::<RipcordClientResult>::uninit();
+        let mut alive = false;
+        // SAFETY: a live client; these are calls a host might make from a callback.
+        unsafe {
+            r.nested.push(ripcord_client_result(r.client, result.as_mut_ptr()));
+            r.nested.push(ripcord_client_pump(r.client, 0, &mut alive));
+            r.nested.push(ripcord_client_connect(r.client, null_mut()));
+            if stage == RipcordClientStage::Ended && r.free_on_end {
+                ripcord_client_free(r.client);
+            }
+        }
+    }
+    extern "C" fn no_video(_: *mut c_void, _: *const u8, _: usize, _: bool) {}
+    extern "C" fn no_media(_: *mut c_void, _: *const RipcordLeg, _: *mut RipcordPeer) -> i32 {
+        -1
+    }
+    extern "C" fn fill(_: *mut c_void, out: *mut u8, length: usize) -> bool {
+        // SAFETY: valid for `length` bytes.
+        unsafe { std::ptr::write_bytes(out, 7, length) };
+        true
+    }
+
+    /// A rendezvous client made only to register: its connect ends at once, without a socket, so this runs
+    /// under Miri. The ENDED stage arrives from inside connect.
+    fn pairing_only(r: &mut Reentry) -> *mut RipcordClient {
+        let device = [2u8; 16];
+        let config = RipcordClientConfig {
+            route: RIPCORD_ROUTE_RENDEZVOUS,
+            console: [0; 4],
+            is_ps5: true,
+            registration_key: null(),
+            registration_key_length: 0,
+            companion: [0; 16],
+            login_pin: null(),
+            device_id: device.as_ptr(),
+            device_id_length: device.len(),
+            os_major: 0,
+            os_minor: 0,
+            width: 0,
+            height: 0,
+            fps: 0,
+            bitrate_kbps: 0,
+            allow_hevc: false,
+            hdr: false,
+            report_connection_quality: false,
+            control_echo_probe: false,
+            interface_mtu: 0,
+            signin_prompt_window_ms: 0,
+            senkusha_attempts: 0,
+            stream_attempts: 0,
+            attempt_interval_ms: 0,
+            rcvbuf_bytes: 0,
+            require_session_ready: 0,
+            stun_servers: null(),
+            stun_server_count: 0,
+            stun_attempts: 0,
+            stun_timeout_ms: 0,
+            control_local_port: 0,
+            media_local_port: 0,
+            bind_address: [0; 4],
+            media_offer_timeout_ms: 0,
+            dgram_stage_timeout_ms: 0,
+            dgram_receive_timeout_ms: 0,
+            control_port: 0,
+            stream_port: 0,
+            senkusha_port: 0,
+            no_arm_broadcast: true,
+        };
+        let callbacks = RipcordClientCallbacks {
+            user: r as *mut Reentry as *mut c_void,
+            log: None,
+            stage: Some(reenter),
+            stream_info: None,
+            video_frame: Some(no_video),
+            audio_frame: None,
+            poll_input: None,
+            poll_passcode: None,
+            poll_commands: None,
+            stats: None,
+            poll_media: Some(no_media),
+        };
+        let random = RipcordRandom { user: null_mut(), fill: Some(fill) };
+        // SAFETY: every pointer valid for the call; the config and callbacks are copied.
+        let client = unsafe { ripcord_client_new(&config, &callbacks, null(), &random) };
+        assert!(!client.is_null());
+        r.client = client;
+        client
+    }
+
+    #[test]
+    fn a_callback_calling_into_its_own_client_is_told_busy() {
+        let mut r =
+            Reentry { client: null_mut(), stages: Vec::new(), nested: Vec::new(), free_on_end: false };
+        let client = pairing_only(&mut r);
+        let mut stage = RipcordClientStage::Idle;
+        // SAFETY: a live client.
+        unsafe {
+            assert_eq!(ripcord_client_connect(client, &mut stage), RipcordStatus::Ok);
+            let mut result = std::mem::MaybeUninit::<RipcordClientResult>::uninit();
+            assert_eq!(ripcord_client_result(client, result.as_mut_ptr()), RipcordStatus::Ok, "usable after");
+            ripcord_client_free(client);
+        }
+        assert_eq!(r.stages.last(), Some(&RipcordClientStage::Ended));
+        assert!(!r.nested.is_empty());
+        assert!(r.nested.iter().all(|s| *s == RipcordStatus::Busy), "{:?}", r.nested);
+    }
+
+    #[test]
+    fn a_callback_freeing_its_client_frees_it_when_connect_returns() {
+        let mut r = Reentry { client: null_mut(), stages: Vec::new(), nested: Vec::new(), free_on_end: true };
+        let client = pairing_only(&mut r);
+        let mut stage = RipcordClientStage::Idle;
+        // SAFETY: a live client, freed by its own ENDED callback and not used after connect.
+        let status = unsafe { ripcord_client_connect(client, &mut stage) };
+        assert_eq!(status, RipcordStatus::Ok);
+        assert_eq!(stage, RipcordClientStage::Idle, "it ended before reaching anything");
+        assert_eq!(r.stages.last(), Some(&RipcordClientStage::Ended));
+    }
 
     #[test]
     fn pad_bits_match_the_writer() {

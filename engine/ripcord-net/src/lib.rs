@@ -365,6 +365,9 @@ impl Client {
             self.turn(host, IDLE_SLEEP);
         }
         self.run_io();
+        // A session that ended inside `session.connect` (nothing to connect with) never took a turn, and its
+        // last events, the ENDED stage among them, would otherwise never reach the host.
+        self.deliver(host);
         self.session.stage()
     }
 

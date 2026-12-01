@@ -234,5 +234,5 @@ fn bad_configs_are_refused_and_layouts_are_reported() {
     }
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientConfig as u32), size_of::<RipcordClientConfig>());
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientResult as u32), size_of::<RipcordClientResult>());
-    assert_eq!(ripcord_api_version(), 5);
+    assert_eq!(ripcord_api_version(), 6);
 }
