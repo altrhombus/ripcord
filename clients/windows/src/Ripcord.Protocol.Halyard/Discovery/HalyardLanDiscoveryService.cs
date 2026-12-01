@@ -17,10 +17,13 @@ namespace Ripcord.Protocol.Halyard.Discovery;
 /// </para>
 /// </summary>
 public sealed class HalyardLanDiscoveryService(
-    TimeSpan? searchWindow = null, HalyardDiscoveryProfile? profile = null) : IConsoleDiscoveryService
+    TimeSpan? searchWindow = null,
+    HalyardDiscoveryProfile? profile = null,
+    IHalyardDiscoveryCodec? codec = null,
+    System.Net.IPAddress? searchAddress = null) : IConsoleDiscoveryService
 {
     private readonly HalyardDiscoveryProfile _profile = profile ?? HalyardDiscoveryProfile.Ps5;
-    private readonly HalyardSearchClient _search = new(profile);
+    private readonly HalyardSearchClient _search = new(profile, codec, searchAddress);
     private readonly TimeSpan _window = searchWindow ?? TimeSpan.FromSeconds(2);
 
     /// <summary>The family this instance searches for.</summary>
@@ -39,7 +42,8 @@ public sealed class HalyardLanDiscoveryService(
             await _search.SearchAsync(_window, token, relay).ConfigureAwait(false);
         });
 
-    private static DiscoveredConsole Map(HalyardSearchResult result) => new(
+    /// <summary>A reply as the portable layer sees it. Public so the Rust engine's scanner maps it the same way.</summary>
+    public static DiscoveredConsole Map(HalyardSearchResult result) => new(
         Id: result.HostId,
         DisplayName: result.HostName,
         // The console's own host-type decides this, not the profile we happened to probe with: a PS4 that

@@ -21,7 +21,7 @@ jobs:
   # The real gate: the suites are plain net10.0 and need no console, GPU or native interop. A clean checkout
   # has no captures folder, so the capture-backed vector tests self-skip by design; a skip count that rises
   # unexpectedly means a test stopped finding its fixture. They need Rust: Ripcord.Protocol.Halyard.Native
-  # builds the engine (docs/engine-plan.md, Phase 4).
+  # builds the engine (docs/engine-plan.md, Phase 4), and its own suite builds the test-support one.
   tests:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -44,6 +44,10 @@ jobs:
         run: dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Test — presentation
         run: dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release --logger "console;verbosity=normal"
+      # The Rust engine's seam implementations against its scripted consoles on loopback, and beside the managed
+      # ones against the same consoles.
+      - name: Test — native
+        run: dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj -c Release --logger "console;verbosity=normal"
 
   # The full app, including the two C++/WinRT projects, which need MSBuild proper (`dotnet build` cannot
   # build a vcxproj). Both architectures are first-class targets and either can regress alone.
@@ -173,6 +177,7 @@ jobs:
         run: |
           dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release
           dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release
+          dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj -c Release
       # The leak guard's checker, against a synthetic captures folder. CI has no real one, so the hooks do
       # nothing here, and this step is what catches a broken checker.
       - name: The leak guard's checker

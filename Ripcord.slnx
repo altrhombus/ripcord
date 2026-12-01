@@ -42,5 +42,6 @@
   <Folder Name="/tests/">
     <Project Path="clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj" />
     <Project Path="clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj" />
+    <Project Path="clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj" />
   </Folder>
 </Solution>
