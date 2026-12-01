@@ -28,7 +28,7 @@ Windows layer as a reference for them, not as code.
 | First-release scope | **At least feature parity with the dotnet client as of 2026-09-24**, including internet play and account sign-in |
 | Protocol core | **The Rust engine** in [`engine-plan.md`](engine-plan.md), since Phase 3's relink on 2026-09-26. It was first `libripcord`, the portable C core, brought up to parity and proved on hardware; see "Why the C core" below for why a C-ABI core was chosen at all |
 | Location | **`clients/apple/`**, beside `Ripcord.App` |
-| Build | **An Xcode project, not a Swift package.** First because a package could not compile the C core from where it lived; the app and its extensions need a project anyway. See [`../src/Ripcord.Mac/README.md`](../src/Ripcord.Mac/README.md) |
+| Build | **An Xcode project, not a Swift package.** First because a package could not compile the C core from where it lived; the app and its extensions need a project anyway. See [`../clients/apple/README.md`](../clients/apple/README.md) |
 | Key agreement | **CryptoKit**, behind the engine's backend table, checked against the .NET vectors through the engine (`EngineKeyAgreementTests`) |
 
 ## Why the C core
@@ -62,7 +62,7 @@ On its merits, the C core wins for a Mac client:
 **What .NET would still have won on is memory safety**, because the C core parses network bytes, some of
 them before anything is authenticated. The answer is to make that risk visible and guarded rather than
 assumed away: the core now has fuzz harnesses for every such parser and a sanitizer run in CI (see
-[`../libripcord/README.md`](../libripcord/README.md), "Fuzzing").
+[`../ports/libripcord/README.md`](../ports/libripcord/README.md), "Fuzzing").
 
 **A pure Swift core was considered and rejected.** It fits best and is memory-safe, but it would be a third
 full implementation to keep in step forever. Its only real advantage over "C core plus a Swift layer" is
@@ -177,7 +177,7 @@ switch). That answers 4.2.7 and 5.2.2, and leaves 5.2.1 to cover only the intero
    Windows figure of 18 ms from demux to present. *Written 2026-09-26; the latency has not met a console.*
 5. **Design before building.** `DESIGN.md`, the Icon Composer icon (the brand's layers were drawn for it,
    see [`../brand/README.md`](../brand/README.md)), and prototypes of the launch, stream and pairing
-   moments. *Done 2026-09-26:* [`../src/Ripcord.Mac/DESIGN.md`](../src/Ripcord.Mac/DESIGN.md) settles the
+   moments. *Done 2026-09-26:* [`../clients/apple/DESIGN.md`](../clients/apple/DESIGN.md) settles the
    hypotheses above, and the icon is generated.
 6. **Library, pairing, Settings.** *Written 2026-09-26.*
 7. **The stream experience.** Full screen, the inspector, PiP, recording, HDR, pointer and keyboard capture.

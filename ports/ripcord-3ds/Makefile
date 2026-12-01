@@ -46,7 +46,7 @@ MVDREPLAY := ripcord-3ds-mvdreplay
 BUILD     := build
 
 REPO_ROOT := ../..
-BUNDLE    := $(REPO_ROOT)/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json
+BUNDLE    := $(REPO_ROOT)/clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json
 GENERATED := $(BUILD)/halyard_v1_constants.g.c
 
 # ARM11 MPCore: ARMv6K, hard-float, soft thread pointer. These are the standard devkitARM 3DS flags; they

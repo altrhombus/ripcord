@@ -133,7 +133,7 @@ interfaces `Ripcord.Presentation` already defines.
   engine's C ABI (no C type reaches its callers), plus the cloud tier and pairing stores. `RipcordApp/` is the
   Mac app, `RipcordWidgets/` its widgets, `RipcordAppLogic/` its window-free logic (compiled into the app and
   the host-less `RipcordAppTests`), `RipcordLab/` is `ripcord-lab`, and `RipcordMobile/` is the iPhone, iPad and
-  Apple TV app. Its design is in [`clients/apple/DESIGN.md`](../src/Ripcord.Mac/DESIGN.md).
+  Apple TV app. Its design is in [`clients/apple/DESIGN.md`](../clients/apple/DESIGN.md).
 
 ## The C core and the ports
 
