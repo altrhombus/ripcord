@@ -4,31 +4,44 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use ripcord_protocol_lab::vectors;
+use ripcord_protocol_lab::{commands, vectors};
 
-const USAGE: &str = "\
-Ripcord protocol-lab
+const VECTORS_HELP: &str = "\
+usage: protocol-lab vectors [--out <dir>] [--os-version <major.minor>]
 
-Commands:
-  vectors [--out <dir>] [--os-version <major.minor>]
-      write the known-answer vector files (default dir: ports/libripcord/tests/vectors, under the
-      current directory). --os-version overrides the host OS version the rendezvous vectors carry.";
+  Writes the known-answer vector files (default dir: ports/libripcord/tests/vectors, under the current
+  directory). --os-version overrides the host OS version the rendezvous vectors carry.";
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let result = match args.first().map(String::as_str) {
-        Some("vectors") => run_vectors(&args[1..]),
-        Some(other) => Err(format!("unknown command: {other}")),
-        None => Err("no command".to_owned()),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `vectors` prints file paths and counts only, and its output is unchanged from before the LAN commands.
+    if args.first().map(String::as_str) == Some("vectors") {
+        if args.iter().any(|a| a == "--help" || a == "-h") {
+            println!("{VECTORS_HELP}");
+            return ExitCode::SUCCESS;
+        }
+        return match run_vectors(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                eprintln!("{VECTORS_HELP}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let mut lab = match commands::from_command_line(&mut args) {
+        Ok(lab) => lab,
         Err(e) => {
             eprintln!("error: {e}");
-            eprintln!("{USAGE}");
-            ExitCode::FAILURE
+            return ExitCode::from(2);
         }
+    };
+    if args.is_empty() {
+        lab.out.say(commands::USAGE);
+        return ExitCode::from(2);
     }
+    lab.learn(&args);
+    ExitCode::from(lab.run(&args))
 }
 
 fn run_vectors(args: &[String]) -> Result<(), String> {

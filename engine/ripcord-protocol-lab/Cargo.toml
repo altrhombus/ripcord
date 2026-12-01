@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The protocol harness on the Rust engine: generates the known-answer vectors"
+description = "The protocol harness on the Rust engine: the known-answer vectors, and the LAN commands against a console"
 
 [[bin]]
 name = "protocol-lab"
@@ -12,15 +12,26 @@ path = "src/main.rs"
 
 [dependencies]
 ripcord-proto = { path = "../ripcord-proto", default-features = false }
+# The LAN commands run the engine's own driver; the lab holds no protocol logic of its own.
+ripcord-net = { path = "../ripcord-net", default-features = false }
 # Already in the tree through ripcord-proto: the vectors' inputs are SHA-256 of a domain and a counter.
 sha2 = "0.11.0"
+# The platform CSPRNG, which a host supplies and the engine never picks. Already in the tree (tempfile,
+# under the binding generators), so no new crate.
+getrandom = "0.4.3"
+# The pairing file, in the Mac lab's JSON format. Already in the tree as ripcord-proto's build
+# dependency; only its untyped `Value` is used, so serde's derive is not pulled in.
+serde_json = "1.0.151"
 
 [dev-dependencies]
 # The generated files are checked by the existing runner. One direction only: ripcord-kat never
 # depends on this crate.
 ripcord-kat = { path = "../ripcord-kat" }
+# The scripted LAN console on loopback sockets, for the command tests. Never in the shipping binary.
+ripcord-net = { path = "../ripcord-net", default-features = false, features = ["loopback-console"] }
 
 [features]
 default = ["interop-constants"]
-# Forwarded to ripcord-proto. Without it there is nothing to generate, and `vectors` says so.
-interop-constants = ["ripcord-proto/interop-constants"]
+# Forwarded to the engine. Without it there is nothing to generate, and `vectors` says so; a pairing or
+# a connect stops before reaching the console.
+interop-constants = ["ripcord-proto/interop-constants", "ripcord-net/interop-constants"]
