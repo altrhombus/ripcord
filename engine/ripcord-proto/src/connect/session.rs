@@ -13,12 +13,15 @@ use crate::dgram::channel::{self, Channel, StageResult};
 use crate::dgram::rendezvous::{self, ControlPlane, CtrlValues, Exchange};
 use crate::discovery;
 use crate::halyard::control::ControlField;
+use crate::halyard::rpcs;
+use crate::halyard::v2::{self as halyard_v2, Envelope, InitFlavor};
 use crate::net::stun::{self, Gatherer, Outcome as StunOutcome};
 use crate::sess::http::Response;
 use crate::sess::requests::{self, Addressing, ConnectionPath, CtrlFields};
 use crate::sess::session::{self as ctrl_session, ControlSession};
-use crate::sess::{ctrl, launch_spec};
+use crate::sess::{ctrl, launch_spec, v2 as sess_v2};
 use crate::stream::demux::{DemuxSink, StreamDemux};
+use crate::stream::layout::PacketLayout;
 use crate::stream::packet_crypto::PacketCrypto;
 use crate::takion::chunks::{
     CHANNEL_BANDWIDTH, CHANNEL_PROTOCOL_VERSION, CHANNEL_SESSION, CHANNEL_STREAM_INFO,
@@ -77,6 +80,14 @@ const DECLARED_MTU_MIN: u32 = 530;
 const MTU_OVERHEAD: u32 = 46;
 /// The rendezvous route's control port.
 const RENDEZVOUS_CONTROL_PORT: u16 = crate::net::candidates::CONTROL_PORT;
+/// v2: the RPCS keepalive's period. The capture shows it periodic; the period is [X], and 1 s is .NET's
+/// guess.
+const RPCS_KEEPALIVE_US: u64 = 1_000_000;
+/// v2: how long to wait for RPCS 0x0033 (a session-id string) before going on without it. Whether it
+/// gates the stream as v1's SESSION_ID does is [X]; .NET's v2 path does not wait at all.
+const V2_SESSION_ID_WINDOW_US: u64 = 5_000_000;
+/// The 90 kHz media clock the v2 loss report's timestamp counts in [W].
+const MEDIA_CLOCK_HZ: u64 = 90_000;
 
 type SharedRandom = Arc<Mutex<RandomSource>>;
 
@@ -95,33 +106,104 @@ enum SigninResume {
 
 enum Step {
     Idle,
-    Arm { deadline: u64, settle: Option<u64> },
-    TcpInit { connected: bool, deadline: u64 },
-    TcpCtrl { connected: bool, deadline: u64, field: Option<ControlField> },
+    Arm {
+        deadline: u64,
+        settle: Option<u64>,
+    },
+    TcpInit {
+        connected: bool,
+        deadline: u64,
+    },
+    TcpCtrl {
+        connected: bool,
+        deadline: u64,
+        field: Option<ControlField>,
+    },
+    /// v2 only, between /sess/init and /sess/ctrl, on its own connection.
+    TcpInit2 {
+        connected: bool,
+        deadline: u64,
+    },
     DgramControl,
-    SigninPrompt { deadline: u64 },
-    SigninAsk { retry: u32, attempt: u32, refusals: u32, resume: SigninResume },
-    SigninVerdict { attempt: u32, refusals: u32, pin: String, deadline: u64, resume: SigninResume },
-    SigninAccepted { deadline: u64, resume: SigninResume },
+    SigninPrompt {
+        deadline: u64,
+    },
+    SigninAsk {
+        retry: u32,
+        attempt: u32,
+        refusals: u32,
+        resume: SigninResume,
+    },
+    SigninVerdict {
+        attempt: u32,
+        refusals: u32,
+        pin: String,
+        deadline: u64,
+        resume: SigninResume,
+    },
+    SigninAccepted {
+        deadline: u64,
+        resume: SigninResume,
+    },
     MediaOpen,
     MediaStun,
-    MediaAwaitPeer { deadline: u64, asked: u64 },
+    MediaAwaitPeer {
+        deadline: u64,
+        asked: u64,
+    },
     MediaPrelude,
-    MediaSessionReady { started: u64, deadline: u64 },
-    SenkushaOpen { deadline: u64 },
-    SenkushaHandshake { deadline: u64 },
-    SenkushaVersion { deadline: u64, asked: u64, box_end: u64 },
-    SenkushaSession { deadline: u64 },
-    SenkushaEcho { seq: u8, sent_at: u64, deadline: u64, budget_end: u64 },
-    SenkushaMtuDown { mtu: u32, deadline: u64, budget_end: u64 },
-    SenkushaMtuUpReply { mtu: u32, deadline: u64, budget_end: u64 },
-    SenkushaMtuUpEcho { mtu: u32, deadline: u64 },
-    StreamReadyWait { deadline: u64 },
+    MediaSessionReady {
+        started: u64,
+        deadline: u64,
+    },
+    SenkushaOpen {
+        deadline: u64,
+    },
+    SenkushaHandshake {
+        deadline: u64,
+    },
+    SenkushaVersion {
+        deadline: u64,
+        asked: u64,
+        box_end: u64,
+    },
+    SenkushaSession {
+        deadline: u64,
+    },
+    SenkushaEcho {
+        seq: u8,
+        sent_at: u64,
+        deadline: u64,
+        budget_end: u64,
+    },
+    SenkushaMtuDown {
+        mtu: u32,
+        deadline: u64,
+        budget_end: u64,
+    },
+    SenkushaMtuUpReply {
+        mtu: u32,
+        deadline: u64,
+        budget_end: u64,
+    },
+    SenkushaMtuUpEcho {
+        mtu: u32,
+        deadline: u64,
+    },
+    StreamReadyWait {
+        deadline: u64,
+    },
     TakionOpen,
     TakionHandshake,
-    KeysVersion { deadline: u64 },
-    KeysReply { deadline: u64 },
-    StreamInfoWait { deadline: u64 },
+    KeysVersion {
+        deadline: u64,
+    },
+    KeysReply {
+        deadline: u64,
+    },
+    StreamInfoWait {
+        deadline: u64,
+    },
     Streaming,
     Ended,
 }
@@ -129,8 +211,13 @@ enum Step {
 /// The control session, whichever route carries it.
 enum Control {
     None,
-    Tcp { buf: Vec<u8>, session: Option<ControlSession> },
+    Tcp {
+        buf: Vec<u8>,
+        session: Option<ControlSession>,
+    },
     Dgram(Box<ControlPlane>),
+    /// v2: RPCS on the connection that carried /sess/ctrl.
+    Rpcs(Box<rpcs::Channel>),
 }
 
 impl Control {
@@ -138,9 +225,22 @@ impl Control {
         match self {
             Control::Tcp { session, .. } => session.as_mut(),
             Control::Dgram(plane) => plane.session(),
-            Control::None => None,
+            Control::None | Control::Rpcs(_) => None,
         }
     }
+}
+
+/// One v2 session's control-plane state (`docs/protocol/ps5-v2-control-plane.md`).
+struct V2 {
+    k16: [u8; 16],
+    control_private: Vec<u8>,
+    control_public: Vec<u8>,
+    /// The `RP-VerifyKey` init2 carries: the next session's token once this one is accepted.
+    verify_key: [u8; 16],
+    envelope: Option<Envelope>,
+    /// The launch spec's cipher: v1's control KDF over `RP-Nonce` and the companion (§5).
+    launch_field: Option<ControlField>,
+    next_keepalive: u64,
 }
 
 #[derive(Default)]
@@ -151,6 +251,10 @@ struct Opened {
 
 struct Streaming {
     writer: input::Writer,
+    /// The v2 loss report's sequence and the session's lost units so far.
+    loss_sequence: u16,
+    lost_total: u64,
+    started: u64,
     next_input: u64,
     next_loss_report: u64,
     window_start: u64,
@@ -256,6 +360,11 @@ pub struct Session {
     bandwidth: Option<bandwidth::Controller>,
     reporter: bandwidth::Reporter,
     power: bandwidth::PowerState,
+
+    /// The v2 control plane, when this session runs it; `None` for v1.
+    v2: Option<V2>,
+    /// A v2 attempt was refused for its token, so this session is v1 (§3).
+    v2_refused: bool,
 }
 
 fn log(events: &mut VecDeque<Event>, level: LogLevel, text: impl Into<String>) {
@@ -319,6 +428,8 @@ impl Session {
             bandwidth: None,
             reporter: bandwidth::Reporter::default(),
             power: bandwidth::PowerState::default(),
+            v2: None,
+            v2_refused: false,
         }
     }
 
@@ -386,6 +497,9 @@ impl Session {
             at(p.next_timeout());
         }
         at(self.stun.as_ref().and_then(|(_, g)| g.next_timeout()));
+        if let (Some(v), Control::Rpcs(_)) = (&self.v2, &self.control) {
+            at(Some(v.next_keepalive));
+        }
         if let Some(l) = &self.live {
             at(Some(l.next_loss_report));
             if self.controller.is_some() {
@@ -402,6 +516,7 @@ impl Session {
         match &self.step {
             Step::Arm { deadline, settle } => Some(settle.unwrap_or(*deadline)),
             Step::TcpInit { deadline, .. }
+            | Step::TcpInit2 { deadline, .. }
             | Step::TcpCtrl { deadline, .. }
             | Step::SigninPrompt { deadline }
             | Step::SigninVerdict { deadline, .. }
@@ -587,7 +702,11 @@ impl Session {
     pub fn on_tcp_connected(&mut self, now_us: u64) {
         self.tcp_live = true;
         match &mut self.step {
-            Step::TcpInit { connected, .. } | Step::TcpCtrl { connected, .. } if !*connected => {
+            Step::TcpInit { connected, .. }
+            | Step::TcpInit2 { connected, .. }
+            | Step::TcpCtrl { connected, .. }
+                if !*connected =>
+            {
                 *connected = true;
                 self.send_sess_request(now_us);
             }
@@ -600,11 +719,13 @@ impl Session {
         if !self.tcp_live {
             return;
         }
-        if let Control::Tcp { buf, session } = &mut self.control {
-            match session {
+        match &mut self.control {
+            Control::Tcp { buf, session } => match session {
                 Some(s) => s.on_bytes(data),
                 None => buf.extend_from_slice(data),
-            }
+            },
+            Control::Rpcs(channel) => channel.on_bytes(data),
+            _ => {}
         }
         self.advance(now_us);
     }
@@ -615,7 +736,7 @@ impl Session {
             return;
         }
         match &self.step {
-            Step::TcpInit { .. } | Step::TcpCtrl { .. } => {
+            Step::TcpInit { .. } | Step::TcpInit2 { .. } | Step::TcpCtrl { .. } => {
                 // A close before the response parsed is a failure; a close with it buffered is how
                 // /sess/init ends anyway, and the step reads the buffer first.
                 if !self.response_ready() {
@@ -623,7 +744,7 @@ impl Session {
                     self.request_end(EndReason::ChannelError);
                 }
             }
-            _ if matches!(self.control, Control::Tcp { session: Some(_), .. }) => {
+            _ if matches!(self.control, Control::Tcp { session: Some(_), .. } | Control::Rpcs(_)) => {
                 self.log(
                     LogLevel::Warn,
                     if error {
@@ -873,6 +994,7 @@ impl Session {
     /// Everything the control session said since the last call: SESSION_ID, the sign-in gate, the verdict,
     /// STREAM_READY. Heartbeats are answered inside the session.
     fn service_control(&mut self) {
+        self.service_rpcs();
         let mut said = Vec::new();
         let mut plane_events = Vec::new();
         match &mut self.control {
@@ -923,6 +1045,76 @@ impl Session {
         }
     }
 
+    /// v2: what the console said on RPCS (§9). Most commands are only logged: which of them a stream
+    /// needs is [X]. 0x0033 stands in for SESSION_ID [X], and teardown ends the session.
+    fn service_rpcs(&mut self) {
+        let Control::Rpcs(channel) = &mut self.control else { return };
+        let mut said = Vec::new();
+        let failed = loop {
+            match channel.poll_message() {
+                Ok(Some(m)) => said.push(m),
+                Ok(None) => break false,
+                Err(_) => break true,
+            }
+        };
+        let dropped = std::mem::take(&mut channel.dropped);
+        if dropped > 0 {
+            self.log(LogLevel::Warn, format!("{dropped} RPCS frame(s) did not open; dropped"));
+        }
+        for m in said {
+            self.outcome.rpcs_received += 1;
+            match m.command {
+                rpcs::SESSION_ID => {
+                    self.session_ready = true;
+                    self.log(LogLevel::Info, "RPCS 0x0033: the console sent a session id");
+                }
+                rpcs::ECHO_REPLY => {
+                    self.outcome.control_echo_answered = true;
+                    self.log(LogLevel::Info, "the console answered the RPCS echo (0x8910)");
+                }
+                rpcs::TEARDOWN => {
+                    self.log(LogLevel::Warn, "RPCS teardown (0x00fe) from the console");
+                    self.request_end(EndReason::ConsoleClosed);
+                }
+                rpcs::ERROR_STATUS => {
+                    let code: String = m.payload.iter().map(|b| format!("{b:02x}")).collect();
+                    self.log(LogLevel::Warn, format!("RPCS status 0x0003 from the console: {code}"));
+                }
+                command => self.log(
+                    LogLevel::Debug,
+                    format!("RPCS 0x{command:04x} from the console ({} bytes)", m.payload.len()),
+                ),
+            }
+        }
+        if failed {
+            self.log(LogLevel::Warn, "the RPCS stream lost its framing");
+            self.request_end(EndReason::ChannelError);
+        }
+    }
+
+    /// v2: seals one RPCS message onto the control connection.
+    fn send_rpcs(&mut self, command: u16, payload: &[u8]) -> bool {
+        let Control::Rpcs(channel) = &mut self.control else { return false };
+        let frame = channel.seal_message(command, payload);
+        self.io.push_back(Io::TcpSend(frame));
+        self.outcome.rpcs_sent += 1;
+        true
+    }
+
+    /// v2: the keepalive, on its period, for as long as RPCS runs.
+    fn service_rpcs_keepalive(&mut self, now: u64) {
+        let due = match (&self.v2, &self.control) {
+            (Some(v), Control::Rpcs(_)) => now >= v.next_keepalive,
+            _ => false,
+        };
+        if due
+            && self.send_rpcs(rpcs::KEEPALIVE, &rpcs::KEEPALIVE_PAYLOAD)
+            && let Some(v) = self.v2.as_mut()
+        {
+            v.next_keepalive = now + RPCS_KEEPALIVE_US;
+        }
+    }
+
     fn record_verdict(&mut self, byte: u8) {
         self.outcome.login_verdict_byte = Some(byte);
         self.outcome.login_verdict = match byte {
@@ -945,12 +1137,26 @@ impl Session {
             };
         match self.cfg.route {
             Route::Local => {
-                self.log(LogLevel::Info, "opening the control session (arm, /sess/init, /sess/ctrl)");
+                self.choose_v2();
+                self.log(
+                    LogLevel::Info,
+                    if self.v2.is_some() {
+                        "opening the v2 control session (arm, /sess/init, /sess/init2, /sess/ctrl)"
+                    } else {
+                        "opening the control session (arm, /sess/init, /sess/ctrl)"
+                    },
+                );
                 self.control = Control::Tcp { buf: Vec::new(), session: None };
                 self.io.push_back(Io::UdpOpen { socket: Socket::Arm, local_port: 0, rcvbuf: 0 });
                 self.step = Step::Arm { deadline: now_us + ARM_REPLY_WINDOW_US, settle: None };
             }
             Route::Rendezvous => {
+                if self.cfg.control_v2 {
+                    self.log(
+                        LogLevel::Warn,
+                        "the engine runs the v2 control plane on the LAN only; this rendezvous session is v1",
+                    );
+                }
                 let Some(channel) = self.channel.take() else {
                     self.log(LogLevel::Error, "the rendezvous route needs prepare and begin before connect");
                     self.request_end(EndReason::ChannelError);
@@ -974,6 +1180,62 @@ impl Session {
         }
     }
 
+    /// Whether this session runs the v2 control plane, and its keys if so (§2, §3): opted in, a PS5 on the
+    /// LAN, a pairing that selects v2, and a `K16` and a control key pair to hand. Anything missing is
+    /// v1, said in the log.
+    fn choose_v2(&mut self) {
+        self.v2 = None;
+        self.outcome.control_v2 = false;
+        let p = &self.cfg.pairing;
+        if !self.cfg.control_v2 || !p.is_ps5 {
+            return;
+        }
+        let flavor = halyard_v2::select_init(p.rolled_token.is_some(), p.supports_gcm, self.v2_refused);
+        if flavor == InitFlavor::V1 {
+            if !self.v2_refused {
+                self.log(LogLevel::Info, "v2 is enabled, but this pairing does not select it: v1");
+            }
+            return;
+        }
+        let Some(k16) = halyard_v2::resolve_k16(p.rolled_token.as_ref(), halyard_v2::registration_auth_key())
+        else {
+            self.log(
+                LogLevel::Warn,
+                "v2 needs a rolled token or the bundled registAuthKey; neither is here: v1",
+            );
+            return;
+        };
+        let bootstrap = p.rolled_token.is_none();
+        let random = self.random.clone();
+        let mut fill = move |b: &mut [u8]| (random.lock().unwrap_or_else(|e| e.into_inner()))(b);
+        let Some((control_private, control_public)) =
+            self.ecdh.generate(halyard_v2::CONTROL_CURVE, &mut fill)
+        else {
+            self.log(LogLevel::Warn, "no P-521 control key pair could be made: v1");
+            return;
+        };
+        let mut verify_key = [0u8; 16];
+        self.fill(&mut verify_key);
+        self.v2 = Some(V2 {
+            k16,
+            control_private,
+            control_public,
+            verify_key,
+            envelope: None,
+            launch_field: None,
+            next_keepalive: 0,
+        });
+        self.outcome.control_v2 = true;
+        self.log(
+            LogLevel::Info,
+            if bootstrap {
+                "v2 control plane, keyed from K16_reg (the first session after pairing) [X: never streamed]"
+            } else {
+                "v2 control plane, keyed from the pairing's rolled token [X: never streamed]"
+            },
+        );
+    }
+
     fn addressing(&self) -> Addressing {
         Addressing::new(self.cfg.console, self.cfg.control_port, ConnectionPath::Local)
     }
@@ -981,9 +1243,40 @@ impl Session {
     fn send_sess_request(&mut self, _now_us: u64) {
         let is_ps5 = self.cfg.pairing.is_ps5;
         let addressing = self.addressing();
-        let request = match &mut self.step {
-            Step::TcpInit { .. } => requests::init(is_ps5, &addressing, &self.cfg.pairing.registration_key),
-            Step::TcpCtrl { field: Some(field), .. } => {
+        let request = match (&mut self.step, &self.v2) {
+            (Step::TcpInit { .. }, Some(v)) => {
+                let Some(mac) = halyard_v2::rp_hmac(&v.k16, &v.control_public) else { return };
+                sess_v2::init(
+                    is_ps5,
+                    &addressing,
+                    &self.cfg.pairing.registration_key,
+                    &v.control_public,
+                    &mac,
+                )
+            }
+            (Step::TcpInit2 { .. }, Some(V2 { envelope: Some(envelope), verify_key, .. })) => {
+                sess_v2::init2(is_ps5, &addressing, envelope, verify_key)
+            }
+            (Step::TcpCtrl { .. }, Some(V2 { envelope: Some(envelope), .. })) => {
+                let p = &self.cfg.pairing;
+                sess_v2::ctrl(
+                    is_ps5,
+                    &addressing,
+                    envelope,
+                    &CtrlFields {
+                        registration_key: &p.registration_key,
+                        device_id: &self.cfg.device_id,
+                        os_major: self.cfg.os_version.0,
+                        os_minor: self.cfg.os_version.1,
+                        start_bitrate_kbps: self.cfg.bitrate_kbps,
+                        streaming_type: self.cfg.streaming_type,
+                    },
+                )
+            }
+            (Step::TcpInit { .. }, None) => {
+                requests::init(is_ps5, &addressing, &self.cfg.pairing.registration_key)
+            }
+            (Step::TcpCtrl { field: Some(field), .. }, None) => {
                 let p = &self.cfg.pairing;
                 requests::ctrl(
                     is_ps5,
@@ -1016,6 +1309,15 @@ impl Session {
         self.io.push_back(Io::TcpClose);
     }
 
+    /// v2: a fresh connection for /sess/init2.
+    fn tcp_connect_init2(&mut self) {
+        if let Control::Tcp { buf, .. } = &mut self.control {
+            buf.clear();
+        }
+        self.io.push_back(Io::TcpConnect(Endpoint::new(self.cfg.console, self.cfg.control_port)));
+        self.step = Step::TcpInit2 { connected: false, deadline: self.control_deadline };
+    }
+
     fn tcp_connect(&mut self, now_us: u64, init: bool) {
         if let Control::Tcp { buf, .. } = &mut self.control {
             buf.clear();
@@ -1036,6 +1338,7 @@ impl Session {
     fn advance(&mut self, now_us: u64) {
         loop {
             self.service_control();
+            self.service_rpcs_keepalive(now_us);
             self.settle_stun();
             self.flush();
             if matches!(self.step, Step::Ended) {
@@ -1077,6 +1380,100 @@ impl Session {
                 self.tcp_connect(now, true);
                 true
             }
+            Step::TcpInit { connected, deadline } if self.v2.is_some() => {
+                if let Control::Tcp { buf, session: None } = &self.control
+                    && let Some(reply) = Response::parse(buf)
+                {
+                    let p = &self.cfg.pairing;
+                    let result = self.v2.as_ref().map(|v| {
+                        sess_v2::open_init(
+                            p.is_ps5,
+                            &reply,
+                            &p.companion,
+                            &v.k16,
+                            self.ecdh.as_ref(),
+                            &v.control_private,
+                        )
+                    });
+                    self.tcp_close();
+                    match result {
+                        Some(Ok(opened)) => {
+                            if let Some(v) = self.v2.as_mut() {
+                                v.envelope = Some(opened.envelope);
+                                v.launch_field = Some(opened.launch_spec_field);
+                            }
+                            self.log(
+                                LogLevel::Info,
+                                "v2 /sess/init accepted; the console's RP-Hmac verified",
+                            );
+                            self.tcp_connect_init2();
+                        }
+                        Some(Err(sess_v2::Error::TokenDesync)) => {
+                            // §3: retried as v1. The pairing's token needs re-pairing to recover.
+                            self.log(
+                                LogLevel::Warn,
+                                "the console refused our v2 token (0x80108d6c); retrying as v1 - re-pair to recover v2",
+                            );
+                            self.outcome.v2_token_desync = true;
+                            self.v2_refused = true;
+                            self.choose_v2();
+                            self.tcp_connect(now, true);
+                        }
+                        Some(Err(e)) => {
+                            self.log(LogLevel::Warn, format!("v2 /sess/init: {e:?}"));
+                            self.request_end(EndReason::Refused);
+                        }
+                        None => {}
+                    }
+                    return true;
+                }
+                if now >= deadline {
+                    self.log(
+                        LogLevel::Warn,
+                        if connected { "/sess/init: no response" } else { "the control port did not accept" },
+                    );
+                    self.tcp_close();
+                    self.request_end(if connected { EndReason::Timeout } else { EndReason::ChannelError });
+                    return true;
+                }
+                self.step = Step::TcpInit { connected, deadline };
+                false
+            }
+            Step::TcpInit2 { connected, deadline } => {
+                if let Control::Tcp { buf, session: None } = &self.control
+                    && let Some(reply) = Response::parse(buf)
+                {
+                    let result = sess_v2::check_status(&reply);
+                    self.tcp_close();
+                    match result {
+                        Ok(()) => {
+                            self.log(LogLevel::Info, "v2 /sess/init2 accepted (RP-VerifyKey)");
+                            self.step = Step::TcpCtrl { connected: false, deadline: 0, field: None };
+                            self.tcp_connect(now, false);
+                        }
+                        Err(e) => {
+                            self.log(LogLevel::Warn, format!("v2 /sess/init2: {e:?}"));
+                            self.request_end(EndReason::Refused);
+                        }
+                    }
+                    return true;
+                }
+                if now >= deadline {
+                    self.log(
+                        LogLevel::Warn,
+                        if connected {
+                            "/sess/init2: no response"
+                        } else {
+                            "the control port did not accept"
+                        },
+                    );
+                    self.tcp_close();
+                    self.request_end(if connected { EndReason::Timeout } else { EndReason::ChannelError });
+                    return true;
+                }
+                self.step = Step::TcpInit2 { connected, deadline };
+                false
+            }
             Step::TcpInit { connected, deadline } => {
                 if let Control::Tcp { buf, session: None } = &self.control
                     && let Some(reply) = Response::parse(buf)
@@ -1107,6 +1504,59 @@ impl Session {
                     return true;
                 }
                 self.step = Step::TcpInit { connected, deadline };
+                false
+            }
+            Step::TcpCtrl { connected, deadline, field } if self.v2.is_some() => {
+                if let Control::Tcp { buf, session: None } = &mut self.control
+                    && let Some(reply) = Response::parse(buf)
+                {
+                    let leftover = buf[reply.consumed..].to_vec();
+                    let Some(envelope) = self.v2.as_ref().and_then(|v| v.envelope.clone()) else {
+                        return true;
+                    };
+                    match sess_v2::open_ctrl(&reply, &envelope) {
+                        Ok(plaintext) => {
+                            let names: Vec<String> = String::from_utf8_lossy(&plaintext)
+                                .lines()
+                                .filter_map(|l| l.split(':').next().map(str::to_owned))
+                                .filter(|n| !n.is_empty())
+                                .collect();
+                            self.log(
+                                LogLevel::Info,
+                                format!("v2 /sess/ctrl accepted; its envelope opened ({})", names.join(", ")),
+                            );
+                            let mut channel = rpcs::Channel::new(envelope);
+                            channel.on_bytes(&leftover);
+                            self.control = Control::Rpcs(Box::new(channel));
+                            // The console has taken init2's key; the host commits it once the session is
+                            // accepted (§2), which is now as far as the control plane can say.
+                            self.outcome.v2_next_token = self.v2.as_ref().map(|v| v.verify_key);
+                            // §9 [X]: the probe report up front, as .NET sends it, then the keepalive.
+                            let probe = rpcs::probe_report_payload(rpcs::DEFAULT_MTU);
+                            self.send_rpcs(rpcs::PROBE_REPORT, &probe);
+                            if let Some(v) = self.v2.as_mut() {
+                                v.next_keepalive = now + RPCS_KEEPALIVE_US;
+                            }
+                            self.reach(Stage::ControlOpen);
+                            self.start_signin(now);
+                        }
+                        Err(e) => {
+                            self.log(LogLevel::Warn, format!("v2 /sess/ctrl: {e:?}"));
+                            self.request_end(EndReason::Refused);
+                        }
+                    }
+                    return true;
+                }
+                if now >= deadline {
+                    self.log(
+                        LogLevel::Warn,
+                        if connected { "/sess/ctrl: no response" } else { "the control port did not accept" },
+                    );
+                    self.tcp_close();
+                    self.request_end(if connected { EndReason::Timeout } else { EndReason::ChannelError });
+                    return true;
+                }
+                self.step = Step::TcpCtrl { connected, deadline, field };
                 false
             }
             Step::TcpCtrl { connected, deadline, field } => {
@@ -1402,6 +1852,7 @@ impl Session {
                         encrypted_key: b"",
                         ecdh_public_key: None,
                         ecdh_signature: None,
+                        session_id: None,
                     }
                     .build();
                     let _ = self.senkusha.as_mut().map(|s| s.send(now, CHANNEL_SESSION, &request));
@@ -1576,10 +2027,15 @@ impl Session {
                     return false;
                 }
                 // A missing field is not an error: fall back to what was asked for.
+                let fallback = if self.v2.is_some() {
+                    negotiator::V2_CLIENT_VERSION
+                } else {
+                    negotiator::CLIENT_VERSION
+                };
                 let version = ack
                     .and_then(|m| tc::parse_protocol_version_ack(&m))
                     .filter(|&v| v != 0)
-                    .unwrap_or(negotiator::CLIENT_VERSION);
+                    .unwrap_or(fallback);
                 self.outcome.stream_version = version;
                 self.send_session_request(now, version);
                 true
@@ -1711,7 +2167,14 @@ impl Session {
     /// "signed in" by not asking.
     fn start_signin(&mut self, now: u64) {
         self.announce(Stage::SignedIn);
-        self.step = Step::SigninPrompt { deadline: now + self.cfg.signin_prompt_window_us };
+        // v2 has no sign-in path in either implementation ([X]: a locked console is not handled); the
+        // window waits for RPCS 0x0033 instead, which stands in for SESSION_ID.
+        let window = if matches!(self.control, Control::Rpcs(_)) {
+            V2_SESSION_ID_WINDOW_US.min(self.cfg.signin_prompt_window_us)
+        } else {
+            self.cfg.signin_prompt_window_us
+        };
+        self.step = Step::SigninPrompt { deadline: now + window };
     }
 
     fn start_passcode(&mut self, now: u64, resume: SigninResume) {
@@ -1781,6 +2244,9 @@ impl Session {
         }
         if self.session_ready {
             self.reach(Stage::SessionReady);
+        } else if matches!(self.control, Control::Rpcs(_)) {
+            // Whether a v2 console needs it before Takion is [X]; .NET's v2 path never waited for it.
+            self.log(LogLevel::Warn, "v2: no RPCS session id (0x0033) - opening the stream anyway [X]");
         } else if self.cfg.require_session_ready {
             // A console that has not sent it silently drops every Takion INIT (the C ports' finding).
             self.log(LogLevel::Warn, "no SESSION_ID - the console is not willing to stream");
@@ -1904,6 +2370,14 @@ impl Session {
     /// rendezvous route, whose senkusha runs later, on the A/V leg. It spends a client field counter.
     fn send_control_echo_probe(&mut self) {
         if !self.cfg.control_echo_probe {
+            return;
+        }
+        // v2: the RPCS echo, which the console answers with 0x8910 [W].
+        if matches!(self.control, Control::Rpcs(_)) {
+            if self.send_rpcs(rpcs::ECHO_REQUEST, &rpcs::ECHO_PAYLOAD) {
+                self.outcome.control_echo_sent = true;
+                self.log(LogLevel::Info, "sent the RPCS echo (0x0910)");
+            }
             return;
         }
         if let Some(s) = self.control.session() {
@@ -2043,6 +2517,11 @@ impl Session {
         }
     }
 
+    /// The packet layout the stream runs: v2's when the control plane was v2.
+    fn layout(&self) -> PacketLayout {
+        if self.v2.is_some() { PacketLayout::V2 } else { PacketLayout::V1 }
+    }
+
     // ---- The stream ----------------------------------------------------------------------------------
 
     fn start_takion(&mut self, now: u64) {
@@ -2076,7 +2555,10 @@ impl Session {
     /// follows the version.
     fn start_keys(&mut self, now: u64) {
         self.announce(Stage::StreamKeys);
-        let request = tc::build_protocol_version_request(&negotiator::OFFERED_VERSIONS).unwrap_or_default();
+        // §6: the v2 path offers what the vendor offers, through 20.
+        let offered: &[u32] =
+            if self.v2.is_some() { &negotiator::V2_OFFERED_VERSIONS } else { &negotiator::OFFERED_VERSIONS };
+        let request = tc::build_protocol_version_request(offered).unwrap_or_default();
         let _ = self.stream.as_mut().map(|s| s.send(now, CHANNEL_PROTOCOL_VERSION, &request));
         self.step = Step::KeysVersion { deadline: (now + TAKION_REPLY_US).min(self.stream_box) };
     }
@@ -2098,7 +2580,14 @@ impl Session {
         // Encrypted under the control session's streaminfo cipher at counter 0: wire-confirmed, "do not
         // fix the counter".
         let mut spec = launch_spec::build(&params, &handshake_key).into_bytes();
-        let Some(field) = self.control.session().map(|s| *s.field()) else {
+        // v2's launch spec is v1's cipher at counter 0 too (§5); its key comes from /sess/init, since
+        // there is no v1 control session to hold it. Whether a console signs with this handshake key on
+        // the v2 path is the open question (§5, §7).
+        let field = match &self.v2 {
+            Some(v) => v.launch_field,
+            None => self.control.session().map(|s| *s.field()),
+        };
+        let Some(field) = field else {
             self.request_end(EndReason::ChannelError);
             return;
         };
@@ -2106,11 +2595,14 @@ impl Session {
         let spec_b64 = crate::base64::encode(&spec);
         let random = self.random.clone();
         let mut fill = move |b: &mut [u8]| (random.lock().unwrap_or_else(|p| p.into_inner()))(b);
-        let begun = Negotiator::begin(
+        // §6: field 7 on the v2 path, as the vendor sends it.
+        let session_id = self.v2.is_some().then_some(negotiator::V2_SESSION_ID);
+        let begun = Negotiator::begin_with(
             version,
             &handshake_key,
             negotiator::DEFAULT_SESSION_KEY,
             spec_b64.as_bytes(),
+            session_id,
             self.ecdh.as_ref(),
             &mut fill,
         );
@@ -2135,9 +2627,15 @@ impl Session {
     fn start_stream_info(&mut self, _now: u64) {
         self.announce(Stage::StreamReady);
         let Some(keys) = self.keys else { return };
+        let layout = self.layout();
         if let Some(s) = self.stream.as_mut() {
             s.enable_sealing(&keys.send.aes_key, &keys.send.base_iv);
-            s.enable_verification(&keys.receive.aes_key, &keys.receive.base_iv, true);
+            if let Some(sealer) = s.sealer_mut() {
+                sealer.set_layout(layout);
+            }
+            // v2's console-to-client control packets have not been checked at v1's offsets [X], so a v2
+            // session counts failures rather than dropping on them.
+            s.enable_verification(&keys.receive.aes_key, &keys.receive.base_iv, layout == PacketLayout::V1);
         }
         self.step = Step::StreamInfoWait { deadline: self.stream_box };
     }
@@ -2146,6 +2644,7 @@ impl Session {
         let Some(keys) = self.keys else { return };
         let info = tc::parse_stream_info(message).filter(|i| i.has_resolution);
         let mut demux = StreamDemux::new(PacketCrypto::new(&keys.receive.aes_key, &keys.receive.base_iv));
+        demux.set_layout(self.layout());
         if let Some(i) = &info
             && !i.video_header.is_empty()
         {
@@ -2184,7 +2683,10 @@ impl Session {
         self.reach(Stage::StreamReady);
         // The IDR latch is armed at the start, because at the start we are blind by definition (C's b141).
         self.live = Some(Streaming {
-            writer: input::Writer::new(),
+            writer: input::Writer::with_layout(self.layout()),
+            loss_sequence: 0,
+            lost_total: 0,
+            started: now,
             next_input: now,
             next_loss_report: now + LOSS_REPORT_US,
             window_start: now,
@@ -2230,12 +2732,13 @@ impl Session {
         {
             live.next_input = now + INPUT_POLL_US;
             let packets = live.writer.step(&state, now);
+            let payload_offset = live.writer.payload_offset();
             for (packet, count) in [
                 (packets.history, &mut self.outcome.input_history_sent),
                 (packets.state, &mut self.outcome.input_state_sent),
             ] {
                 if let (Some(mut p), Some(sealer)) = (packet, stream.sealer_mut()) {
-                    sealer.seal_input(&mut p, input::HEADER_LENGTH);
+                    sealer.seal_input(&mut p, payload_offset);
                     self.io.push_back(Io::UdpSend { socket, to, data: p });
                     *count += 1;
                 }
@@ -2247,10 +2750,19 @@ impl Session {
             let (got, missed) = self.demux.as_mut().map_or((0, 0), |d| d.take_packet_stats());
             live.packets_received += got;
             live.packets_lost += missed;
-            let mut report = sealer::loss_report(got, missed);
+            live.lost_total += missed;
+            let mut report = if self.v2.is_some() {
+                // The 23-byte form (§8); its fields' meanings are [X] (sealer::loss_report_v2).
+                let ticks = (now - live.started) * MEDIA_CLOCK_HZ / 1_000_000;
+                let report = sealer::loss_report_v2(live.loss_sequence, ticks as u16, live.lost_total, got);
+                live.loss_sequence = live.loss_sequence.wrapping_add(1);
+                report.to_vec()
+            } else {
+                sealer::loss_report(got, missed).to_vec()
+            };
             if let Some(sealer) = stream.sealer_mut() {
                 sealer.seal_loss_report(&mut report);
-                self.io.push_back(Io::UdpSend { socket, to, data: report.to_vec() });
+                self.io.push_back(Io::UdpSend { socket, to, data: report });
                 self.outcome.loss_reports_sent += 1;
             }
             let rtt_ms = stream.round_trip().0 / 1000.0;
@@ -2328,6 +2840,8 @@ impl Session {
             s.request_rest();
             self.outcome.rest_requested = true;
             self.log(LogLevel::Info, "asked the console to rest");
+        } else if self.rest_wanted && matches!(self.control, Control::Rpcs(_)) {
+            self.log(LogLevel::Warn, "v2 has no known rest request on RPCS [X]; the console stays awake");
         }
         if let Some(s) = self.stream.as_mut()
             && s.state() == connection::State::Established
@@ -2343,7 +2857,7 @@ impl Session {
             p.close();
         }
         self.flush();
-        if matches!(self.control, Control::Tcp { .. }) {
+        if matches!(self.control, Control::Tcp { .. } | Control::Rpcs(_)) {
             self.tcp_close();
         }
         let mut sockets: Vec<Socket> = self.opened.keys().copied().collect();
@@ -2364,6 +2878,12 @@ impl Session {
         self.exchange = None;
         self.cfg.pairing.registration_key.fill(0);
         self.cfg.pairing.companion = [0; 16];
+        self.cfg.pairing.rolled_token = None;
+        if let Some(v) = self.v2.as_mut() {
+            v.k16 = [0; 16];
+            v.control_private.fill(0);
+        }
+        self.v2 = None;
         self.log(LogLevel::Info, format!("ended at {:?}: {reason:?}", self.reached));
         self.step = Step::Ended;
         self.announce(Stage::Ended);

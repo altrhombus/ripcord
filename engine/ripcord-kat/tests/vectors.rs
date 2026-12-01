@@ -57,8 +57,13 @@ fn dgram_transport() {
 }
 
 #[test]
+fn v2_control() {
+    run_file("v2-control.kat");
+}
+
+#[test]
 fn every_file_has_a_test() {
-    assert_eq!(ripcord_kat::FILES.len(), 8, "a file added to FILES needs a test above");
+    assert_eq!(ripcord_kat::FILES.len(), 9, "a file added to FILES needs a test above");
 }
 
 #[test]

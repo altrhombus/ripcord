@@ -216,14 +216,16 @@ purchased signing certificate.
 
 ### Streaming quality and the protocol
 
-- [ ] **v2 (the PS5 GCM control plane): get the stream up,** now on the Rust engine (see "The Rust engine"
-      below). What follows is where the .NET attempt stopped. Implemented, opt-in (`RIPCORD_V2_HANDSHAKE`), and
-      specified in [`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md). It has not
-      streamed from our own client yet. The 2026-10-22 hardware run got through `/sess/rgst`, `init`, `init2`,
-      `ctrl`, RPCS and senkusha, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't
-      verify. Since then the v2 SESSION_REQUEST offers versions up to 20 and carries field 7, as the vendor
-      client's does, and 20 is taken as P-521. Next: pair by PIN (an account-route pairing never selects v2),
-      capture our own v2 session, and see whether the console acks 20 and the signature verifies.
+- [ ] **v2 (the PS5 GCM control plane): get the stream up,** now on the Rust engine, where it is implemented
+      and opt-in (`Config::control_v2`, the ABI's `control_v2`) and **untested on hardware**. Specified in
+      [`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md). The .NET attempt
+      (`RIPCORD_V2_HANDSHAKE`, frozen) got through `/sess/rgst`, `init`, `init2`, `ctrl`, RPCS and senkusha on
+      2026-10-22, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't verify. Its
+      packet path also had three defects the engine's layout type rules out: A/V opened at the v1 offsets, and
+      a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Next: pair by
+      PIN (the dotnet client's `ProtocolLab register` sends the v2 `RP-Hmac`; an account-route pairing never
+      selects v2), run the engine harness's `console --v2` against it, capture it, and see whether the console
+      acks 20 and the signature verifies.
 - [ ] **Do the senkusha probes succeed, or fall back silently?** `MtuConfirmed` answers the MTU half in two
       minutes; the echo half needs a new signal, since the RTT always has a fallback behind it.
 - [ ] **Capture `BANDWIDTH_COMMAND`**, the one senkusha piece never seen (absent from two LAN captures). Try
@@ -275,8 +277,14 @@ purchased signing certificate.
       arrives.
 - [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE`, now ahead of 1.0 (see "On hold"
       at the top).
-- [ ] **The v2 control plane in the engine.** Port the derivations from .NET (they pass vectors from our own
-      captures) and finish the sequencing in Rust only. The .NET v2 path is frozen as it is.
+- [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat` from both
+      generators, the LAN sequence and the v2 packet layout are in (opt-in, never streamed). Still to do: the v2
+      PIN registration on the wire (`RP-Hmac` and `RP-SupportCmd` on `/sess/rgst`, and recording
+      `RP-SupportGcm` from the reply; the derivation is there, `ripcord-net::pairing` doesn't send it yet), v2 on
+      the rendezvous route, a host that persists `v2_next_token`, and every `[X]` the hardware run settles:
+      RPCS's send schedule, whether 0x0033 gates the stream, the v2 input header's bytes 1 to 11 and the loss
+      report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
+      v1's offsets (a v2 session counts failures instead of dropping). The .NET v2 path is frozen as it is.
 - [ ] **`protocol-lab`'s LAN commands on hardware.** `discover`, `pair`, `wake` and `connect` are in, on
       Windows, macOS and Linux, tested on loopback only; run them against a console and compare with the
       dotnet lab.

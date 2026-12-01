@@ -217,6 +217,16 @@ pub struct RipcordClientConfig {
     pub senkusha_port: u16,
     /// Skip the arm probe's broadcast, so a loopback test sends nothing off the machine.
     pub no_arm_broadcast: bool,
+
+    /// Run the v2 control plane when the pairing selects it (LAN, PS5). Off unless set: it has never
+    /// streamed (docs/protocol/ps5-v2-control-plane.md).
+    pub control_v2: bool,
+    /// The pairing's registration reply carried `RP-SupportGcm`.
+    pub console_supports_gcm: bool,
+    /// The pairing's rolled v2 token, when `has_rolled_token`: what the last accepted v2 session's
+    /// `v2_next_token` was.
+    pub has_rolled_token: bool,
+    pub rolled_token: [u8; 16],
 }
 
 /// The controller, as `poll_input` reports it. `buttons` are `RIPCORD_PAD_*`-compatible bits
@@ -351,6 +361,14 @@ pub struct RipcordClientResult {
     pub session_ready_waited_ms: i32,
     pub probe_report_sent: bool,
     pub stream_ready_seen: bool,
+    /// The session ran the v2 control plane.
+    pub control_v2: bool,
+    /// v2: the token to store as the pairing's next `rolled_token`, when `has_v2_next_token`. Storing it
+    /// is the host's job, once the session was accepted; the console's commit point is [X].
+    pub has_v2_next_token: bool,
+    pub v2_next_token: [u8; 16],
+    /// v2: the console refused the pairing's token (0x80108d6c) and the session fell back to v1.
+    pub v2_token_desync: bool,
 }
 
 /// The callbacks, all on the pump thread. Any may be null except `video_frame`.
@@ -646,6 +664,9 @@ unsafe fn config_of(c: &RipcordClientConfig) -> Option<Config> {
         cfg.senkusha_port = c.senkusha_port;
     }
     cfg.arm_broadcast = !c.no_arm_broadcast;
+    cfg.control_v2 = c.control_v2;
+    cfg.pairing.supports_gcm = c.console_supports_gcm;
+    cfg.pairing.rolled_token = c.has_rolled_token.then_some(c.rolled_token);
     Some(cfg)
 }
 
@@ -832,6 +853,10 @@ pub unsafe extern "C" fn ripcord_client_result(
             session_ready_waited_ms: o.session_ready_waited_ms.map_or(-1, |v| v as i32),
             probe_report_sent: o.probe_report_sent,
             stream_ready_seen: o.stream_ready_seen,
+            control_v2: o.control_v2,
+            has_v2_next_token: o.v2_next_token.is_some(),
+            v2_next_token: o.v2_next_token.unwrap_or_default(),
+            v2_token_desync: o.v2_token_desync,
         };
         // SAFETY: non-null, checked above, and valid per the contract.
         unsafe { out.write(result) };

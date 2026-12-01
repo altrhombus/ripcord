@@ -19,10 +19,16 @@ use ripcord_proto::base64;
 use ripcord_proto::crypto::ecdh::{self, Curve, Ecdh, RustCryptoEcdh};
 use ripcord_proto::crypto::modes;
 use ripcord_proto::dgram::assoc::{self, Association};
+use ripcord_proto::halyard::rpcs;
+use ripcord_proto::halyard::v2::{self, Envelope, InitFlavor, Role};
 use ripcord_proto::halyard::{self, account_seed, control, registration};
-use ripcord_proto::sess::{launch_spec, regist, requests};
+use ripcord_proto::sess::{launch_spec, regist, requests, v2 as sess_v2};
+use ripcord_proto::stream::demux::PacketOpener;
+use ripcord_proto::stream::header::StreamHeader;
+use ripcord_proto::stream::layout::PacketLayout;
 use ripcord_proto::stream::{key_schedule, packet_crypto};
 use ripcord_proto::takion::control as takion_control;
+use ripcord_proto::takion::sealer::Sealer;
 
 /// The vector files this engine has runners for, in the order `ripcord-kat` runs them.
 pub const FILES: &[&str] = &[
@@ -34,6 +40,7 @@ pub const FILES: &[&str] = &[
     "control-proto.kat",
     "rendezvous-control.kat",
     "dgram-transport.kat",
+    "v2-control.kat",
 ];
 
 /// Line kinds that belong to a layer this engine does not have, and which layer. A line of a listed kind
@@ -341,6 +348,7 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
                 encrypted_key: &encrypted_key,
                 ecdh_public_key: (f(5)? != "-").then_some(&public_key[..]),
                 ecdh_signature: (f(6)? != "-").then_some(&signature[..]),
+                session_id: None,
             };
             let encoded = request.build();
             check(report, line, "encoded", &encoded, f(7)?);
@@ -403,8 +411,206 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
             check_text(report, line, "key type", &record.key_type.to_string(), f(12)?);
         }
 
+        // ---- v2-control.kat ----
+        "registhmac" => {
+            check(report, line, "RP-Hmac", &v2::registration_hmac(&hex16(f(1)?)?, number(f(2)?)?), f(3)?);
+        }
+        "registauth" => {
+            let key = v2::registration_auth_key().ok_or("no bundled registAuthKey")?;
+            check(report, line, "RP-Hmac", &v2::registration_hmac(key, number(f(1)?)?), f(2)?);
+        }
+        "rphmac" => {
+            let mac = v2::rp_hmac(&hex16(f(1)?)?, &hex(f(2)?)?).ok_or("a key shorter than a point")?;
+            check(report, line, "RP-Hmac", &mac, f(3)?);
+        }
+        "ctrlkey" => {
+            let keys = v2::control_key(&hex(f(1)?)?, &hex16(f(2)?)?, number(f(3)?)?);
+            check(report, line, "aesKey", &keys.aes_key, f(4)?);
+            check(report, line, "baseIv", &keys.base_iv, f(5)?);
+        }
+        "envelope" => {
+            let (client, console) = envelope_pair(ecdh, f(1)?, f(2)?, f(3)?)?;
+            let counter: u64 = number(f(4)?)?;
+            let (aad, plaintext) = (hex(f(5)?)?, hex(f(6)?)?);
+            check(report, line, "client sealed", &client.seal(&plaintext, &aad, counter), f(7)?);
+            check(report, line, "console sealed", &console.seal(&plaintext, &aad, counter), f(8)?);
+            // Each end opens the other's, under its own receive key; open is written apart from seal.
+            let opened = console.open(&hex(f(7)?)?, &aad, counter).ok_or("the console could not open")?;
+            check(report, line, "console opened", &opened, f(6)?);
+            let opened = client.open(&hex(f(8)?)?, &aad, counter).ok_or("the client could not open")?;
+            check(report, line, "client opened", &opened, f(6)?);
+        }
+        "token" => {
+            let rolled = if f(1)? == "-" { None } else { Some(hex16(f(1)?)?) };
+            let k16 = v2::resolve_k16(rolled.as_ref(), v2::registration_auth_key()).ok_or("no K16")?;
+            check(report, line, "K16", &k16, f(2)?);
+        }
+        "initselect" => {
+            let flag = |i| -> Result<bool, String> { Ok(number::<u8>(f(i)?)? != 0) };
+            let flavor = match v2::select_init(flag(1)?, flag(2)?, flag(3)?) {
+                InitFlavor::V1 => "v1",
+                InitFlavor::V2 => "v2",
+            };
+            check_text(report, line, "flavor", flavor, f(4)?);
+        }
+        "rpcsmsg" => {
+            let message = rpcs::Message {
+                seq: number(f(1)?)?,
+                command: number(f(2)?)?,
+                flags: number(f(3)?)?,
+                payload: hex(f(4)?)?,
+            };
+            check(report, line, "inner", &message.encode(), f(5)?);
+            let decoded = rpcs::Message::decode(&hex(f(5)?)?).ok_or("the inner message did not decode")?;
+            check_text(report, line, "decoded", &format!("{decoded:?}"), &format!("{message:?}"));
+        }
+        "rpcsprobe" => {
+            check(report, line, "payload", &rpcs::probe_report_payload(number(f(1)?)?), f(2)?);
+        }
+        "rpcsframe" => {
+            let (client, console) = envelope_pair(ecdh, f(1)?, f(2)?, f(3)?)?;
+            let counter: u64 = number(f(4)?)?;
+            let inner = hex(f(5)?)?;
+            check(
+                report,
+                line,
+                "frame",
+                &rpcs::Channel::with_counters(client, counter, 1).seal(&inner),
+                f(6)?,
+            );
+            let mut reader = rpcs::Channel::with_counters(console, 1, counter);
+            let opened = reader.open(&hex(f(6)?)?).ok_or("the console could not open the frame")?;
+            check(report, line, "opened", &opened, f(5)?);
+        }
+        "v2init" => {
+            let host = String::from_utf8(hex(f(1)?)?).map_err(|_| "the host is not UTF-8")?;
+            let public = hex(f(4)?)?;
+            let mac = v2::rp_hmac(&hex16(f(3)?)?, &public).ok_or("a key shorter than a point")?;
+            let addressing = v2_addressing(host, requests::ConnectionPath::Local);
+            check(
+                report,
+                line,
+                "/sess/init",
+                &sess_v2::init(true, &addressing, &hex(f(2)?)?, &public, &mac),
+                f(5)?,
+            );
+        }
+        "v2init2" => {
+            let host = String::from_utf8(hex(f(1)?)?).map_err(|_| "the host is not UTF-8")?;
+            let (client, _) = envelope_pair(ecdh, f(2)?, f(3)?, f(4)?)?;
+            let addressing = v2_addressing(host, requests::ConnectionPath::Local);
+            check(
+                report,
+                line,
+                "/sess/init2",
+                &sess_v2::init2(true, &addressing, &client, &hex16(f(5)?)?),
+                f(6)?,
+            );
+        }
+        "v2ctrl" => {
+            let host = String::from_utf8(hex(f(1)?)?).map_err(|_| "the host is not UTF-8")?;
+            let (client, console) = envelope_pair(ecdh, f(2)?, f(3)?, f(4)?)?;
+            let (registration_key, device_id) = (hex(f(5)?)?, hex(f(6)?)?);
+            let path = match number::<i32>(f(11)?)? {
+                1 => requests::ConnectionPath::Local,
+                3 => requests::ConnectionPath::Rendezvous,
+                other => return Err(format!("unknown ConPath {other}")),
+            };
+            let values = requests::CtrlFields {
+                registration_key: &registration_key,
+                device_id: &device_id,
+                os_major: number(f(7)?)?,
+                os_minor: number(f(8)?)?,
+                start_bitrate_kbps: number(f(9)?)?,
+                streaming_type: number(f(10)?)?,
+            };
+            let request = sess_v2::ctrl(true, &v2_addressing(host, path), &client, &values);
+            check(report, line, "/sess/ctrl", &request, f(12)?);
+            // The console's side: the envelope opens to the field block.
+            let text = String::from_utf8_lossy(&request).into_owned();
+            let field = |name: &str| -> Result<Vec<u8>, String> {
+                let value =
+                    text.split("\r\n").find_map(|l| l.strip_prefix(name)).ok_or("a missing header")?;
+                ripcord_proto::base64::decode(value.as_bytes()).ok_or_else(|| "bad base64".to_owned())
+            };
+            let sealed = [field("RP-Data: ")?, field("RP-Tag: ")?].concat();
+            let opened = console.open(&sealed, b"", 0).ok_or("the console could not open /sess/ctrl")?;
+            let expected = sess_v2::ctrl_plaintext(true, path as i32, &values);
+            check(report, line, "ctrl plaintext", &opened, &to_hex(expected.as_bytes()));
+        }
+        "v2av" => {
+            let (key, iv) = (hex16(f(1)?)?, hex16(f(2)?)?);
+            let plain = hex(f(3)?)?;
+            let header = StreamHeader::parse_with(&plain, PacketLayout::V2).ok_or("not a v2 header")?;
+            let keystream_offset = u64::from(header.keystream_offset);
+            let mut sealed = plain.clone();
+            let mut sender = packet_crypto::PacketCrypto::new(&key, &iv);
+            sender.crypt_payload(keystream_offset, &mut sealed[header.payload_offset()..]);
+            sender.seal(keystream_offset, &mut sealed, PacketLayout::V2.av_tag_offset(), false);
+            check(report, line, "sealed", &sealed, f(4)?);
+            // What the demuxer's opener does with the reference's packet.
+            let mut opened = hex(f(4)?)?;
+            let mut receiver = packet_crypto::PacketCrypto::new(&key, &iv);
+            let ok = receiver.open_at(
+                &mut opened,
+                header.keystream_offset,
+                PacketLayout::V2.av_tag_offset(),
+                header.payload_offset(),
+            );
+            check_text(report, line, "opens", &ok.to_string(), "true");
+            // The tag stays on the wire; the rest is the plaintext packet again.
+            opened[18..22].fill(0);
+            check(report, line, "opened", &opened, f(3)?);
+        }
+
         other => return Err(format!("no runner for line kind {other:?}")),
     }
+    Ok(())
+}
+
+/// The client's and the console's envelopes from both private scalars and K16, each end's public key
+/// recomputed on `ecdh`.
+fn envelope_pair(
+    ecdh: &dyn Ecdh,
+    client: &str,
+    console: &str,
+    k16: &str,
+) -> Result<(Envelope, Envelope), String> {
+    let (client_private, console_private, k16) = (hex(client)?, hex(console)?, hex16(k16)?);
+    let client_public =
+        ecdh.public_key(v2::CONTROL_CURVE, &client_private).ok_or("a client scalar was refused")?;
+    let console_public =
+        ecdh.public_key(v2::CONTROL_CURVE, &console_private).ok_or("a console scalar was refused")?;
+    let client = Envelope::establish(ecdh, &client_private, &console_public, &k16, Role::Client)
+        .ok_or("the client envelope was refused")?;
+    let console = Envelope::establish(ecdh, &console_private, &client_public, &k16, Role::Console)
+        .ok_or("the console envelope was refused")?;
+    Ok((client, console))
+}
+
+fn v2_addressing(host: String, connection_path: requests::ConnectionPath) -> requests::Addressing {
+    requests::Addressing { host_header: host, init_version_header: "Rp-Version", connection_path }
+}
+
+/// v2-control.kat's sealing transcripts: a `v2sealer` line starts a fresh v2 sealer, and each `v2seal`
+/// seals one packet on it, so the shared keystream offset is checked across packet kinds.
+fn run_sealer(report: &mut Report, line: &Line<'_>, sealer: &mut Option<Sealer>) -> Result<(), String> {
+    let f = |i| line.field(i);
+    if line.kind == "v2sealer" {
+        let mut s = Sealer::new(&hex16(f(1)?)?, &hex16(f(2)?)?);
+        s.set_layout(PacketLayout::V2);
+        *sealer = Some(s);
+        return Ok(());
+    }
+    let s = sealer.as_mut().ok_or("a v2seal before any v2sealer")?;
+    let mut packet = hex(f(3)?)?;
+    match f(1)? {
+        "control" => s.seal_control(&mut packet),
+        "loss" => s.seal_loss_report(&mut packet),
+        "input" => s.seal_input(&mut packet, number(f(2)?)?),
+        other => return Err(format!("unknown packet kind {other:?}")),
+    }
+    check(report, line, "sealed", &packet, f(4)?);
     Ok(())
 }
 
@@ -419,6 +625,7 @@ pub fn run_with(text: &str, ecdh: &dyn Ecdh) -> Report {
     let mut report = Report::default();
     let mut case: Option<RendezvousCase> = None;
     let mut association: Option<Association> = None;
+    let mut sealer: Option<Sealer> = None;
     for (i, raw) in text.lines().enumerate() {
         let fields: Vec<&str> = raw.split_whitespace().collect();
         let Some(&kind) = fields.first() else { continue };
@@ -434,6 +641,12 @@ pub fn run_with(text: &str, ecdh: &dyn Ecdh) -> Report {
         // dgram-transport.kat: an assoc line starts a fresh association, and each step replays one call.
         if matches!(kind, "assoc" | "step") {
             if let Err(e) = run_transcript(&mut report, &line, &mut association) {
+                report.failures.push(format!("{} line {}: {e}", line.kind, line.number));
+            }
+            continue;
+        }
+        if matches!(kind, "v2sealer" | "v2seal") {
+            if let Err(e) = run_sealer(&mut report, &line, &mut sealer) {
                 report.failures.push(format!("{} line {}: {e}", line.kind, line.number));
             }
             continue;

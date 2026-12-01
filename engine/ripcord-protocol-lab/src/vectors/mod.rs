@@ -1,7 +1,8 @@
 //! `vectors`: the known-answer files, computed by this engine. A port of .NET's `LabVectors`,
-//! `LabDatagramVectors` and `LabRendezvousVectors` (`clients/windows/tools/Ripcord.ProtocolLab`), which
-//! write the same eight files byte for byte (after line endings: these are always LF). CI runs both and
-//! diffs them; that diff is the check between the two implementations.
+//! `LabDatagramVectors`, `LabRendezvousVectors` and `LabV2Vectors`
+//! (`clients/windows/tools/Ripcord.ProtocolLab`), which write the same nine files byte for byte (after
+//! line endings: these are always LF). CI runs both and diffs them; that diff is the check between the
+//! two implementations. The C core reads eight of them; `v2-control.kat` is the engine's alone.
 //!
 //! Every answer comes from `ripcord-proto`. This module only draws the inputs, sequences the calls and
 //! formats the lines; it holds no derivation of its own.
@@ -14,6 +15,7 @@ mod crypto;
 mod dgram;
 mod proto;
 mod rendezvous;
+mod v2;
 
 use std::path::PathBuf;
 
@@ -44,7 +46,7 @@ pub fn constants_bundled() -> bool {
     ripcord_proto::halyard::constants_bundled()
 }
 
-/// All eight files, in the order .NET writes them. `os_version` is what the rendezvous session reports
+/// All nine files, in the order .NET writes them. `os_version` is what the rendezvous session reports
 /// as `RP-OSType`; .NET reads it from the host, so pass [`host_os_version`] to match it on the same host.
 pub fn generate(os_version: (i32, i32)) -> Result<Vec<VectorFile>, String> {
     if !constants_bundled() {
@@ -59,6 +61,7 @@ pub fn generate(os_version: (i32, i32)) -> Result<Vec<VectorFile>, String> {
         proto::control_proto(),
         dgram::dgram_transport()?,
         rendezvous::rendezvous_control(os_version)?,
+        v2::v2_control()?,
     ])
 }
 

@@ -171,6 +171,13 @@ internal static class LabVectors
         Console.WriteLine($"wrote {rendezvousOutPath}");
         Console.WriteLine($"  cases={rendezvousCases}");
 
+        // The v2 control plane, answered by the frozen .NET v2 code: see LabV2Vectors. The engine finishes v2,
+        // and this file is the second implementation's check on it.
+        string v2OutPath = string.IsNullOrEmpty(dir) ? "v2-control.kat" : Path.Combine(dir, "v2-control.kat");
+        string v2Summary = LabV2Vectors.EmitFile(v2OutPath);
+        Console.WriteLine($"wrote {v2OutPath}");
+        Console.WriteLine(v2Summary);
+
         return 0;
     }
 
@@ -210,7 +217,7 @@ internal static class LabVectors
     /// output deterministic while staying correct for both curves (P-521's top byte is masked first, since
     /// an unmasked 66-byte draw exceeds the group order almost always rather than almost never).</para>
     /// </summary>
-    private static (byte[] D, byte[] PublicKey, ECDiffieHellman Handle) DeriveKeyPair(
+    internal static (byte[] D, byte[] PublicKey, ECDiffieHellman Handle) DeriveKeyPair(
         HalyardStreamCurve curve, DerivedBytes stream)
     {
         int coordinateSize = curve == HalyardStreamCurve.NistP521 ? 66 : 32;
@@ -1182,7 +1189,7 @@ internal static class LabVectors
     /// A reproducible byte source: SHA-256(domain || counter), concatenated. Not a CSPRNG and not trying to
     /// be one — the requirement is that two people on two machines regenerate an identical file.
     /// </summary>
-    private sealed class DerivedBytes(string domain)
+    internal sealed class DerivedBytes(string domain)
     {
         private readonly byte[] _domain = Encoding.ASCII.GetBytes(domain);
         private ulong _counter;

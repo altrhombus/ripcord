@@ -116,6 +116,10 @@ fn config(ports: (u16, u16, u16), key: &[u8], device: &[u8], companion: [u8; 16]
         senkusha_port: ports.1,
         stream_port: ports.2,
         no_arm_broadcast: true,
+        control_v2: false,
+        console_supports_gcm: false,
+        has_rolled_token: false,
+        rolled_token: [0; 16],
     }
 }
 
@@ -234,5 +238,5 @@ fn bad_configs_are_refused_and_layouts_are_reported() {
     }
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientConfig as u32), size_of::<RipcordClientConfig>());
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientResult as u32), size_of::<RipcordClientResult>());
-    assert_eq!(ripcord_api_version(), 5);
+    assert_eq!(ripcord_api_version(), 6);
 }

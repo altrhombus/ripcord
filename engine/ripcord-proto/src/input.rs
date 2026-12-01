@@ -6,9 +6,18 @@
 //! Both packets share a 12-byte header: type (6 state, 1 history), a per-type big-endian sequence, a
 //! zero, then the keystream offset and tag the sealer writes ([`crate::takion::sealer::Sealer::seal_input`]).
 //!
+//! The v2 control plane moves the header (`ps5-v2-control-plane.md` §8, [V] against our captures of the
+//! vendor client): 20 bytes, the keystream offset at 12, the tag at 16, the payload at 20, and each
+//! history event one byte longer. [`Writer::with_layout`] writes that form; the sealer must be set to the
+//! same layout. What the v2 header's bytes 1..11 carry is only partly known: our captures show a
+//! timestamp at 1..4 and a sequence at 5..8. The engine writes the per-type sequence as a big-endian u32
+//! at 5..8 and zeros elsewhere, which is [X], as is the extra event byte's value (0, as captured).
+//!
 //! HISTORY is cumulative, newest event first, and keeps the newest events that fit in
 //! [`HISTORY_LIMIT`] bytes: the console tracks button state from it, so one lost packet would otherwise
 //! lose a transition for good. Events carry absolute state, so a repeat is harmless.
+
+use crate::stream::layout::PacketLayout;
 
 pub const HEADER_LENGTH: usize = 0x0c;
 pub const STATE_PAYLOAD: usize = 0x1c;
@@ -116,6 +125,7 @@ pub struct Packets {
 
 #[derive(Default)]
 pub struct Writer {
+    layout: PacketLayout,
     state_seq: u16,
     history_seq: u16,
     previous: Option<State>,
@@ -124,16 +134,30 @@ pub struct Writer {
     history: Vec<Vec<u8>>,
 }
 
-fn header(kind: u8, sequence: u16, payload_length: usize) -> Vec<u8> {
-    let mut p = vec![0u8; HEADER_LENGTH + payload_length];
+fn header(layout: PacketLayout, kind: u8, sequence: u16, payload_length: usize) -> Vec<u8> {
+    let mut p = vec![0u8; layout.input_header_length() + payload_length];
     p[0] = kind;
-    p[1..3].copy_from_slice(&sequence.to_be_bytes());
+    match layout {
+        PacketLayout::V1 => p[1..3].copy_from_slice(&sequence.to_be_bytes()),
+        // [X]: see the module notes.
+        PacketLayout::V2 => p[5..9].copy_from_slice(&u32::from(sequence).to_be_bytes()),
+    }
     p
 }
 
 impl Writer {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A writer for `layout`'s header and history events.
+    pub fn with_layout(layout: PacketLayout) -> Self {
+        Self { layout, ..Self::default() }
+    }
+
+    /// Where the payload starts, which is what the sealer is told.
+    pub fn payload_offset(&self) -> usize {
+        self.layout.input_header_length()
     }
 
     /// One poll: a HISTORY packet when a button or trigger level changed, or the unchanged history again
@@ -143,28 +167,29 @@ impl Writer {
         let mut out = Packets::default();
         if let Some(prev) = self.previous {
             let fresh = self.history.len();
+            let extra = usize::from(self.layout == PacketLayout::V2);
             let changed = prev.buttons ^ state.buttons;
             for &(bit, code, in_code) in &BUTTONS {
                 if changed & bit == 0 {
                     continue;
                 }
                 let pressed = state.buttons & bit != 0;
-                self.history.insert(
-                    0,
-                    if in_code {
-                        vec![0x80, if pressed { code + PRESSED_CODE_BIAS } else { code }]
-                    } else {
-                        vec![0x80, code, if pressed { 0xff } else { 0 }]
-                    },
-                );
+                let mut event = if in_code {
+                    vec![0x80, if pressed { code + PRESSED_CODE_BIAS } else { code }]
+                } else {
+                    vec![0x80, code, if pressed { 0xff } else { 0 }]
+                };
+                event.resize(event.len() + extra, 0);
+                self.history.insert(0, event);
             }
             let (l2, r2) = state.trigger_levels();
             let (was_l2, was_r2) = prev.trigger_levels();
-            if l2 != was_l2 {
-                self.history.insert(0, vec![0x80, L2_CODE, l2]);
-            }
-            if r2 != was_r2 {
-                self.history.insert(0, vec![0x80, R2_CODE, r2]);
+            for (level, was, code) in [(l2, was_l2, L2_CODE), (r2, was_r2, R2_CODE)] {
+                if level != was {
+                    let mut event = vec![0x80, code, level];
+                    event.resize(event.len() + extra, 0);
+                    self.history.insert(0, event);
+                }
             }
             let transitioned = self.history.len() != fresh;
             let repeat_due =
@@ -194,16 +219,18 @@ impl Writer {
             .count();
         self.history.truncate(kept);
         let payload: Vec<u8> = self.history.concat();
-        let mut packet = header(TYPE_HISTORY, self.history_seq, payload.len());
-        packet[HEADER_LENGTH..].copy_from_slice(&payload);
+        let mut packet = header(self.layout, TYPE_HISTORY, self.history_seq, payload.len());
+        let start = self.payload_offset();
+        packet[start..].copy_from_slice(&payload);
         self.history_seq = self.history_seq.wrapping_add(1);
         packet
     }
 
     fn state_packet(&mut self, s: &State) -> Vec<u8> {
-        let mut packet = header(TYPE_STATE, self.state_seq, STATE_PAYLOAD);
+        let mut packet = header(self.layout, TYPE_STATE, self.state_seq, STATE_PAYLOAD);
         self.state_seq = self.state_seq.wrapping_add(1);
-        let p = &mut packet[HEADER_LENGTH..];
+        let start = self.payload_offset();
+        let p = &mut packet[start..];
         p[0] = STATE_LEAD_BYTE;
         for (i, v) in s.motion.unwrap_or([SENSOR_REST; 6]).iter().enumerate() {
             p[1 + 2 * i..3 + 2 * i].copy_from_slice(&v.to_le_bytes());
@@ -277,6 +304,20 @@ mod tests {
         let again = w.step(&cross, 205_000).history.unwrap();
         assert_eq!(again[12..], first[12..]);
         assert_eq!(again[2], 1, "a repeat takes the next history sequence");
+    }
+
+    #[test]
+    fn v2_moves_the_header_and_lengthens_each_event() {
+        let mut w = Writer::with_layout(PacketLayout::V2);
+        assert_eq!(w.payload_offset(), 20);
+        let state = w.step(&State::default(), 0).state.unwrap();
+        assert_eq!(state.len(), 20 + STATE_PAYLOAD);
+        assert_eq!((state[0], &state[5..9]), (TYPE_STATE, &[0u8, 0, 0, 0][..]));
+        assert_eq!(state[20], 0xa0, "the payload starts at 20");
+        let h = w.step(&State { buttons: CROSS | OPTIONS, ..Default::default() }, 1).history.unwrap();
+        assert_eq!(h[20..], [0x80, 0xac, 0x00, 0x80, 0x88, 0xff, 0x00], "Options is newest, then Cross");
+        let again = w.step(&State { buttons: CROSS | OPTIONS, ..Default::default() }, 15_000).state.unwrap();
+        assert_eq!(&again[5..9], &[0, 0, 0, 1], "the state sequence, big-endian at 5");
     }
 
     #[test]

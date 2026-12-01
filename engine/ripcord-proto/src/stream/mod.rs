@@ -5,4 +5,5 @@ pub mod demux;
 pub mod fec;
 pub mod header;
 pub mod key_schedule;
+pub mod layout;
 pub mod packet_crypto;
