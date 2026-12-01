@@ -280,10 +280,10 @@ purchased signing certificate.
       against managed, on x64 and the ARM64 Surface. Then seam 2, PIN pairing. `ProtocolLab --engine native`
       is not built yet.
 - [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat` from both
-      generators, the LAN sequence and the v2 packet layout are in (opt-in, never streamed). Still to do: the v2
-      PIN registration on the wire (`RP-Hmac` and `RP-SupportCmd` on `/sess/rgst`, and recording
-      `RP-SupportGcm` from the reply; the derivation is there, `ripcord-net::pairing` doesn't send it yet), v2 on
-      the rendezvous route, a host that persists `v2_next_token`, and every `[X]` the hardware run settles:
+      generators, the LAN sequence, the v2 packet layout and the v2 PIN registration (`PinParams::v2`, off by
+      default; `protocol-lab pair --v2`) are in, and `protocol-lab connect --v2` keeps the rolled token with the
+      pairing. None of it has streamed. Still to do: v2 on the rendezvous route, whether the engine's PIN
+      pairing should send `RP-Hmac` by default as .NET does, and every `[X]` the hardware run settles:
       RPCS's send schedule, whether 0x0033 gates the stream, the v2 input header's bytes 1 to 11 and the loss
       report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
       v1's offsets (a v2 session counts failures instead of dropping). The .NET v2 path is frozen as it is.

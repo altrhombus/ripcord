@@ -201,6 +201,8 @@ pub struct PairRequest<'a> {
     pub is_ps5: bool,
     pub name: String,
     pub console_id: String,
+    /// Pair as v2: send the PIN registration's `RP-Hmac` and record the console's `RP-SupportGcm`.
+    pub v2: bool,
 }
 
 /// The eight digits the console shows, or why not.
@@ -229,6 +231,7 @@ pub fn pair(
         params.port = control;
     }
     params.arm_broadcast = net.arm_broadcast;
+    params.v2 = req.v2;
     let outcome = register_pin(&params, random);
     let armed = if outcome.saw_arm_reply { "answered" } else { "NOT answered" };
     let record = outcome.result.map_err(|e| {
@@ -263,6 +266,8 @@ pub fn pair(
         companion: record.companion.to_vec(),
         device_id,
         login_pin: None,
+        supports_gcm: record.supports_gcm,
+        rolled_token: None,
     };
     Ok((console, outcome.saw_arm_reply))
 }
@@ -285,6 +290,10 @@ pub struct ConnectOptions {
     pub prompt_passcode: bool,
     /// Ask the console to rest as part of the goodbye.
     pub rest_after: bool,
+    /// Ask for the v2 control plane (docs/protocol/ps5-v2-control-plane.md). Opt-in; never streamed [X].
+    pub v2: bool,
+    /// Treat the console as taking v2 (`RP-SupportGcm`) although the pairing doesn't record it [X].
+    pub supports_gcm: bool,
     /// Print the engine's debug log lines too.
     pub verbose: bool,
 }
@@ -301,6 +310,8 @@ impl Default for ConnectOptions {
             passcode: None,
             prompt_passcode: false,
             rest_after: false,
+            v2: false,
+            supports_gcm: false,
             verbose: false,
         }
     }
@@ -319,6 +330,13 @@ pub struct Report {
     pub last_stats: Option<Stats>,
     pub goodbye_sent: bool,
     pub console_reason: Option<String>,
+    /// The session ran the v2 control plane.
+    pub control_v2: bool,
+    /// v2: the token this session rolled to, once the console accepted it. The caller keeps it with the
+    /// pairing; it is never printed.
+    pub v2_next_token: Option<[u8; 16]>,
+    /// v2: the console refused the pairing's token, and the session fell back to v1.
+    pub v2_token_desync: bool,
 }
 
 struct LabHost<'a> {
@@ -471,7 +489,10 @@ pub fn connect(
         console.companion.as_slice().try_into().map_err(|_| "the pairing record's RP-Key is not 16 bytes")?;
     let mut pairing = Pairing::new(console.is_ps5, console.registration_key.clone(), companion);
     pairing.login_pin = console.login_pin.clone();
+    pairing.supports_gcm = console.supports_gcm || options.supports_gcm;
+    pairing.rolled_token = console.rolled_token.as_deref().and_then(|t| <[u8; 16]>::try_from(t).ok());
     let mut cfg = Config::new(Route::Local, address.octets(), pairing, console.device_id.clone());
+    cfg.control_v2 = options.v2;
     cfg.os_version = crate::vectors::host_os_version();
     if cfg.os_version == (0, 0) {
         cfg.os_version = (10, 0);
@@ -514,6 +535,9 @@ pub fn connect(
     report.end = report.end.or(outcome.end_reason);
     report.goodbye_sent = outcome.disconnect_sent;
     report.console_reason = outcome.console_disconnect_reason.clone();
+    report.control_v2 = outcome.control_v2;
+    report.v2_next_token = outcome.v2_next_token;
+    report.v2_token_desync = outcome.v2_token_desync;
     if let Some(rtt) = outcome.version_rtt_ms {
         host.out.say(&format!("senkusha version round trip {rtt} ms"));
     }
@@ -553,6 +577,15 @@ pub fn summary(report: &Report) -> Vec<String> {
         lines.push("loss and rtt: no statistics window completed".to_owned());
     }
     lines.push(format!("goodbye sent: {}", if report.goodbye_sent { "yes" } else { "no" }));
+    if report.control_v2 {
+        lines.push("control plane: v2 [X: never streamed on hardware]".to_owned());
+    }
+    if report.v2_token_desync {
+        lines.push(
+            "v2: the console refused the pairing's token, so the session fell back to v1; pair again"
+                .to_owned(),
+        );
+    }
     if let Some(r) = &report.console_reason {
         lines.push(format!("the console's reason: {r}"));
     }

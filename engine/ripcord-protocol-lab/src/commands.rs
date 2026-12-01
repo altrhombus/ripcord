@@ -53,12 +53,15 @@ usage: protocol-lab discover [host...] [--wait <ms>] [--ps5|--ps4]
   (--wait, default 3000 ms). Both families by default (PS5 on UDP 9302, PS4 on 987).";
 
 const PAIR_HELP: &str = "\
-usage: protocol-lab pair <host> <PIN> <account-id>
+usage: protocol-lab pair <host> <PIN> <account-id> [--v2]
 
   PIN registration on TCP 9295. Open Settings > System > Remote Play > Pair Device on the console; <PIN> is
   the 8 digits it shows. <account-id> is the PSN account id, 19 decimal digits or 16 hex characters. The
   console is asked first (SRCH) for its family, name and id, and must be awake. The record is saved to the
-  pairing store; its registration key and RP-Key are never printed.";
+  pairing store; its registration key and RP-Key are never printed.
+
+  --v2    pair a PS5 as v2: send RP-Hmac under the bundled registration key, and record whether the console
+          answers RP-SupportGcm, which is what `connect --v2` then needs. Untested on a console [X]";
 
 const WAKE_HELP: &str = "\
 usage: protocol-lab wake <host> [--timeout <s>]
@@ -82,6 +85,11 @@ usage: protocol-lab connect <host> [options]
                         works too). Without either, the lab asks on the terminal
   --rest                ask the console to rest as part of the goodbye
   --no-wake             do not check (and wake) the console first
+  --v2                  ask for the PS5's v2 control plane (opt-in; it has never streamed on hardware). A
+                        rolled token kept with the pairing keys it; without one, the bundled registration
+                        key does. A token the session rolls to is saved with the pairing, never printed
+  --supports-gcm        treat the console as taking v2 although the pairing doesn't record it, until the
+                        engine's PIN pairing records RP-SupportGcm itself
   --verbose             print the engine's debug lines too";
 
 /// What the commands run against.
@@ -228,8 +236,10 @@ impl Lab {
     }
 
     fn pair(&mut self, args: &[String]) -> Result<u8, String> {
-        let [host, pin, account] = args else {
-            return Err("usage: pair <host> <PIN> <account-id>".to_owned());
+        let v2 = args.iter().any(|a| a == "--v2");
+        let args: Vec<&String> = args.iter().filter(|a| *a != "--v2").collect();
+        let [host, pin, account] = args[..] else {
+            return Err("usage: pair <host> <PIN> <account-id> [--v2]".to_owned());
         };
         let address = lan::parse_ipv4(host)?;
         // Discovery first: it names the console, gives its id and family, and says whether it is awake.
@@ -253,6 +263,7 @@ impl Lab {
             is_ps5: f.is_ps5(),
             name: f.console.host_name.clone(),
             console_id: f.console.host_id.clone(),
+            v2,
         };
         let mut random = (self.random)();
         let (paired, saw_arm) = lan::pair(&self.net, &request, &mut random)?;
@@ -266,6 +277,11 @@ impl Lab {
             shown_dir(&self.store.file()),
             self.store.protection.describe()
         ));
+        if paired.supports_gcm {
+            self.out.say("the console answered RP-SupportGcm: a v2 pairing, ready for connect --v2");
+        } else if v2 {
+            self.out.say("asked for v2, but the console didn't answer RP-SupportGcm: a v1 pairing");
+        }
         Ok(0)
     }
 
@@ -341,6 +357,8 @@ impl Lab {
                 "--passcode" => options.passcode = Some(take_value(&mut rest, "--passcode")?.clone()),
                 "--rest" => options.rest_after = true,
                 "--no-wake" => wake = false,
+                "--v2" => options.v2 = true,
+                "--supports-gcm" => options.supports_gcm = true,
                 "--verbose" => options.verbose = true,
                 other if host.is_none() && !other.starts_with("--") => host = Some(other.to_owned()),
                 other => return Err(format!("unknown argument {other:?}")),
@@ -372,6 +390,14 @@ impl Lab {
         let report = lan::connect(&self.net, &console, &options, &mut self.out, (self.random)())?;
         for line in lan::summary(&report) {
             self.out.say(&line);
+        }
+        // Commit-on-acceptance: the engine hands the token over only once the console accepted the
+        // session's control plane, and the pairing keeps it for the next session (§2). Never printed.
+        if let Some(token) = report.v2_next_token {
+            console.rolled_token = Some(token.to_vec());
+            console.supports_gcm |= report.control_v2;
+            self.store.save(&console)?;
+            self.out.say("v2: the session rolled the pairing's token; the new one is kept with the pairing");
         }
         Ok(if lan::succeeded(&report) { 0 } else { 1 })
     }

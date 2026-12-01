@@ -328,14 +328,16 @@ there):
 
 What is not in it, and what stays `[X]`, is on the roadmap: v2 PIN registration on the wire, the rendezvous
 route, sign-in and rest on v2, RPCS's send schedule, the v2 input header's bytes 1 to 11 and the loss report's
-two counters. For a hardware run, the .NET harness drives one session through the engine against a console:
+two counters. For a hardware run, `protocol-lab` drives a v2 session through the engine, redacted like every
+other command:
 
 ```sh
-dotnet run -c Release --project hosts/dotnet/Ripcord.Engine.Harness -- console --console <a.b.c.d> \
-    --regist-key <hex> --companion <hex> --v2 [--supports-gcm] [--rolled-token <hex>] [--token-out <file>]
+cargo run --release -p ripcord-protocol-lab -- connect <host> --v2 [--supports-gcm]
 ```
 
-It prints the engine's log, stages and result, and writes a minted token only to `--token-out`.
+The pairing's rolled token keys it (the bundled registration key when there is none yet), and a token the
+session rolls to is kept with the pairing, sealed like its other secrets and never printed. `--supports-gcm`
+stands in for `RP-SupportGcm` until the engine's PIN pairing records it.
 
 ## The client ABI
 

@@ -4,7 +4,8 @@
 // and the per-packet benchmark on both engines.
 //
 //   dotnet run -c Release --project engine/hosts/dotnet/Ripcord.Engine.Harness [check|bench]
-//   ... -- console --console <a.b.c.d> ...   one session against a real console (ConsoleRun.cs)
+//
+// A session against a real console is protocol-lab's job (`protocol-lab connect`), which redacts what it prints.
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -16,8 +17,6 @@ using Ripcord.Protocol.Halyard.Native;
 [assembly: DisableRuntimeMarshalling]
 
 var mode = args.Length > 0 ? args[0] : "all";
-if (mode == "console")
-    return ConsoleRun.Run(args);
 var failures = 0;
 
 if (mode is "all" or "check")
