@@ -23,17 +23,27 @@ pub struct LoopbackConsole {
 impl LoopbackConsole {
     /// `configure` adjusts the scripted console before it starts answering.
     pub fn start(configure: impl FnOnce(&mut ScriptedLanConsole)) -> Self {
-        // The arm probe's UDP port has the control port's number, and the OS picks only the TCP one. On Windows
-        // that UDP number can be taken or reserved (Hyper-V and WSL exclude blocks of UDP ports inside the
-        // dynamic range), which failed the bind and the test, so a refused pair is dropped and another tried.
-        let (listener, control, arm) = (0..32)
-            .find_map(|_| {
-                let listener = TcpListener::bind("127.0.0.1:0").ok()?;
-                let control = listener.local_addr().ok()?.port();
-                let arm = UdpSocket::bind(("127.0.0.1", control)).ok()?;
-                Some((listener, control, arm))
-            })
-            .expect("no loopback port free for both TCP and UDP in 32 tries");
+        // The arm probe's UDP port has the control port's number, and the OS picks a port for one protocol
+        // only. On Windows the same number can be taken or reserved for the other (Hyper-V and WSL exclude
+        // blocks of ports inside the dynamic range), so a refused pair is dropped and another tried, letting
+        // TCP and UDP take turns choosing the number. The last refusal is kept for the panic.
+        let mut last = String::new();
+        let pair = (0..64).find_map(|attempt| {
+            let bound = if attempt % 2 == 0 {
+                TcpListener::bind("127.0.0.1:0").and_then(|listener| {
+                    let port = listener.local_addr()?.port();
+                    Ok((listener, port, UdpSocket::bind(("127.0.0.1", port))?))
+                })
+            } else {
+                UdpSocket::bind("127.0.0.1:0").and_then(|arm| {
+                    let port = arm.local_addr()?.port();
+                    Ok((TcpListener::bind(("127.0.0.1", port))?, port, arm))
+                })
+            };
+            bound.map_err(|e| last = format!("{e} ({:?})", e.kind())).ok()
+        });
+        let (listener, control, arm) =
+            pair.unwrap_or_else(|| panic!("no loopback port free for both TCP and UDP in 64 tries: {last}"));
         let senkusha = UdpSocket::bind("127.0.0.1:0").unwrap();
         let stream = UdpSocket::bind("127.0.0.1:0").unwrap();
         let ports = (control, senkusha.local_addr().unwrap().port(), stream.local_addr().unwrap().port());
