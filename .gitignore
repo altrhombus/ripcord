@@ -119,7 +119,7 @@ ports/*/.buildno
 *.elf
 
 ## Ripcord: the ports' generated interoperability constants. ports/ripcord-3ds does not keep
-## a copy of clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json - it generates a C
+## a copy of engine/data/halyard-v1-constants.json - it generates a C
 ## translation unit from that one committed file at build time. This rule is what keeps that
 ## true: a second checked-in copy of those bytes would turn one carefully bounded NOTICE
 ## exception into two, and the second would have no stated reason at all. The generated file

@@ -149,7 +149,7 @@ coverage-guided run, and CI does it on Linux for 60 seconds per harness.
 
 ## The interop constants are generated, never copied
 
-`clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json` is committed under a specific, narrow
+`engine/data/halyard-v1-constants.json` is committed under a specific, narrow
 argument in the repository `NOTICE`, made once about one file. This tree keeps **no copy**:
 `tools/gen_constants.py` reads that one file at build time and generates a C translation unit into a
 gitignored `build/`. A second checked-in copy would quietly turn one bounded exception into two, and the

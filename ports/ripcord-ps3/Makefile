@@ -464,7 +464,7 @@ $(BUILD)/rc_build_id.h: $(SOURCES) $(SPU_SOURCES) $(SPU2_SOURCES) $(CXXSOURCES)
 # with $< unset and gcc reports "no input files", naming neither the variable nor the rule. Incremental
 # builds stay green while build/halyard_v1_constants.g.c exists; only `make clean` exposes it.
 # ports/libripcord/tests/Makefile documents the same trap for its own MBEDTLS_PREFIX.
-BUNDLE    := ../../clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json
+BUNDLE    := ../../engine/data/halyard-v1-constants.json
 GENERATED := $(BUILD)/halyard_v1_constants.g.c
 PYTHON    ?= python3
 

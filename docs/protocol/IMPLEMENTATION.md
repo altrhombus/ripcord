@@ -56,7 +56,7 @@ every transform had a green known-answer test before anything was wired into the
   SP 800-108) and `HalyardPacketCrypto` (per-packet AES-CTR + rotating GMAC) for the stream.
 - **Constants, then supplied out of band, now bundled**: `HalyardControlSecrets` holds the KDF tables and
   context keys. At this point they were fed in as config from the gitignored captures folder. They are **committed
-  today**, in `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json` — a deliberate, argued exception
+  today**, in `engine/data/halyard-v1-constants.json` — a deliberate, argued exception
   covering values that are identical for every console and every account; see [`NOTICE`](../../NOTICE)'s
   "Interoperability constants". Nothing tied to a specific console or account is bundled, and a test
   enforces that line.
@@ -139,7 +139,7 @@ but **will not interoperate**. Since this section was written, the first of the 
 
 1. **Extracted constants** — the registration key tables and the `context_key` constants for the per-field IV
    (spec §2.0, §2.1). **These are now committed**, in
-   `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, and this repository's client needs nothing
+   `engine/data/halyard-v1-constants.json`, and this repository's client needs nothing
    supplied out of band to interoperate. They are generic interoperability values — identical for every
    console and every account, and a client cannot speak the protocol without them — which is the argument
    [`NOTICE`](../../NOTICE) makes in full and the reason the exception is bounded to values of that kind. The

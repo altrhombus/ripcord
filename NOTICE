@@ -47,7 +47,7 @@ Interoperability constants
 --------------------------
 
 Ripcord includes a small set of constants (approximately 4 KB of constant
-data, stored hex-encoded in an 8.8 KB JSON file: four control
+data, stored hex-encoded in an 8.9 KB JSON file: four control
 key-derivation tables — a PlayStation 5 pair and a PlayStation 4 pair — four field
 context keys (the registration context key is one of those four, stored a second
 time under its own name), two registration key tables — a PlayStation 5 and a PlayStation 4 —
@@ -63,10 +63,11 @@ console ports use, generate lookup tables from the same file at build time and
 compile those in; the generated source is never committed. Either way the values
 are the same tables the derivations look up, not program logic.
 
-One further constant of the same kind is compiled in rather than bundled: the
-32-byte Client-Type value the console parses by content, which a message builder
-needs inline. It meets the same test -- generic to the application, identical for
-every client, tied to no account or console.
+The same file also holds the 32-byte Client-Type value the console parses by
+content. It meets the same test -- generic to the application, identical for every
+client, tied to no account or console. Because a message builder needs it inline,
+every build compiles it in, including a build that omits the tables, and the C
+core keeps one copy in source that a test holds to the file.
 
 These values are generic to the protocol. They are identical for every user and
 every console. Ripcord includes NO key material, credential, or identifier tied

@@ -204,101 +204,86 @@ public class BundledInteropConstantsTests
     }
 
     /// <summary>
-    /// The ports' copy of <c>Client-Type</c> is the same value as the reference implementation's.
+    /// <c>Client-Type</c>'s one home is the bundle's <c>clientType</c>, and every implementation reads it from there
+    /// or is checked against it.
     ///
-    /// <para><c>NOTICE</c> lists this constant beside the bundled interop constants as the one value
-    /// that travels with them while living in source rather than in the JSON, because a message builder
-    /// needs it inline. It has two homes: <see cref="HalyardRegistrationMessage.ClientTypeHex"/> and
-    /// <c>ports/libripcord/session/halyard_regist_message.h</c>, the C core building a registration request
-    /// without linking against any of this.</para>
+    /// <para><c>NOTICE</c> lists this value beside the bundled interop constants. The dotnet client generates
+    /// <see cref="HalyardRegistrationMessage.ClientTypeHex"/> from the bundle at build time, and the Rust engine's
+    /// <c>build.rs</c> reads the same key. The C core, the console ports' frozen core, keeps one literal in
+    /// <c>ports/libripcord/session/halyard_regist_message.h</c> so its message builder can concatenate it at compile
+    /// time; this test holds that copy to the bundle.</para>
     ///
-    /// <para>The published sweep's pinned-constant exemption is keyed on the value rather than the
-    /// location, so a drifted copy fails there too, but as an unexplained hex literal in product code;
-    /// this test names the actual fault. The value is the first thing inside the encrypted registration
-    /// field, so a wrong one corrupts exactly its first 16 bytes and the console answers 403 / 80108b09
-    /// without saying why.</para>
-    ///
-    /// <para>It compares the two literals and asserts nothing about what they contain, which keeps this
-    /// file's rule — shape, never values — intact.</para>
+    /// <para>The value is the first thing inside the encrypted registration field, so a wrong one corrupts exactly
+    /// its first 16 bytes and the console answers 403 / 80108b09 without saying why. These compare values with
+    /// each other and assert nothing about what they contain, which keeps this file's rule (shape, never values).</para>
     /// </summary>
     [SkippableFact]
-    public void ClientType_CCoreCopyMatchesTheReferenceImplementation()
+    public void ClientType_EveryImplementationAgreesWithTheBundle()
     {
-        string coreDir = Path.Combine(RepoRoot(), "ports", "libripcord");
+        string bundlePath = Path.Combine(RepoRoot(), "engine", "data", "halyard-v1-constants.json");
+        Assert.True(File.Exists(bundlePath), "The interop constants bundle is not at " + bundlePath + ".");
+        using var bundle = System.Text.Json.JsonDocument.Parse(File.ReadAllText(bundlePath));
+        Assert.True(bundle.RootElement.TryGetProperty("clientType", out var clientType),
+            "The bundle has no clientType. It is Client-Type's one home; registration cannot be built without it.");
+        string home = clientType.GetString() ?? "";
 
-        // A source archive may legitimately carry no C core. A C core missing THIS file may not: that
-        // means the definition moved and this check silently stopped covering it.
-        Skip.IfNot(Directory.Exists(coreDir), "No ports/libripcord/ tree in this checkout.");
+        Assert.True(string.Equals(home, HalyardRegistrationMessage.ClientTypeHex, StringComparison.OrdinalIgnoreCase),
+            "HalyardRegistrationMessage.ClientTypeHex differs from the bundle's clientType. It is generated from the "
+            + "bundle at build time (RipcordGenerateClientType in Ripcord.Protocol.Halyard.Common.csproj); a stale "
+            + "obj folder is the likely cause.");
 
-        string header = Path.Combine(coreDir, "session", "halyard_regist_message.h");
-        Assert.True(
-            File.Exists(header),
-            "ports/libripcord/ is present but its registration header is not, at " + header + ". The C "
-            + "core's Client-Type definition has moved; point this test at the new location rather "
-            + "than deleting it.");
-
-        Match found = Regex.Match(
-            File.ReadAllText(header),
-            "HALYARD_REGIST_CLIENT_TYPE_HEX" + @"[^""]*""([0-9a-fA-F]+)""");
-
-        Assert.True(
-            found.Success,
-            "no HALYARD_REGIST_CLIENT_TYPE_HEX definition found in " + header
-            + " - it was renamed or reshaped, and this test now checks nothing.");
-
-        Assert.True(
-            string.Equals(found.Groups[1].Value, HalyardRegistrationMessage.ClientTypeHex,
-                          StringComparison.OrdinalIgnoreCase),
-            "The C core and the reference implementation disagree about Client-Type, so one of them "
-            + "cannot register. The failure on hardware is a 403 that explains nothing, because this "
-            + "value sits at the front of the encrypted field and a wrong one corrupts its first 16 "
-            + "bytes. Reconcile these two, and NOTICE's inventory if a third appears:"
-            + "\n  " + header
-            + "\n  clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/HalyardRegistrationMessage.cs");
+        string header = Path.Combine(RepoRoot(), "ports", "libripcord", "session", "halyard_regist_message.h");
+        Skip.IfNot(Directory.Exists(Path.Combine(RepoRoot(), "ports", "libripcord")), "No ports/libripcord/ tree in this checkout.");
+        Assert.True(File.Exists(header),
+            "ports/libripcord/ is present but its registration header is not, at " + header + ". The C core's "
+            + "Client-Type copy has moved; point this test at it rather than deleting it.");
+        Match found = Regex.Match(File.ReadAllText(header), "HALYARD_REGIST_CLIENT_TYPE_HEX" + @"[^""]*""([0-9a-fA-F]+)""");
+        Assert.True(found.Success,
+            "no HALYARD_REGIST_CLIENT_TYPE_HEX definition found in " + header + " - it was renamed or reshaped, and "
+            + "this test now checks nothing.");
+        Assert.True(string.Equals(found.Groups[1].Value, home, StringComparison.OrdinalIgnoreCase),
+            "The C core's Client-Type disagrees with the bundle, so the ports cannot register. Copy the bundle's "
+            + "clientType into " + header + ".");
     }
 
     /// <summary>
-    /// The Rust engine's <c>Client-Type</c> is the reference's, read at build time, and never a third literal.
-    ///
-    /// <para><c>engine/ripcord-proto/build.rs</c> extracts <see cref="HalyardRegistrationMessage.ClientTypeHex"/>
-    /// from this repository's source into the build directory, as it generates the bundle constants, so the
-    /// engine cannot drift from the reference and <c>NOTICE</c>'s inventory stays at two homes. This checks
-    /// both halves of that claim: the build script names the reference file and the constant, and no committed
-    /// file under <c>engine/</c> contains the value. Shape and location, never the value itself.</para>
+    /// No other committed file holds <c>Client-Type</c>: only the bundle (its home) and the C core's checked copy.
+    /// The Rust engine must read the bundle's key rather than keep a literal, and the dotnet client's literal is
+    /// generated into <c>obj/</c>, never committed.
     /// </summary>
     [SkippableFact]
-    public void ClientType_RustEngineDerivesItFromTheReference()
+    public void ClientType_HasNoHomeOutsideTheBundle()
     {
-        string engineDir = Path.Combine(RepoRoot(), "engine");
-        Skip.IfNot(Directory.Exists(engineDir), "No engine/ tree in this checkout.");
+        string root = RepoRoot();
+        string buildScript = Path.Combine(root, "engine", "ripcord-proto", "build.rs");
+        Skip.IfNot(File.Exists(buildScript), "No engine/ tree in this checkout.");
+        Assert.Contains("\"clientType\"", File.ReadAllText(buildScript), StringComparison.Ordinal);
 
-        string buildScript = Path.Combine(engineDir, "ripcord-proto", "build.rs");
-        Assert.True(File.Exists(buildScript),
-            "engine/ is present but ripcord-proto/build.rs is not. The engine's Client-Type derivation has moved; "
-            + "point this test at it rather than deleting it.");
-        string script = File.ReadAllText(buildScript);
-        Assert.True(
-            script.Contains("HalyardRegistrationMessage.cs", StringComparison.Ordinal)
-                && script.Contains("ClientTypeHex", StringComparison.Ordinal),
-            "ripcord-proto/build.rs no longer reads ClientTypeHex from HalyardRegistrationMessage.cs. If the engine "
-            + "now holds its own copy, that is a third home: NOTICE's inventory and this test change with it.");
-
-        string[] extensions = [".rs", ".toml", ".swift", ".cs", ".c", ".h", ".md", ".json"];
-        foreach (string file in Directory.EnumerateFiles(engineDir, "*", SearchOption.AllDirectories))
+        string value = HalyardRegistrationMessage.ClientTypeHex;
+        string[] allowed =
+        [
+            Path.Combine("engine", "data", "halyard-v1-constants.json"),
+            Path.Combine("ports", "libripcord", "session", "halyard_regist_message.h"),
+        ];
+        string[] extensions = [".rs", ".toml", ".swift", ".cs", ".c", ".h", ".md", ".json", ".py", ".csproj", ".props", ".xcconfig", ".pbxproj"];
+        string[] skipped = ["target", "bin", "obj", "build", "DerivedData", "captures", "third-party", ".git", ".vs"];
+        foreach (string tree in new[] { "engine", "clients", "ports", "tools" })
         {
-            string rel = Path.GetRelativePath(engineDir, file);
-            // Any cargo target directory, not only the workspace's: engine/fuzz is a workspace of its own, and its
-            // gitignored build output holds the generated constants, which is where they are meant to be.
-            if (rel.Split(Path.DirectorySeparatorChar).Contains("target") || rel.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                || rel.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                || !extensions.Contains(Path.GetExtension(file)))
+            string dir = Path.Combine(root, tree);
+            if (!Directory.Exists(dir)) continue;
+            foreach (string file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
             {
-                continue;
+                string rel = Path.GetRelativePath(root, file);
+                if (rel.Split(Path.DirectorySeparatorChar).Any(s => skipped.Contains(s))
+                    || !extensions.Contains(Path.GetExtension(file))
+                    || allowed.Contains(rel))
+                {
+                    continue;
+                }
+                Assert.False(File.ReadAllText(file).Contains(value, StringComparison.OrdinalIgnoreCase),
+                    rel + " carries a literal copy of Client-Type. Its one home is the bundle's clientType; read it "
+                    + "from there (NOTICE, Interoperability constants).");
             }
-            Assert.False(
-                File.ReadAllText(file).Contains(HalyardRegistrationMessage.ClientTypeHex, StringComparison.OrdinalIgnoreCase),
-                "engine/" + rel + " carries a literal copy of Client-Type. The engine reads it from the reference at "
-                + "build time; a copy here is an undeclared third home (NOTICE, Interoperability constants).");
         }
     }
 

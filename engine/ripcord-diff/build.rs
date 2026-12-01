@@ -44,8 +44,7 @@ const SOURCES: &[&str] = &[
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let core = manifest.join("../../ports/libripcord");
-    let bundle =
-        manifest.join("../../clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json");
+    let bundle = manifest.join("../data/halyard-v1-constants.json");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let constants = out.join("halyard_v1_constants.g.c");
 

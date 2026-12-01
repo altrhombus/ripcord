@@ -27,7 +27,7 @@ CFLAGS  ?= -std=c99 -O2 -g -Wall -Wextra -Werror -Wshadow -Wconversion -Wsign-co
 CORE      := ..
 REPO_ROOT := ../../..
 
-BUNDLE    := $(REPO_ROOT)/clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json
+BUNDLE    := $(REPO_ROOT)/engine/data/halyard-v1-constants.json
 VECTORS   := vectors/control-crypto.kat
 STREAM_VECTORS := vectors/stream-crypto.kat
 SESSION_VECTORS := vectors/session-crypto.kat
