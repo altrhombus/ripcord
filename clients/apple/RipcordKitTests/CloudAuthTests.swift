@@ -30,7 +30,7 @@ struct ClientConfigTests {
     /// the literal would copy a secret into a second committed file.
     static let committedCredential = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appending(path: "Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json")
+        .appending(path: "windows/src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json")
 
     @Test("the committed credential is absent or well formed, never half populated")
     func bundledShape() {
