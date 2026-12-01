@@ -277,6 +277,9 @@ purchased signing certificate.
       at the top).
 - [ ] **The v2 control plane in the engine.** Port the derivations from .NET (they pass vectors from our own
       captures) and finish the sequencing in Rust only. The .NET v2 path is frozen as it is.
+- [ ] **`protocol-lab`'s LAN commands on hardware.** `discover`, `pair`, `wake` and `connect` are in, on
+      Windows, macOS and Linux, tested on loopback only; run them against a console and compare with the
+      dotnet lab.
 - [ ] **The engine's UDP sockets on Windows,** before Windows moves onto it. `ripcord-net` doesn't switch off
       `SIO_UDP_CONNRESET`, so one ICMP port-unreachable would fail the next receive, which ended dotnet-client
       sessions until 2026-10-01 (`UdpChannelResetTests` is the model). The Mac and the console ports aren't

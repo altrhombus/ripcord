@@ -587,8 +587,11 @@ dependencies = [
 name = "ripcord-protocol-lab"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "ripcord-kat",
+ "ripcord-net",
  "ripcord-proto",
+ "serde_json",
  "sha2",
 ]
 

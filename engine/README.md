@@ -35,7 +35,7 @@ dotnet client still runs its managed engine.
 | `ripcord-proto/` | The protocol as sans-IO state machines. No sockets, no clock, no threads | forbidden |
 | `ripcord-ffi/` | The C ABI: every export. Its `build.rs` generates `ripcord.h` (cbindgen) and `NativeMethods.g.cs` (csbindgen) into `target/include/` | the only crate that uses it |
 | `ripcord-kat/` | Runs the `.kat` files `protocol-lab vectors` generates, unchanged | forbidden |
-| `ripcord-protocol-lab/` | The harness, binary `protocol-lab`. `vectors [--out <dir>]` writes the same eight `.kat` files as .NET's `ProtocolLab vectors`, byte for byte (LF), from this engine's derivations | forbidden |
+| `ripcord-protocol-lab/` | The harness, binary `protocol-lab`, on Windows, macOS and Linux. `vectors [--out <dir>]` writes the same eight `.kat` files as .NET's `ProtocolLab vectors`, byte for byte (LF), from this engine's derivations; the LAN commands drive a console over `ripcord-net` ([below](#the-labs-lan-commands)) | forbidden |
 | `ripcord-net/` | The I/O driver: runs `connect::Session` on `std::net` sockets (plus `socket2` for the receive buffer), on the caller's thread, with the C client's threading contract | forbidden |
 | `ripcord-diff/` | Differential tests: builds the C core from `ports/libripcord/` with the `cc` crate and runs it beside the Rust engine on generated inputs | in its wrappers only: test tooling, never linked into a host |
 | `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings, a differential run against the managed engine, and the benchmark on both | — |
@@ -113,6 +113,38 @@ because running it without vectors is a mistake.
 
 The Mac lab (`clients/apple`) builds this engine itself: RipcordKit's "Build the Rust engine" phase
 runs cargo, and `ripcord-lab bench` times both engines from the same Swift workload.
+
+### The lab's LAN commands
+
+`protocol-lab` drives a console on the LAN with this engine, the same on every desktop OS. It follows the
+Mac's `ripcord-lab` (its commands, its discovery and wake behaviour, its pairing file) and the dotnet
+`ProtocolLab`'s output rules. `protocol-lab <command> --help` has each command's options.
+
+```sh
+cd engine
+cargo run --release -p ripcord-protocol-lab -- discover [host...]          # SRCH; awake or resting
+cargo run --release -p ripcord-protocol-lab -- pair <host> <PIN> <account-id>
+cargo run --release -p ripcord-protocol-lab -- consoles                    # and: forget <host>
+cargo run --release -p ripcord-protocol-lab -- wake <host>
+cargo run --release -p ripcord-protocol-lab -- connect <host> --seconds 20 # or --frames N
+```
+
+- **Redacted by default.** Names, addresses, host ids, account ids, MACs and keys print as the placeholders
+  in [`docs/README.md`](../docs/README.md) ("Redaction placeholders"), by the dotnet and Mac redactor's rules
+  and from the leak guard's denylist when one is found. `--show-identifiers` prints them raw. The
+  registration key, the RP-Key and the passcodes are never printed at all, with or without it.
+- **Pairings** are kept in `pairings.json` under `Ripcord/lab` in the platform's settings directory, in the
+  Mac lab's format, so on a Mac the two labs share them. `--store <dir>` or `RIPCORD_LAB_DIR` moves it. On
+  Windows the secrets are sealed with DPAPI for the current user, reached through the in-box Windows
+  PowerShell since the lab forbids `unsafe`; if that fails, nothing is saved. Elsewhere the file is owner-only
+  (0600). The C core's legacy `pairing.txt` is not imported (the Mac lab does that).
+- **`connect`** wakes a resting console first, runs the LAN sequence to the stream, counts frames without
+  decoding them, prints a stats line a second, then sends the goodbye and a summary: first-picture time,
+  frames, loss and round trip. A locked console's passcode comes from `--passcode`, `RIPCORD_CONSOLE_PASSCODE`
+  or the terminal.
+- **Out of scope:** the account (cloud) commands, since the engine has no cloud tier yet.
+- **Tested on loopback only** (`tests/lan.rs`, against `ripcord-net`'s scripted console); not yet on
+  hardware.
 
 ### On Windows, for the figure the gate still needs
 
