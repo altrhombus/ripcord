@@ -1,5 +1,5 @@
 //! Takion framing: the 13-byte message header and the SCTP-shaped chunks it carries (INIT, INIT_ACK,
-//! COOKIE_ECHO, COOKIE_ACK, DATA, SACK). Ported from `libripcord/takion/takion_{message,handshake,
+//! COOKIE_ECHO, COOKIE_ACK, DATA, SACK). Ported from `ports/libripcord/takion/takion_{message,handshake,
 //! data_chunk,sack_chunk}.c`, whose references are `TakionMessageHeader.cs`, `TakionHandshake.cs`,
 //! `TakionDataChunk.cs` and `TakionSackChunk.cs`. Takion is SCTP (RFC 4960) carried in UDP with this header
 //! in front (spec sec 8); all integers are big-endian.
@@ -266,7 +266,7 @@ mod tests {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
-    /// TakionTests.cs's captured INIT, the vector `libripcord/tests/takion_test.c` also checks.
+    /// TakionTests.cs's captured INIT, the vector `ports/libripcord/tests/takion_test.c` also checks.
     #[test]
     fn init_matches_the_captured_vector() {
         let packet = Header::control(0).build(&build_init(0x0000_4823));

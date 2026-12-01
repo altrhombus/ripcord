@@ -1,5 +1,5 @@
 //! The candidates of an internet (account-route) connect: which of ours we offer, and which of the
-//! console's we talk to. Ported from `libripcord/session/halyard_wan_candidates.c`, whose references are
+//! console's we talk to. Ported from `ports/libripcord/session/halyard_wan_candidates.c`, whose references are
 //! `HalyardAccountPairing.OurCandidates`/`PreferredCandidate` and
 //! `HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface`. Getting either wrong fails
 //! silently: packets still leave, and the peer was never told where to send.

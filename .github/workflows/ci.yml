@@ -38,9 +38,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Test — protocol
-        run: dotnet test tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release --logger "console;verbosity=normal"
+        run: dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Test — presentation
-        run: dotnet test tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release --logger "console;verbosity=normal"
+        run: dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release --logger "console;verbosity=normal"
 
   # The full app, including the two C++/WinRT projects, which need MSBuild proper (`dotnet build` cannot
   # build a vcxproj). Both architectures are first-class targets and either can regress alone.
@@ -90,8 +90,8 @@ jobs:
           $numbers = ($tag -split '-')[0].Split('.')
           while ($numbers.Count -lt 3) { $numbers += '0' }
           $version = ($numbers[0..2] -join '.')
-          dotnet publish src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=${{ matrix.platform }} -p:RipcordNativePlatform=${{ matrix.platform }} -p:Version=$version -p:InformationalVersion=$tag -nodeReuse:false
-          $pub = Get-ChildItem src/Ripcord.App/bin/${{ matrix.platform }}/Release -Recurse -Directory -Filter publish | Select-Object -First 1
+          dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=${{ matrix.platform }} -p:RipcordNativePlatform=${{ matrix.platform }} -p:Version=$version -p:InformationalVersion=$tag -nodeReuse:false
+          $pub = Get-ChildItem clients/windows/src/Ripcord.App/bin/${{ matrix.platform }}/Release -Recurse -Directory -Filter publish | Select-Object -First 1
           if (-not $pub) { throw "no publish folder" }
           foreach ($f in 'Ripcord.exe','LICENSE','NOTICE','THIRD-PARTY-NOTICES.txt','PRIVACY.md','GameInputRedist.msi','coreclr.dll','Microsoft.WindowsAppRuntime.dll') {
             if (-not (Test-Path (Join-Path $pub.FullName $f))) { throw "the publish is missing $f" }
@@ -137,26 +137,26 @@ jobs:
       - name: Build the portable projects
         run: |
           for p in \
-            src/Ripcord.Core/Ripcord.Core.csproj \
-            src/Ripcord.Core.Net/Ripcord.Core.Net.csproj \
-            src/Ripcord.Cloud.Halyard/Ripcord.Cloud.Halyard.csproj \
-            src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj \
-            src/Ripcord.Protocol.Halyard.Takion/Ripcord.Protocol.Halyard.Takion.csproj \
-            src/Ripcord.Protocol.Halyard/Ripcord.Protocol.Halyard.csproj \
-            src/Ripcord.Presentation/Ripcord.Presentation.csproj \
-            src/Ripcord.Presentation.Halyard/Ripcord.Presentation.Halyard.csproj \
-            src/Ripcord.Client/Ripcord.Client.csproj \
-            src/Ripcord.Diagnostics/Ripcord.Diagnostics.csproj \
-            src/Ripcord.Media.Audio/Ripcord.Media.Audio.csproj \
-            src/Ripcord.Input.Common/Ripcord.Input.Common.csproj \
-            tools/Ripcord.ProtocolLab/Ripcord.ProtocolLab.csproj ; do
+            clients/windows/src/Ripcord.Core/Ripcord.Core.csproj \
+            clients/windows/src/Ripcord.Core.Net/Ripcord.Core.Net.csproj \
+            clients/windows/src/Ripcord.Cloud.Halyard/Ripcord.Cloud.Halyard.csproj \
+            clients/windows/src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj \
+            clients/windows/src/Ripcord.Protocol.Halyard.Takion/Ripcord.Protocol.Halyard.Takion.csproj \
+            clients/windows/src/Ripcord.Protocol.Halyard/Ripcord.Protocol.Halyard.csproj \
+            clients/windows/src/Ripcord.Presentation/Ripcord.Presentation.csproj \
+            clients/windows/src/Ripcord.Presentation.Halyard/Ripcord.Presentation.Halyard.csproj \
+            clients/windows/src/Ripcord.Client/Ripcord.Client.csproj \
+            clients/windows/src/Ripcord.Diagnostics/Ripcord.Diagnostics.csproj \
+            clients/windows/src/Ripcord.Media.Audio/Ripcord.Media.Audio.csproj \
+            clients/windows/src/Ripcord.Input.Common/Ripcord.Input.Common.csproj \
+            clients/windows/tools/Ripcord.ProtocolLab/Ripcord.ProtocolLab.csproj ; do
             echo "== $p"
             dotnet build "$p" -c Release -r ${{ matrix.rid }} --self-contained false
           done
       - name: Run both suites on this host
         run: |
-          dotnet test tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release
-          dotnet test tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release
+          dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release
+          dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release
       # The leak guard's checker, against a synthetic captures folder. CI has no real one, so the hooks do
       # nothing here, and this step is what catches a broken checker.
       - name: The leak guard's checker
@@ -182,30 +182,30 @@ jobs:
           dotnet-version: '10.0.x'
       # The known-answer vectors are generated from the .NET reference, never committed.
       - name: Generate the known-answer vectors
-        run: dotnet run --project tools/Ripcord.ProtocolLab -c Release -- vectors
+        run: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -c Release -- vectors
       - name: Host suite
-        run: make -C libripcord/tests
+        run: make -C ports/libripcord/tests
       - name: Every portable file compiles
-        run: make -C libripcord/tests compile
+        run: make -C ports/libripcord/tests compile
       - name: Host suite under AddressSanitizer and UndefinedBehaviorSanitizer
         run: >-
-          make -C libripcord/tests BUILD=build/sanitize
+          make -C ports/libripcord/tests BUILD=build/sanitize
           CFLAGS="-std=c99 -O1 -g -Wall -Wextra -Werror -Wshadow -Wconversion -Wsign-conversion
           -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
       - name: Fuzz harnesses, sanitized replay
-        run: make -C libripcord/tests fuzz-replay
+        run: make -C ports/libripcord/tests fuzz-replay
       - name: Fuzz, coverage-guided
         if: runner.os == 'Linux'
-        run: make -C libripcord/tests fuzz-run FUZZ_CC=clang FUZZ_SECONDS=60
+        run: make -C ports/libripcord/tests fuzz-run FUZZ_CC=clang FUZZ_SECONDS=60
       - name: Keep what the fuzzer found
         if: failure() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: libripcord-fuzz-findings
           path: |
-            libripcord/tests/build/fuzz/crash-*
-            libripcord/tests/build/fuzz/leak-*
-            libripcord/tests/build/fuzz/timeout-*
+            ports/libripcord/tests/build/fuzz/crash-*
+            ports/libripcord/tests/build/fuzz/leak-*
+            ports/libripcord/tests/build/fuzz/timeout-*
           if-no-files-found: ignore
 
   # The Rust engine (engine/, docs/engine-plan.md): the whole protocol, which the Apple clients run on.
@@ -228,7 +228,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable && cargo --version
       # The known-answer vectors are generated from the .NET reference, never committed.
       - name: Generate the known-answer vectors
-        run: dotnet run --project tools/Ripcord.ProtocolLab -c Release -- vectors
+        run: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -c Release -- vectors
       # ripcord-diff builds the C core with its own Python constants generator and runs it beside the Rust
       # engine. No job builds the C core with MSVC, so the Windows legs leave that crate out.
       - name: Tests, the vector runner and the differential runs against the C core
@@ -257,7 +257,7 @@ jobs:
       - name: The engine from .NET, through its generated bindings
         run: dotnet run -c Release --project engine/hosts/dotnet/Ripcord.Engine.Harness
 
-  # The macOS client's Xcode project (src/Ripcord.Mac). Its build phase runs cargo, so this job needs a Rust
+  # The macOS client's Xcode project (clients/apple). Its build phase runs cargo, so this job needs a Rust
   # toolchain. RipcordKitTests checks CryptoKit as the engine's key agreement against the .NET vectors
   # (EngineKeyAgreementTests) and runs whole sessions against the engine's loopback consoles.
   #
@@ -276,9 +276,9 @@ jobs:
           && rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-tvos aarch64-apple-tvos-sim
           && xcodebuild -version && swift --version && cargo --version
       - name: Generate the known-answer vectors
-        run: dotnet run --project tools/Ripcord.ProtocolLab -c Release -- vectors
+        run: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -c Release -- vectors
       - name: Build the lab and the app
-        working-directory: src/Ripcord.Mac
+        working-directory: clients/apple
         run: |
           for scheme in RipcordLab Ripcord; do
             xcodebuild -project Ripcord.xcodeproj -scheme "$scheme" -configuration Release -derivedDataPath build build
@@ -286,19 +286,19 @@ jobs:
       # The iPhone, iPad and Apple TV app (docs/ios-plan.md). Device builds are unsigned, since those platforms
       # refuse an ad hoc signature; this checks they compile and link, not that they install.
       - name: Build the mobile app for iPhone, iPad and Apple TV
-        working-directory: src/Ripcord.Mac
+        working-directory: clients/apple
         run: |
           for destination in 'generic/platform=iOS' 'generic/platform=iOS Simulator' 'generic/platform=tvOS'; do
             xcodebuild -project Ripcord.xcodeproj -scheme RipcordMobile -configuration Release \
               -destination "$destination" -derivedDataPath build-mobile build
           done
       - name: RipcordKit tests
-        working-directory: src/Ripcord.Mac
+        working-directory: clients/apple
         run: >-
           xcodebuild -project Ripcord.xcodeproj -scheme RipcordKit -destination 'platform=macOS,arch=arm64'
           -derivedDataPath build test
       - name: Lab self-check
-        run: src/Ripcord.Mac/build/Build/Products/Release/ripcord-lab check
+        run: clients/apple/build/Build/Products/Release/ripcord-lab check
       # The shipping build must carry none of the test-support exports; the dylib is read because Xcode's nm
       # cannot read the static archive's Rust bitcode.
       - name: The shipping engine carries no test exports
@@ -316,7 +316,7 @@ jobs:
       # provisioning profile as well. The widget then shows the way into the app.
       - name: Sign, notarize and staple (macos-v* tags)
         if: startsWith(github.ref, 'refs/tags/macos-v')
-        working-directory: src/Ripcord.Mac
+        working-directory: clients/apple
         env:
           P12: ${{ secrets.MACOS_DEVELOPER_ID_P12 }}
           P12_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_P12_PASSWORD }}
@@ -365,7 +365,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/macos-v')
         with:
           name: ripcord-macos-${{ github.ref_name }}
-          path: src/Ripcord.Mac/dist/*.zip
+          path: clients/apple/dist/*.zip
           if-no-files-found: error
 
   # The PS3 port's installable package: a Makefile driving a PowerPC cross-compiler and a second one for the
@@ -375,8 +375,8 @@ jobs:
   # build (make_self_npdrm, the icon, PARAM.SFO and the third-party notices are pkg-only steps).
   # ports/ripcord-ps3/SETUP.md section 6 covers the packaging faults.
   #
-  # Not path-filtered, deliberately. This build consumes libripcord/** and
-  # src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json, so a change under src/ can break it. A
+  # Not path-filtered, deliberately. This build consumes ports/libripcord/** and
+  # clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json, so a change under clients/windows/src/ can break it. A
   # per-job `paths:` would also need its own workflow file or a third-party filter action, which this
   # repository does not take.
   ps3-package:
@@ -431,7 +431,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ports/ripcord-ps3/third-party
-          key: ps3-thirdparty-${{ env.PS3DEV_RELEASE }}-${{ hashFiles('ports/ripcord-ps3/tools/build-openh264.sh', 'ports/ripcord-ps3/tools/build-opus.sh', 'libripcord/tools/build-mbedtls.sh', 'libripcord/tools/ripcord-mbedtls-config.h') }}
+          key: ps3-thirdparty-${{ env.PS3DEV_RELEASE }}-${{ hashFiles('ports/ripcord-ps3/tools/build-openh264.sh', 'ports/ripcord-ps3/tools/build-opus.sh', 'ports/libripcord/tools/build-mbedtls.sh', 'ports/libripcord/tools/ripcord-mbedtls-config.h') }}
 
       # Skipped on a cache hit: build-openh264.sh recompiles everything each time it runs, and the cache key
       # already covers the scripts and the toolchain.
@@ -441,7 +441,7 @@ jobs:
         run: |
           sh tools/build-openh264.sh
           sh tools/build-opus.sh
-          PREFIX="$PWD/third-party/mbedtls" CROSS=powerpc64-ps3-elf- sh ../../libripcord/tools/build-mbedtls.sh
+          PREFIX="$PWD/third-party/mbedtls" CROSS=powerpc64-ps3-elf- sh ../libripcord/tools/build-mbedtls.sh
 
       # The build number is the run number. .buildno is gitignored per-machine state, so a runner starts at
       # zero and every CI package would otherwise call itself b1. The stamp step writes one less than the run

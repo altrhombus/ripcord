@@ -166,15 +166,15 @@ workload, or MSBuild). **x64 and ARM64** are both first-class: an ARM64 machine 
 natively. The two native C++/WinRT projects need MSBuild, not `dotnet build`:
 
 ```
-msbuild Ripcord.slnx -p:Platform=x64        # or -p:Platform=ARM64
-dotnet run --project src/Ripcord.App/Ripcord.App.csproj
+msbuild Ripcord.slnx -restore -p:Platform=x64        # or -p:Platform=ARM64
+dotnet run --project clients/windows/src/Ripcord.App/Ripcord.App.csproj
 ```
 
 To make the self-contained release build (it carries its own .NET and Windows App SDK runtimes):
 
 ```
-msbuild Ripcord.slnx -p:Platform=x64 -p:Configuration=Release
-dotnet publish src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=x64
+msbuild Ripcord.slnx -restore -p:Platform=x64 -p:Configuration=Release
+dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=x64
 ```
 
 Build Release for handhelds: Debug builds of the native DLLs link the Visual C++ debug runtime, which a
@@ -184,10 +184,10 @@ mounted tree.
 ### macOS, iPhone, iPad and Apple TV
 
 macOS 26, Xcode and a stable Rust toolchain. The Xcode project builds the engine itself.
-[`src/Ripcord.Mac/README.md`](src/Ripcord.Mac/README.md) has signing and release notes.
+[`clients/apple/README.md`](clients/apple/README.md) has signing and release notes.
 
 ```
-cd src/Ripcord.Mac
+cd clients/apple
 xcodebuild -project Ripcord.xcodeproj -scheme Ripcord -derivedDataPath build build        # the app
 xcodebuild -project Ripcord.xcodeproj -scheme RipcordLab -derivedDataPath build build     # ripcord-lab
 ```
@@ -196,9 +196,9 @@ xcodebuild -project Ripcord.xcodeproj -scheme RipcordLab -derivedDataPath build 
 
 ```
 cd engine && cargo test --workspace --all-features                  # the Rust engine
-make -C libripcord/tests                                            # the C core
-dotnet test tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
-dotnet test tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
+make -C ports/libripcord/tests                                            # the C core
+dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
 ```
 
 The .NET suites need no console, GPU or Windows, and run anywhere, Linux and WSL included. A few tests check
@@ -214,16 +214,16 @@ PlayStation.
 
 | Where | What |
 |---|---|
-| `src/Ripcord.Core`, `Ripcord.Core.Net` | Platform-neutral contracts, and transport and crypto primitives |
-| `src/Ripcord.Cloud.Halyard` | The PSN cloud client: OAuth2, the console list, wake and the internet rendezvous |
-| `src/Ripcord.Protocol.Halyard*` | The protocol: message codec, crypto, the Takion transport, and the session |
-| `src/Ripcord.Media*`, `Ripcord.Input*` | D3D12 video and WASAPI audio; controllers, merged into one stream |
-| `src/Ripcord.Client`, `Ripcord.Presentation*` | The headless session owner, and the portable app layer with its PlayStation backend |
-| `src/Ripcord.App` | The WinUI 3 app |
-| `src/Ripcord.Diagnostics` | Metrics, and the redactor behind the labs' output |
-| `src/Ripcord.Mac` | The Apple clients: the Mac app, `ripcord-lab`, and iPhone, iPad and Apple TV |
+| `clients/windows/src/Ripcord.Core`, `Ripcord.Core.Net` | Platform-neutral contracts, and transport and crypto primitives |
+| `clients/windows/src/Ripcord.Cloud.Halyard` | The PSN cloud client: OAuth2, the console list, wake and the internet rendezvous |
+| `clients/windows/src/Ripcord.Protocol.Halyard*` | The protocol: message codec, crypto, the Takion transport, and the session |
+| `clients/windows/src/Ripcord.Media*`, `Ripcord.Input*` | D3D12 video and WASAPI audio; controllers, merged into one stream |
+| `clients/windows/src/Ripcord.Client`, `Ripcord.Presentation*` | The headless session owner, and the portable app layer with its PlayStation backend |
+| `clients/windows/src/Ripcord.App` | The WinUI 3 app |
+| `clients/windows/src/Ripcord.Diagnostics` | Metrics, and the redactor behind the labs' output |
+| `clients/apple` | The Apple clients: the Mac app, `ripcord-lab`, and iPhone, iPad and Apple TV |
 | `engine/` | The Rust engine, its C interface, and its fuzzers |
-| `libripcord/` | The protocol in portable C, the console ports' core |
+| `ports/libripcord/` | The protocol in portable C, the console ports' core |
 | `ports/ripcord-ps3`, `ports/ripcord-3ds` | The console ports |
 | `tools/` | `ProtocolLab` (the harness), `HidCapture`, and the leak guard |
 

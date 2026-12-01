@@ -1,5 +1,5 @@
 //! The connect sequence and the running session: from a pairing record and an address to a stream, and
-//! back. Ported from `libripcord/client/halyard_client.c` (itself from the PS3 port's `rc_connect.c` and
+//! back. Ported from `ports/libripcord/client/halyard_client.c` (itself from the PS3 port's `rc_connect.c` and
 //! the .NET session), following `HalyardStreamingSession.cs` and `HalyardTakionStream.cs` where the two
 //! differ; the choices are in `engine/README.md`.
 //!

@@ -253,14 +253,14 @@ static unsafe class Checks
     public static int PlatformKeyAgreement()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "libripcord")))
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "ports", "libripcord")))
         {
             dir = dir.Parent;
         }
-        string? path = dir is null ? null : Path.Combine(dir.FullName, "libripcord", "tests", "vectors", "session-crypto.kat");
+        string? path = dir is null ? null : Path.Combine(dir.FullName, "ports", "libripcord", "tests", "vectors", "session-crypto.kat");
         if (path is null || !File.Exists(path))
         {
-            Console.WriteLine("key agreement: skipped (generate the vectors: dotnet run --project tools/Ripcord.ProtocolLab -- vectors)");
+            Console.WriteLine("key agreement: skipped (generate the vectors: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors)");
             return 0;
         }
         byte[] text = File.ReadAllBytes(path);

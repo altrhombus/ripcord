@@ -1,5 +1,5 @@
 //! The /sess/init and /sess/ctrl requests, and RP-Nonce from the init reply. Ported from the request
-//! builders in `libripcord/session/halyard_control_session.c` and `HalyardStreamingSession.cs`;
+//! builders in `ports/libripcord/session/halyard_control_session.c` and `HalyardStreamingSession.cs`;
 //! `rendezvous-control.kat` compares both requests byte for byte with the .NET session's.
 
 use super::fields;

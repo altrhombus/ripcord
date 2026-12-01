@@ -2,7 +2,7 @@
 //! fresh connection ([`Exchange`], which is how /sess/rgst travels on this route), and the whole
 //! /sess/init → /sess/ctrl → binary channel sequence ([`ControlPlane`]). Composed from
 //! `HalyardDatagramSessionControlChannel.cs` and `HalyardDatagramRegistrationTransport.cs`, and
-//! `libripcord/session/halyard_dgram_session.c`, which agree on the order: init on its own connection,
+//! `ports/libripcord/session/halyard_dgram_session.c`, which agree on the order: init on its own connection,
 //! which the console closes after answering; a reopened connection for /sess/ctrl, which the console
 //! keeps; and every byte after the /sess/ctrl response belongs to the [`ControlSession`].
 //!

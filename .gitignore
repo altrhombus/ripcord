@@ -83,14 +83,14 @@ pairing.txt
 ## build/ so it cannot quietly swallow a directory somebody adds elsewhere.
 ports/*/build/
 ports/*/tests/build/
-## Ripcord: the macOS client. `build/` is where CI (and anyone following src/Ripcord.Mac/README.md) points
+## Ripcord: the macOS client. `build/` is where CI (and anyone following clients/apple/README.md) points
 ## xcodebuild's DerivedData; the xcuserdata folders are Xcode's per-user window and breakpoint state, and
 ## are nobody else's business.
-src/Ripcord.Mac/build/
+clients/apple/build/
 xcuserdata/
 ## The same rule for the C core, which left ports/ on 2026-09-24 and so left those globs too.
-libripcord/build/
-libripcord/tests/build/
+ports/libripcord/build/
+ports/libripcord/tests/build/
 ## Ripcord: third-party dependencies a port fetches and hash-verifies at build time rather than
 ## vendoring them - openh264 for the PS3 decoder, via that port's own build script. Deliberately
 ## OUTSIDE build/: `make clean` must not destroy a 57 MB fetch and 35 compiles, and `make distclean`
@@ -108,7 +108,7 @@ brand/third-party/
 ## This rule and the *.self / *.pkg ones below live on the shared branch rather than only on the branch
 ## of the port that produces them: a `git add -A` run from a branch without them, while a port's
 ## artifacts happen to be sitting on disk, commits them. That is exactly how 2.5 MB of PS3 binaries
-## once reached ports/common's branch (now libripcord/).
+## once reached ports/common's branch (now ports/libripcord/).
 ports/*/.buildno
 *.3dsx
 *.vpk
@@ -119,7 +119,7 @@ ports/*/.buildno
 *.elf
 
 ## Ripcord: the ports' generated interoperability constants. ports/ripcord-3ds does not keep
-## a copy of src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json - it generates a C
+## a copy of clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json - it generates a C
 ## translation unit from that one committed file at build time. This rule is what keeps that
 ## true: a second checked-in copy of those bytes would turn one carefully bounded NOTICE
 ## exception into two, and the second would have no stated reason at all. The generated file
@@ -133,7 +133,7 @@ ports/*/.buildno
 ## nothing sensitive - but they are a build artifact with a one-command recipe, and a
 ## committed copy would only invite the question of whether it is a second bundle.
 ports/*/tests/vectors/
-libripcord/tests/vectors/
+ports/libripcord/tests/vectors/
 
 ## Ripcord: the Rust engine's build output, including its generated bindings (ripcord.h and
 ## NativeMethods.g.cs live in engine/target/include and are never committed; see engine/README.md).

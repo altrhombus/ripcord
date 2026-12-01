@@ -646,7 +646,7 @@ static int check_core(void)
 
     for (i = 0; i < RC_CORE_TEST_COUNT; i++)
         if (results[i].skipped) {
-            ps3_log("       (copy libripcord/tests/vectors/*.kat to %s to run those)\n",
+            ps3_log("       (copy ports/libripcord/tests/vectors/*.kat to %s to run those)\n",
                     RC_CORE_TEST_VECTOR_DIR);
             break;
         }

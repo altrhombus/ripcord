@@ -1,6 +1,6 @@
 //! The /sess control plane: /sess/rgst (PIN and account registration), /sess/init, /sess/ctrl with its
 //! encrypted fields, the launch spec, and the binary control channel's frames. Ported from
-//! `libripcord/session/` and cross-checked against the .NET reference, which wins where they differ
+//! `ports/libripcord/session/` and cross-checked against the .NET reference, which wins where they differ
 //! unless C is strictly safer (`engine/README.md`). Messages only; the stateful exchanges are sans-IO
 //! machines above these.
 

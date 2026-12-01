@@ -1,10 +1,10 @@
-//! Runs the `.kat` files `dotnet run --project tools/Ripcord.ProtocolLab -- vectors` generates, unchanged,
+//! Runs the `.kat` files `dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors` generates, unchanged,
 //! against `ripcord-proto`. Every answer in a file was computed by the .NET reference; every answer here
-//! is computed by the Rust engine. The format is `libripcord/tests/vector_runner.c`'s: flat text, one
+//! is computed by the Rust engine. The format is `ports/libripcord/tests/vector_runner.c`'s: flat text, one
 //! vector per line, fields split on whitespace, `#` comments, and `-` for an empty hex field.
 //!
 //! The files are never committed (they are derived from the bundled interop constants; see
-//! `libripcord/README.md`), so a clean checkout has none and the tests that read them skip.
+//! `ports/libripcord/README.md`), so a clean checkout has none and the tests that read them skip.
 //!
 //! Unlike the C runners, a line kind this runner does not know is a failure rather than a skip: a new kind
 //! from the generator should not pass here unchecked. A kind this engine has no layer for is listed in
@@ -75,12 +75,12 @@ impl fmt::Display for Report {
     }
 }
 
-/// Where the generated vectors live: `RIPCORD_KAT_DIR` if set, else `libripcord/tests/vectors/`,
+/// Where the generated vectors live: `RIPCORD_KAT_DIR` if set, else `ports/libripcord/tests/vectors/`,
 /// where the generator writes them by default.
 pub fn vector_dir() -> PathBuf {
     std::env::var_os("RIPCORD_KAT_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../libripcord/tests/vectors"))
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ports/libripcord/tests/vectors"))
 }
 
 fn hex(field: &str) -> Result<Vec<u8>, String> {

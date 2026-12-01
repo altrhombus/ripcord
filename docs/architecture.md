@@ -16,7 +16,7 @@ above to explain why a primitive is shaped as it is. A comment is not a dependen
 would be, and neither project has a project reference that could supply one.
 
 ```
-  FRONT ENDS      Ripcord.App            src/Ripcord.Mac          ports/ripcord-3ds  (C, devkitARM)
+  FRONT ENDS      Ripcord.App            clients/apple          ports/ripcord-3ds  (C, devkitARM)
                   (WinUI 3, Windows)     (Swift: Mac, iPhone,     ports/ripcord-ps3  (C, ps3dev)
                          │                iPad, Apple TV)                 │
                          ▼                       │                        ▼
@@ -53,6 +53,21 @@ platform (video, audio, input, storage, a shell) and nothing else.
 
 Media (`Ripcord.Media*`), input (`Ripcord.Input*`) and diagnostics (`Ripcord.Diagnostics`) hang off the
 front end rather than the protocol stack, and reach native code through their `.Interop` halves.
+
+## The tree, by language
+
+Each top-level folder holds one language's work, so where a file lives says what builds it.
+
+| Folder | Language | Holds |
+|---|---|---|
+| `engine/` | Rust | The protocol engine, and since 2026-11-30 the reference implementation ([`engine-plan.md`](engine-plan.md)) |
+| `clients/windows/` | C# and C++/WinRT | The dotnet client: `src/` (its projects), `tests/`, and `tools/` (ProtocolLab, HidCapture) |
+| `clients/apple/` | Swift | One Xcode project for the Mac, iPhone, iPad and Apple TV clients |
+| `ports/` | C | `libripcord`, the console ports' protocol core, and the ports built on it |
+| `tools/` | Python | Repository tooling: the leak guard, the notices generator, the evidence manifest |
+
+`Ripcord.slnx` and `Directory.Build.props` stay at the root: they are the Windows build's entry points, and
+`$(RipcordRepoRoot)` and the tests' repository-root lookup both key off them.
 
 ## The projects
 
@@ -96,9 +111,9 @@ What each project is responsible for:
 - **`Ripcord.Diagnostics`** — tracing/metrics (`RipcordEventSource`, `MetricHistory`) used directly by
   the app for the diagnostics overlay, and `IdentifierRedactor`, which makes the labs print placeholders
   instead of real addresses and ids.
-- **`tools/Ripcord.ProtocolLab`** — the console harness: drives the connect flow against a real PS5 and
+- **`clients/windows/tools/Ripcord.ProtocolLab`** — the console harness: drives the connect flow against a real PS5 and
   replays captures through the parsers. The iteration/verification tool for every protocol stage.
-- **`tools/Ripcord.HidCapture`** — standalone HID capture utility for controller RE work.
+- **`clients/windows/tools/Ripcord.HidCapture`** — standalone HID capture utility for controller RE work.
 - **`tools/leak-guard`** — the commit- and push-time check against the real values the captures folder holds, and
   **`tools/third-party-notices`**, which generates the Windows build's notices from its packages.
 
@@ -114,16 +129,16 @@ interfaces `Ripcord.Presentation` already defines.
   `ripcord-kat` (the known-answer runner), `ripcord-diff` (differential tests against the C core) and
   `hosts/dotnet/` (the .NET harness). [`engine/README.md`](../engine/README.md) has the build and the measured
   figures.
-- **`src/Ripcord.Mac`** is one Xcode project for every Apple client. `RipcordKit` is the Swift layer over the
+- **`clients/apple`** is one Xcode project for every Apple client. `RipcordKit` is the Swift layer over the
   engine's C ABI (no C type reaches its callers), plus the cloud tier and pairing stores. `RipcordApp/` is the
   Mac app, `RipcordWidgets/` its widgets, `RipcordAppLogic/` its window-free logic (compiled into the app and
   the host-less `RipcordAppTests`), `RipcordLab/` is `ripcord-lab`, and `RipcordMobile/` is the iPhone, iPad and
-  Apple TV app. Its design is in [`src/Ripcord.Mac/DESIGN.md`](../src/Ripcord.Mac/DESIGN.md).
+  Apple TV app. Its design is in [`clients/apple/DESIGN.md`](../clients/apple/DESIGN.md).
 
 ## The C core and the ports
 
 `ports/` holds from-scratch C clients for consoles the .NET stack cannot run on. They share a protocol
-core, `libripcord/`, with each other, and nothing with `src/` at link time.
+core, `ports/libripcord/`, with each other, and nothing with `clients/` at link time.
 
 `libripcord` was the macOS client's core too until 2026-09-26, when the Mac moved to the Rust engine. It stays
 as the console ports' core, taking fixes and port-driven work.
@@ -134,7 +149,7 @@ as the console ports' core, taking fixes and port-driven work.
   console, no GPU and no hardware. It is not a library anyone designed: it is what was left over when the
   3DS port was audited for a second target and **71 of its 88 source files turned out to reference no
   operating system at all**.
-- **`libripcord/platform/rc_platform.h`** — the seam, and the only header in the core that names an OS:
+- **`ports/libripcord/platform/rc_platform.h`** — the seam, and the only header in the core that names an OS:
   a monotonic millisecond clock, a sleep, a high-resolution tick, a CSPRNG. Sockets are deliberately not
   in it; they are called as plain BSD names, which was expected to need a seam on Vita and did not.
   **Nothing goes in that header that only one platform needs** — a seam earns its place by having at
@@ -149,7 +164,7 @@ Dependency direction inside the core matches the .NET side's: `halyard/` depends
 the reverse, and `crypto/` knows nothing about PlayStation.
 
 **The independence rule does not apply between Ripcord's own front ends.** A port may read, port and
-directly adapt code from `src/` or `engine/` at will — that is this project's own code, not the
+directly adapt code from `clients/` or `engine/` at will — that is this project's own code, not the
 external source the rule exists to keep out. [`CONTRIBUTING.md`](../CONTRIBUTING.md) states the exception
 too. Citing what a file was ported from is good practice, because it tells the next reader where to look when
 the two diverge, but it is a courtesy rather than an obligation.

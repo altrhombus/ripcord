@@ -2,7 +2,7 @@
  * ripcord-ps3 - the platform seam, PSL1GHT side.
  *
  * Everything the portable core (libripcord) needs from an OS, for the PlayStation 3. See
- * libripcord/platform/rc_platform.h for what each function promises; this file only says how the PPE
+ * ports/libripcord/platform/rc_platform.h for what each function promises; this file only says how the PPE
  * delivers it.
  *
  * *** COMPILED, RUN, AND MEASURED ON A CONSOLE. *** What the console settled, on 2026-09-11 and in the

@@ -1,5 +1,5 @@
 //! The v1 Halyard derivations: the control-session KDF, field IVs and ciphers, PIN and account
-//! registration, and the account seed. Ported from `libripcord/halyard/`, which is ported from
+//! registration, and the account seed. Ported from `ports/libripcord/halyard/`, which is ported from
 //! `Ripcord.Protocol.Halyard.Common/Crypto/V1`. The .NET side stays the reference for these
 //! (docs/engine-plan.md, "The reference implementation"), and the vector files check this port against it.
 

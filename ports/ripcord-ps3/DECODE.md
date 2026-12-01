@@ -1,6 +1,6 @@
 # The decode path
 
-Everything else in a PS3 port is affordable — `ports/common` (on `feat/vita-port`; now `libripcord/`) already carries the
+Everything else in a PS3 port is affordable — `ports/common` (on `feat/vita-port`; now `ports/libripcord/`) already carries the
 protocol, transport and crypto, and `rc_platform.h` asks for four functions. This document is about the
 part that is not.
 
@@ -148,7 +148,7 @@ answered. Toolchain and memory behaviour on the real console remain to be establ
 ### It links, too — `tools/build-openh264.sh`
 
 Compiling is not linking, and the decoder turned out to want more than the files that compile. The
-build is now a script, in the shape `libripcord/tools/build-mbedtls.sh` established: **fetched from a
+build is now a script, in the shape `ports/libripcord/tools/build-mbedtls.sh` established: **fetched from a
 pinned, hash-verified release (2.6.0) at build time into a gitignored directory, never vendored.** A
 checked-in 23,000-line third-party codec would be a maintenance and provenance liability nobody asked for.
 
@@ -1075,7 +1075,7 @@ tidiness: the outgoing keystream offset is ONE advancing sequence shared by cont
 input, and a path with a counter of its own would repeat a position, which is a repeated GMAC nonce
 under one key.
 
-**`ports/common` (now `libripcord/`) gained L3 and R3**, which were missing because the first front end to use it was a 3DS
+**`ports/common` (now `ports/libripcord/`) gained L3 and R3**, which were missing because the first front end to use it was a 3DS
 and a 3DS has no stick to click. `HalyardInputPacketWriter.cs` has carried both codes all along. A gap
 that exists for one front end's hardware is a gap for every front end after it.
 
@@ -1263,12 +1263,12 @@ times slower than writes, so anything with antialiased text has to be drawn on a
 nothing was actually redrawn. `rc_overlay_end` had always been gated that way; this one had not, and the
 shell is the first caller that runs at the flip rate.
 
-**The list arithmetic is in `libripcord/ui/rc_menu.c` and is tested on a host.** Every bug a menu model
+**The list arithmetic is in `ports/libripcord/ui/rc_menu.c` and is tested on a host.** Every bug a menu model
 can have is a cursor that ends up somewhere the person did not put it, and every one of them is invisible
 in a screenshot and obvious in front of a television: a disabled row that takes the highlight reads as a
 broken X button; a wrap that skips the last row hides an option; a list where nothing can be chosen must
 not loop forever looking for something that can, because on a console that is a hang at the menu with no
-terminal to find out why. `menu_test` is thirteenth suite in `libripcord/tests` and covers exactly
+terminal to find out why. `menu_test` is thirteenth suite in `ports/libripcord/tests` and covers exactly
 those, including the all-disabled case.
 
 **Two things this port learned the hard way are now compile-time checks rather than comments.** The
@@ -1344,7 +1344,7 @@ errand with no PC involved.
 base64 of its eight bytes, and `halyard_regist_message` encodes an all-decimal one as a number and
 anything else as its own UTF-8 characters - so hex typed into that box goes out as the text `1a2b...`
 and comes back as a refusal the console does not explain, in front of someone re-checking a number that
-was right all along. `libripcord/session/halyard_account_id.c` normalises decimal and hex to decimal,
+was right all along. `ports/libripcord/session/halyard_account_id.c` normalises decimal and hex to decimal,
 *names* the base64 form rather than guessing at a byte order this project has not confirmed, and refuses
 anything else with a reason. Sixteen decimal digits is the ambiguous case and is read as decimal; there
 is a test that says so, because the other reading is a silently different number.

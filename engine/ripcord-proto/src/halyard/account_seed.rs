@@ -1,5 +1,5 @@
 //! The account-route registration seed, recovered from what the console publishes. Ported from
-//! `libripcord/halyard/halyard_account_seed.c`; the provenance is in `HalyardAccountSeedDelivery.cs`.
+//! `ports/libripcord/halyard/halyard_account_seed.c`; the provenance is in `HalyardAccountSeedDelivery.cs`.
 //!
 //! The client sends two ephemeral 16-byte values in the cloud `commands` call, data1 (the field-cipher
 //! key) and data2 (the material). The console field-encrypts its seed under them, counter 0, and

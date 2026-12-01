@@ -1,5 +1,5 @@
 //! A console's side of the UDP 9303 association, scripted. Ported from
-//! `libripcord/tests/fake_dgram_console.h`, behaviour for behaviour, so the two can be run side by side.
+//! `ports/libripcord/tests/fake_dgram_console.h`, behaviour for behaviour, so the two can be run side by side.
 //!
 //! It answers; it never originates, except through [`ScriptedConsole::push`] and
 //! [`ScriptedConsole::close`], so a client that sends its steps out of order stalls rather than passing by

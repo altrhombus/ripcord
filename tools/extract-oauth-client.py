@@ -22,7 +22,7 @@ import sys
 import zipfile
 
 CAPTURE = pathlib.Path("docs/protocol/captures/session6-new-sign-in-with-remoteplay.saz")
-TARGET = pathlib.Path("src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json")
+TARGET = pathlib.Path("clients/windows/src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json")
 
 # The authorization-code exchange. The refresh grant (raw/117_c.txt) carries the identical
 # credential, so either would do; this one is simply the first.

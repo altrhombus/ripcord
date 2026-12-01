@@ -9,7 +9,7 @@
  * A UDP datagram per line needs no write permission anywhere, and it arrives LIVE on the development
  * machine.
  *
- * IT ALSO EXERCISES THE SOCKET NAMES. libripcord/platform/rc_platform.h argues at length that the core
+ * IT ALSO EXERCISES THE SOCKET NAMES. ports/libripcord/platform/rc_platform.h argues at length that the core
  * needs no socket seam because both consoles expose the BSD names, and records that this was checked by
  * compiling and linking rather than by reading documentation - with the standing caveat that "it
  * compiles" is not "it works". This is the first socket the program opens.

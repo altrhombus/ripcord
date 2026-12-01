@@ -33,7 +33,7 @@ app"* — while defining its own card, pill, panel and hero radii. That is alrea
 own-expression. This file names it and says where it falls.
 
 **Why the review happened.** The design system was a system of *prohibitions*. Every rule in
-`src/Ripcord.App/Styles/` said what must not happen and almost nothing said what Ripcord looks like; the
+`clients/windows/src/Ripcord.App/Styles/` said what must not happen and almost nothing said what Ripcord looks like; the
 whole expressive budget was three vendor accents which, by their own comment, are for marks and low-opacity
 washes only. An app built that way reads as default WinUI because that is exactly what it is.
 

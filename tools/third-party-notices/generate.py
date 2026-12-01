@@ -20,9 +20,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "src" / "Ripcord.App" / "Ripcord.App.csproj"
-NATIVE = [ROOT / "src" / "Ripcord.Input.Interop" / "Ripcord.Input.Interop.vcxproj",
-          ROOT / "src" / "Ripcord.Media.Interop" / "Ripcord.Media.Interop.vcxproj"]
+APP = ROOT / "clients" / "windows" / "src" / "Ripcord.App" / "Ripcord.App.csproj"
+NATIVE = [ROOT / "clients" / "windows" / "src" / "Ripcord.Input.Interop" / "Ripcord.Input.Interop.vcxproj",
+          ROOT / "clients" / "windows" / "src" / "Ripcord.Media.Interop" / "Ripcord.Media.Interop.vcxproj"]
 OUT = ROOT / "THIRD-PARTY-NOTICES.txt"
 CACHE = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget" / "packages"))
 

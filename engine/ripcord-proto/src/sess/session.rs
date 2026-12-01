@@ -1,5 +1,5 @@
 //! The binary control channel after /sess/ctrl, as a sans-IO machine. Ported from the service loop in
-//! `libripcord/session/halyard_control_session.c` and `HalyardStreamingSession.RunCtrlKeepAliveAsync`.
+//! `ports/libripcord/session/halyard_control_session.c` and `HalyardStreamingSession.RunCtrlKeepAliveAsync`.
 //!
 //! The host feeds it every byte the connection delivers (starting with whatever followed the /sess/ctrl
 //! response) and sends what [`ControlSession::poll_transmit`] returns. Heartbeats are answered without the

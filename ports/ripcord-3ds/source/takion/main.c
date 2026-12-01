@@ -5,7 +5,7 @@
  * .3dsx, then sends one synthetic PROTOCOL_VERSION_REQUEST-shaped message and logs every reliable
  * message that arrives in the next 10 s. It opens no control session and runs no senkusha bring-up, both
  * of which a real session needs before the Takion INIT. The handshake and SACK/DATA behaviour it
- * exercises are the ones libripcord/tests/takion_test.c checks against captured vectors.
+ * exercises are the ones ports/libripcord/tests/takion_test.c checks against captured vectors.
  *
  * THIS PROGRAM CANNOT SUCCEED AGAINST A CONSOLE ON ITS OWN, and hardware confirmed it (2026-08-12): five
  * INITs to <console-ip>:9297 went unanswered. The console opens its UDP listeners only between

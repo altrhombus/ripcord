@@ -52,10 +52,10 @@ and `gen_constants.py` does not emit them for this port.
 
 ## Layout
 
-The protocol core is in [`libripcord`](../../libripcord): crypto, the Halyard control KDF, session,
+The protocol core is in [`libripcord`](../libripcord): crypto, the Halyard control KDF, session,
 discovery, Takion, stream framing/FEC, input, and the portable half of `util/`. It is shared with every
 other Ripcord port and reached through the seam in
-[`libripcord/platform/rc_platform.h`](../../libripcord/platform/rc_platform.h). What is here is the 3DS
+[`ports/libripcord/platform/rc_platform.h`](../libripcord/platform/rc_platform.h). What is here is the 3DS
 side.
 
 ```
@@ -81,17 +81,17 @@ source/mvdreplay/   decoder replay harness (ripcord-3ds-mvdreplay.3dsx)
 ### Host tests
 
 These need no 3DS and no devkitPro, only a C compiler. They verify the crypto. The tests are in
-[`libripcord/tests`](../../libripcord/tests) and cover every port.
+[`ports/libripcord/tests`](../libripcord/tests) and cover every port.
 
 ```sh
 # 1. Generate the vectors from the .NET implementation (once, from the repo root)
-dotnet run --project tools/Ripcord.ProtocolLab -- vectors
+dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
 
 # 2. Build and run the C against them
-make -C libripcord/tests
+make -C ports/libripcord/tests
 
 # 3. Compile every portable file, including the ones no runner links
-make -C libripcord/tests compile
+make -C ports/libripcord/tests compile
 ```
 
 `make -C ports/ripcord-3ds test` forwards to the same place.
@@ -136,11 +136,11 @@ different CPU and a different OS.
 
 ## The interop constants are generated, never copied
 
-This port keeps no copy of `src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, the dotnet
-client's bundled constants file. `libripcord/tools/gen_constants.py` reads that file at build time and
+This port keeps no copy of `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, the dotnet
+client's bundled constants file. `ports/libripcord/tools/gen_constants.py` reads that file at build time and
 generates a C translation unit into `build/`, which is gitignored.
 
-The vector files are handled the same way. Everything under `libripcord/tests/vectors/` is generated,
+The vector files are handled the same way. Everything under `ports/libripcord/tests/vectors/` is generated,
 gitignored, and regenerated with the `vectors` command above.
 
 ## Further reading

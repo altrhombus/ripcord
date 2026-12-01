@@ -1,6 +1,6 @@
 //! Controller input up the stream socket: the STATE and HISTORY packets. Ported from
 //! `HalyardInputPacketWriter.cs`, which carries the provenance (spec 6.3, re-derived from cap48 by
-//! correlating a scripted input sequence), and `libripcord/input/halyard_input.c` with the cadence from
+//! correlating a scripted input sequence), and `ports/libripcord/input/halyard_input.c` with the cadence from
 //! `halyard_client_policy.c`. Where they differ this follows .NET, except where noted in `engine/README.md`.
 //!
 //! Both packets share a 12-byte header: type (6 state, 1 history), a per-type big-endian sequence, a

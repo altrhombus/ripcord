@@ -5,13 +5,13 @@
  * nothing about UDP receive - the direction and protocol the A/V path uses - and nothing about what
  * happens once this core is also busy decoding. This test measures both.
  *
- * A host runs libripcord/tools/udp_link_test_sender.py, which ramps a fixed-size UDP payload from 1 to
+ * A host runs ports/libripcord/tools/udp_link_test_sender.py, which ramps a fixed-size UDP payload from 1 to
  * 12 Mbps in per-rate stages; this receives it, and for each stage reports goodput, sequence-gap loss,
  * and p99 inter-arrival jitter. Press Y to toggle a simulated CPU load, to see whether the answer
  * changes once this core is not the only thing running - the console's bottom rung wants roughly 1.5-3
  * Mbps, so the interesting stages are the ones either side of that line.
  *
- * WIRE FORMAT (this test's own, not a PlayStation protocol - see libripcord/tools/udp_link_test_sender.py):
+ * WIRE FORMAT (this test's own, not a PlayStation protocol - see ports/libripcord/tools/udp_link_test_sender.py):
  *   offset  0, 8 bytes : sequence number, little-endian, resets to 0 at the start of each stage
  *   offset  8, 2 bytes : target rate for this stage in Mbps, little-endian; 0xFFFF marks end-of-run
  *   offset 10, 2 bytes : reserved, 0

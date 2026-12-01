@@ -52,7 +52,7 @@ The third-party libraries are fetched and hash-verified, not vendored. Build the
 ```sh
 sh tools/build-openh264.sh
 sh tools/build-opus.sh
-PREFIX=third-party/mbedtls CROSS=powerpc64-ps3-elf- sh ../../libripcord/tools/build-mbedtls.sh
+PREFIX=third-party/mbedtls CROSS=powerpc64-ps3-elf- sh ../libripcord/tools/build-mbedtls.sh
 ```
 
 Then, from the repository root:
@@ -71,8 +71,8 @@ Then, from the repository root:
 
 | Part | Where | What it does |
 |---|---|---|
-| Shared core | `libripcord/` | Protocol, transport, crypto, discovery, control session, input encoding. Shared with the other ports |
-| Platform seam | `source/platform/` | The four functions `libripcord/platform/rc_platform.h` asks for: `rc_time_ms`, `rc_sleep_ms`, `rc_tick`/`rc_tick_hz`, `rc_random_bytes`. Sockets need no seam |
+| Shared core | `ports/libripcord/` | Protocol, transport, crypto, discovery, control session, input encoding. Shared with the other ports |
+| Platform seam | `source/platform/` | The four functions `ports/libripcord/platform/rc_platform.h` asks for: `rc_time_ms`, `rc_sleep_ms`, `rc_tick`/`rc_tick_hz`, `rc_random_bytes`. Sockets need no seam |
 | Video decode | `source/media/` | The console's hardware H.264 decoder (cellVdec, through PSL1GHT's `libvdec.a`), opened at level 4.2. openh264 is the fallback. The choice is made at open and logged |
 | Scaling and colour | `source/video/`, `source/spu/`, `spu/` | By default the decoder outputs RGB into RSX memory and the RSX scales it. The other path converts YUV to RGB and scales on the SPEs |
 | Audio | `source/media/` | libopus on the PPE, played through PSL1GHT's audio port. No audio thread |

@@ -1,4 +1,4 @@
-//! The key-agreement seam (spec sec 5.2). Ported from `libripcord/crypto/rc_ecdh.h`'s contract.
+//! The key-agreement seam (spec sec 5.2). Ported from `ports/libripcord/crypto/rc_ecdh.h`'s contract.
 //!
 //! Curve arithmetic is the one primitive this project declines to own, and the engine plan prefers the
 //! operating system's implementation where there is one. So this is a trait: the host supplies CryptoKit

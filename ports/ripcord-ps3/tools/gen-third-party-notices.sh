@@ -2,7 +2,7 @@
 #
 # Assemble THIRD-PARTY-NOTICES.txt for the .pkg, from the licences the build already fetched.
 #
-# WHY GENERATE RATHER THAN COMMIT ONE. Same argument as libripcord/tools/gen_constants.py: a checked-in
+# WHY GENERATE RATHER THAN COMMIT ONE. Same argument as ports/libripcord/tools/gen_constants.py: a checked-in
 # copy of somebody else's licence is a second copy that drifts. These texts arrive with the tarballs
 # this port fetches and hash-verifies, so the generated file is the licence of the exact version linked
 # into the binary being packaged, not the licence of whatever version was current when a human last
@@ -55,7 +55,7 @@ MBEDTLS_DIR=$(ls -d "$TP"/mbedtls/src/mbedtls-* 2>/dev/null | head -1)
 
 require "openh264" "$OPENH264_DIR" "LICENSE" "run tools/build-openh264.sh first"
 require "Opus"     "$OPUS_DIR"     "COPYING" "run tools/build-opus.sh first"
-require "Mbed TLS" "$MBEDTLS_DIR"  "LICENSE" "run ../../libripcord/tools/build-mbedtls.sh first"
+require "Mbed TLS" "$MBEDTLS_DIR"  "LICENSE" "run ../libripcord/tools/build-mbedtls.sh first"
 
 section() { printf '\n\n%s\n%s\n\n' "$1" "$(echo "$1" | tr '[:print:]' '-')"; }
 

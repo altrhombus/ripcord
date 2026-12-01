@@ -1,5 +1,5 @@
 //! STUN (RFC 5389) Binding, for the reflexive address an internet connect offers. Ported from
-//! `libripcord/net/rc_stun*.c`, following `StunMessage.cs` and `StunClient.cs`.
+//! `ports/libripcord/net/rc_stun*.c`, following `StunMessage.cs` and `StunClient.cs`.
 //!
 //! The codec reads XOR-MAPPED-ADDRESS (0x0020, and the pre-standard 0x8020 the vendor's own relay sends)
 //! in preference to MAPPED-ADDRESS, on IPv4 and IPv6. The gatherer is sans-IO: it says where to send what,

@@ -689,7 +689,7 @@ extern "C" fn console_emit(user: *mut c_void, datagram: *const u8, length: usize
     out.push(slice(datagram, length).to_vec());
 }
 
-/// `libripcord/tests/fake_dgram_console.h`, the C scripted console.
+/// `ports/libripcord/tests/fake_dgram_console.h`, the C scripted console.
 pub struct CConsole {
     raw: *mut c_void,
     // Boxed for a fixed address, which the C side holds.

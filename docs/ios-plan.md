@@ -24,7 +24,7 @@ built for more SDKs, plus an app per form factor, not a port.
 
 ## What the scaffolding is (2026-09-27)
 
-`src/Ripcord.Mac/RipcordMobile/`, one target for iPhone, iPad and Apple TV:
+`clients/apple/RipcordMobile/`, one target for iPhone, iPad and Apple TV:
 
 - the paired consoles, in the Keychain as on the Mac;
 - pairing with the code the console shows;
@@ -112,7 +112,7 @@ scaffolding, just something to keep building.
 2. **First run on hardware:** an iPhone and an Apple TV on the LAN, pairing by code, a stream. It settles the
    Local Network prompt, the multicast question and the throughput.
 3. **The design pass:** `DESIGN.md` for touch and for the TV's focus, in the Mac's shape, before building
-   surfaces. *Done 2026-09-27:* [`../src/Ripcord.Mac/RipcordMobile/DESIGN.md`](../src/Ripcord.Mac/RipcordMobile/DESIGN.md).
+   surfaces. *Done 2026-09-27:* [`../clients/apple/RipcordMobile/DESIGN.md`](../clients/apple/RipcordMobile/DESIGN.md).
    Its two decisions for the project are touch controls through Apple's virtual controller, and pairings
    travelling to Apple TV through iCloud Keychain, as an opt-in setting.
 4. **Touch controls,** for a phone with no controller.

@@ -22,7 +22,9 @@ fn main() -> ExitCode {
         }
     }
     if !ok {
-        eprintln!("(generate the vectors with: dotnet run --project tools/Ripcord.ProtocolLab -- vectors)");
+        eprintln!(
+            "(generate the vectors with: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors)"
+        );
     }
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

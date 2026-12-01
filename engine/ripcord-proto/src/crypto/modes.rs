@@ -1,5 +1,5 @@
 //! AES-128 keystream modes (NIST SP 800-38A) as the protocol uses them. Ported from
-//! `libripcord/crypto/rc_modes.c`, which mirrors `Ripcord.Core.Net.Crypto.AesKeystreamModes`.
+//! `ports/libripcord/crypto/rc_modes.c`, which mirrors `Ripcord.Core.Net.Crypto.AesKeystreamModes`.
 //!
 //! Written over the block cipher rather than taken from mode crates, because the protocol needs exactly
 //! these shapes: full-block CFB128 whose short final block ends the stream without feeding back, and

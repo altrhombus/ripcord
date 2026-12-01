@@ -1,6 +1,6 @@
 //! Registration over the network: the PIN route on TCP 9295 (the account route rides a rendezvous
 //! client's control leg, [`crate::Client::rendezvous_register`]). Ported from
-//! `libripcord/session/halyard_regist_flow.c`: arm the console's listener, send the request, and read
+//! `ports/libripcord/session/halyard_regist_flow.c`: arm the console's listener, send the request, and read
 //! until the console closes, since the request says `Connection: close` and there is no length to trust
 //! on the way back.
 

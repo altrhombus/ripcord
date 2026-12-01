@@ -6,7 +6,7 @@ fn run_file(name: &str) {
     let path = ripcord_kat::vector_dir().join(name);
     let Ok(text) = std::fs::read_to_string(&path) else {
         eprintln!(
-            "SKIP: {} not present; run `dotnet run --project tools/Ripcord.ProtocolLab -- vectors`",
+            "SKIP: {} not present; run `dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors`",
             path.display()
         );
         return;

@@ -5,7 +5,7 @@
 //! `docs/engine-plan.md` for why that shape was chosen on its own merits.
 //!
 //! Ported from `libripcord` (this project's own C core), which is itself a port of the .NET reference
-//! in `src/Ripcord.Protocol.Halyard*`. The .NET side stays the reference for derivations, and
+//! in `clients/windows/src/Ripcord.Protocol.Halyard*`. The .NET side stays the reference for derivations, and
 //! `ProtocolLab vectors` generates the known-answer files `ripcord-kat` checks this crate against.
 #![forbid(unsafe_code)]
 

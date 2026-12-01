@@ -236,7 +236,7 @@ record. The table lookup is obfuscation, not secrecy. The `(table, selectorOffse
 negotiated protocol variant (there are ~11; RP-Version 1.0 → the variant with selectorOffset `0x18d`). The
 table contents are extracted interop constants. They are **not reproduced in this document** — this spec
 redacts observed constant values by default — but they **are** shipped in this repository's client, in
-`src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, under the same bounded exception as the §2.1
+`clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, under the same bounded exception as the §2.1
 KDF tables and on the same grounds: identical for every console and every account. See
 [`NOTICE`](../../NOTICE). Implementing from this document alone means recovering them from your own
 captures.
@@ -334,7 +334,7 @@ IV = HMAC-SHA256( context_key, out2 ‖ big-endian-uint64(counter) )[0:16]
   sessions resolve to the `B_eq_1` variant. **The four values are not reproduced in this document** — this
   spec redacts observed constant values by default, and our own working copy is in the captures folder.
   They *are* shipped in this repository's client, in
-  `src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, as a deliberate bounded exception for values
+  `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, as a deliberate bounded exception for values
   identical across every console and account; see [`NOTICE`](../../NOTICE). Reimplementing from this document
   alone means recovering them from your own captures.
 

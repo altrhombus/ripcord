@@ -1,5 +1,5 @@
 //! The stream key agreement (spec sec 4.2, 5.1 to 5.3): SESSION_REQUEST out, SESSION_REPLY in, four
-//! per-direction keys out. Ported from `libripcord/takion/takion_session_negotiator.c` and checked
+//! per-direction keys out. Ported from `ports/libripcord/takion/takion_session_negotiator.c` and checked
 //! against `TakionSessionNegotiator.cs`. Sans-IO: it builds and consumes bytes; the connection moves them.
 //!
 //! Where the two differ, this follows .NET except where C is strictly stronger (recorded in

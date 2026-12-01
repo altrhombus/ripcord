@@ -71,7 +71,7 @@ engine it is linked against.
 
 ### Shape
 
-A Cargo workspace at **`engine/`**, beside `libripcord/`:
+A Cargo workspace at **`engine/`**, beside `ports/libripcord/`:
 
 | Crate | What it is | `unsafe` |
 |---|---|---|
@@ -79,7 +79,7 @@ A Cargo workspace at **`engine/`**, beside `libripcord/`:
 | `ripcord-net` | The I/O driver: sockets (`std::net`), deadlines, the connect and pump loop that runs `ripcord-proto` on the caller's thread | forbidden |
 | `ripcord-ffi` | The C ABI. Every exported function, the generated header `ripcord.h`, `staticlib` and `cdylib` outputs | the only crate that may use it |
 | `ripcord-kat` | Runs the `.kat` files `ProtocolLab vectors` generates, unchanged | forbidden |
-| `fuzz/` | `cargo-fuzz` targets, one per surface, mirroring `libripcord/tests/fuzz/` | — |
+| `fuzz/` | `cargo-fuzz` targets, one per surface, mirroring `ports/libripcord/tests/fuzz/` | — |
 
 **Why sans-IO**, when the ports no longer force it: it is the right design on its own merits. It lets the
 engine be tested deterministically (the scripted console, time controlled by the test), keeps the "hosts
@@ -117,8 +117,8 @@ Few, and each one argued for. `cargo-deny` enforces the list and the licences.
 
 ### The interop constants
 
-The rule in `libripcord/README.md` holds unchanged: the bundle in
-`src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json` is the only committed copy. `ripcord-proto`'s
+The rule in `ports/libripcord/README.md` holds unchanged: the bundle in
+`clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json` is the only committed copy. `ripcord-proto`'s
 `build.rs` reads that one file and generates a Rust module into `OUT_DIR`, as `tools/gen_constants.py`
 does for C. No copy is checked in.
 
@@ -182,7 +182,7 @@ and passes every vector, and keeping the reference in a stack that stops shippin
 leave the project's most-tested code in its least-used place.
 
 **Known-answer vectors cannot be committed**, because they are derived from the bundled constants
-(`libripcord/README.md`, "The interop constants are generated, never copied"). A vector exists only while
+(`ports/libripcord/README.md`, "The interop constants are generated, never copied"). A vector exists only while
 code exists to generate it. Today that code is `ProtocolLab vectors`, in .NET; it moves to `ripcord-kat`,
 and the .NET and C suites then check against what the engine generates. Until that lands, the .NET
 generator stays in place and CI keeps running it.
@@ -221,7 +221,7 @@ Each phase has an exit criterion, and is done when that is met, not when its cod
   protocol code is the reference for derivations; `libripcord` is the console ports' core.
 - `docs/README.md`: a row for this file.
 - `macos-plan.md`: a note under "Why the C core" pointing here.
-- `libripcord/README.md`: its new scope (see "The console ports").
+- `ports/libripcord/README.md`: its new scope (see "The console ports").
 - `ROADMAP.md`: a section for this plan, holding its open items.
 
 **Exit:** the documents agree with each other.
@@ -253,7 +253,7 @@ The crypto layer includes the `Ecdh` backends: CryptoKit carried over from the M
 RustCrypto, each run against the vectors by a CI job on its own platform.
 
 Each layer is done when its `.kat` files pass, its fuzz target is running, and differential fuzzing
-against the C core has run clean. The scripted console (`libripcord/tests/fake_dgram_console.h`) is
+against the C core has run clean. The scripted console (`ports/libripcord/tests/fake_dgram_console.h`) is
 ported to Rust early, since every layer above Takion is tested against it, and is exported by
 `ripcord-ffi` behind a test feature so the Mac and .NET test suites can drive it too.
 
@@ -285,14 +285,14 @@ C as it does today, and the port to Rust picks it up; after Phase 1 passes, new 
 does *not* need immediately lands in Rust first.
 
 The switch itself is a relink: `CLibripcord.h` is replaced by the generated `ripcord.h`, and the Xcode
-project links the XCFramework instead of compiling `libripcord/`. For a period, `ripcord-lab` can run
+project links the XCFramework instead of compiling `ports/libripcord/`. For a period, `ripcord-lab` can run
 either engine against the same console, which is the comparison that matters most.
 
 **Exit:** the Mac's parity checklist in `macos-plan.md` passes on the Rust engine, on hardware.
 
 **Where it stands (2026-09-26).** The relink is done, ahead of Phase 2's formal exit, at the project
 owner's direction: RipcordKit reaches the protocol only through `ripcord.h`, and the Mac project no longer
-compiles `libripcord/`. The Rust engine links as a static library built by cargo from a build phase; the
+compiles `ports/libripcord/`. The Rust engine links as a static library built by cargo from a build phase; the
 XCFramework waits for the iOS targets. Instead of one lab that runs either engine, the comparison run
 uses a lab built from the commit before the relink, which is the C core's last Mac build, against the
 same console. The exit criterion, the parity checklist on hardware, is still open.
@@ -305,7 +305,7 @@ leave. The cost is the one this paragraph used to give as the reason to wait: th
 1.0 on the managed engine have to be run again on the Rust one. The seams below are still taken one at a
 time, each driven on hardware before the next.
 
-The new project is **`src/Ripcord.Protocol.Halyard.Native`**. It holds the generated bindings and native
+The new project is **`clients/windows/src/Ripcord.Protocol.Halyard.Native`**. It holds the generated bindings and native
 implementations of the seams `Ripcord.Presentation` already defines, alongside the managed ones in
 `Ripcord.Presentation.Halyard`. Nothing above that layer changes: not `Ripcord.Presentation`, not the
 WinUI shell, not the media or input interop.
@@ -335,7 +335,7 @@ The switch is a developer setting (`RIPCORD_ENGINE=managed|native`), never a use
 because the standing rule is that no user-visible control is inert. `ProtocolLab` gains the same switch
 (`--engine native`), so a capture replay or a live connect can run through both engines and be compared.
 
-Check first: `src/Ripcord.App/Pages/SessionPage.xaml.cs` imports three `Ripcord.Protocol.Halyard*`
+Check first: `clients/windows/src/Ripcord.App/Pages/SessionPage.xaml.cs` imports three `Ripcord.Protocol.Halyard*`
 namespaces, and the App project references those assemblies directly. Either the usings are stale or
 the shell has a dependency that goes around the seams; either way it is resolved before step 3.
 

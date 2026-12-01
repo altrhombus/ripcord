@@ -1,5 +1,5 @@
 //! The control-plane protobuf envelope (`ControlMessage`) and the payloads the engine builds or reads.
-//! Ported from `libripcord/takion/takion_control_proto.c`. Field numbers come from the committed
+//! Ported from `ports/libripcord/takion/takion_control_proto.c`. Field numbers come from the committed
 //! `docs/protocol/stream_control.proto` and `bandwidth_probe.proto`, which are the authority; the .NET side
 //! compiles those with Google.Protobuf, and `control-proto.kat` compares this codec with that output.
 //!

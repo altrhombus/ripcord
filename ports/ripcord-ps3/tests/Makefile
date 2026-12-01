@@ -42,11 +42,11 @@ RANDOM_SOURCES := \
 	$(PORT_ROOT)/source/platform/rc_random_ps3.c \
 	random_test.c
 
-CORE := $(PORT_ROOT)/../../libripcord
+CORE := $(PORT_ROOT)/../libripcord
 
 # THE BACKGROUND'S TWELVE COLOURS. rc_wave.c is plain arithmetic over a pixel buffer - no PSL1GHT, no
 # display - so the one piece of this shell nobody can review by looking at it on any given day can be
-# asserted here instead. It needs the host platform seam libripcord/tests already has, for the clock
+# asserted here instead. It needs the host platform seam ports/libripcord/tests already has, for the clock
 # rc_wave times itself with, and a stub for rc_log because nothing here wants the output.
 WAVE_TARGET := $(BUILD)/wave_test
 WAVE_SOURCES := \

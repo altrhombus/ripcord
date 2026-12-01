@@ -22,7 +22,7 @@ measurements. The dated measurement runs are in [`BRINGUP.md`](BRINGUP.md). What
 
 `ripcord-net` runs that session on `std::net` sockets on the caller's thread. `ripcord-ffi` exports it as
 the client ABI (`ripcord_client_*`), which Swift and .NET both drive end to end. The engine is ported from
-`libripcord/` and cross-checked against the .NET code, which won where the two differed unless the
+`ports/libripcord/` and cross-checked against the .NET code, which won where the two differed unless the
 reasons below say otherwise. Since 2026-11-30 the engine is the project's reference implementation
 ([`docs/engine-plan.md`](../docs/engine-plan.md), "The reference implementation"). It first ran against a console on 2026-09-26 (docs/journal.md, "The Rust
 engine's first session on hardware"). The Mac has run on this engine since that day (Phase 3's relink). The
@@ -36,7 +36,7 @@ dotnet client still runs its managed engine.
 | `ripcord-ffi/` | The C ABI: every export. Its `build.rs` generates `ripcord.h` (cbindgen) and `NativeMethods.g.cs` (csbindgen) into `target/include/` | the only crate that uses it |
 | `ripcord-kat/` | Runs the `.kat` files `ProtocolLab vectors` generates, unchanged | forbidden |
 | `ripcord-net/` | The I/O driver: runs `connect::Session` on `std::net` sockets (plus `socket2` for the receive buffer), on the caller's thread, with the C client's threading contract | forbidden |
-| `ripcord-diff/` | Differential tests: builds the C core from `libripcord/` with the `cc` crate and runs it beside the Rust engine on generated inputs | in its wrappers only: test tooling, never linked into a host |
+| `ripcord-diff/` | Differential tests: builds the C core from `ports/libripcord/` with the `cc` crate and runs it beside the Rust engine on generated inputs | in its wrappers only: test tooling, never linked into a host |
 | `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings, a differential run against the managed engine, and the benchmark on both | — |
 | `deny.toml` | The dependency policy `cargo deny check` enforces | — |
 
@@ -45,12 +45,12 @@ dotnet client still runs its managed engine.
 exposes the console to other crates. Neither belongs in a shipping engine.
 
 **Key agreement.** A host supplies its platform's key agreement through `RipcordEcdhBackend`. The Mac's is
-`src/Ripcord.Mac/RipcordKit/Engine/CryptoKitEngineECDH.swift`.
+`clients/apple/RipcordKit/Engine/CryptoKitEngineECDH.swift`.
 
 **Generated bindings.** They are never committed and nobody edits them. Change `ripcord-ffi/src/lib.rs`, and
 the next `cargo build` rewrites both.
 
-**Fuzzing and Miri.** `fuzz/` holds the cargo-fuzz targets, one per surface as `libripcord/tests/fuzz` has
+**Fuzzing and Miri.** `fuzz/` holds the cargo-fuzz targets, one per surface as `ports/libripcord/tests/fuzz` has
 them, plus two more. `connect` drives the whole connect machine with arbitrary host events; the C core
 cannot be fuzzed that way, since it owns its sockets. `derive` feeds the crypto and Halyard derivations
 arbitrary peer points, registration contexts, selectors and counters, and checks that each inverse pair
@@ -94,7 +94,7 @@ repository root:
 
 ```sh
 # The known-answer vectors, generated from the .NET reference (never committed)
-dotnet run --project tools/Ripcord.ProtocolLab -- vectors
+dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
 
 cd engine
 cargo test --workspace --release      # unit tests, every vector file, and the differential runs against C
@@ -110,7 +110,7 @@ dotnet run -c Release --project hosts/dotnet/Ripcord.Engine.Harness
 `SKIP` and passes, like the .NET suite's capture-backed tests. `cargo run -p ripcord-kat` fails instead,
 because running it without vectors is a mistake.
 
-The Mac lab (`src/Ripcord.Mac`) builds this engine itself: RipcordKit's "Build the Rust engine" phase
+The Mac lab (`clients/apple`) builds this engine itself: RipcordKit's "Build the Rust engine" phase
 runs cargo, and `ripcord-lab bench` times both engines from the same Swift workload.
 
 ### On Windows, for the figure the gate still needs
@@ -119,7 +119,7 @@ Phase 1 wants the per-packet cost on Windows x64 and ARM64, where the C core was
 each machine, with `rustup` and the .NET 10 SDK installed:
 
 ```sh
-dotnet run --project tools/Ripcord.ProtocolLab -c Release -- vectors
+dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -c Release -- vectors
 cd engine && cargo test --workspace --release
 dotnet run -c Release --project hosts/dotnet/Ripcord.Engine.Harness
 ```

@@ -1,7 +1,7 @@
 /*
  * ripcord-ps3 - find a console on the LAN, from the console.
  *
- * IT ALSO ANSWERS A PER-PLATFORM QUESTION. libripcord/platform/rc_platform.h argues that the core needs
+ * IT ALSO ANSWERS A PER-PLATFORM QUESTION. ports/libripcord/platform/rc_platform.h argues that the core needs
  * no socket seam because both consoles expose the BSD names, and singles out one idiom that compiling
  * cannot check: whether bind() to port 0 is accepted. The 3DS SOC service rejects it outright, though
  * it is correct on .NET and on Unix.

@@ -15,8 +15,8 @@ Thanks for wanting to help! Here's the quick version, then the details.
 5. **Run both test suites after you commit,** then push:
 
    ```
-   dotnet test tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
-   dotnet test tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
+   dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
+   dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
    ```
 
    After, not before: one test sweeps every commit message, so your message can't be checked until it
@@ -49,7 +49,7 @@ references. That's the reason the project can exist. One contribution that impor
 implementation's code or constants damages that for everyone, and it's hard to undo once merged.
 
 So for any pull request touching `Ripcord.Protocol.Halyard*`, `Ripcord.Cloud.Halyard`, `docs/protocol/`,
-`engine/`, `libripcord/`, `ports/` or anything cryptographic, the PR template asks you to confirm three things:
+`engine/`, `ports/libripcord/`, `ports/` or anything cryptographic, the PR template asks you to confirm three things:
 
 1. You didn't consult, copy, quote or translate another implementation of these protocols.
 2. You didn't get around point 1 with an AI assistant: no asking a model to fetch, recall or reproduce
@@ -115,8 +115,8 @@ unflagged one found later puts every line around it under suspicion.
   diagnostics report, and protocol or product identifiers (which stay verbatim). The same token can be both:
   `"Ps5"` on the wire must never share a resource entry with `"PS5"` on a card. `LocalizationTests` checks it.
 - **Adding a language** needs no code, just two files: copy
-  `src/Ripcord.Presentation/Resources/Strings.resx` to `Strings.<culture>.resx`, and
-  `src/Ripcord.App/Strings/en-US/Resources.resw` to `Strings/<culture>/Resources.resw`, then translate the
+  `clients/windows/src/Ripcord.Presentation/Resources/Strings.resx` to `Strings.<culture>.resx`, and
+  `clients/windows/src/Ripcord.App/Strings/en-US/Resources.resw` to `Strings/<culture>/Resources.resw`, then translate the
   `<value>` elements. Ripcord ships English only for now, since an unreviewed machine translation is worse than
   honest English, so a real one from a speaker is very welcome!
 - **Style.** Match the code around you. Comments explain *why*, and in protocol code cite the evidence for a

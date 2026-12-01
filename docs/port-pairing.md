@@ -110,7 +110,7 @@ The design stands or falls on two facts no capture of ours has settled.
 
 1. **Is a pairing tied to the device that made it?**
    - **What our records show.** A PIN registration's body carries only `Client-Type` and the account id. No
-     device identity is sent (`libripcord/session/halyard_regist_message.c`). The device id goes out later,
+     device identity is sent (`ports/libripcord/session/halyard_regist_message.c`). The device id goes out later,
      as `RP-Did` in `/sess/ctrl`.
    - **What the vendor client shows.** In cap73 (2026-08-20), the vendor client on a second device presented
      the byte-identical registkey recorded from another device fifteen days earlier. So one registkey

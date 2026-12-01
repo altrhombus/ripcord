@@ -1,6 +1,6 @@
 //! Splits the multiplexed A/V stream by packet type, authenticates and decrypts each media packet
 //! through the [`PacketOpener`] seam, and reassembles video units into whole Annex-B frames, recovering
-//! lost source units by FEC when enough survive. Ported from `libripcord/stream/stream_demux.c`, and
+//! lost source units by FEC when enough survive. Ported from `ports/libripcord/stream/stream_demux.c`, and
 //! deliberately exact: the same caps, the same drop rules and the same loss reports, so differential
 //! runs against the C core compare outputs directly.
 //!

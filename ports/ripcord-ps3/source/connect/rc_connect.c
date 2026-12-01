@@ -2429,7 +2429,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
 {
     /*
      * The versions this client is willing to speak, taken from the .NET reference
-     * (src/Ripcord.Protocol.Halyard.Takion/TakionSessionNegotiator.cs). 12 is absent there and absent
+     * (clients/windows/src/Ripcord.Protocol.Halyard.Takion/TakionSessionNegotiator.cs). 12 is absent there and absent
      * here; the gap is the reference's and is reproduced rather than tidied.
      */
     static const uint32_t kSupportedVersions[] = { 9u, 10u, 11u, 13u, 14u, 15u, 16u, 17u };
@@ -2587,7 +2587,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
          * depth, in the same run. If it fails here too, the environment at this call site is at fault
          * and not the console's key; if it passes and the console's does not, the reverse.
          *
-         * The control is one of the vectors from libripcord/tests/vectors/session-crypto.kat, which
+         * The control is one of the vectors from ports/libripcord/tests/vectors/session-crypto.kat, which
          * this project generates from its own .NET side - generic test material, tied to no console and
          * no account.
          */
