@@ -343,9 +343,10 @@ in `HalyardAppServices.Create`. Asked for and unavailable, the app falls back to
 trace (`RIPCORD_TRACE_PAIRING=1`) says why; the trace records the choice either way. `ProtocolLab` gains the same switch
 (`--engine native`), so a capture replay or a live connect can run through both engines and be compared.
 
-Check first: `clients/windows/src/Ripcord.App/Pages/SessionPage.xaml.cs` imports three `Ripcord.Protocol.Halyard*`
-namespaces, and the App project references those assemblies directly. Either the usings are stale or
-the shell has a dependency that goes around the seams; either way it is resolved before step 3.
+The shell goes through the seams and nothing else. `SessionPage`'s three `Ripcord.Protocol.Halyard*` imports and the
+App's direct references to those projects were stale, and both went on 2026-09-30. Since 2026-12-01
+`ShellSeamTests` holds it: no file in `Ripcord.App` names a `Ripcord.Protocol.*`, `Ripcord.Cloud.*` or
+`Ripcord.Engine.*` namespace, and the App project references none of those projects.
 
 **Exit:**
 
