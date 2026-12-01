@@ -308,7 +308,7 @@ it. Since 2026-11-30 the engine has all of it on the LAN, **opt-in and untested 
 - **Vectors**: `v2-control.kat` covers every derivation above and the v2 packet sealing. Both generators
   write it, the .NET one through the frozen v2 code, and CI's byte-identical diff covers it like the rest.
   The C core has no v2 and reads its vector files by name, so it never opens this one.
-- **Sequencing** (`connect::Session`, behind `Config::control_v2`; the ABI's `control_v2`, API version 6): a PS5 pairing
+- **Sequencing** (`connect::Session`, behind `Config::control_v2`; the ABI's `control_v2`, API version 7): a PS5 pairing
   that selects v2 (a rolled token, or `RP-SupportGcm` at registration) runs init, init2 and ctrl, then RPCS
   on the ctrl connection, then the v1 stream bring-up on version 20 with SESSION_REQUEST's field 7. A token
   the console refuses (`0x80108d6c`) is retried as v1. The minted token comes back as

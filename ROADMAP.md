@@ -331,11 +331,10 @@ purchased signing certificate.
       build (`msbuild -t:Publish` doesn't set `_IsPublishing`).
 - [ ] **ProtocolLab's `register` and `pair`** still print the registration key and `RP-Key`; route them through
       the redactor. And the leak guard should warn, not stay silent, when it can't read its denylist.
-- [ ] **The rest of what the second review found untracked.** The engine's re-entrancy (with the `free` case),
-      its CSPRNG refusal, `overflow-checks` in release and the Windows UDP reset landed on 2026-11-30, before
-      the first seam. Check its M1, M2 and L4 against that list and reopen any that is something else. Also
-      `halyard_client.c`, which has no production consumer.
-- [ ] **The Mac reads the engine's new end reason as `.none`.** `RIPCORD_CLIENT_END_RANDOM_REFUSED` (ABI 6) has
+- [ ] **`halyard_client.c` has no production consumer** (second review). Freeze it or delete it. The rest of
+      what that review found untracked (the engine's re-entrancy and its `free` case, the CSPRNG refusal, the
+      build script reaching into the C# tree, `overflow-checks` in release) has landed.
+- [ ] **The Mac reads the engine's new end reason as `.none`.** `RIPCORD_CLIENT_END_RANDOM_REFUSED` (ABI 7) has
       no `SessionEndReason` case yet, so a refusal by `SecRandomCopyBytes` (not seen in practice) would end a
       session with no reason given.
 
