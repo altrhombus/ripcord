@@ -34,6 +34,23 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### ProtocolLab picks its engine, and the shell's route to the protocol is held (2026-12-01)
+
+Two of the jobs Phase 4 lists before its later seams. Neither needs a console.
+
+- **`--engine managed|native`** on the .NET lab, its counterpart of `RIPCORD_ENGINE`. Native runs what the app
+  runs under `RIPCORD_ENGINE=rust`. For now that's `discover` through the engine's codec, and `replay` through
+  the engine's passthrough demuxer, hosted with `[UnmanagedCallersOnly]` callbacks as a session will be. Every
+  other command refuses native rather than quietly running managed, and so does a machine where the engine
+  won't load. The lab now builds the engine and carries `ripcord_engine.dll`, as the app does.
+- **`replay synth` had been failing on its own.** Its packets predated the A/V format the demuxers read: the
+  video units had no size extension, a frame claimed 12 units and sent 3, and audio had neither the Opus codec
+  byte nor its 2-byte prefix. Managed found no audio and exited 2; the engine found nothing at all. Rebuilt to
+  the format, both engines reassemble the same two video frames (the first an IDR keyframe) and one audio frame.
+- **`ShellSeamTests`.** The engine plan asked for `SessionPage`'s stray `Ripcord.Protocol.Halyard*` imports to be
+  settled before seam 3. They had gone on 2026-09-30, so the test keeps them gone: no file in `Ripcord.App`
+  names a protocol, cloud or engine namespace, and the App project references none of those projects.
+
 ### The release zip would have crashed on launch (2026-12-01)
 
 Good thing we checked before tagging anything! A Release build ran fine, but `dotnet publish` after that build

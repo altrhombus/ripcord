@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>Ripcord.ProtocolLab</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,6 +19,19 @@
     <!-- For the shared registration-cipher resolver, so the lab and the app cannot drift apart on which source
          of the interop constants wins for which console family. -->
     <ProjectReference Include="..\..\src\Ripcord.Presentation.Halyard\Ripcord.Presentation.Halyard.csproj" />
+    <!-- The Rust engine, for the lab's native engine switch: the same seam implementations the app runs under RIPCORD_ENGINE=rust,
+         so a command run through both engines compares what the app would do (docs/engine-plan.md, Phase 4). -->
+    <ProjectReference Include="..\..\src\Ripcord.Protocol.Halyard.Native\Ripcord.Protocol.Halyard.Native.csproj" />
   </ItemGroup>
+
+  <!-- The shipping engine, beside the lab as the app carries it: the library reaches the Native project's own
+       output only, not its consumers'. -->
+  <Import Project="..\..\src\Ripcord.Protocol.Halyard.Native\RipcordEngine.targets" />
+
+  <Target Name="CopyRipcordEngine" AfterTargets="Build">
+    <Error Condition="!Exists('$(RipcordEngineLibrary)')"
+           Text="The Rust engine was not built for $(RipcordNativePlatform): $(RipcordEngineLibrary) is missing." />
+    <Copy SourceFiles="$(RipcordEngineLibrary)" DestinationFiles="$(OutDir)$(RipcordEngineShippedName)" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

@@ -277,8 +277,8 @@ purchased signing certificate.
 - [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE=rust`, now ahead of 1.0 (see "On
       hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
       the SRCH probe and the LAN wake) is built, not yet on hardware: discovery and wake through the engine
-      against managed, on x64 and the ARM64 Surface. Then seam 2, PIN pairing. `ProtocolLab --engine native`
-      is not built yet.
+      against managed, on x64 and the ARM64 Surface, and `ProtocolLab discover --engine native` beside
+      `--engine managed`. Then seam 2, PIN pairing.
 - [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat` from both
       generators, the LAN sequence, the v2 packet layout and the v2 PIN registration (`PinParams::v2`, off by
       default; `protocol-lab pair --v2`) are in, and `protocol-lab connect --v2` keeps the rolled token with the

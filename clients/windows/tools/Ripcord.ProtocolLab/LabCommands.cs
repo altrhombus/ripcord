@@ -18,6 +18,7 @@ using Ripcord.Protocol.Halyard.Common.Discovery;
 using Ripcord.Protocol.Halyard.Common.Input;
 using Ripcord.Protocol.Halyard.Common.Streaming;
 using Ripcord.Protocol.Halyard.Discovery;
+using Ripcord.Protocol.Halyard.Native;
 using Ripcord.Protocol.Halyard.Session;
 using Ripcord.Protocol.Halyard.Transport;
 
@@ -425,7 +426,10 @@ internal static class LabCommands
 
         foreach (HalyardDiscoveryProfile profile in HalyardDiscoveryProfile.All)
         {
-            var discovery = new HalyardLanDiscoveryService(profile: profile);
+            // Under --engine native the engine builds each probe and reads each reply, as NativeConsoleScanner
+            // has it in the app; the sockets are .NET's either way.
+            var discovery = new HalyardLanDiscoveryService(
+                profile: profile, codec: LabEngine.Native ? NativeDiscoveryCodec.Instance : null);
             var done = new TaskCompletionSource();
             HalyardDiscoveryProfile captured = profile;
             subscriptions.Add(discovery.Discover(CancellationToken.None).Subscribe(
@@ -485,37 +489,31 @@ internal static class LabCommands
 
     private static int ReplaySynthetic()
     {
-        var demuxer = new HalyardStreamDemuxer(new PassthroughHalyardSessionCrypto());
-        int videoFrames = 0, audioFrames = 0;
-        demuxer.VideoFrameReady += f => { videoFrames++; Console.WriteLine($"  video frame: {f.Payload.Length} bytes, key={f.IsKeyFrame}"); };
-        demuxer.AudioFrameReady += f => { audioFrames++; Console.WriteLine($"  audio frame: {f.Payload.Length} bytes"); };
-
         uint seq = 0;
-        // Frame 0: keyframe across 3 units (unitsTotal > 8 marks it key).
-        demuxer.Ingest(SynthVideo(seq++, frameIndex: 0, unitIndex: 0, unitsTotal: 12, payload: Bytes(0x11, 1200)));
-        demuxer.Ingest(SynthVideo(seq++, frameIndex: 0, unitIndex: 1, unitsTotal: 12, payload: Bytes(0x22, 1200)));
-        demuxer.Ingest(SynthVideo(seq++, frameIndex: 0, unitIndex: 2, unitsTotal: 12, payload: Bytes(0x33, 300)));
-        // Audio interleaved.
-        demuxer.Ingest(SynthAudio(seq++, Bytes(0x44, 280)));
-        // Frame 1: inter frame (flushes frame 0).
-        demuxer.Ingest(SynthVideo(seq++, frameIndex: 1, unitIndex: 0, unitsTotal: 1, payload: Bytes(0x55, 400)));
-        // Frame 2 (flushes frame 1).
-        demuxer.Ingest(SynthVideo(seq++, frameIndex: 2, unitIndex: 0, unitsTotal: 1, payload: Bytes(0x66, 400)));
+        byte[][] packets =
+        [
+            // Frame 0: a keyframe (its first slice is an H.264 IDR) across 3 units.
+            SynthVideo(seq++, frameIndex: 0, unitIndex: 0, unitsTotal: 3, slice: Slice(0x65, 0x11, 1198)),
+            SynthVideo(seq++, frameIndex: 0, unitIndex: 1, unitsTotal: 3, slice: Bytes(0x22, 1198)),
+            SynthVideo(seq++, frameIndex: 0, unitIndex: 2, unitsTotal: 3, slice: Bytes(0x33, 298)),
+            // Audio interleaved.
+            SynthAudio(seq++, Bytes(0x44, 280)),
+            // Frame 1: an inter frame (flushes frame 0).
+            SynthVideo(seq++, frameIndex: 1, unitIndex: 0, unitsTotal: 1, slice: Slice(0x41, 0x55, 398)),
+            // Frame 2 (flushes frame 1).
+            SynthVideo(seq++, frameIndex: 2, unitIndex: 0, unitsTotal: 1, slice: Slice(0x41, 0x66, 398)),
+        ];
 
-        Console.WriteLine($"reassembled {videoFrames} video frame(s), {audioFrames} audio frame(s)");
-        return videoFrames >= 2 && audioFrames >= 1 ? 0 : 2;
+        ReplayCounts counts = Demux(packets, printFrames: true);
+        Console.WriteLine($"reassembled {counts.Video} video frame(s), {counts.Audio} audio frame(s)");
+        return counts.Video == 2 && counts.Audio == 1 ? 0 : 2;
     }
 
     private static int ReplayFile(string path)
     {
-        var demuxer = new HalyardStreamDemuxer(new PassthroughHalyardSessionCrypto());
-        int video = 0, audio = 0, control = 0;
-        demuxer.VideoFrameReady += _ => video++;
-        demuxer.AudioFrameReady += _ => audio++;
-        demuxer.ControlPacketReceived += (_, _) => control++;
-
         byte[] data = File.ReadAllBytes(path);
-        int offset = 0, packets = 0;
+        var packets = new List<byte[]>();
+        int offset = 0;
         while (offset + 2 <= data.Length)
         {
             int len = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(offset));
@@ -525,13 +523,42 @@ internal static class LabCommands
                 break;
             }
 
-            demuxer.Ingest(data.AsSpan(offset, len));
+            packets.Add(data.AsSpan(offset, len).ToArray());
             offset += len;
-            packets++;
         }
 
-        Console.WriteLine($"replayed {packets} packet(s): {video} video frame(s), {audio} audio frame(s), {control} control packet(s)");
+        ReplayCounts counts = Demux(packets, printFrames: false);
+        Console.WriteLine($"replayed {packets.Count} packet(s): {counts.Video} video frame(s), {counts.Audio} audio frame(s), {counts.Control} control packet(s)");
         return 0;
+    }
+
+    /// <summary>The packets through the passthrough demuxer of the engine <c>--engine</c> chose.</summary>
+    private static ReplayCounts Demux(IReadOnlyList<byte[]> packets, bool printFrames)
+    {
+        if (LabEngine.Native)
+        {
+            return LabNativeReplay.Demux(packets, printFrames);
+        }
+
+        var demuxer = new HalyardStreamDemuxer(new PassthroughHalyardSessionCrypto());
+        int video = 0, audio = 0, control = 0;
+        demuxer.VideoFrameReady += f =>
+        {
+            video++;
+            if (printFrames) Console.WriteLine($"  video frame: {f.Payload.Length} bytes, key={f.IsKeyFrame}");
+        };
+        demuxer.AudioFrameReady += f =>
+        {
+            audio++;
+            if (printFrames) Console.WriteLine($"  audio frame: {f.Payload.Length} bytes");
+        };
+        demuxer.ControlPacketReceived += (_, _) => control++;
+        foreach (byte[] packet in packets)
+        {
+            demuxer.Ingest(packet);
+        }
+
+        return new ReplayCounts(video, audio, control);
     }
 
     // ---- cloud ----
@@ -1079,9 +1106,14 @@ internal static class LabCommands
 
     // Synthesize v1 A/V packets (spec §6.1). Video payload starts at offset 21 (base 18 + 3-byte video
     // prefix), audio at 18. unitsTotal/unitsFec pack into the off5..8 dword; keystreamOffset rides at off14.
-    private static byte[] SynthVideo(uint seq, ushort frameIndex, byte unitIndex, int unitsTotal, byte[] payload)
+    /// <summary>
+    /// A video packet with no parity units. After the header's 3-byte prefix, each source unit opens with its
+    /// 2-byte size extension (zero: no padding), then the slice.
+    /// </summary>
+    private static byte[] SynthVideo(uint seq, ushort frameIndex, byte unitIndex, int unitsTotal, byte[] slice)
     {
         const int payloadOffset = HalyardStreamHeader.BaseLength + 3;
+        byte[] payload = [0x00, 0x00, .. slice];
         byte[] packet = new byte[payloadOffset + payload.Length];
         packet[0] = HalyardStreamHeader.TypeVideo;
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(1), (ushort)seq);   // packet_index
@@ -1093,15 +1125,29 @@ internal static class LabCommands
         return packet;
     }
 
+    /// <summary>
+    /// A one-unit Opus packet (codec 5): the header, its 2-byte prefix (an unknown byte and the haptics
+    /// indicator, both zero), then the frame.
+    /// </summary>
     private static byte[] SynthAudio(uint seq, byte[] payload)
     {
-        const int payloadOffset = HalyardStreamHeader.BaseLength;
+        const int payloadOffset = HalyardStreamHeader.BaseLength + 2;
+        const byte opus = 5;
         byte[] packet = new byte[payloadOffset + payload.Length];
         packet[0] = HalyardStreamHeader.TypeAudio;
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(1), (ushort)seq);
+        packet[9] = opus;
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(HalyardStreamHeader.KeystreamOffsetAt), seq * 0x100u);
         payload.CopyTo(packet.AsSpan(payloadOffset));
         return packet;
+    }
+
+    /// <summary>An Annex-B slice: a start code, the NAL header byte, then filler to <paramref name="length"/>.</summary>
+    private static byte[] Slice(byte nalHeader, byte fill, int length)
+    {
+        byte[] slice = Bytes(fill, length);
+        ((ReadOnlySpan<byte>)[0x00, 0x00, 0x00, 0x01, nalHeader]).CopyTo(slice);
+        return slice;
     }
 
     private static byte[] Bytes(byte value, int count)
