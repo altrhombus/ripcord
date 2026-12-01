@@ -3,8 +3,10 @@
 **The question this answers: what runs where on Ripcord's first-class platforms, what the shared engine
 is written in, and how the project gets there from the engines it has today?**
 
-Settled 2026-09-25. The decisions are under "Decisions" at the end; two are deliberately left to the
-platform plans that need them, and the whole plan passes through one gate, the spike in Phase 1. This is a
+Settled 2026-09-25 and amended 2026-11-30, when the Rust engine became the reference implementation and
+Phase 4 moved ahead of the dotnet client's 1.0. The decisions are under "Decisions" at the end; two are
+deliberately left to the platform plans that need them, and the whole plan passes through one gate, the
+spike in Phase 1. This is a
 forward-looking plan. Work that lands moves to [`journal.md`](journal.md) and the open items stay in
 [`../ROADMAP.md`](../ROADMAP.md), as everywhere else in the repository. Where this file and the roadmap
 disagree about what is still open, the roadmap wins.
@@ -106,7 +108,7 @@ Few, and each one argued for. `cargo-deny` enforces the list and the licences.
   | Linux, Android | RustCrypto (`p256`, `p521`) |
   | Tests and fuzzing | RustCrypto, so the suite runs anywhere |
 
-  Every backend runs the same known-answer tests against the .NET vectors in CI, on its own platform,
+  Every backend runs the same known-answer vectors in CI, on its own platform,
   as `ecdh_test.c` does for CryptoKit today. A backend that has not passed them on its platform is not
   used there.
 - **No async runtime.** The engine uses neither Tokio nor any other executor; hosts own their threads, and
@@ -174,28 +176,38 @@ C core's fuzzing never had a first real run; the Rust engine's fuzzing starts on
 
 ## The reference implementation
 
-`libripcord`'s tests read known-answer vectors that `ProtocolLab vectors` generates from the .NET code.
-**Those vectors cannot be committed**, because they are derived from the bundled constants
-(`libripcord/README.md`, "The interop constants are generated, never copied"). A vector therefore exists
-only while .NET code exists to generate it, and freezing vectors as files is not an option. The Rust
-engine reads the same `.kat` files, so this carries over as it is.
+**The Rust engine is the reference implementation** (decided 2026-11-30). Until then the .NET protocol
+code was, because it came first and had met the most hardware. The engine has since streamed on hardware
+and passes every vector, and keeping the reference in a stack that stops shipping after Phase 4 would
+leave the project's most-tested code in its least-used place.
+
+**Known-answer vectors cannot be committed**, because they are derived from the bundled constants
+(`libripcord/README.md`, "The interop constants are generated, never copied"). A vector exists only while
+code exists to generate it. Today that code is `ProtocolLab vectors`, in .NET; it moves to `ripcord-kat`,
+and the .NET and C suites then check against what the engine generates. Until that lands, the .NET
+generator stays in place and CI keeps running it.
 
 The rule:
 
 - **Derivations keep two implementations.** Key schedules, KDFs, field ciphers, registration wraps,
-  message codecs: anything where a byte-exact answer is computed from constants. The .NET side stays the
-  reference for these, and new ones are written in both, with vectors, as now.
+  message codecs: anything where a byte-exact answer is computed from constants. The Rust engine is the
+  reference for these; the .NET code is the second implementation, and a new derivation is written in
+  both, with vectors, so it is never checked only against itself.
 - **Sequencing does not.** Connect ordering, retry budgets, the rendezvous choreography, pump timing.
   The engines are ports of each other there and share their mistakes; what catches errors is a console.
   New sequencing lands in the Rust engine only, tested against the scripted console, the gitignored
   captures where they exist (self-skipping, like the `Live*VectorTests`), and hardware.
+- **The v2 control plane is finished in Rust.** It exists only in .NET today, opt-in, and has not
+  streamed. Its derivations there pass vectors from our own captures, so they stay as the second
+  implementation; its sequencing is frozen in .NET and completed in the engine.
 
 **During the transition, the C core is a free second implementation of everything**, sequencing included.
 Differential testing uses that: the same scripted-console scenario and the same fuzz input run through
 both engines, and any difference in output is a finding.
 
 After Windows moves (Phase 4), the .NET protocol projects stop shipping in the app. They stay as a
-test-only reference for `ProtocolLab` and the vector generator, cut down to what those two need.
+test-only second implementation of the derivations, cut down to what the vector checks and `ProtocolLab`
+need.
 
 ## The phases
 
@@ -287,8 +299,11 @@ same console. The exit criterion, the parity checklist on hardware, is still ope
 
 ### Phase 4 — Windows onto the engine
 
-**After the Windows 1.0, not before.** 1.0's scope was settled on 2026-09-11, and changing the engine
-under it would put every hardware check done for it back to zero. This is a 1.x change.
+**Before the dotnet client's 1.0** (decided 2026-11-30, replacing "after 1.0, as a 1.x change"). 1.0 is on
+hold so that it ships on the engine every first-class client will run, rather than on one it is about to
+leave. The cost is the one this paragraph used to give as the reason to wait: the hardware checks done for
+1.0 on the managed engine have to be run again on the Rust one. The seams below are still taken one at a
+time, each driven on hardware before the next.
 
 The new project is **`src/Ripcord.Protocol.Halyard.Native`**. It holds the generated bindings and native
 implementations of the seams `Ripcord.Presentation` already defines, alongside the managed ones in
@@ -402,8 +417,8 @@ the first of Linux or Android starts, not before.
   switching only when Phase 2 exits.
 - **Two engines during the transition.** For a while, the Mac's in-flight protocol work lands in C and is
   then ported. The rule in Phase 3 keeps that window short.
-- **Windows regressions in a client that already works.** This is why Phase 4 comes after 1.0, moves one
-  seam at a time, keeps both engines switchable and has `ProtocolLab` A/B runs.
+- **Windows regressions in a client that already works.** This is why Phase 4 holds 1.0 until it is done,
+  moves one seam at a time, keeps both engines switchable and has `ProtocolLab` A/B runs.
 - **Sequencing loses its second implementation** once the C core is no longer maintained in step. That
   is accepted deliberately: the second implementation was never independent. The scripted console and
   hardware runs replace it and have to keep up with new work.
@@ -426,11 +441,12 @@ own captures and spec before it is written anywhere.
 | What shapes the architecture | **The first-class platforms**: Windows, macOS and Linux now; iOS, iPadOS and Android later. The console ports do not |
 | The engine | **One engine for every first-class client, in Rust**, sans-IO, with `std`. Subject to the Phase 1 gate; if the gate fails, the C core is the engine |
 | What the ports get | **`libripcord`**, limited to fixes and port-driven work. Moving any port to the Rust engine is decided per port, later. `ps3-v1.0` stays published |
-| When Windows moves | **After 1.0**, as a 1.x change, straight onto the Rust engine, one seam at a time |
+| When Windows moves | **Before 1.0** (amended 2026-11-30; was "after 1.0"), straight onto the Rust engine, one seam at a time |
 | When the Mac moves | **At Phase 2's exit**, by relinking. It keeps building on `libripcord` until then |
-| What keeps two implementations | **Derivations** keep a .NET reference with vectors; **sequencing** lives in the Rust engine only |
+| The reference implementation | **The Rust engine** (amended 2026-11-30; was the .NET code). It generates the vectors once `ripcord-kat` takes that over |
+| What keeps two implementations | **Derivations**: the engine and a .NET second implementation, with vectors; **sequencing**, the v2 control plane's included, lives in the Rust engine only |
 | Symmetric crypto | **RustCrypto** |
-| Key agreement | **The OS's where it has one**: CryptoKit on Apple, CNG on Windows; RustCrypto on Linux and Android. Each backend passes the .NET vectors on its own platform in CI |
+| Key agreement | **The OS's where it has one**: CryptoKit on Apple, CNG on Windows; RustCrypto on Linux and Android. Each backend passes the known-answer vectors on its own platform in CI |
 | mDNS | **Each platform's native service** |
 | The Linux and Android cloud tier | **One shared crate, `ripcord-cloud`**, built when the first of the two starts |
 

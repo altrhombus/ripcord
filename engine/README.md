@@ -22,8 +22,9 @@ measurements. The dated measurement runs are in [`BRINGUP.md`](BRINGUP.md). What
 
 `ripcord-net` runs that session on `std::net` sockets on the caller's thread. `ripcord-ffi` exports it as
 the client ABI (`ripcord_client_*`), which Swift and .NET both drive end to end. The engine is ported from
-`libripcord/` and cross-checked against the .NET reference, which wins where the two differ unless the
-reasons below say otherwise. It first ran against a console on 2026-09-26 (docs/journal.md, "The Rust
+`libripcord/` and cross-checked against the .NET code, which won where the two differed unless the
+reasons below say otherwise. Since 2026-11-30 the engine is the project's reference implementation
+([`docs/engine-plan.md`](../docs/engine-plan.md), "The reference implementation"). It first ran against a console on 2026-09-26 (docs/journal.md, "The Rust
 engine's first session on hardware"). The Mac has run on this engine since that day (Phase 3's relink). The
 dotnet client still runs its managed engine.
 
@@ -131,7 +132,7 @@ under [Measurements](#measurements).
 
 The C core is a port of the .NET reference, and the two differ in places. For each difference the engine
 follows .NET, unless C is strictly safer or .NET is wrong. The tables below list every choice, by area.
-They date from 2026-09-26.
+They date from 2026-09-26, when .NET was still the reference.
 
 ### Takion
 

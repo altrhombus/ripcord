@@ -6,6 +6,23 @@ This is what's left to do. Finished work moves to [`docs/journal.md`](docs/journ
 
 ---
 
+## On hold: 1.0, while Windows moves onto the engine
+
+As of 2026-11-30, 1.0 is paused. The Rust engine is now the reference implementation, and the dotnet client
+moves onto it *before* 1.0 instead of after. Shipping 1.0 on an engine I'm about to leave didn't make much
+sense, and there were bigger v1 blockers to work through anyway. Here's the order:
+
+1. **Record the direction.** This section, [`docs/engine-plan.md`](docs/engine-plan.md) and the architecture doc.
+2. **Line the folders up with the languages:** `engine/` (Rust), `clients/windows/` (C# and C++),
+   `clients/apple/` (Swift), `ports/` (C, `libripcord` included). One mechanical move, no behaviour change.
+3. **Flip the reference.** The constants bundle moves under `engine/`, `Client-Type` gets one home in it,
+   `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
+   finished in Rust.
+4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware.
+
+Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
+engine. (I knew that going in!)
+
 ## 1.0: the short version
 
 Here's the bar: someone who isn't me downloads Ripcord, pairs their own PS5 or PS4, and plays—without hitting
@@ -199,7 +216,8 @@ purchased signing certificate.
 
 ### Streaming quality and the protocol
 
-- [ ] **v2 (the PS5 GCM control plane): get the stream up.** Implemented, opt-in (`RIPCORD_V2_HANDSHAKE`), and
+- [ ] **v2 (the PS5 GCM control plane): get the stream up,** now on the Rust engine (see "The Rust engine"
+      below). What follows is where the .NET attempt stopped. Implemented, opt-in (`RIPCORD_V2_HANDSHAKE`), and
       specified in [`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md). It has not
       streamed from our own client yet. The 2026-10-22 hardware run got through `/sess/rgst`, `init`, `init2`,
       `ctrl`, RPCS and senkusha, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't
@@ -255,7 +273,12 @@ purchased signing certificate.
       association, registering on every connect, and PS4's account route.
 - [ ] **Re-entrant ABI calls** from a host callback alias `&mut` (review). Return `Busy` before the .NET host
       arrives.
-- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE`, after 1.0.
+- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE`, now ahead of 1.0 (see "On hold"
+      at the top).
+- [ ] **The engine generates the vectors.** `ripcord-kat` takes over from `ProtocolLab vectors`; the .NET and C
+      suites check against its output.
+- [ ] **The v2 control plane in the engine.** Port the derivations from .NET (they pass vectors from our own
+      captures) and finish the sequencing in Rust only. The .NET v2 path is frozen as it is.
 - [ ] **The engine's UDP sockets on Windows,** before Windows moves onto it. `ripcord-net` doesn't switch off
       `SIO_UDP_CONNRESET`, so one ICMP port-unreachable would fail the next receive, which ended dotnet-client
       sessions until 2026-10-01 (`UdpChannelResetTests` is the model). The Mac and the console ports aren't

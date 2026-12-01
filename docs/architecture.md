@@ -41,9 +41,11 @@ would be, and neither project has a project reference that could supply one.
 
 Solid arrows are assembly references on the managed side, Swift and Cargo dependencies on the Apple side, and
 ordinary compilation on the ports side. Dotted lines are porting, not linking: the C core and the Rust engine
-are this project's own re-implementations of the .NET protocol stack, and the .NET side stays the reference
-for derivations (key schedules, KDFs, field ciphers, codecs). `ProtocolLab vectors` generates the known-answer
-vectors the other two are tested against.
+are this project's own re-implementations of the .NET protocol stack. Since 2026-11-30 the Rust engine is the
+reference implementation, and the .NET code is the second implementation of the derivations (key schedules,
+KDFs, field ciphers, codecs). `ProtocolLab vectors` still generates the known-answer vectors every engine is
+tested against, until `ripcord-kat` takes that over ([`engine-plan.md`](engine-plan.md), "The reference
+implementation").
 
 The ports exist partly as completeness tests for the specification: a spec is only as good as its ability to
 produce a working implementation by someone who wasn't in the room when it was written. A port contains its
@@ -103,7 +105,7 @@ What each project is responsible for:
 ## The Rust engine and the Apple clients
 
 [`engine-plan.md`](engine-plan.md), settled 2026-09-25, gives the first-class clients one protocol engine in
-Rust. The Mac moved onto it on 2026-09-26; Windows follows after its 1.0, one seam at a time behind the
+Rust. The Mac moved onto it on 2026-09-26; Windows follows before its 1.0, one seam at a time behind the
 interfaces `Ripcord.Presentation` already defines.
 
 - **`engine/`** is a Cargo workspace: `ripcord-proto` (sans-IO, `#![forbid(unsafe_code)]`), `ripcord-net` (the
@@ -147,7 +149,7 @@ Dependency direction inside the core matches the .NET side's: `halyard/` depends
 the reverse, and `crypto/` knows nothing about PlayStation.
 
 **The independence rule does not apply between Ripcord's own front ends.** A port may read, port and
-directly adapt code from `src/` at will — that is this project's own reference implementation, not the
+directly adapt code from `src/` or `engine/` at will — that is this project's own code, not the
 external source the rule exists to keep out. [`CONTRIBUTING.md`](../CONTRIBUTING.md) states the exception
 too. Citing what a file was ported from is good practice, because it tells the next reader where to look when
 the two diverge, but it is a courtesy rather than an obligation.
