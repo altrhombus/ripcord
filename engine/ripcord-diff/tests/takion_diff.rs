@@ -32,6 +32,7 @@ fn protobuf_sample(rng: &mut Rng) -> Vec<u8> {
                 encrypted_key: &[0; 4],
                 ecdh_public_key: (rng.below(2) == 0).then_some(&pk[..]),
                 ecdh_signature: (rng.below(2) == 0).then_some(&sig[..]),
+                session_id: None,
             }
             .build()
         }

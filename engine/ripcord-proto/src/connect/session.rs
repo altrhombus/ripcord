@@ -1402,6 +1402,7 @@ impl Session {
                         encrypted_key: b"",
                         ecdh_public_key: None,
                         ecdh_signature: None,
+                        session_id: None,
                     }
                     .build();
                     let _ = self.senkusha.as_mut().map(|s| s.send(now, CHANNEL_SESSION, &request));

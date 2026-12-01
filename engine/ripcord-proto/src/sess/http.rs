@@ -7,13 +7,27 @@
 pub struct Request {
     pub method: &'static str,
     pub path: String,
+    /// `HTTP/1.1`, except the v2 control plane's `/sess/init` and `/sess/init2`, which the vendor client
+    /// sends as `HTTP/1.2` [W] (`ps5-v2-control-plane.md`).
+    pub http_version: &'static str,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
 
 impl Request {
     pub fn get(path: impl Into<String>) -> Self {
-        Self { method: "GET", path: path.into(), headers: Vec::new(), body: Vec::new() }
+        Self {
+            method: "GET",
+            path: path.into(),
+            http_version: "HTTP/1.1",
+            headers: Vec::new(),
+            body: Vec::new(),
+        }
+    }
+
+    pub fn version(mut self, http_version: &'static str) -> Self {
+        self.http_version = http_version;
+        self
     }
 
     pub fn header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
@@ -22,7 +36,7 @@ impl Request {
     }
 
     pub fn serialize(&self) -> Vec<u8> {
-        let mut out = format!("{} {} HTTP/1.1\r\n", self.method, self.path);
+        let mut out = format!("{} {} {}\r\n", self.method, self.path, self.http_version);
         for (name, value) in &self.headers {
             out.push_str(&format!("{name}: {value}\r\n"));
         }

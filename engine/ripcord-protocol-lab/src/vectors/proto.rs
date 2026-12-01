@@ -78,6 +78,7 @@ fn session_requests(k: &mut Kat, s: &mut DerivedBytes) -> usize {
             encrypted_key: &encrypted_key,
             ecdh_public_key: signed.as_ref().map(|(p, _)| p.as_slice()),
             ecdh_signature: signed.as_ref().map(|(_, sig)| sig.as_slice()),
+            session_id: None,
         };
         k.line(format!(
             "sessionreq {version} {} {} {} {} {} {}",
