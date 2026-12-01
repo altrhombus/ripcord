@@ -7,13 +7,23 @@
 //! [`ScriptedLanConsole::disconnect`]. The crypto is the real crypto, with the console's side of every
 //! derivation computed from what the client sent, so a client that gets a key wrong fails here as it
 //! would against hardware.
+//!
+//! With [`ScriptedLanConsole::v2`] it plays a v2 console (`docs/protocol/ps5-v2-control-plane.md`): the v2
+//! `/sess/init` (checking the client's `RP-Hmac`, answering with its own key and `RP-Hmac`), `/sess/init2`
+//! (opening the `RP-VerifyKey` under the AAD it computes itself), the enveloped `/sess/ctrl`, then RPCS on
+//! that connection; the stream in the v2 layout, and the client's loss reports and input verified where a
+//! v2 console reads them. What a real v2 console does beyond our captures is [X], and this one does the
+//! least that lets a session run.
 
 use crate::crypto::ecdh::{self, Ecdh, RustCryptoEcdh};
 use crate::halyard::control::ControlField;
+use crate::halyard::rpcs;
+use crate::halyard::v2::{self as halyard_v2, Envelope, Role};
 use crate::halyard::{VERSION_SELECTOR_PS4, VERSION_SELECTOR_PS5};
 use crate::sess::{ctrl, fields};
 use crate::stream::header::{self, StreamHeader};
-use crate::stream::key_schedule::{self, DIRECTION_SERVER_TO_CLIENT};
+use crate::stream::key_schedule::{self, DIRECTION_CLIENT_TO_SERVER, DIRECTION_SERVER_TO_CLIENT};
+use crate::stream::layout::PacketLayout;
 use crate::stream::packet_crypto::PacketCrypto;
 use crate::takion::chunks::{self, CHANNEL_SESSION, CHANNEL_STREAM_INFO, Header};
 use crate::takion::control::{self as tc, SessionReply};
@@ -152,6 +162,29 @@ pub struct ScriptedLanConsole {
     /// Senkusha said goodbye: on the rendezvous route the next association on the socket is the stream.
     pub senkusha_done: bool,
     pub handshake_key: Option<[u8; 16]>,
+
+    /// Play a v2 console.
+    pub v2: bool,
+    /// The token this console holds: `K16_reg` until a session rolls it.
+    pub v2_token: [u8; 16],
+    /// Refuse the v2 `/sess/init` as a console that does not share the token does (`0x80108d6c`).
+    pub v2_refuse_token: bool,
+    /// The client's `RP-Hmac` on `/sess/init` verified under [`Self::v2_token`].
+    pub v2_client_hmac_ok: bool,
+    /// What `/sess/init2` delivered, opened under the AAD this console computed.
+    pub v2_verify_key: Option<[u8; 16]>,
+    /// The `/sess/ctrl` envelope's plaintext.
+    pub v2_ctrl_plaintext: Option<String>,
+    /// Every RPCS command the client sent, in order.
+    pub rpcs_commands: Vec<u16>,
+    /// SESSION_REQUEST's field 7, as received.
+    pub session_request_id: Option<Vec<u8>>,
+    /// Client-to-console loss reports and input that verified at this layout's offsets, and that did not.
+    pub stream_packets_verified: u32,
+    pub stream_packets_failed: u32,
+    v2_envelope: Option<Envelope>,
+    rpcs: Option<rpcs::Channel>,
+    c2s: Option<PacketCrypto>,
 }
 
 impl ScriptedLanConsole {
@@ -192,7 +225,25 @@ impl ScriptedLanConsole {
             disconnect_received: false,
             senkusha_done: false,
             handshake_key: None,
+            v2: false,
+            v2_token: halyard_v2::registration_auth_key().copied().unwrap_or([0; 16]),
+            v2_refuse_token: false,
+            v2_client_hmac_ok: false,
+            v2_verify_key: None,
+            v2_ctrl_plaintext: None,
+            rpcs_commands: Vec::new(),
+            session_request_id: None,
+            stream_packets_verified: 0,
+            stream_packets_failed: 0,
+            v2_envelope: None,
+            rpcs: None,
+            c2s: None,
         }
+    }
+
+    /// A v2 console: the v2 control plane, and a stream that agrees to version 20 (§6).
+    pub fn new_v2() -> Self {
+        Self { v2: true, stream_version: crate::takion::negotiator::V2_CLIENT_VERSION, ..Self::new(true) }
     }
 
     fn selector(&self) -> i32 {
@@ -223,6 +274,21 @@ impl ScriptedLanConsole {
     }
 
     pub fn on_tcp(&mut self, data: &[u8]) -> Vec<Tcp> {
+        // A v2 console still answers a v1 /sess/init (no RP-Pubkey) as v1, as a client that falls back
+        // after a refused token, or that never asked for v2, needs (§1, §3).
+        if self.v2 && self.rpcs.is_none() {
+            let pending = [&self.tcp_buf[..], data].concat();
+            if let Some(end) = pending.windows(4).position(|w| w == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&pending[..end]);
+                if head.contains("/sess/init ") && !head.contains("RP-Pubkey") {
+                    self.v2 = false;
+                    self.stream_version = crate::takion::negotiator::CLIENT_VERSION;
+                }
+            }
+        }
+        if self.v2 {
+            return self.on_tcp_v2(data);
+        }
         self.tcp_buf.extend_from_slice(data);
         let mut out = Vec::new();
         if self.field.is_none() || !self.requests.iter().any(|r| r.contains("/sess/ctrl")) {
@@ -292,6 +358,124 @@ impl ScriptedLanConsole {
             }
         }
         out
+    }
+
+    /// The v2 control plane: init, init2 and ctrl, each on its own connection, then RPCS.
+    fn on_tcp_v2(&mut self, data: &[u8]) -> Vec<Tcp> {
+        self.tcp_buf.extend_from_slice(data);
+        let mut out = Vec::new();
+        if let Some(channel) = self.rpcs.as_mut() {
+            channel.on_bytes(&std::mem::take(&mut self.tcp_buf));
+            let mut reply = Vec::new();
+            while let Ok(Some(m)) = channel.poll_message() {
+                self.rpcs_commands.push(m.command);
+                if m.command == rpcs::ECHO_REQUEST {
+                    reply.extend(channel.seal_message(rpcs::ECHO_REPLY, &rpcs::ECHO_PAYLOAD));
+                }
+            }
+            if !reply.is_empty() {
+                out.push(Tcp::Data(reply));
+            }
+            return out;
+        }
+        let Some(end) = self.tcp_buf.windows(4).position(|w| w == b"\r\n\r\n") else { return out };
+        let text = String::from_utf8_lossy(&self.tcp_buf[..end + 4]).into_owned();
+        self.tcp_buf.drain(..end + 4);
+        self.requests.push(text.clone());
+        let header = |name: &str| {
+            text.split("\r\n").find_map(|l| {
+                let (n, v) = l.split_once(':')?;
+                n.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_owned())
+            })
+        };
+        let b64 = |v: Option<String>| v.and_then(|v| crate::base64::decode(v.as_bytes()));
+        let sealed =
+            || -> Option<Vec<u8>> { Some([b64(header("RP-Data"))?, b64(header("RP-Tag"))?].concat()) };
+
+        if text.contains("/sess/init2") {
+            // The AAD this console computes: the header lines without RP-Data and RP-Tag (§4).
+            let head = &text[text.find("\r\n").map_or(0, |i| i + 2)..text.len() - 2];
+            let aad: String = head
+                .split_inclusive("\r\n")
+                .filter(|l| !l.starts_with("RP-Data") && !l.starts_with("RP-Tag"))
+                .collect();
+            let opened =
+                self.v2_envelope.as_ref().zip(sealed()).and_then(|(e, s)| e.open(&s, aad.as_bytes(), 0));
+            let key = opened
+                .and_then(|p| String::from_utf8(p).ok())
+                .and_then(|p| p.strip_prefix("RP-VerifyKey: ").map(|k| k.trim_end().to_owned()))
+                .and_then(|k| crate::base64::decode(k.as_bytes()))
+                .and_then(|k| <[u8; 16]>::try_from(k).ok());
+            self.v2_verify_key = key;
+            let status = if key.is_some() { "200 OK" } else { "403 Forbidden" };
+            out.push(Tcp::Data(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n").into_bytes()));
+            out.push(Tcp::Close);
+        } else if text.contains("/sess/init") {
+            if self.v2_refuse_token {
+                out.push(Tcp::Data(
+                    b"HTTP/1.1 403 Forbidden\r\nRP-Application-Reason: 80108d6c\r\nContent-Length: 0\r\n\r\n"
+                        .to_vec(),
+                ));
+                out.push(Tcp::Close);
+                return out;
+            }
+            let client_public = b64(header("RP-Pubkey")).unwrap_or_default();
+            let k16 = self.v2_token;
+            self.v2_client_hmac_ok = halyard_v2::rp_hmac(&k16, &client_public)
+                .is_some_and(|mac| b64(header("RP-Hmac")).as_deref() == Some(&mac[..]));
+            let mut n = 0x2bu8;
+            let mut fill = |b: &mut [u8]| {
+                b.iter_mut().for_each(|x| {
+                    n = n.wrapping_mul(29).wrapping_add(7);
+                    *x = n;
+                })
+            };
+            let (private, public) = RustCryptoEcdh.generate(halyard_v2::CONTROL_CURVE, &mut fill).unwrap();
+            self.v2_envelope =
+                Envelope::establish(&RustCryptoEcdh, &private, &client_public, &k16, Role::Console);
+            self.field = ControlField::new(&NONCE, &COMPANION, 2, self.selector());
+            let mac = halyard_v2::rp_hmac(&k16, &public).unwrap();
+            out.push(Tcp::Data(
+                format!(
+                    "HTTP/1.1 200 OK\r\nRP-Nonce: {}\r\nRP-Pubkey: {}\r\nRP-Hmac: {}\r\nContent-Length: 0\r\n\r\n",
+                    crate::base64::encode(&NONCE),
+                    crate::base64::encode(&public),
+                    crate::base64::encode(&mac)
+                )
+                .into_bytes(),
+            ));
+            out.push(Tcp::Close);
+        } else if text.contains("/sess/ctrl") {
+            let Some(envelope) = self.v2_envelope.clone() else { return out };
+            let opened = sealed().and_then(|s| envelope.open(&s, b"", 0));
+            self.v2_ctrl_plaintext = opened.map(|p| String::from_utf8_lossy(&p).into_owned());
+            if self.v2_ctrl_plaintext.is_none() {
+                out.push(Tcp::Data(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".to_vec()));
+                return out;
+            }
+            // Synthetic values in the header names a v2 console answers with [W].
+            let answer = envelope.seal(b"RP-Prohibit: 0\r\nRP-Server-Type: 1\r\n", b"", 0);
+            let (data, tag) = answer.split_at(answer.len() - halyard_v2::GCM_TAG_LENGTH);
+            let mut reply = format!(
+                "HTTP/1.1 200 OK\r\nRP-Data: {}\r\nRP-Tag: {}\r\nContent-Length: 0\r\n\r\n",
+                crate::base64::encode(data),
+                crate::base64::encode(tag)
+            )
+            .into_bytes();
+            // RPCS continues the counter on this connection; the first frame rides with the response.
+            let mut channel = rpcs::Channel::new(envelope);
+            if self.send_session_id {
+                reply.extend(channel.seal_message(rpcs::SESSION_ID, b"InvalidSessionId"));
+            }
+            self.rpcs = Some(channel);
+            out.push(Tcp::Data(reply));
+        }
+        out
+    }
+
+    /// The console hanging up on RPCS.
+    pub fn rpcs_teardown(&mut self) -> Option<Vec<u8>> {
+        Some(self.rpcs.as_mut()?.seal_message(rpcs::TEARDOWN, &[]))
     }
 
     /// /sess/rgst, once its whole body has arrived: the console's half of the PIN route. The material comes
@@ -421,10 +605,14 @@ impl ScriptedLanConsole {
             }
             9296 => {
                 if !crate::takion::connection::is_control(data) {
-                    match data.first().map(|b| b & 0x0f) {
+                    let kind = data.first().map(|b| b & 0x0f);
+                    match kind {
                         Some(5) => self.loss_reports += 1,
                         Some(1) | Some(6) => self.input_packets += 1,
                         _ => {}
+                    }
+                    if self.v2 {
+                        self.verify_upstream(kind, data);
                     }
                     return out;
                 }
@@ -450,6 +638,30 @@ impl ScriptedLanConsole {
         out
     }
 
+    /// A v2 console reads loss reports and input at the v2 offsets (§8): where the .NET client's v2 path
+    /// sent them unsealed. Counted either way.
+    fn verify_upstream(&mut self, kind: Option<u8>, data: &[u8]) {
+        let Some(c) = self.c2s.as_mut() else { return };
+        let l = PacketLayout::V2;
+        let read =
+            |at: usize| data.get(at..at + 4).map(|b| u64::from(u32::from_be_bytes(b.try_into().unwrap())));
+        let ok = match kind {
+            Some(5) => {
+                data.len() == l.loss_report_length()
+                    && read(l.loss_report_keystream_offset_at())
+                        .is_some_and(|o| c.verify(o, data, l.loss_report_tag_offset(), true))
+            }
+            Some(1) | Some(6) => read(l.input_keystream_offset_at())
+                .is_some_and(|o| c.verify(o, data, l.input_tag_offset(), false)),
+            _ => return,
+        };
+        if ok {
+            self.stream_packets_verified += 1;
+        } else {
+            self.stream_packets_failed += 1;
+        }
+    }
+
     /// The console's half of the key agreement: the handshake key from the decrypted launch spec, its own
     /// key pair on the version's curve, a signed SESSION_REPLY, then sealing on and STREAM_INFO.
     fn answer_session(&mut self, message: &[u8]) -> Vec<Vec<u8>> {
@@ -457,6 +669,7 @@ impl ScriptedLanConsole {
             return vec![self.stream.data(CHANNEL_SESSION, &tc::build_disconnect(reason.as_bytes()))];
         }
         let request = tc::parse_session_request(message).expect("a SESSION_REQUEST");
+        self.session_request_id = request.session_id.map(<[u8]>::to_vec);
         let mut spec = crate::base64::decode(request.launch_spec).expect("a base64 launch spec");
         self.field.as_ref().unwrap().streaminfo_crypt(0, &mut spec);
         let spec = String::from_utf8(spec).expect("the spec decrypts to JSON");
@@ -489,6 +702,8 @@ impl ScriptedLanConsole {
 
         let shared = RustCryptoEcdh.shared_secret(curve, &private, request.ecdh_public_key.unwrap()).unwrap();
         let keys = key_schedule::derive_direction(&shared, &handshake_key, DIRECTION_SERVER_TO_CLIENT);
+        let upstream = key_schedule::derive_direction(&shared, &handshake_key, DIRECTION_CLIENT_TO_SERVER);
+        self.c2s = Some(PacketCrypto::new(&upstream.aes_key, &upstream.base_iv));
         self.stream.sealer = Some(Sealer::new(&keys.aes_key, &keys.base_iv));
         self.av = Some((PacketCrypto::new(&keys.aes_key, &keys.base_iv), 0));
         let info = tc::build_stream_info(WIDTH, HEIGHT, &SPS_PPS, &[]);
@@ -499,6 +714,7 @@ impl ScriptedLanConsole {
     /// One sealed single-unit IDR frame on the stream port. A frame is delivered when the next begins.
     pub fn video_keyframe(&mut self) -> Option<Vec<u8>> {
         let (crypto, keystream_offset) = self.av.as_mut()?;
+        let layout = if self.v2 { PacketLayout::V2 } else { PacketLayout::V1 };
         let h = StreamHeader {
             packet_type: header::TYPE_VIDEO,
             packet_index: self.frame,
@@ -506,15 +722,16 @@ impl ScriptedLanConsole {
             unit_index: 0,
             total_units: 1,
             keystream_offset: *keystream_offset,
+            layout,
             ..Default::default()
         };
-        let mut p = h.build()?.to_vec();
+        let mut p = h.build_with()?;
         p.extend_from_slice(&[0, 0, 0]);
         p.extend_from_slice(&[0, 0]);
         p.extend_from_slice(&[0x00, 0x00, 0x00, 0x01, 0x65, 0xde, 0xad]);
         let offset = h.payload_offset();
         crypto.crypt_payload(u64::from(*keystream_offset), &mut p[offset..]);
-        crypto.seal(u64::from(*keystream_offset), &mut p, header::TAG_OFFSET, false);
+        crypto.seal(u64::from(*keystream_offset), &mut p, layout.av_tag_offset(), false);
         *keystream_offset += p.len().next_multiple_of(16) as u32;
         self.frame = self.frame.wrapping_add(1);
         Some(p)

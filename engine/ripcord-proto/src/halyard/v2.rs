@@ -329,4 +329,35 @@ mod tests {
         eprintln!("v2 control: {checked} captured values reproduced");
         assert!(checked > 0);
     }
+
+    /// The v2 stream plane's key agreement is v1's (§7): the captured sessions' per-direction stream keys
+    /// and the console's public-key signatures reproduce with the engine's v1 schedule. Skips without
+    /// captures.
+    #[test]
+    fn captured_v2_stream_keys_and_signatures_reproduce() {
+        use crate::stream::key_schedule::{DIRECTION_CLIENT_TO_SERVER, DIRECTION_SERVER_TO_CLIENT};
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("v2_control_key_vectors.json") else { return };
+        let mut checked = 0;
+        for v in &captures::array(&fixture, "stream") {
+            let (z, x): (Vec<u8>, [u8; 16]) =
+                (captures::hex(v, "z"), captures::hex(v, "x").try_into().unwrap());
+            for (direction, field) in [
+                (DIRECTION_CLIENT_TO_SERVER, "skClientToConsole"),
+                (DIRECTION_SERVER_TO_CLIENT, "skConsoleToClient"),
+            ] {
+                let keys = key_schedule::derive_direction(&z, &x, direction);
+                assert_eq!([keys.aes_key, keys.base_iv].concat(), captures::hex(v, field), "{field}");
+                checked += 1;
+            }
+        }
+        for v in &captures::array(&fixture, "ecdhSignatures") {
+            let x: [u8; 16] = captures::hex(v, "x").try_into().unwrap();
+            let signature = crate::crypto::ecdh::public_key_signature(&x, &captures::hex(v, "publicKey"));
+            assert_eq!(signature.to_vec(), captures::hex(v, "signature"));
+            checked += 1;
+        }
+        eprintln!("v2 stream keys: {checked} captured values reproduced");
+        assert!(checked > 0);
+    }
 }

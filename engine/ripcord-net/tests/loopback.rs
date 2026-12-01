@@ -82,6 +82,40 @@ fn a_lan_session_over_loopback_sockets() {
     assert!(c.state.lock().unwrap().disconnect_received);
 }
 
+/// The v2 control plane over real sockets: three TCP connections, RPCS on the last, and the stream in
+/// the v2 layout. Opt-in, against the scripted v2 console; no console has run it.
+#[test]
+fn a_v2_lan_session_over_loopback_sockets() {
+    let c = LoopbackConsole::start(|s| {
+        s.v2 = true;
+        s.stream_version = ripcord_proto::takion::negotiator::V2_CLIENT_VERSION;
+    });
+    let mut pairing = Pairing::new(true, vec![0xab; 8], console::COMPANION);
+    pairing.supports_gcm = true;
+    let mut cfg = Config::new(Route::Local, [127, 0, 0, 1], pairing, vec![0x22; 32]);
+    (cfg.control_port, cfg.senkusha_port, cfg.stream_port) = c.ports;
+    cfg.arm_broadcast = false;
+    cfg.control_v2 = true;
+    let mut client = Client::new(cfg, Box::new(RustCryptoEcdh), counting());
+    let mut host = Recorder::default();
+
+    let stage = client.connect(&mut host);
+    assert!(stage >= Stage::StreamReady, "stage {stage:?}, outcome {:?}", client.outcome());
+    let start = Instant::now();
+    while client.pump(&mut host, Duration::from_millis(2)) && start.elapsed() < Duration::from_secs(10) {
+        if host.video >= 3 {
+            host.disconnect = true;
+        }
+    }
+    assert!(host.video >= 3, "{} frames", host.video);
+    let o = client.outcome();
+    assert!(o.control_v2 && o.v2_next_token.is_some());
+    assert_eq!(o.stream_version, 20);
+    let state = c.state.lock().unwrap();
+    assert!(state.v2_client_hmac_ok && state.v2_verify_key == o.v2_next_token);
+    assert_eq!(state.stream_packets_failed, 0);
+}
+
 #[test]
 fn pin_registration_over_loopback() {
     use ripcord_net::pairing::{PinError, PinParams, register_pin};

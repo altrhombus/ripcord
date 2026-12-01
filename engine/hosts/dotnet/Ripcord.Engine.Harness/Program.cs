@@ -4,6 +4,7 @@
 // and the per-packet benchmark on both engines.
 //
 //   dotnet run -c Release --project engine/hosts/dotnet/Ripcord.Engine.Harness [check|bench]
+//   ... -- console --console <a.b.c.d> ...   one session against a real console (ConsoleRun.cs)
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -14,6 +15,8 @@ using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 [assembly: DisableRuntimeMarshalling]
 
 var mode = args.Length > 0 ? args[0] : "all";
+if (mode == "console")
+    return ConsoleRun.Run(args);
 var failures = 0;
 
 if (mode is "all" or "check")
@@ -46,7 +49,7 @@ static unsafe class Checks
     public static int Layout()
     {
         var f = 0;
-        const uint expectedApi = 5;
+        const uint expectedApi = 6;
         if (NativeMethods.ripcord_api_version() != expectedApi)
             f += Fail($"api version {NativeMethods.ripcord_api_version()}, bindings expect {expectedApi}");
         (RipcordStructId id, int size)[] structs =
