@@ -23,9 +23,17 @@ pub struct LoopbackConsole {
 impl LoopbackConsole {
     /// `configure` adjusts the scripted console before it starts answering.
     pub fn start(configure: impl FnOnce(&mut ScriptedLanConsole)) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let control = listener.local_addr().unwrap().port();
-        let arm = UdpSocket::bind(("127.0.0.1", control)).unwrap();
+        // The arm probe's UDP port has the control port's number, and the OS picks only the TCP one. On Windows
+        // that UDP number can be taken or reserved (Hyper-V and WSL exclude blocks of UDP ports inside the
+        // dynamic range), which failed the bind and the test, so a refused pair is dropped and another tried.
+        let (listener, control, arm) = (0..32)
+            .find_map(|_| {
+                let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+                let control = listener.local_addr().ok()?.port();
+                let arm = UdpSocket::bind(("127.0.0.1", control)).ok()?;
+                Some((listener, control, arm))
+            })
+            .expect("no loopback port free for both TCP and UDP in 32 tries");
         let senkusha = UdpSocket::bind("127.0.0.1:0").unwrap();
         let stream = UdpSocket::bind("127.0.0.1:0").unwrap();
         let ports = (control, senkusha.local_addr().unwrap().port(), stream.local_addr().unwrap().port());
