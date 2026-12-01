@@ -18,7 +18,8 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
 3. **Flip the reference.** The constants bundle moves under `engine/`, `Client-Type` gets one home in it,
    `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
    finished in Rust.
-4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware.
+4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
+   the LAN wake, is built behind `RIPCORD_ENGINE=rust` and waiting for its hardware run.
 
 Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
 engine. (I knew that going in!)
@@ -271,16 +272,13 @@ purchased signing certificate.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.
-- [ ] **Re-entrant ABI calls** from a host callback alias `&mut` (review). Return `Busy` before the .NET host
-      arrives.
-- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE`, now ahead of 1.0 (see "On hold"
-      at the top).
+- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE=rust`, now ahead of 1.0 (see "On
+      hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
+      the SRCH probe and the LAN wake) is built, not yet on hardware: discovery and wake through the engine
+      against managed, on x64 and the ARM64 Surface. Then seam 2, PIN pairing. `ProtocolLab --engine native`
+      is not built yet.
 - [ ] **The v2 control plane in the engine.** Port the derivations from .NET (they pass vectors from our own
       captures) and finish the sequencing in Rust only. The .NET v2 path is frozen as it is.
-- [ ] **The engine's UDP sockets on Windows,** before Windows moves onto it. `ripcord-net` doesn't switch off
-      `SIO_UDP_CONNRESET`, so one ICMP port-unreachable would fail the next receive, which ended dotnet-client
-      sessions until 2026-10-01 (`UdpChannelResetTests` is the model). The Mac and the console ports aren't
-      affected: it's Windows behaviour.
 
 ### The Mac, iPhone, iPad and Apple TV
 
@@ -322,10 +320,13 @@ purchased signing certificate.
       build (`msbuild -t:Publish` doesn't set `_IsPublishing`).
 - [ ] **ProtocolLab's `register` and `pair`** still print the registration key and `RP-Key`; route them through
       the redactor. And the leak guard should warn, not stay silent, when it can't read its denylist.
-- [ ] **The engine and ports items the second review found untracked:** its M1, M2, L4, and the `free` case of
-      the engine's re-entrancy finding (`ripcord_client_free` returns `void`, so "return Busy" can't cover a
-      free from inside a callback). Those gate the first `RIPCORD_ENGINE` seam. Also `halyard_client.c`, which
-      has no production consumer.
+- [ ] **The rest of what the second review found untracked.** The engine's re-entrancy (with the `free` case),
+      its CSPRNG refusal, `overflow-checks` in release and the Windows UDP reset landed on 2026-11-30, before
+      the first seam. Check its M1, M2 and L4 against that list and reopen any that is something else. Also
+      `halyard_client.c`, which has no production consumer.
+- [ ] **The Mac reads the engine's new end reason as `.none`.** `RIPCORD_CLIENT_END_RANDOM_REFUSED` (ABI 6) has
+      no `SessionEndReason` case yet, so a refusal by `SecRandomCopyBytes` (not seen in practice) would end a
+      session with no reason given.
 
 - [ ] **Verify the review's store and market claims** before acting on any of them.
 - [ ] **Signing the MSIX:** try Azure Artifact Signing.
