@@ -667,7 +667,7 @@ static int run_senkusha(const char *host)
      * PROTOCOL_VERSION_REQUEST{supportedVersions=[9]} on channel 0x0015, as a literal. Field 31
      * length-delimited is (31 << 3) | 2 = 250, which is >= 0x80 and therefore a TWO-byte varint tag,
      * 0xFA 0x01 - not a single 0xFA. The literal is checked against takion_control_proto.c's varint
-     * writer by libripcord/tests/control_proto_test.c, which carries these exact seven bytes twice and
+     * writer by ports/libripcord/tests/control_proto_test.c, which carries these exact seven bytes twice and
      * the same tag arithmetic beside them.
      */
     {

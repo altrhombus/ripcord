@@ -6,7 +6,7 @@
  * cost of one.
  *
  * It deliberately checks SELF-CONSISTENCY (round trips, determinism) rather than known answers. The
- * known-answer check against the .NET implementation lives in libripcord/tests/vector_runner.c and runs
+ * known-answer check against the .NET implementation lives in ports/libripcord/tests/vector_runner.c and runs
  * on a host, where a failure is cheap to diagnose; baking expected values in here would mean committing
  * derived vectors to the tree for no gain, since anything wrong here is wrong on the host first.
  */

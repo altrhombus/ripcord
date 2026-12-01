@@ -1,6 +1,6 @@
 //! Generates the v1 interoperability constants from the one committed bundle,
-//! `src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, into `OUT_DIR`. The same rule as
-//! `libripcord/tools/gen_constants.py`, for the same reason: NOTICE argues for that file, once. A second
+//! `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, into `OUT_DIR`. The same rule as
+//! `ports/libripcord/tools/gen_constants.py`, for the same reason: NOTICE argues for that file, once. A second
 //! committed copy of the bytes would be a second bundle with no argument behind it, so no copy is kept
 //! here, and a corrected bundle reaches this engine on its next build.
 //!
@@ -12,13 +12,13 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-const BUNDLE: &str = "../../src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json";
+const BUNDLE: &str = "../../clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json";
 
 /// Where the .NET reference implementation keeps `Client-Type`: the 32-byte value the console parses by content,
 /// generic to the application (NOTICE, "Interoperability constants"). The engine reads it from here at build
 /// time rather than holding a third committed copy.
 const CLIENT_TYPE_SOURCE: &str =
-    "../../src/Ripcord.Protocol.Halyard.Common/Crypto/HalyardRegistrationMessage.cs";
+    "../../clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/HalyardRegistrationMessage.cs";
 
 /// The value of `public const string ClientTypeHex = "...";` in the .NET reference, checked for shape.
 fn client_type(manifest: &std::path::Path) -> String {

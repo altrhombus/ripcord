@@ -6,7 +6,7 @@
  *
  * WHAT THIS OWNS AND WHAT IT DOES NOT. It owns the home screen, the settings screen, and the loop that
  * turns a d-pad into a cursor. It owns none of the drawing primitives (rc_overlay), none of the list
- * arithmetic (libripcord/ui/rc_menu.c, which is tested on a host with no console attached), and none
+ * arithmetic (ports/libripcord/ui/rc_menu.c, which is tested on a host with no console attached), and none
  * of the protocol. It decides what is on the screen and what happens when Cross is pressed.
  *
  * IT DRAWS ONTO THE OVERLAY'S SURFACE rather than into the back buffer, for the reason that file gives

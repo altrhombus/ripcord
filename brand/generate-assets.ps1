@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     One source of truth: edit the SVGs here, run this, commit the result. Nothing under
-    src/Ripcord.App/Assets/ should ever be edited by hand.
+    clients/windows/src/Ripcord.App/Assets/ should ever be edited by hand.
 
     Rasterising is done by headless Edge, which is on every Windows box that can build this project, so
     there is no dependency on Inkscape, ImageMagick or a Node toolchain. The .ico is assembled here rather
@@ -37,7 +37,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $brandDir = $PSScriptRoot
-$assetsDir = Join-Path (Split-Path $brandDir -Parent) 'src\Ripcord.App\Assets'
+$assetsDir = Join-Path (Split-Path $brandDir -Parent) 'clients\windows\src\Ripcord.App\Assets'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("ripcord-brand-" + [Guid]::NewGuid().ToString('n'))
 
 if (-not (Test-Path $assetsDir)) { throw "asset folder not found: $assetsDir" }

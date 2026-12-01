@@ -130,7 +130,7 @@ pub struct RipcordDemuxCounters {
     pub frames_too_many_units: u64,
 }
 
-/// Curve ids for [`RipcordEcdhBackend`]: the same numbers as `libripcord/crypto/rc_ecdh.h`.
+/// Curve ids for [`RipcordEcdhBackend`]: the same numbers as `ports/libripcord/crypto/rc_ecdh.h`.
 pub const RIPCORD_CURVE_P256: u32 = 1;
 pub const RIPCORD_CURVE_P521: u32 = 2;
 

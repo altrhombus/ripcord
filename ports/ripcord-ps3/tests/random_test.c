@@ -20,7 +20,7 @@
  * The probe's unaligned draw is checked by recording the address the fake was handed and asserting it
  * was odd, which tests that rc_random_init still ASKS the awkward question.
  */
-#include "../../../libripcord/util/rc_random.h"
+#include "../../libripcord/util/rc_random.h"
 
 #include <lv2/system.h>
 

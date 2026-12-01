@@ -2,7 +2,7 @@
  * ripcord-ps3 - Opus decode and playback.
  *
  * WHAT THE CONSOLE SENDS. 48 kHz stereo Opus in 10 ms frames - 480 samples per channel each, ~100 a
- * second. Those numbers are not this port's: src/Ripcord.Media.Audio/OpusAudioDecoder.cs fixes the rate
+ * second. Those numbers are not this port's: clients/windows/src/Ripcord.Media.Audio/OpusAudioDecoder.cs fixes the rate
  * and ripcord-3ds reaches the same frame size independently. A thirty-second run carries 2,997 of them.
  *
  * WHAT THE CONSOLE WANTS. PSL1GHT's audio port takes interleaved 32-bit FLOAT in fixed blocks of 256

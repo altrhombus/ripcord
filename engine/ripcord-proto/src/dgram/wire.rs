@@ -1,5 +1,5 @@
 //! The 9303 transport's two framings, the 88-byte prelude and the chunk layer, plus HTTP completeness.
-//! Ported from `libripcord/session/halyard_dgram_wire.c` (`HalyardControlPrelude.cs`,
+//! Ported from `ports/libripcord/session/halyard_dgram_wire.c` (`HalyardControlPrelude.cs`,
 //! `HalyardControlChunk.cs`).
 
 pub const PRELUDE_LENGTH: usize = 88;

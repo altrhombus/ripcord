@@ -1,6 +1,6 @@
 //! The binary control channel that follows /sess/ctrl on the same connection: 8-byte headers
 //! (payload length u32, type u16, zero u16, big-endian) and a payload. Ported from
-//! `libripcord/session/halyard_ctrl_message.c` (`HalyardCtrlMessage.cs`).
+//! `ports/libripcord/session/halyard_ctrl_message.c` (`HalyardCtrlMessage.cs`).
 
 use crate::halyard::control::ControlField;
 

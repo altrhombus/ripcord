@@ -1,5 +1,5 @@
 //! The 9303 association (`HalyardControlAssociation`): the prelude handshake, then chunk-layer
-//! connections carrying acknowledged data. Ported from `libripcord/session/halyard_dgram_assoc.c`, and
+//! connections carrying acknowledged data. Ported from `ports/libripcord/session/halyard_dgram_assoc.c`, and
 //! checked against .NET's own transcripts in `dgram-transport.kat`.
 //!
 //! Sans-IO, as the .NET type already is: every call queues the datagrams to send and the events it saw,

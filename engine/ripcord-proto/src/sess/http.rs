@@ -1,4 +1,4 @@
-//! The HTTP/1.1 subset the /sess endpoints speak. Ported from `libripcord/session/halyard_sess_request.c`
+//! The HTTP/1.1 subset the /sess endpoints speak. Ported from `ports/libripcord/session/halyard_sess_request.c`
 //! (`SessProtocol.cs`'s `SessRequest` and `SessResponse` on the .NET side).
 
 /// A GET or POST with headers in the order given. `serialize` ends every request with `Content-Length`,

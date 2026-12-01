@@ -6,7 +6,7 @@
 
       1. Where is the repo root?  $(SolutionDir) is only defined when MSBuild is driving a solution, so
          every path built from it silently collapsed to a relative one under
-         `dotnet build src/Ripcord.App/Ripcord.App.csproj` — a documented workflow. $(RipcordRepoRoot) is
+         `dotnet build clients/windows/src/Ripcord.App/Ripcord.App.csproj` — a documented workflow. $(RipcordRepoRoot) is
          derived from this file's own location and is therefore always correct.
 
       2. Which architecture's native interop output does this build consume?  The C++ projects write to

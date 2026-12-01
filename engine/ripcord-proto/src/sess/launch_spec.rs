@@ -1,6 +1,6 @@
 //! The launch spec: the JSON the console reads the session's configuration from, including the
 //! handshake key that authenticates the ECDH exchange. Ported from
-//! `libripcord/session/halyard_launch_spec.c`; `control-proto.kat`'s `launchspec` lines compare it byte for
+//! `ports/libripcord/session/halyard_launch_spec.c`; `control-proto.kat`'s `launchspec` lines compare it byte for
 //! byte with the .NET output. It is sent encrypted with the streaminfo cipher and base64'd, inside
 //! SESSION_REQUEST.
 

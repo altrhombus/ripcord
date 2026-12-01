@@ -5,14 +5,14 @@
 
 Writes, and nothing in either should be edited by hand (change a source here and rerun this):
 
-  - src/Ripcord.Mac/RipcordApp/Ripcord.icon, an Icon Composer bundle that Xcode compiles into the app's
+  - clients/apple/RipcordApp/Ripcord.icon, an Icon Composer bundle that Xcode compiles into the app's
     icon (the target's ASSETCATALOG_COMPILER_APPICON_NAME), and the same bundle in RipcordMobile/ for the
     iPhone and iPad app. Two copies of generated output, one source;
-  - src/Ripcord.Mac/RipcordMobile/TV.xcassets, Apple TV's App Icon & Top Shelf Image collection, which Icon
+  - clients/apple/RipcordMobile/TV.xcassets, Apple TV's App Icon & Top Shelf Image collection, which Icon
     Composer does not produce: two-layer image stacks (the ground behind, the mark in front, for the focus
     parallax) and the Top Shelf banners, as PNGs composed by compose-png.swift. Checked by compiling with
     actool for appletvos and looking at the layers (2026-09-27);
-  - src/Ripcord.Mac/Shared/Brand.xcassets/MenuBarMark.imageset, ripcord-mono.svg as a template image for
+  - clients/apple/Shared/Brand.xcassets/MenuBarMark.imageset, ripcord-mono.svg as a template image for
     the menu bar extra and the Control, which the system tints (DESIGN.md, "Present across the Mac").
 
 Standard library only, plus `xcrun swift` for the Apple TV PNGs.
@@ -44,10 +44,10 @@ from pathlib import Path
 
 SVG = "http://www.w3.org/2000/svg"
 BRAND = Path(__file__).resolve().parent
-OUT = BRAND.parent / "src" / "Ripcord.Mac" / "RipcordApp" / "Ripcord.icon"
-MOBILE = BRAND.parent / "src" / "Ripcord.Mac" / "RipcordMobile" / "Ripcord.icon"
-TV = BRAND.parent / "src" / "Ripcord.Mac" / "RipcordMobile" / "TV.xcassets"
-MENU_BAR = BRAND.parent / "src" / "Ripcord.Mac" / "Shared" / "Brand.xcassets" / "MenuBarMark.imageset"
+OUT = BRAND.parent / "clients" / "apple" / "RipcordApp" / "Ripcord.icon"
+MOBILE = BRAND.parent / "clients" / "apple" / "RipcordMobile" / "Ripcord.icon"
+TV = BRAND.parent / "clients" / "apple" / "RipcordMobile" / "TV.xcassets"
+MENU_BAR = BRAND.parent / "clients" / "apple" / "Shared" / "Brand.xcassets" / "MenuBarMark.imageset"
 CANVAS = 1024
 
 

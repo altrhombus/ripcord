@@ -1,5 +1,5 @@
 //! The encrypted /sess/ctrl header fields: their plaintexts and their counters. Ported from
-//! `libripcord/session/halyard_sess_fields.c` (`HalyardSessCtrlFields.cs`).
+//! `ports/libripcord/session/halyard_sess_fields.c` (`HalyardSessCtrlFields.cs`).
 //!
 //! One counter per connection: RP-Auth 0, RP-Did 1, RP-OSType 2, RP-StartBitrate 3, and on PS5 only
 //! RP-StreamingType 4. Anything encrypted later on the same connection, the login passcode first, continues

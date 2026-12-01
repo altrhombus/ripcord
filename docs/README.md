@@ -14,9 +14,9 @@ not by topic, so several cover the same subject from different angles.
 | What does each of Ripcord's own screens look like when it's finished, and how will we know? | [`showcase-plan.md`](showcase-plan.md) |
 | What is the macOS client, what is it built on, and in what order? | [`macos-plan.md`](macos-plan.md) |
 | What about iPhone, iPad, Apple TV and Apple Watch? | [`ios-plan.md`](ios-plan.md) |
-| What do the iPhone, iPad and Apple TV apps look like? | [`src/Ripcord.Mac/RipcordMobile/DESIGN.md`](../src/Ripcord.Mac/RipcordMobile/DESIGN.md) |
-| What does the Mac app look like, and what decides that? | [`src/Ripcord.Mac/DESIGN.md`](../src/Ripcord.Mac/DESIGN.md) |
-| How do I build, test and release the Mac app? | [`src/Ripcord.Mac/README.md`](../src/Ripcord.Mac/README.md) |
+| What do the iPhone, iPad and Apple TV apps look like? | [`clients/apple/RipcordMobile/DESIGN.md`](../src/Ripcord.Mac/RipcordMobile/DESIGN.md) |
+| What does the Mac app look like, and what decides that? | [`clients/apple/DESIGN.md`](../src/Ripcord.Mac/DESIGN.md) |
+| How do I build, test and release the Mac app? | [`clients/apple/README.md`](../src/Ripcord.Mac/README.md) |
 | Which protocol engine does each client run, and how does the project get to one? | [`engine-plan.md`](engine-plan.md) |
 | How do I build and test the Rust engine, and where does it differ from .NET and C? | [`engine/README.md`](../engine/README.md) |
 | What did the engine's measurement runs show? | [`engine/BRINGUP.md`](../engine/BRINGUP.md) |
@@ -27,7 +27,7 @@ not by topic, so several cover the same subject from different angles.
 | How does the v2 control plane (the PS5's GCM scheme) work, and how far is it implemented? | [`protocol/ps5-v2-control-plane.md`](protocol/ps5-v2-control-plane.md) |
 | In what order would I build a client from the spec? | [`protocol/IMPLEMENTATION.md`](protocol/IMPLEMENTATION.md) |
 | How would a console port pair through a desktop? (design, for review) | [`port-pairing.md`](port-pairing.md) |
-| What is the portable C core the console ports share? | [`libripcord/README.md`](../libripcord/README.md) |
+| What is the portable C core the console ports share? | [`ports/libripcord/README.md`](../libripcord/README.md) |
 | How do I build or run a console port? | [The console ports](#the-console-ports), below |
 | How do I contribute, and what must I attest to? | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 
@@ -48,12 +48,12 @@ interchangeable:
 
 `ports/` is documented in its own tree, not here: a port's setup is inseparable from its toolchain, and a
 second copy under `docs/` would go stale the first time a devkit moved.
-[`architecture.md`](architecture.md) has the layering and the rule about what may be shared with `src/`;
+[`architecture.md`](architecture.md) has the layering and the rule about what may be shared with `clients/`;
 these answer "what is it, and how do I build it".
 
 | Document | Answers |
 |---|---|
-| [`libripcord/README.md`](../libripcord/README.md) | What the portable C99 core holds, and what the platform seam does and does not ask of an OS |
+| [`ports/libripcord/README.md`](../libripcord/README.md) | What the portable C99 core holds, and what the platform seam does and does not ask of an OS |
 | [`ports/ripcord-3ds/README.md`](../ports/ripcord-3ds/README.md) | The 3DS port: status, layout, building |
 | [`ports/ripcord-3ds/BRINGUP.md`](../ports/ripcord-3ds/BRINGUP.md) | Its dated bring-up record: what was measured on hardware |
 | [`ports/ripcord-3ds/SETUP.md`](../ports/ripcord-3ds/SETUP.md) | Building it and getting it onto a console |
@@ -78,8 +78,8 @@ change.
 **`README.md` states no test counts.** They went stale twice, so the test run is the source:
 
 ```
-dotnet test tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
-dotnet test tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
 ```
 
 The published documents are written to stand alone without it. Values tied to a particular console,

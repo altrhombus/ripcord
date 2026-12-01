@@ -1,5 +1,5 @@
 //! The 9303 association's staging: what `HalyardDatagramControlChannel` and
-//! `libripcord/session/halyard_dgram_channel.c` do around it, without the socket. It holds no protocol
+//! `ports/libripcord/session/halyard_dgram_channel.c` do around it, without the socket. It holds no protocol
 //! knowledge. It re-sends on a quiet receive window and gives up at a stage deadline with a message a
 //! person can act on; every protocol decision is the association's.
 //!

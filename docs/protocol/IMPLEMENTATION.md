@@ -48,15 +48,15 @@ record past this point, and [`../../ROADMAP.md`](../../ROADMAP.md) is the source
 The crypto primitives and key schedules were implemented and unit-tested first, in the build order below:
 every transform had a green known-answer test before anything was wired into the live session path.
 
-- **Primitives** (`src/Ripcord.Core.Net/Crypto/`): `AesKeystreamModes` (CTR/OFB/CFB128) and `AesGcmCore`
+- **Primitives** (`clients/windows/src/Ripcord.Core.Net/Crypto/`): `AesKeystreamModes` (CTR/OFB/CFB128) and `AesGcmCore`
   (GCM with an arbitrary-length IV — the platform `AesGcm` only accepts 12-byte nonces, but the stream MAC
   uses a 16-byte GCM IV). Anchored against the NIST SP 800-38A (modes) and GCM-spec (GMAC) test vectors.
-- **v1 key schedules** (`src/Ripcord.Protocol.Halyard.Common/Crypto/V1/`): `HalyardControlKdf`,
+- **v1 key schedules** (`clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/V1/`): `HalyardControlKdf`,
   `HalyardFieldIv`, `HalyardControlFieldCrypto` (control plane); `HalyardStreamKeySchedule` (ECDH-P256 +
   SP 800-108) and `HalyardPacketCrypto` (per-packet AES-CTR + rotating GMAC) for the stream.
 - **Constants, then supplied out of band, now bundled**: `HalyardControlSecrets` holds the KDF tables and
   context keys. At this point they were fed in as config from the gitignored captures folder. They are **committed
-  today**, in `src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json` — a deliberate, argued exception
+  today**, in `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json` — a deliberate, argued exception
   covering values that are identical for every console and every account; see [`NOTICE`](../../NOTICE)'s
   "Interoperability constants". Nothing tied to a specific console or account is bundled, and a test
   enforces that line.
@@ -109,7 +109,7 @@ every transform had a green known-answer test before anything was wired into the
   - Still open: the pre-SCTP PROTOCOL_VERSION_REQUEST/ACK (0x06/0x07) exchange (skippable — version can be
     assumed); and the launchSpec template + `encryptedKey`/`sessionKey` field semantics are still `[I]` (a
     minimal placeholder launchSpec is built today — pin these from capture before a live attempt).
-- **Tests** (`tests/Ripcord.Protocol.Halyard.Tests/`): 39 tests at this point, all green. (The suite has
+- **Tests** (`clients/windows/tests/Ripcord.Protocol.Halyard.Tests/`): 39 tests at this point, all green. (The suite has
   grown well past that; [`../../README.md`](../../README.md) carries the current figure.)
   - Self-contained (public NIST vectors + a fully-synthetic stream round-trip that ports
     `stream_crypto_reimpl.py` — the [C]-risk validator — plus seam-level seal/open round-trips through
@@ -139,7 +139,7 @@ but **will not interoperate**. Since this section was written, the first of the 
 
 1. **Extracted constants** — the registration key tables and the `context_key` constants for the per-field IV
    (spec §2.0, §2.1). **These are now committed**, in
-   `src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, and this repository's client needs nothing
+   `clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json`, and this repository's client needs nothing
    supplied out of band to interoperate. They are generic interoperability values — identical for every
    console and every account, and a client cannot speak the protocol without them — which is the argument
    [`NOTICE`](../../NOTICE) makes in full and the reason the exception is bounded to values of that kind. The

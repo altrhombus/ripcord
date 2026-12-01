@@ -1,5 +1,5 @@
 //! The stream-plane key schedule (spec sec 5): an ECDH shared secret to a per-direction AES-128 key and
-//! 16-byte base IV. Ported from `libripcord/stream/stream_key_schedule.c`.
+//! 16-byte base IV. Ported from `ports/libripcord/stream/stream_key_schedule.c`.
 //!
 //! SP 800-108 counter mode, one HMAC-SHA256 block:
 //!

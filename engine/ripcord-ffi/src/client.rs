@@ -1,5 +1,5 @@
 //! The client: the connect sequence and the running session, as a host drives them. The contract is
-//! `libripcord/client/halyard_client.h`'s, so the Mac can move engines by relinking, with these
+//! `ports/libripcord/client/halyard_client.h`'s, so the Mac can move engines by relinking, with these
 //! differences:
 //!
 //! - **An opaque handle** from [`ripcord_client_new`], instead of storage the host sizes and places.

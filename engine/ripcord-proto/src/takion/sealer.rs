@@ -1,5 +1,5 @@
 //! GMAC sealing of outgoing Takion packets, and verification of incoming control packets. Ported from
-//! `libripcord/takion/takion_control_sealer.c`; the offsets and rules match
+//! `ports/libripcord/takion/takion_control_sealer.c`; the offsets and rules match
 //! `HalyardV1SessionCrypto.cs`, which records the capture evidence for each.
 //!
 //! One keystream offset is shared by control DATA, SACKs, loss reports and input packets: a byte count, each

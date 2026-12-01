@@ -27,7 +27,7 @@ Windows layer as a reference for them, not as code.
 | Distribution | **Developer ID, notarized, direct download** is the primary release. See "The App Store" below |
 | First-release scope | **At least feature parity with the dotnet client as of 2026-09-24**, including internet play and account sign-in |
 | Protocol core | **The Rust engine** in [`engine-plan.md`](engine-plan.md), since Phase 3's relink on 2026-09-26. It was first `libripcord`, the portable C core, brought up to parity and proved on hardware; see "Why the C core" below for why a C-ABI core was chosen at all |
-| Location | **`src/Ripcord.Mac/`**, beside `Ripcord.App` |
+| Location | **`clients/apple/`**, beside `Ripcord.App` |
 | Build | **An Xcode project, not a Swift package.** First because a package could not compile the C core from where it lived; the app and its extensions need a project anyway. See [`../src/Ripcord.Mac/README.md`](../src/Ripcord.Mac/README.md) |
 | Key agreement | **CryptoKit**, behind the engine's backend table, checked against the .NET vectors through the engine (`EngineKeyAgreementTests`) |
 
@@ -54,7 +54,7 @@ On its merits, the C core wins for a Mac client:
   C is a small link there. The same holds if an iPad, Apple TV or Vision Pro client ever follows.
 - **The threads and the memory belong to the app.** There is no garbage collector, and no foreign thread
   pool calling into Swift 6's strict concurrency. The hot path already allocates nothing (see
-  `libripcord/stream/stream_demux.h`).
+  `ports/libripcord/stream/stream_demux.h`).
 - **Taking the core to parity pays off beyond this app.** The ports exist partly to test that the spec is
   complete. Taking the core to internet play and account pairing extends that test to parts no port has
   read yet, and puts internet play within reach of the console ports.
@@ -162,7 +162,7 @@ switch). That answers 4.2.7 and 5.2.2, and leaves 5.2.1 to cover only the intero
 
 ## Order of work
 
-1. **Promote the core.** *Done 2026-09-24.* `ports/common` moved to `libripcord/`. The host suite, a
+1. **Promote the core.** *Done 2026-09-24.* `ports/common` moved to `ports/libripcord/`. The host suite, a
    compile-everything check, a sanitizer run and the fuzz harnesses now run in CI, which had never run the
    core's own suite at all. See the journal.
 2. **Two tracks in parallel:**

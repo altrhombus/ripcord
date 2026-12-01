@@ -1,5 +1,5 @@
 //! /sess/rgst: the registration request, PIN and account routes, and the pairing record it returns.
-//! Ported from `libripcord/session/halyard_regist_message.c` and `halyard_account_regist.c`, following
+//! Ported from `ports/libripcord/session/halyard_regist_message.c` and `halyard_account_regist.c`, following
 //! `HalyardRegistrationMessage.cs` where the two differ (listed in `engine/README.md`).
 //!
 //! The request body is a random 0x1e0-byte context with the wrapped material scattered into it, then the

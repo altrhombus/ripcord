@@ -3,7 +3,7 @@
 # ripcord-ps3 - cross-build libopus for the PS3's PPE.
 #
 # WHY THIS EXISTS. The console's audio is Opus: 48 kHz stereo in 10 ms frames, the same as every other
-# Ripcord front end sees (src/Ripcord.Media.Audio/OpusAudioDecoder.cs fixes the rate, and ripcord-3ds
+# Ripcord front end sees (clients/windows/src/Ripcord.Media.Audio/OpusAudioDecoder.cs fixes the rate, and ripcord-3ds
 # reaches the same numbers from libopus). ps3dev's portlibs carry libogg, FLAC and two SDL mixers, and
 # no Opus - so it has to be built, the way openh264 is.
 #

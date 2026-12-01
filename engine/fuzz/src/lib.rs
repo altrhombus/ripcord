@@ -1,5 +1,5 @@
 //! What every target shares: one fuzzer input read as a sequence of records, each a 2-byte big-endian
-//! length and that many bytes, as `libripcord/tests/fuzz/fuzz_input.h` reads it. Most of what the targets
+//! length and that many bytes, as `ports/libripcord/tests/fuzz/fuzz_input.h` reads it. Most of what the targets
 //! exercise is stateful across packets, and a single-buffer harness never reaches the state a second packet
 //! finds. A length past the end is truncated rather than rejected, so no input is wasted on framing.
 

@@ -3,13 +3,13 @@
  * this side of the boundary, so the Rust tests never mirror a C layout; they pass bytes and get bytes and
  * events back. Nothing here is protocol logic: each function forwards to libripcord unchanged.
  */
-#include "../../../libripcord/stream/stream_demux.h"
-#include "../../../libripcord/stream/stream_packet_crypto.h"
-#include "../../../libripcord/stream/fec_reed_solomon.h"
-#include "../../../libripcord/stream/fec_galois.h"
-#include "../../../libripcord/halyard/halyard_v1.h"
-#include "../../../libripcord/halyard/halyard_registration.h"
-#include "../../../libripcord/halyard/halyard_account_seed.h"
+#include "../../../ports/libripcord/stream/stream_demux.h"
+#include "../../../ports/libripcord/stream/stream_packet_crypto.h"
+#include "../../../ports/libripcord/stream/fec_reed_solomon.h"
+#include "../../../ports/libripcord/stream/fec_galois.h"
+#include "../../../ports/libripcord/halyard/halyard_v1.h"
+#include "../../../ports/libripcord/halyard/halyard_registration.h"
+#include "../../../ports/libripcord/halyard/halyard_account_seed.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -200,12 +200,12 @@ int diff_seed_recover(int is_ps5, const uint8_t d1[16], const uint8_t d2[16], co
 }
 
 /* ---- Takion ---- */
-#include "../../../libripcord/takion/takion_data_chunk.h"
-#include "../../../libripcord/takion/takion_sack_chunk.h"
-#include "../../../libripcord/takion/takion_handshake.h"
-#include "../../../libripcord/takion/takion_control_proto.h"
-#include "../../../libripcord/takion/takion_control_sealer.h"
-#include "../../../libripcord/takion/senkusha_echo.h"
+#include "../../../ports/libripcord/takion/takion_data_chunk.h"
+#include "../../../ports/libripcord/takion/takion_sack_chunk.h"
+#include "../../../ports/libripcord/takion/takion_handshake.h"
+#include "../../../ports/libripcord/takion/takion_control_proto.h"
+#include "../../../ports/libripcord/takion/takion_control_sealer.h"
+#include "../../../ports/libripcord/takion/senkusha_echo.h"
 
 /* first: 1 first-fragment parser, 0 continuation. out: tsn, channel, ending, payload offset, length. */
 int diff_takion_data(int first, const uint8_t *chunk, size_t length, uint32_t *tsn, unsigned *channel,
@@ -322,7 +322,7 @@ int diff_senkusha_echo(const uint8_t *datagram, size_t length, uint8_t *sequence
 }
 
 /* ---- the 9303 wire, and the scripted console ---- */
-#include "../../../libripcord/tests/fake_dgram_console.h"
+#include "../../../ports/libripcord/tests/fake_dgram_console.h"
 
 int diff_dgram_prelude(const uint8_t *data, size_t length, uint8_t out[88])
 {
@@ -415,11 +415,11 @@ size_t diff_console_request(void *c, int i, const char **text)
 }
 
 /* ---- discovery, wake, /sess ---- */
-#include "../../../libripcord/discovery/halyard_discovery.h"
-#include "../../../libripcord/discovery/halyard_wake.h"
-#include "../../../libripcord/session/halyard_sess_fields.h"
-#include "../../../libripcord/session/halyard_sess_request.h"
-#include "../../../libripcord/session/halyard_ctrl_message.h"
+#include "../../../ports/libripcord/discovery/halyard_discovery.h"
+#include "../../../ports/libripcord/discovery/halyard_wake.h"
+#include "../../../ports/libripcord/session/halyard_sess_fields.h"
+#include "../../../ports/libripcord/session/halyard_sess_request.h"
+#include "../../../ports/libripcord/session/halyard_ctrl_message.h"
 
 /* Four NUL-terminated fields into `out` (host_id, host_type, host_name, system_version), 128 bytes each. */
 int diff_discovery_parse(const uint8_t *data, size_t length, char out[4][128], int *is_awake)
@@ -469,8 +469,8 @@ size_t diff_sess_response(const char *data, size_t length, int *status, const ch
 }
 
 /* ---- STUN, candidates, and the 9303 association ---- */
-#include "../../../libripcord/net/rc_stun.h"
-#include "../../../libripcord/session/halyard_wan_candidates.h"
+#include "../../../ports/libripcord/net/rc_stun.h"
+#include "../../../ports/libripcord/session/halyard_wan_candidates.h"
 
 /* 0 none; else family, port, 16 address bytes. Returns 1 if it parsed as STUN. */
 int diff_stun_parse(const uint8_t *data, size_t length, uint16_t *type, uint8_t txid[12], int *has, uint8_t *family,
@@ -570,12 +570,12 @@ int diff_assoc_op(void *p, int op, int arg, const uint8_t *data, size_t length)
 }
 
 /* ---- the account-id normaliser ---- */
-#include "../../../libripcord/session/halyard_account_id.h"
+#include "../../../ports/libripcord/session/halyard_account_id.h"
 
 int diff_account_id(const char *in, char *out, size_t size) { return (int)halyard_account_id_normalise(in, out, size); }
 
 /* ---- the controller-input writer ---- */
-#include "../../../libripcord/input/halyard_input.h"
+#include "../../../ports/libripcord/input/halyard_input.h"
 
 static halyard_input_state diff_input_state_of(uint32_t buttons, const int16_t sticks[4], uint8_t lt, uint8_t rt)
 {

@@ -1,5 +1,5 @@
 //! The v1 A/V data-packet header, per `docs/protocol/ps5-remoteplay-v1-spec.md` sec 6.1 (multi-byte
-//! integers big-endian). Ported from `libripcord/stream/stream_header.c`.
+//! integers big-endian). Ported from `ports/libripcord/stream/stream_header.c`.
 //!
 //! ```text
 //! off 0      u8   low nibble = type (2 video, 3 audio); bit 4 = extended-header flag

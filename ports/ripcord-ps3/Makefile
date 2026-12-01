@@ -5,7 +5,7 @@
 #
 #     make            build ripcord-ps3.self
 #     make clean
-#     make test       run the HOST-side tests (no PS3 involved) - tests/Makefile, and libripcord/tests
+#     make test       run the HOST-side tests (no PS3 involved) - tests/Makefile, and ports/libripcord/tests
 #
 # Written against ps3dev nightly-2026-07-26 (GCC 7.2.0, PSL1GHT f649a08) on Ubuntu 26.04. Measured on
 # hardware 2026-09-11: the PPE time base at 79,800,986 Hz against an expected 79,800,000.
@@ -128,9 +128,9 @@ endif
 APPID     := RIPC00003
 CONTENTID := UP0001-$(APPID)_00-0000000000000000
 
-# The portable protocol core, shared with every other Ripcord port. See libripcord/platform/
+# The portable protocol core, shared with every other Ripcord port. See ports/libripcord/platform/
 # rc_platform.h for the seam this build implements in source/platform/rc_platform_ps3.c.
-CORE  := ../../libripcord
+CORE  := ../libripcord
 BUILD := build
 APP   := ripcord-ps3
 NOTICES := $(BUILD)/THIRD-PARTY-NOTICES.txt
@@ -315,7 +315,7 @@ CORE_TEST_RUNNERS := discovery session takion fec stream_header stream_demux inp
                      stream_crypto ecdh control_proto
 CORE_TEST_EXTRA_OBJS := $(BUILD)/ct_vector_runner.o
 
-# The core sources the runners need, following libripcord/tests' own source lists, minus every one that
+# The core sources the runners need, following ports/libripcord/tests' own source lists, minus every one that
 # SOURCES already compiles. The application links those itself, and a source cannot be in both lists:
 # each list compiles it into its own object, and two objects defining the same symbols do not link.
 #
@@ -335,7 +335,7 @@ CORE_TEST_SUPPORT := \
 # constant-time bigint is the last thing this project should write twice. The same script the Vita port
 # and the host suite use cross-builds it here, unmodified, with CROSS set:
 #
-#     PREFIX=third-party/mbedtls CROSS=powerpc64-ps3-elf- sh ../../libripcord/tools/build-mbedtls.sh
+#     PREFIX=third-party/mbedtls CROSS=powerpc64-ps3-elf- sh ../libripcord/tools/build-mbedtls.sh
 MBEDTLS_PREFIX := third-party/mbedtls
 MBEDTLS_LIB    := $(MBEDTLS_PREFIX)/lib/libmbedcrypto.a
 ECDH_CFLAGS    := -DRC_CRYPTO_MBEDTLS -isystem $(MBEDTLS_PREFIX)/include \
@@ -355,10 +355,10 @@ CORE_TEST_OBJS := $(BUILD)/ct_halyard_v1_constants.g.o \
                   $(BUILD)/rc_core_tests.o
 
 # The runners are built with -Wall alone because they are the CORE's tests, and this port's flag set is
-# stricter than the one libripcord/tests uses. What is under examination is whether the CORE is
+# stricter than the one ports/libripcord/tests uses. What is under examination is whether the CORE is
 # byte-order clean on this hardware, not whether its test harness satisfies a warning set from another
 # Makefile.
-# The per-directory includes mirror libripcord/tests' own INCLUDES: the core's sources include each
+# The per-directory includes mirror ports/libripcord/tests' own INCLUDES: the core's sources include each
 # other by bare filename rather than by path, so the directories have to be on the search path.
 CORE_TEST_CFLAGS := $(ARCH) -std=gnu99 -O2 -g -Wall -I$(CORE) -I$(CORE_TEST_DIR) \
                     -I$(CORE)/crypto -I$(CORE)/halyard -I$(CORE)/platform \
@@ -463,8 +463,8 @@ $(BUILD)/rc_build_id.h: $(SOURCES) $(SPU_SOURCES) $(SPU2_SOURCES) $(CXXSOURCES)
 # reads the file, so a variable defined further down yields an EMPTY prerequisite - the rule then runs
 # with $< unset and gcc reports "no input files", naming neither the variable nor the rule. Incremental
 # builds stay green while build/halyard_v1_constants.g.c exists; only `make clean` exposes it.
-# libripcord/tests/Makefile documents the same trap for its own MBEDTLS_PREFIX.
-BUNDLE    := ../../src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json
+# ports/libripcord/tests/Makefile documents the same trap for its own MBEDTLS_PREFIX.
+BUNDLE    := ../../clients/windows/src/Ripcord.Protocol.Halyard/Data/halyard-v1-constants.json
 GENERATED := $(BUILD)/halyard_v1_constants.g.c
 PYTHON    ?= python3
 

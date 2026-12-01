@@ -1,4 +1,4 @@
-//! LAN discovery (the SRCH probe) and wake. Ported from `libripcord/discovery/` and checked against
+//! LAN discovery (the SRCH probe) and wake. Ported from `ports/libripcord/discovery/` and checked against
 //! `HalyardSearchClient.cs`, `HalyardWakeClient.cs` and `HalyardDiscoveryProfile.cs`. mDNS is not here: it
 //! is DNS-SD, and each platform's own service does it better (docs/engine-plan.md).
 

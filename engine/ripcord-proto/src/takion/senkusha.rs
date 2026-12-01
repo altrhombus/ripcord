@@ -1,4 +1,4 @@
-//! The senkusha RTT and MTU echo packet. Ported from `libripcord/takion/senkusha_echo.c`, whose reference
+//! The senkusha RTT and MTU echo packet. Ported from `ports/libripcord/takion/senkusha_echo.c`, whose reference
 //! is `SenkushaEchoProbe.cs` (captured pings returned byte-identically by the console, twice). Bytes 22..27
 //! are a send timestamp the console never reads, so any monotonic value serves.
 

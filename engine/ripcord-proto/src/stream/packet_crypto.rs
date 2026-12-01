@@ -1,5 +1,5 @@
 //! The v1 per-packet stream crypto, one channel direction. Ported from
-//! `libripcord/stream/stream_packet_crypto.c`.
+//! `ports/libripcord/stream/stream_packet_crypto.c`.
 //!
 //! AES-128-CTR payload encryption plus a 4-byte GMAC, both keyed off the packet's 64-bit keystream offset.
 //! Encrypt-then-MAC: a receiver verifies the tag over the packet as it stands on the wire, then decrypts.

@@ -1,5 +1,5 @@
 //! The control-plane crypto: session KDF, context-key selection, per-field IV, and the field (CFB128)
-//! and streaminfo (OFB) ciphers. Ported from `libripcord/halyard/halyard_control_crypto.c`.
+//! and streaminfo (OFB) ciphers. Ported from `ports/libripcord/halyard/halyard_control_crypto.c`.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;

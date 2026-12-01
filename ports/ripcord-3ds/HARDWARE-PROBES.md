@@ -45,7 +45,7 @@ client's `consoles.json` either — that blob is encrypted at rest. Pair from th
 prints exactly the two values you need:
 
 ```sh
-dotnet run --project tools/Ripcord.ProtocolLab -- register <consoleIp> <passcode> <accountId> [clientIdHex] [ps4|ps5]
+dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- register <consoleIp> <passcode> <accountId> [clientIdHex] [ps4|ps5]
 ```
 
 On success it prints `registkey (hex)` and `companion (RP-Key)`. Transcribe both:

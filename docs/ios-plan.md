@@ -24,7 +24,7 @@ built for more SDKs, plus an app per form factor, not a port.
 
 ## What the scaffolding is (2026-09-27)
 
-`src/Ripcord.Mac/RipcordMobile/`, one target for iPhone, iPad and Apple TV:
+`clients/apple/RipcordMobile/`, one target for iPhone, iPad and Apple TV:
 
 - the paired consoles, in the Keychain as on the Mac;
 - pairing with the code the console shows;

@@ -1,5 +1,5 @@
 //! v1 registration (PIN pairing), and the account (no-PIN) route beside it. Ported from
-//! `libripcord/halyard/halyard_registration.c`; the provenance is in `HalyardRegistrationKdf.cs`.
+//! `ports/libripcord/halyard/halyard_registration.c`; the provenance is in `HalyardRegistrationKdf.cs`.
 //!
 //! One 16-byte transport key protects the request field and the reply carrying the pairing record:
 //!

@@ -1,4 +1,4 @@
-//! Per-packet stream crypto cost: the workload `src/Ripcord.Mac/RipcordKit/Diagnostics/
+//! Per-packet stream crypto cost: the workload `clients/apple/RipcordKit/Diagnostics/
 //! PacketCryptoBenchmark.swift` runs through the C ABI, reproduced exactly so the figures compare.
 //!
 //! Each iteration does what the demuxer does to every A/V packet: verify the 4-byte GMAC, then

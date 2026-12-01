@@ -1,5 +1,5 @@
 //! Video FEC: GF(2^8) arithmetic and systematic Cauchy Reed-Solomon erasure coding (spec sec 6.2).
-//! Ported from `libripcord/stream/fec_galois.c` and `fec_reed_solomon.c`.
+//! Ported from `ports/libripcord/stream/fec_galois.c` and `fec_reed_solomon.c`.
 //!
 //! The field's primitive polynomial is 0x11d, confirmed [V] against the vendor binary two independent
 //! ways, and pinned here by the console-dumped inverse table in the tests. k source units are followed
@@ -286,7 +286,7 @@ mod tests {
     }
 
     /// The vendor client's own GF(2^8) inverse table, dumped from its live field object 2026-08-02:
-    /// genuine ground truth, the same bytes `libripcord/tests/fec_test.c` and `FecTests.cs` check.
+    /// genuine ground truth, the same bytes `ports/libripcord/tests/fec_test.c` and `FecTests.cs` check.
     #[test]
     fn matches_console_inverse_table() {
         let head = [0x01, 0x8e, 0xf4, 0x47, 0xa7, 0x7a, 0xba, 0xad, 0x9d, 0xdd, 0x98, 0x3d, 0xaa, 0x5d, 0x96];

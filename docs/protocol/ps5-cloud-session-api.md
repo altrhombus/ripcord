@@ -35,7 +35,7 @@ Placeholders like `<token>`, `<accountId>`, `<duid>`, `<uuid>`, `<ip>` stand in 
 
 **One value from these captures is deliberately committed, and it is not in the list above:** the vendor
 desktop client's own OAuth `client_id`/`client_secret`, which ships populated in
-`src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json`. It authenticates an application, not a person, and
+`clients/windows/src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json`. It authenticates an application, not a person, and
 [`NOTICE`](../../NOTICE) describes it and holds the rule. Nothing else from these captures is committed, and no
 *user* credential is: the signed-in account's refresh token lives encrypted in the user's own
 `account.json`.

@@ -5,7 +5,7 @@
  * console - deduplicated by host-id - that answers within a fixed search window. Four seconds, the same
  * generous window the .NET side's own pairing UI uses, because a resting console answers slowly.
  *
- * libripcord/tests/discovery_test.c checks the parser without hardware, against hand-transcribed
+ * ports/libripcord/tests/discovery_test.c checks the parser without hardware, against hand-transcribed
  * examples from docs/protocol/ps5-local-discovery.md. This program puts a real broadcast on a real LAN,
  * which is what shows the wire format matches an actual console rather than just those examples.
  */

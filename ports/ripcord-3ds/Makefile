@@ -8,7 +8,7 @@
 #     make constants      regenerate the interop constants only
 #     make crosscheck     compile the stream-plane core modules to objects, linking nothing (see CROSSCHECK_SOURCES)
 #     make clean
-#     make test           run the HOST-side known-answer tests (no 3DS involved) - see libripcord/tests/Makefile
+#     make test           run the HOST-side known-answer tests (no 3DS involved) - see ports/libripcord/tests/Makefile
 #
 # NOT IN THE SOLUTION FILE, AND NOT BUILDABLE BY dotnet. Ripcord.slnx is MSBuild driving .NET and
 # C++/WinRT; this is a Makefile driving a cross-compiler for a different CPU and a different OS entirely.
@@ -32,9 +32,9 @@ OBJCOPY := $(PREFIX)objcopy
 
 CTRULIB := $(DEVKITPRO)/libctru
 
-# The portable protocol core, shared with every other Ripcord port. See libripcord/platform/
+# The portable protocol core, shared with every other Ripcord port. See ports/libripcord/platform/
 # rc_platform.h for the seam this build implements in source/platform/rc_platform_3ds.c.
-CORE    := ../../libripcord
+CORE    := ../libripcord
 
 TARGET    := ripcord-3ds
 LINKTEST  := ripcord-3ds-linktest
@@ -75,7 +75,7 @@ LDFLAGS := $(ARCH) -specs=3dsx.specs -Wl,--gc-sections -L$(CTRULIB)/lib
 LIBS    := -lctru -lm
 
 # mbedtls, the ECDH backend: the only cryptographic primitive this port does not implement itself - see
-# libripcord/crypto/rc_ecdh.h for that argument. Install with:
+# ports/libripcord/crypto/rc_ecdh.h for that argument. Install with:
 #
 #     dkp-pacman -S 3ds-mbedtls
 #
@@ -120,7 +120,7 @@ LINKTEST_SOURCES := \
 	$(CORE)/util/rc_program_dir.c \
 	source/linktest/main.c
 
-# LAN discovery. Links no crypto either - see libripcord/discovery/halyard_discovery.h for why the parser
+# LAN discovery. Links no crypto either - see ports/libripcord/discovery/halyard_discovery.h for why the parser
 # itself has no socket dependency, and source/discovery/main.c for where sockets and parsing meet.
 # $(CORE)/util/rc_text.c is the trim/case-insensitive-match helper shared with the session probe's
 # HTTP-like parsing below.
@@ -261,13 +261,13 @@ connect: $(CONNECT).3dsx
 mvdreplay: $(MVDREPLAY).3dsx
 
 # The interop constants are generated from the single committed JSON bundle rather than duplicated into
-# this port. libripcord/tools/gen_constants.py explains why that is a deliberate constraint and not just
+# this port. ports/libripcord/tools/gen_constants.py explains why that is a deliberate constraint and not just
 # tidiness.
 constants: $(GENERATED)
 
 # Each recipe creates its own output directory directly rather than depending on a separate directory
 # target: with several build products under build/, an order-only prerequisite on a shared "build" target
-# makes GNU Make's dependency graph see a cycle - libripcord/tests/Makefile carries the same note -
+# makes GNU Make's dependency graph see a cycle - ports/libripcord/tests/Makefile carries the same note -
 # and it silently drops the mkdir side effect instead of erroring, so the link step fails for a directory
 # that was never created. `@mkdir -p $(@D)` has no such graph to get confused about.
 

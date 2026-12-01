@@ -120,15 +120,15 @@ Run these in order. Each one is a real gate; do not skip ahead when one fails.
 
 ```sh
 # 1. The .NET side builds and the vector emitter runs. It writes four files, not one.
-dotnet run --project tools/Ripcord.ProtocolLab -- vectors
-#    expect: wrote libripcord/tests/vectors/control-crypto.kat
+dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+#    expect: wrote ports/libripcord/tests/vectors/control-crypto.kat
 #            kdf=80 ctxkey=21 iv=13 mode=33 field=14  (ps4 tables present)
 #            wrote .../stream-crypto.kat    gmac=9 streamkdf=4 packetnonce=12 packettag=12
 #            wrote .../session-crypto.kat   ecdhpub=6 ecdhshared=8 ecdhsig=4 streamkeys=8
 #            wrote .../control-proto.kat    sessionreq=5 sessionreply=5
 
 # 2. The C compiles and agrees with it - ten runners, no hardware involved.
-make -C libripcord/tests
+make -C ports/libripcord/tests
 #    expect: self-test: AES-128 matches FIPS-197 C.1
 #            171 / 24 / 53 / 61 / 65 / 2654 / 58 / 31 / 44 / 71 passed, 0 failed  (3,244 total)
 #    if ecdh_test says "skipped: built without an ECDH backend", libmbedtls-dev is missing
@@ -142,7 +142,7 @@ make -C ports/ripcord-3ds crosscheck
 #    expect: all app-less modules compile clean for ARM11
 
 # 5. Optional sanity on the managed suites.
-dotnet test tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
 #    expect: all pass, with skips where the captures folder is absent
 ```
 
@@ -163,7 +163,7 @@ issue again:
 ## 4. The daily loop
 
 ```sh
-make -C libripcord/tests           # after any change under source/ — fast, no hardware
+make -C ports/libripcord/tests           # after any change under source/ — fast, no hardware
 make -C ports/ripcord-3ds            # when you want a .3dsx to try on hardware
 make -C ports/ripcord-3ds mvdreplay  # just the offline decoder harness
 ```
@@ -185,7 +185,7 @@ buffers in RAM and writes once, after the media window closes.
 Regenerate vectors only when the .NET crypto changes:
 
 ```sh
-dotnet run --project tools/Ripcord.ProtocolLab -- vectors
+dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
 ```
 
 The `.kat` file is deterministic, so an unexpected diff there means the crypto changed — treat it as a
@@ -500,7 +500,7 @@ reference implementation, so no independence boundary is needed here either (see
   (up to 2048) than any real captured frame ever codes over.
 - **Stream-plane packet crypto** (`rc_gcm.c`'s GMAC over GF(2^128), `stream_key_schedule.c`'s SP800-108 KDF,
   `stream_packet_crypto.c`'s per-packet nonce derivation and periodic GMAC-key rotation) — cross-checked
-  against the .NET reference the same way Phase 0's control-plane crypto was: `tools/Ripcord.ProtocolLab`
+  against the .NET reference the same way Phase 0's control-plane crypto was: `clients/windows/tools/Ripcord.ProtocolLab`
   now also emits `tests/vectors/stream-crypto.kat` (gmac/streamkdf/packetnonce/packettag vectors, generated
   from `AesGcmCore`/`HalyardStreamKeySchedule`/`HalyardPacketCrypto` directly), checked in
   `tests/stream_crypto_test.c` (65 cases). Deliberately does not implement ECDH itself — same as the .NET
@@ -752,7 +752,7 @@ sequence (disassembling `mvd.o` shows `mvdstdInit` issuing all three of 3dbrew's
 `0x00050100` and `0x001B0040` as literal-pool words, `0x00180000` as an inline immediate).
 
 **Phase 6f — senkusha's measurement legs, and a theory they disproved.** 2026-08-13. Both legs ported
-from `src/Ripcord.Protocol.Halyard.Takion/` (the same-project reference implementation, which carries the
+from `clients/windows/src/Ripcord.Protocol.Halyard.Takion/` (the same-project reference implementation, which carries the
 `[W]` capture citations for every field) and both worked against a real console on the first attempt:
 
 ```

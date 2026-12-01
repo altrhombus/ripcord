@@ -21,7 +21,7 @@
 ## Independence attestation
 
 **Required for anything touching `Ripcord.Protocol.Halyard*`, `Ripcord.Cloud.Halyard`, `docs/protocol/`,
-`engine/`, `libripcord/`, `ports/`, or cryptography. Delete this whole section if your PR touches none of
+`engine/`, `ports/libripcord/`, `ports/`, or cryptography. Delete this whole section if your PR touches none of
 them.**
 
 Read [CONTRIBUTING §2](../CONTRIBUTING.md#2-the-independence-rule) before ticking
