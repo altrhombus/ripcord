@@ -266,12 +266,21 @@ impl SessionReply<'_> {
 
     /// The console's side, for scripted peers.
     pub fn build(&self) -> Vec<u8> {
+        self.build_with_extended_info(None)
+    }
+
+    /// As [`build`](Self::build), with the optional `extendedInfo` (field 6) a parser must skip. The
+    /// reply carries it in field order, between the session key and the server version string.
+    pub fn build_with_extended_info(&self, extended_info: Option<&EventCode<'_>>) -> Vec<u8> {
         let mut p = Vec::new();
         put_varint_field(&mut p, 1, u64::from(self.server_version));
         put_varint_field(&mut p, 2, u64::from(self.token));
         put_varint_field(&mut p, 3, u64::from(self.encrypted_key_accepted));
         put_varint_field(&mut p, 4, u64::from(self.version_accepted));
         put_len_field(&mut p, 5, self.session_key);
+        if let Some(info) = extended_info {
+            put_len_field(&mut p, 6, &info.build());
+        }
         if let Some(s) = self.server_version_string {
             put_len_field(&mut p, 7, s);
         }
@@ -284,6 +293,25 @@ impl SessionReply<'_> {
         let mut out = Vec::with_capacity(p.len() + 8);
         put_varint_field(&mut out, F_MSG_TYPE, u64::from(SESSION_REPLY));
         put_len_field(&mut out, F_MSG_SESSION_REPLY, &p);
+        out
+    }
+}
+
+/// `EventCode`: a code and an optional name, as SESSION_REPLY's `extendedInfo` carries them. This engine
+/// never reads one; it is built only so a reply that carries one can be generated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventCode<'a> {
+    pub event_code: &'a [u8],
+    pub name: Option<&'a [u8]>,
+}
+
+impl EventCode<'_> {
+    pub fn build(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        put_len_field(&mut out, 1, self.event_code);
+        if let Some(name) = self.name {
+            put_len_field(&mut out, 2, name);
+        }
         out
     }
 }
@@ -651,6 +679,13 @@ mod tests {
         for n in 1..wire.len() {
             assert_eq!(parse_session_reply(&wire[..n]), None, "a {n}-byte prefix must not parse");
         }
+
+        // extendedInfo goes between the session key and the rest, and the parser skips it.
+        let info = EventCode { event_code: b"0", name: Some(b"ok") };
+        assert_eq!(info.build(), [0x0a, 0x01, b'0', 0x12, 0x02, b'o', b'k']);
+        let wire = reply.build_with_extended_info(Some(&info));
+        assert!(validate(&wire));
+        assert_eq!(parse_session_reply(&wire), Some(reply));
     }
 
     /// DATA1 and DATA3's payloads from the captured packets: a PROTOCOL_VERSION_REQUEST and an echo command.

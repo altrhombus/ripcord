@@ -23,7 +23,8 @@ fn main() -> ExitCode {
     }
     if !ok {
         eprintln!(
-            "(generate the vectors with: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors)"
+            "(generate the vectors from the repo root with: \
+             cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors)"
         );
     }
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
