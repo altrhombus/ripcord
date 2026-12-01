@@ -8,7 +8,11 @@ license = "Apache-2.0"
 publish = false
 
 # Release is what every host links and what the Phase 1 figures were measured on. Unwinding stays on:
-# the C ABI's catch_unwind is how a panic becomes an error instead of an abort.
+# the C ABI's catch_unwind is how a panic becomes an error instead of an abort. Overflow checks stay on
+# too (docs/engine-plan.md, rule 5): arithmetic on a wire value that overflows panics, which ends one
+# session, rather than wrapping into a wrong length. Measured with the .NET harness on Windows x64,
+# 2026-11-30: 0.73-0.79 us a packet without them, 0.73-0.76 us with them (engine/README.md, "Measurements").
 [profile.release]
 codegen-units = 1
 lto = "thin"
+overflow-checks = true

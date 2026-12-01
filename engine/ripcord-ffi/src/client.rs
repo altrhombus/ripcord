@@ -103,6 +103,9 @@ pub enum RipcordClientEnd {
     Timeout,
     Refused,
     NoMedia,
+    /// The host's `RipcordRandom` refused a draw. Nothing keyed from it went out, and the DISCONNECT was
+    /// sent if the stream was up.
+    RandomRefused,
 }
 
 fn stage_of(s: Stage) -> RipcordClientStage {
@@ -133,6 +136,7 @@ fn end_of(r: Option<EndReason>) -> RipcordClientEnd {
         Some(EndReason::Timeout) => RipcordClientEnd::Timeout,
         Some(EndReason::Refused) => RipcordClientEnd::Refused,
         Some(EndReason::NoMedia) => RipcordClientEnd::NoMedia,
+        Some(EndReason::RandomRefused) => RipcordClientEnd::RandomRefused,
     }
 }
 
@@ -156,8 +160,9 @@ impl From<Endpoint> for RipcordEndpoint {
     }
 }
 
-/// The host's CSPRNG: fills `length` bytes, false on failure (the session then fails rather than use
-/// weak keys).
+/// The host's CSPRNG: fills `length` bytes, false on failure. A session then ends with
+/// `RIPCORD_CLIENT_END_RANDOM_REFUSED` (a registration with `RIPCORD_REGIST_NO_RANDOM`) rather than use the
+/// draw; the handle stays usable.
 #[repr(C)]
 pub struct RipcordRandom {
     pub user: *mut c_void,
@@ -698,14 +703,11 @@ pub unsafe extern "C" fn ripcord_client_new(
             None => Box::new(RustCryptoEcdh),
         };
         let user = random.user as usize;
-        let source = Box::new(move |out: &mut [u8]| {
-            // A refused draw must not become predictable key material: poison the draw instead, and the
-            // panic ends the session through the export's guard.
-            assert!(fill(user as *mut c_void, out.as_mut_ptr(), out.len()), "the host's CSPRNG refused");
-        });
+        // A refused draw ends the session (EndReason::RandomRefused); the session never uses it.
+        let source = Box::new(move |out: &mut [u8]| fill(user as *mut c_void, out.as_mut_ptr(), out.len()));
         let callbacks = RipcordClientCallbacks { ..*callbacks };
         #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut inner = Client::new(cfg, backend, source);
+        let mut inner = Client::with_fallible_random(cfg, backend, source);
         #[cfg(windows)]
         inner.set_udp_setup(super::winsock::disable_udp_connreset);
         Box::into_raw(Box::new(RipcordClient { guarded: Guarded::new(ClientState { inner, callbacks }) }))

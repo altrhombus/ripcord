@@ -544,3 +544,63 @@ fn the_control_echo_probe_is_read_and_answered_when_asked_for() {
     r.run_until(Session::is_streaming, 60_000_000);
     assert!(!r.s.outcome().control_echo_sent);
 }
+
+/// A CSPRNG that counts its draws and refuses the one at `refuse_at` (and every one after it).
+fn refusing(
+    refuse_at: usize,
+    draws: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) -> crate::FallibleRandom {
+    let mut counting = counting();
+    Box::new(move |b: &mut [u8]| {
+        let n = draws.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n >= refuse_at {
+            b.fill(0xee); // what a broken source might leave behind; the session must not use it
+            return false;
+        }
+        counting(b);
+        true
+    })
+}
+
+/// Every draw a LAN session makes on its way to streaming, refused in turn: each ends the session with
+/// RandomRefused rather than a panic or a weak key, nothing keyed reaches the console, and a refusal once
+/// the stream's Takion is up still says goodbye.
+#[test]
+fn a_refused_draw_ends_the_session_with_its_own_reason() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let total = Arc::new(AtomicUsize::new(0));
+    let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
+    r.s = Session::with_fallible_random(
+        config(),
+        Box::new(RustCryptoEcdh),
+        refusing(usize::MAX, total.clone()),
+    );
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming());
+    let draws = total.load(Ordering::Relaxed);
+    assert!(draws >= 3, "the two Takion tags and the stream's keys at least: {draws}");
+
+    for refuse_at in 0..draws {
+        let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
+        r.s = Session::with_fallible_random(
+            config(),
+            Box::new(RustCryptoEcdh),
+            refusing(refuse_at, Arc::new(AtomicUsize::new(0))),
+        );
+        r.s.connect(r.now);
+        r.run_until(Session::is_ended, 60_000_000);
+        assert!(r.s.is_ended(), "draw {refuse_at}: stage {:?}", r.s.stage());
+        assert_eq!(r.s.outcome().end_reason, Some(EndReason::RandomRefused), "draw {refuse_at}");
+        assert!(r.s.stage() < Stage::StreamReady, "draw {refuse_at}: no keys from a refused draw");
+        if r.s.stage() >= Stage::TakionUp {
+            assert!(
+                r.s.outcome().disconnect_sent && r.c.disconnect_received,
+                "draw {refuse_at}: the goodbye"
+            );
+        }
+        assert_eq!(r.events.last(), Some(&Event::Ended(EndReason::RandomRefused)));
+    }
+}

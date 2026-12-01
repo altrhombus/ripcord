@@ -390,33 +390,16 @@ pub unsafe extern "C" fn ripcord_regist_pin(
         }
         params.arm_broadcast = !no_arm_broadcast;
         let user = random.user as usize;
-        let refused = std::cell::Cell::new(false);
-        let mut source: ripcord_proto::RandomSource = Box::new(move |b: &mut [u8]| {
-            if !fill(user as *mut c_void, b.as_mut_ptr(), b.len()) {
-                // A refused draw must never become key material: zero it and fail the registration below.
-                b.fill(0);
-                panic!("the host's CSPRNG refused");
-            }
+        // A refused draw fails the registration with NO_RANDOM before anything is sent.
+        let mut source = |b: &mut [u8]| fill(user as *mut c_void, b.as_mut_ptr(), b.len());
+        let outcome = pairing::register_pin_checked(&params, &mut source);
+        let r = outcome.result.map_err(|e| match e {
+            PinError::Connect => (RIPCORD_REGIST_CONNECT, 0, None),
+            PinError::Send => (RIPCORD_REGIST_SEND, 0, None),
+            PinError::NoReply => (RIPCORD_REGIST_NO_REPLY, 0, None),
+            PinError::NoRandom => (RIPCORD_REGIST_NO_RANDOM, 0, None),
+            PinError::Regist(e) => regist_error(e),
         });
-        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            pairing::register_pin(&params, &mut source)
-        })) {
-            Ok(o) => o,
-            Err(_) => {
-                refused.set(true);
-                pairing::PinOutcome { saw_arm_reply: false, result: Err(PinError::Send) }
-            }
-        };
-        let r = if refused.get() {
-            Err((RIPCORD_REGIST_NO_RANDOM, 0, None))
-        } else {
-            outcome.result.map_err(|e| match e {
-                PinError::Connect => (RIPCORD_REGIST_CONNECT, 0, None),
-                PinError::Send => (RIPCORD_REGIST_SEND, 0, None),
-                PinError::NoReply => (RIPCORD_REGIST_NO_REPLY, 0, None),
-                PinError::Regist(e) => regist_error(e),
-            })
-        };
         // SAFETY: non-null, checked above.
         unsafe { out.write(result_of(outcome.saw_arm_reply, r)) };
         RipcordStatus::Ok
@@ -450,6 +433,7 @@ pub unsafe extern "C" fn ripcord_client_rendezvous_register(
     with_handle(client, |c| {
         let r = c.register(is_ps5, &seed, &account_id, &client_ip).map_err(|e| match e {
             RegisterError::NotReady | RegisterError::Transport(_) => (RIPCORD_REGIST_TRANSPORT, 0, None),
+            RegisterError::NoRandom => (RIPCORD_REGIST_NO_RANDOM, 0, None),
             RegisterError::Regist(e) => regist_error(e),
         });
         // SAFETY: non-null, checked above.

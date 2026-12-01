@@ -58,6 +58,8 @@ pub enum PinError {
     Send,
     /// Connected, then silence.
     NoReply,
+    /// The host's CSPRNG refused a draw; nothing was sent.
+    NoRandom,
     Regist(RegistError),
 }
 
@@ -96,10 +98,21 @@ pub(crate) fn arm(console: [u8; 4], port: u16, is_ps5: bool, broadcast: bool) ->
 
 /// Registers with the PIN the console shows. Blocking: about 2 s arming, then the exchange.
 pub fn register_pin(params: &PinParams, random: &mut RandomSource) -> PinOutcome {
+    register_pin_checked(params, &mut |b: &mut [u8]| {
+        random(b);
+        true
+    })
+}
+
+/// As [`register_pin`], with a CSPRNG that can refuse a draw: a refusal fails the registration with
+/// [`PinError::NoRandom`] before anything is sent, rather than sending zeroes.
+pub fn register_pin_checked(params: &PinParams, random: &mut dyn FnMut(&mut [u8]) -> bool) -> PinOutcome {
     let mut context = [0u8; CONTEXT_LENGTH];
     let mut material = [0u8; 16];
-    random(&mut context);
-    random(&mut material);
+    if !random(&mut context) || !random(&mut material) {
+        material.fill(0);
+        return PinOutcome { saw_arm_reply: false, result: Err(PinError::NoRandom) };
+    }
     let built = Exchange::pin(
         params.is_ps5,
         params.passcode,
