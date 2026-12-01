@@ -49,6 +49,42 @@ intermediate folder, and the release job fails if the published `Ripcord.pri` la
 on x64 by launching the published app (it stays up) and on ARM64 by its `Ripcord.pri`. The ARM64 zip still needs
 its start-up check on the Surface.
 
+### The engine's ABI made safe for .NET, and the first seam behind RIPCORD_ENGINE (2026-11-30)
+
+The roadmap's gates for the first Phase 4 seam, then the seam. Built and tested on Windows x64 (both
+architectures built), not yet on hardware.
+
+- **Re-entrancy.** A host callback that called back into its own handle made a second `&mut` to the
+  handle's state. Each handle's state now sits in a `RefCell` behind shared references: a re-entrant call
+  returns the new `RIPCORD_STATUS_BUSY` and does nothing, and a free from inside a callback is deferred until
+  the outermost call on that handle returns. The tests need no sockets, so the nightly Miri run covers them.
+  Writing them found a small bug of its own: a session that ended inside `connect` (a client made only to
+  register) never delivered its ENDED stage.
+- **A refused random draw** used to panic, poisoning the handle with no DISCONNECT. The host's source is now
+  fallible: the session ends with `RIPCORD_CLIENT_END_RANDOM_REFUSED`, nothing keyed from the refusal goes out,
+  and the goodbye still does when the stream is up. Every draw of a scripted LAN session was refused in turn
+  to check it.
+- **`overflow-checks = true`** in the release profile, which the plan already claimed. The .NET harness
+  measured 0.73–0.79 µs a packet before and 0.73–0.76 µs after.
+- **`SIO_UDP_CONNRESET`** is off on every UDP socket the engine opens on Windows, through a `UdpSetup` hook in
+  `ripcord-net` and one `WSAIoctl` in `ripcord-ffi` (the crate allowed `unsafe`); the .NET
+  `UdpChannelResetTests` has a Rust twin, with a control showing the receive fails without it.
+- **`Ripcord.Protocol.Halyard.Native`**: the bindings, the CNG backend moved out of the harness, a layout
+  check at load, and seam 1 (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`). The
+  engine's discovery calls leave sockets to the host, so the seam is a codec (`IHalyardDiscoveryCodec`) under
+  the existing socket code: the two engines differ only in the bytes. `RIPCORD_ENGINE=rust` picks it, once,
+  in `HalyardAppServices.Create`; the default is managed.
+- **A name collision, caught before it shipped:** cargo's `ripcord.dll` and the app's own `Ripcord.dll` are
+  the same file on Windows. The first build overwrote the app's assembly with the engine. Every .NET host
+  now ships the engine as `ripcord_engine.dll`, and a `DllImport` resolver maps the bindings to it.
+- **Tests:** 26 in the new suite, against a scripted discovery console on loopback the engine now exports for
+  tests, with parity tests running the managed and native scanners, probes and wakers against the same
+  consoles. The managed codec already wrote the wake credential signed, which the engine's notes still
+  listed as a difference; the parity test pins it.
+- **Not run:** anything on a console. A Release build made here, `dotnet publish` included, stopped at start-up
+  with `themeresources.xaml` not found, and so did one of `main` made the same way; Debug builds start on
+  either engine.
+
 ### The tree by language, the constants with the engine, and the engine writes the vectors (2026-11-30)
 
 Three things landed the same day as the decision above.

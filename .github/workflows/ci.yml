@@ -18,9 +18,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The real gate: both suites are plain net10.0 and need no console, GPU or native interop. A clean checkout
+  # The real gate: the suites are plain net10.0 and need no console, GPU or native interop. A clean checkout
   # has no captures folder, so the capture-backed vector tests self-skip by design; a skip count that rises
-  # unexpectedly means a test stopped finding its fixture.
+  # unexpectedly means a test stopped finding its fixture. They need Rust: Ripcord.Protocol.Halyard.Native
+  # builds the engine (docs/engine-plan.md, Phase 4), and its own suite builds the test-support one.
   tests:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -37,10 +38,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
       - name: Test — protocol
         run: dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release --logger "console;verbosity=normal"
       - name: Test — presentation
         run: dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release --logger "console;verbosity=normal"
+      # The Rust engine's seam implementations against its scripted consoles on loopback, and beside the managed
+      # ones against the same consoles.
+      - name: Test — native
+        run: dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj -c Release --logger "console;verbosity=normal"
 
   # The full app, including the two C++/WinRT projects, which need MSBuild proper (`dotnet build` cannot
   # build a vcxproj). Both architectures are first-class targets and either can regress alone.
@@ -61,6 +68,15 @@ jobs:
           # The action defaults to the 32-bit MSBuild.exe, under which any property derived from the process
           # architecture answers x86. These projects are meant to be driven by a 64-bit MSBuild.
           msbuild-architecture: x64
+      # The engine, ripcord.dll, is built by cargo as part of the solution, for the matrix's architecture: an
+      # ARM64 build on this x64 runner needs that target installed.
+      - name: Rust toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if ('${{ matrix.platform }}' -eq 'ARM64') { rustup target add aarch64-pc-windows-msvc }
+          cargo --version
       - name: Build solution
         # -restore: without it every managed project fails NETSDK1004 for want of a project.assets.json.
         #
@@ -93,7 +109,7 @@ jobs:
           dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=${{ matrix.platform }} -p:RipcordNativePlatform=${{ matrix.platform }} -p:Version=$version -p:InformationalVersion=$tag -nodeReuse:false
           $pub = Get-ChildItem clients/windows/src/Ripcord.App/bin/${{ matrix.platform }}/Release -Recurse -Directory -Filter publish | Select-Object -First 1
           if (-not $pub) { throw "no publish folder" }
-          foreach ($f in 'Ripcord.exe','LICENSE','NOTICE','THIRD-PARTY-NOTICES.txt','PRIVACY.md','GameInputRedist.msi','coreclr.dll','Microsoft.WindowsAppRuntime.dll') {
+          foreach ($f in 'Ripcord.exe','ripcord_engine.dll','LICENSE','NOTICE','THIRD-PARTY-NOTICES.txt','PRIVACY.md','GameInputRedist.msi','coreclr.dll','Microsoft.WindowsAppRuntime.dll') {
             if (-not (Test-Path (Join-Path $pub.FullName $f))) { throw "the publish is missing $f" }
           }
           # A self-contained app's resource index must carry WinUI's own resources, or it crashes at start-up
@@ -139,6 +155,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      # Ripcord.Protocol.Halyard.Native builds the Rust engine for this host (libripcord.so).
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
       - name: Build the portable projects
         run: |
           for p in \
@@ -148,6 +167,7 @@ jobs:
             clients/windows/src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj \
             clients/windows/src/Ripcord.Protocol.Halyard.Takion/Ripcord.Protocol.Halyard.Takion.csproj \
             clients/windows/src/Ripcord.Protocol.Halyard/Ripcord.Protocol.Halyard.csproj \
+            clients/windows/src/Ripcord.Protocol.Halyard.Native/Ripcord.Protocol.Halyard.Native.csproj \
             clients/windows/src/Ripcord.Presentation/Ripcord.Presentation.csproj \
             clients/windows/src/Ripcord.Presentation.Halyard/Ripcord.Presentation.Halyard.csproj \
             clients/windows/src/Ripcord.Client/Ripcord.Client.csproj \
@@ -158,10 +178,11 @@ jobs:
             echo "== $p"
             dotnet build "$p" -c Release -r ${{ matrix.rid }} --self-contained false
           done
-      - name: Run both suites on this host
+      - name: Run the suites on this host
         run: |
           dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release
           dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release
+          dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj -c Release
       # The leak guard's checker, against a synthetic captures folder. CI has no real one, so the hooks do
       # nothing here, and this step is what catches a broken checker.
       - name: The leak guard's checker

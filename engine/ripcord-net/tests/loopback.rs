@@ -50,6 +50,13 @@ fn a_lan_session_over_loopback_sockets() {
     (cfg.control_port, cfg.senkusha_port, cfg.stream_port) = c.ports;
     cfg.arm_broadcast = false;
     let mut client = Client::new(cfg, Box::new(RustCryptoEcdh), counting());
+    // Every UDP socket the session opens goes through the platform setup (SIO_UDP_CONNRESET on Windows).
+    static SET_UP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    client.set_udp_setup(|s| {
+        assert!(s.local_addr().is_ok_and(|a| a.port() != 0), "set up after binding");
+        SET_UP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    });
     let mut host = Recorder::default();
 
     let stage = client.connect(&mut host);
@@ -68,6 +75,7 @@ fn a_lan_session_over_loopback_sockets() {
         }
     }
     assert!(host.video >= 5, "{} frames", host.video);
+    assert!(SET_UP.load(std::sync::atomic::Ordering::Relaxed) >= 2, "senkusha and the stream at least");
     assert!(client.is_ended());
     assert_eq!(client.stage(), Stage::Streaming, "the furthest stage reached");
     assert_eq!(host.ended, Some(EndReason::UserDisconnect));
@@ -80,6 +88,40 @@ fn a_lan_session_over_loopback_sockets() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(c.state.lock().unwrap().disconnect_received);
+}
+
+/// The v2 control plane over real sockets: three TCP connections, RPCS on the last, and the stream in
+/// the v2 layout. Opt-in, against the scripted v2 console; no console has run it.
+#[test]
+fn a_v2_lan_session_over_loopback_sockets() {
+    let c = LoopbackConsole::start(|s| {
+        s.v2 = true;
+        s.stream_version = ripcord_proto::takion::negotiator::V2_CLIENT_VERSION;
+    });
+    let mut pairing = Pairing::new(true, vec![0xab; 8], console::COMPANION);
+    pairing.supports_gcm = true;
+    let mut cfg = Config::new(Route::Local, [127, 0, 0, 1], pairing, vec![0x22; 32]);
+    (cfg.control_port, cfg.senkusha_port, cfg.stream_port) = c.ports;
+    cfg.arm_broadcast = false;
+    cfg.control_v2 = true;
+    let mut client = Client::new(cfg, Box::new(RustCryptoEcdh), counting());
+    let mut host = Recorder::default();
+
+    let stage = client.connect(&mut host);
+    assert!(stage >= Stage::StreamReady, "stage {stage:?}, outcome {:?}", client.outcome());
+    let start = Instant::now();
+    while client.pump(&mut host, Duration::from_millis(2)) && start.elapsed() < Duration::from_secs(10) {
+        if host.video >= 3 {
+            host.disconnect = true;
+        }
+    }
+    assert!(host.video >= 3, "{} frames", host.video);
+    let o = client.outcome();
+    assert!(o.control_v2 && o.v2_next_token.is_some());
+    assert_eq!(o.stream_version, 20);
+    let state = c.state.lock().unwrap();
+    assert!(state.v2_client_hmac_ok && state.v2_verify_key == o.v2_next_token);
+    assert_eq!(state.stream_packets_failed, 0);
 }
 
 #[test]
@@ -141,4 +183,5 @@ fn account_registration_over_a_pairing_only_client() {
     // With no key it was made only to register: its connect ends at once, saying so.
     assert!(client.connect(&mut host) < Stage::ControlOpen);
     assert!(client.is_ended());
+    assert_eq!(host.ended, Some(EndReason::ChannelError), "the ending reaches the host from connect itself");
 }

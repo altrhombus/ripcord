@@ -165,6 +165,8 @@ fn record(host: &str, registration_key: &[u8]) -> PairedConsole {
         companion: console::COMPANION.to_vec(),
         device_id: vec![0x22; 16],
         login_pin: None,
+        supports_gcm: false,
+        rolled_token: None,
     }
 }
 
@@ -346,4 +348,87 @@ fn every_command_has_help_and_cloud_is_out_of_scope() {
     assert!(text.contains("the engine has no cloud tier yet"));
     assert!(text.contains("--seconds <n>"));
     assert_eq!(run(&mut lab, "signin"), 2);
+}
+
+/// `connect --v2`: the first session keys from the bundled registration key and rolls the pairing's token;
+/// the lab keeps the new token with the pairing, never prints it, and the next session keys from it. A
+/// console that refuses the token sends the session back to v1, and the lab says so.
+#[test]
+fn connect_v2_keeps_the_rolled_token_with_the_pairing() {
+    let _serial = serial();
+    let r = Responder::start(true, None);
+    let v2 = |s: &mut ripcord_net::testing::ScriptedLanConsole| {
+        s.v2 = true;
+        s.stream_version = ripcord_proto::takion::negotiator::V2_CLIENT_VERSION;
+    };
+
+    // The first session: no token yet, and the pairing doesn't record GCM, so --supports-gcm.
+    let first = LoopbackConsole::start(v2);
+    let (mut lab, out) = new_lab("connect-v2", false, net(r.port, Some(first.ports)));
+    lab.store.save(&record("127.0.0.1", &console::REGISTRATION_KEY)).unwrap();
+    let code = run(&mut lab, "connect 127.0.0.1 --v2 --supports-gcm --frames 3 --seconds 10");
+    let text = out.text();
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("control plane: v2") && text.contains("rolled the pairing's token"), "{text}");
+    let rolled = first.state.lock().unwrap().v2_verify_key.expect("the console took a verify key");
+    let (saved, _) = lab.store.load().unwrap();
+    assert_eq!(saved[0].rolled_token.as_deref(), Some(&rolled[..]));
+    assert!(saved[0].supports_gcm, "a session that ran v2 records that the console takes it");
+    let hex: String = rolled.iter().map(|b| format!("{b:02x}")).collect();
+    assert!(!text.to_lowercase().contains(&hex), "the token is never printed");
+
+    // The second session: keyed from the kept token, no flag needed.
+    let second = LoopbackConsole::start(|s| {
+        v2(s);
+        s.v2_token = rolled;
+    });
+    lab.net = net(r.port, Some(second.ports));
+    let code = run(&mut lab, "connect 127.0.0.1 --v2 --frames 3 --seconds 10");
+    assert_eq!(code, 0, "{}", out.text());
+    assert!(second.state.lock().unwrap().v2_client_hmac_ok, "keyed from the rolled token");
+
+    // A console out of step with the pairing's token: v1, and the lab says to pair again.
+    let refusing = LoopbackConsole::start(|s| {
+        v2(s);
+        s.v2_refuse_token = true;
+    });
+    lab.net = net(r.port, Some(refusing.ports));
+    run(&mut lab, "connect 127.0.0.1 --v2 --frames 3 --seconds 10");
+    assert!(out.text().contains("fell back to v1; pair again"), "{}", out.text());
+}
+
+/// `pair --v2`: the request carries the v2 `RP-Hmac`, a v2 console answers `RP-SupportGcm`, the record keeps
+/// it, and `connect --v2` then needs no `--supports-gcm`. Without `--v2` the same console pairs as v1.
+#[test]
+fn pair_v2_records_support_gcm_for_connect_v2() {
+    let _serial = serial();
+    let pin = 24_681_357u32;
+    let account = (1_000_000_000_000_000_000u64 + 99).to_string();
+    let r = Responder::start(true, None);
+    let c = LoopbackConsole::start(|s| {
+        s.regist_pin = pin;
+        s.v2 = true;
+        s.stream_version = ripcord_proto::takion::negotiator::V2_CLIENT_VERSION;
+    });
+    let (mut lab, out) = new_lab("pair-v2", false, net(r.port, Some(c.ports)));
+
+    // v1 first: no RP-Hmac, no RP-SupportGcm.
+    assert_eq!(run(&mut lab, &format!("pair 127.0.0.1 {pin} {account}")), 0, "{}", out.text());
+    assert_eq!(c.state.lock().unwrap().regist_hmac_ok, None);
+    assert!(!lab.store.load().unwrap().0[0].supports_gcm);
+
+    // Then v2.
+    assert_eq!(run(&mut lab, &format!("pair 127.0.0.1 {pin} {account} --v2")), 0, "{}", out.text());
+    assert_eq!(
+        c.state.lock().unwrap().regist_hmac_ok,
+        Some(true),
+        "RP-Hmac under the bundled key and the PIN"
+    );
+    assert!(lab.store.load().unwrap().0[0].supports_gcm);
+    assert!(out.text().contains("a v2 pairing, ready for connect --v2"), "{}", out.text());
+
+    // connect --v2 off the pairing alone.
+    let code = run(&mut lab, "connect 127.0.0.1 --v2 --frames 3 --seconds 10");
+    assert_eq!(code, 0, "{}", out.text());
+    assert!(out.text().contains("control plane: v2"), "{}", out.text());
 }

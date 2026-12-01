@@ -544,3 +544,187 @@ fn the_control_echo_probe_is_read_and_answered_when_asked_for() {
     r.run_until(Session::is_streaming, 60_000_000);
     assert!(!r.s.outcome().control_echo_sent);
 }
+
+// ---- The v2 control plane (docs/protocol/ps5-v2-control-plane.md), opt-in and never streamed ----
+
+fn v2_config() -> Config {
+    let mut cfg = config();
+    cfg.control_v2 = true;
+    cfg.pairing.supports_gcm = true;
+    cfg
+}
+
+#[cfg(feature = "interop-constants")]
+#[test]
+fn a_v2_lan_session_runs_from_the_arm_probe_to_video() {
+    use crate::halyard::rpcs;
+    let mut cfg = v2_config();
+    cfg.control_echo_probe = true;
+    let mut r = Rig::new(cfg, ScriptedLanConsole::new_v2());
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming(), "stage {:?}, events {:?}", r.s.stage(), r.events);
+    let o = r.s.outcome().clone();
+    assert!(o.control_v2 && !o.v2_token_desync);
+
+    // The control plane: three connections, the console's checks all passing.
+    assert!(r.c.requests[0].starts_with("GET /sie/ps5/rp/sess/init HTTP/1.2\r\n"));
+    assert!(
+        r.c.requests[0].contains("RP-SupportCmd: 120000\r\n")
+            && r.c.requests[0].contains("RP-Feature: 1\r\n")
+    );
+    assert!(r.c.requests[1].starts_with("GET /sie/ps5/rp/sess/init2 HTTP/1.2\r\n"));
+    assert!(r.c.requests[2].starts_with("GET /sie/ps5/rp/sess/ctrl HTTP/1.1\r\n"));
+    assert!(r.c.v2_client_hmac_ok, "RP-Hmac under K16_reg, the first session after pairing");
+    let ctrl = r.c.v2_ctrl_plaintext.clone().unwrap();
+    assert!(ctrl.starts_with("RP-Auth: ") && ctrl.contains("RP-ClientType: 11\r\nRP-OSType: "));
+    assert!(ctrl.contains("RP-ConPath: 1\r\n") && ctrl.ends_with("RP-ReqMoreInfo: 4097\r\n"));
+    // The token: the console took init2's key, and the host is handed the same to commit.
+    assert!(r.c.v2_verify_key.is_some());
+    assert_eq!(o.v2_next_token, r.c.v2_verify_key);
+    // RPCS: the probe report first, the echo after senkusha; the console's echo answer was read.
+    assert_eq!(r.c.rpcs_commands[..2], [rpcs::PROBE_REPORT, rpcs::ECHO_REQUEST]);
+    assert!(o.control_echo_answered && o.rpcs_received >= 2);
+
+    // Key agreement: version 20 on P-521, field 7.
+    assert_eq!(o.stream_version, crate::takion::negotiator::V2_CLIENT_VERSION);
+    assert_eq!(r.c.session_request_id.as_deref(), Some(&b"InvalidSessionId"[..]));
+
+    // The stream in the v2 layout: loss reports and input sealed where a v2 console reads them, the
+    // keepalive on its period, and A/V opened at tag 18.
+    r.s.set_controller(Some(crate::input::State { buttons: crate::input::CROSS, ..Default::default() }));
+    r.run_until(|_| false, 1_500_000);
+    r.s.set_controller(Some(crate::input::State::default()));
+    r.run_until(|_| false, 100_000);
+    assert!(r.c.loss_reports >= 4 && r.c.input_packets >= 2);
+    assert_eq!(r.c.stream_packets_failed, 0, "every loss report and input packet verifies at the v2 offsets");
+    assert_eq!(r.c.stream_packets_verified, r.c.loss_reports + r.c.input_packets);
+    assert!(r.c.rpcs_commands.contains(&rpcs::KEEPALIVE));
+    let k1 = r.c.video_keyframe().unwrap();
+    let k2 = r.c.video_keyframe().unwrap();
+    assert_eq!(&k1[22..26], &[0; 4], "the keystream offset at 22");
+    r.feed_stream(k1);
+    r.feed_stream(k2);
+    assert!(r.events.iter().any(|e| matches!(e, Event::Video { keyframe: true, .. })));
+    assert_eq!(r.s.stage(), Stage::Streaming);
+
+    // The console's RPCS teardown ends the session.
+    let teardown = r.c.rpcs_teardown().unwrap();
+    r.s.on_tcp_data(r.now, &teardown);
+    r.pump();
+    assert!(r.s.is_ended());
+    assert_eq!(r.events.last(), Some(&Event::Ended(EndReason::ConsoleClosed)));
+    assert!(!r.tcp_open);
+}
+
+#[cfg(feature = "interop-constants")]
+#[test]
+fn a_rolled_token_keys_the_next_v2_session() {
+    let mut cfg = v2_config();
+    cfg.pairing.supports_gcm = false;
+    cfg.pairing.rolled_token = Some([0x6e; 16]);
+    let mut c = ScriptedLanConsole::new_v2();
+    c.v2_token = [0x6e; 16];
+    let mut r = Rig::new(cfg, c);
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming() && r.s.outcome().control_v2);
+    assert!(r.c.v2_client_hmac_ok);
+    assert_ne!(r.s.outcome().v2_next_token, Some([0x6e; 16]), "a fresh token each session");
+}
+
+#[cfg(feature = "interop-constants")]
+#[test]
+fn a_refused_v2_token_falls_back_to_v1() {
+    let mut cfg = v2_config();
+    cfg.pairing.rolled_token = Some([0x11; 16]);
+    let mut c = ScriptedLanConsole::new_v2();
+    c.v2_refuse_token = true;
+    let mut r = Rig::new(cfg, c);
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming(), "events {:?}", r.events);
+    let o = r.s.outcome();
+    assert!(o.v2_token_desync && !o.control_v2 && o.v2_next_token.is_none());
+    assert!(r.c.requests[0].contains("RP-Pubkey: "));
+    assert!(!r.c.requests[1].contains("RP-Pubkey") && r.c.requests[1].contains("/sess/init "), "v1 init");
+    assert_eq!(o.stream_version, crate::takion::negotiator::CLIENT_VERSION);
+}
+
+#[test]
+fn v2_is_opt_in_and_needs_a_pairing_that_selects_it() {
+    // Not asked for: a v1 session, even against a v2 console.
+    let mut r = Rig::new(config(), ScriptedLanConsole::new_v2());
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming() && !r.s.outcome().control_v2);
+    assert!(!r.c.requests[0].contains("RP-Pubkey"));
+
+    // Asked for, but the pairing neither advertised GCM nor holds a token.
+    let mut cfg = v2_config();
+    cfg.pairing.supports_gcm = false;
+    let mut r = Rig::new(cfg, ScriptedLanConsole::new_v2());
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming() && !r.s.outcome().control_v2);
+}
+
+/// A CSPRNG that counts its draws and refuses the one at `refuse_at` (and every one after it).
+fn refusing(
+    refuse_at: usize,
+    draws: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) -> crate::FallibleRandom {
+    let mut counting = counting();
+    Box::new(move |b: &mut [u8]| {
+        let n = draws.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n >= refuse_at {
+            b.fill(0xee); // what a broken source might leave behind; the session must not use it
+            return false;
+        }
+        counting(b);
+        true
+    })
+}
+
+/// Every draw a LAN session makes on its way to streaming, refused in turn: each ends the session with
+/// RandomRefused rather than a panic or a weak key, nothing keyed reaches the console, and a refusal once
+/// the stream's Takion is up still says goodbye.
+#[test]
+fn a_refused_draw_ends_the_session_with_its_own_reason() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let total = Arc::new(AtomicUsize::new(0));
+    let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
+    r.s = Session::with_fallible_random(
+        config(),
+        Box::new(RustCryptoEcdh),
+        refusing(usize::MAX, total.clone()),
+    );
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming());
+    let draws = total.load(Ordering::Relaxed);
+    assert!(draws >= 3, "the two Takion tags and the stream's keys at least: {draws}");
+
+    for refuse_at in 0..draws {
+        let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
+        r.s = Session::with_fallible_random(
+            config(),
+            Box::new(RustCryptoEcdh),
+            refusing(refuse_at, Arc::new(AtomicUsize::new(0))),
+        );
+        r.s.connect(r.now);
+        r.run_until(Session::is_ended, 60_000_000);
+        assert!(r.s.is_ended(), "draw {refuse_at}: stage {:?}", r.s.stage());
+        assert_eq!(r.s.outcome().end_reason, Some(EndReason::RandomRefused), "draw {refuse_at}");
+        assert!(r.s.stage() < Stage::StreamReady, "draw {refuse_at}: no keys from a refused draw");
+        if r.s.stage() >= Stage::TakionUp {
+            assert!(
+                r.s.outcome().disconnect_sent && r.c.disconnect_received,
+                "draw {refuse_at}: the goodbye"
+            );
+        }
+        assert_eq!(r.events.last(), Some(&Event::Ended(EndReason::RandomRefused)));
+    }
+}

@@ -47,15 +47,33 @@ pub fn field_plaintext(account_id: &str) -> Option<Vec<u8>> {
 /// The POST. The header order is the reference's, Content-Length before RP-Version, and `HOST` is
 /// uppercase with no port.
 pub fn build_request(is_ps5: bool, client_ip: &str, body: &[u8]) -> Option<Vec<u8>> {
+    build_request_with(is_ps5, client_ip, body, None)
+}
+
+/// As [`build_request`], with the v2 PIN registration's `RP-Hmac` when given: then `RP-SupportCmd: 120000`
+/// and `RP-Hmac` (base64) follow `RP-Version`, as the .NET reference sends them. They are what makes a
+/// console pair the client as v2-capable and answer `RP-SupportGcm` (docs/protocol/ps5-v2-control-plane.md
+/// §1). The encoding and position are the reference's and [X] against a console.
+pub fn build_request_with(
+    is_ps5: bool,
+    client_ip: &str,
+    body: &[u8],
+    registration_hmac: Option<&[u8; 32]>,
+) -> Option<Vec<u8>> {
     if client_ip.is_empty() {
         return None;
     }
-    let head = format!(
-        "POST {} HTTP/1.1\r\nHOST: {client_ip}\r\nUser-Agent: remoteplay Windows\r\nConnection: close\r\nContent-Length: {}\r\nRP-Version: {}\r\n\r\n",
+    let mut head = format!(
+        "POST {} HTTP/1.1\r\nHOST: {client_ip}\r\nUser-Agent: remoteplay Windows\r\nConnection: close\r\nContent-Length: {}\r\nRP-Version: {}\r\n",
         super::http::path(is_ps5, "rgst"),
         body.len(),
         super::http::version(is_ps5),
     );
+    if let Some(hmac) = registration_hmac {
+        head.push_str("RP-SupportCmd: 120000\r\n");
+        head.push_str(&format!("RP-Hmac: {}\r\n", crate::base64::encode(hmac)));
+    }
+    head.push_str("\r\n");
     let mut out = head.into_bytes();
     out.extend_from_slice(body);
     Some(out)
@@ -67,6 +85,9 @@ pub fn build_request(is_ps5: bool, client_ip: &str, body: &[u8]) -> Option<Vec<u
 pub struct Reply<'a> {
     pub status: i32,
     pub reason: Option<String>,
+    /// The console advertised `RP-SupportGcm`: it speaks the v2 control plane (§1). Its presence is what
+    /// counts, as .NET reads it.
+    pub supports_gcm: bool,
     pub body: &'a [u8],
 }
 
@@ -75,14 +96,17 @@ pub fn split_response(response: &[u8]) -> Option<Reply<'_>> {
     let head = String::from_utf8_lossy(&response[..sep]);
     let mut lines = head.split("\r\n");
     let status = lines.next()?.split(' ').nth(1)?.trim().parse::<i32>().ok()?;
-    let reason = lines.find_map(|line| {
-        let colon = line.find(':').filter(|&c| c > 0)?;
-        line[..colon]
-            .trim()
-            .eq_ignore_ascii_case("RP-Application-Reason")
-            .then(|| line[colon + 1..].trim().to_owned())
-    });
-    Some(Reply { status, reason, body: &response[sep + 4..] })
+    let mut reason = None;
+    let mut supports_gcm = false;
+    for line in lines {
+        let Some(colon) = line.find(':').filter(|&c| c > 0) else { continue };
+        let name = line[..colon].trim();
+        if reason.is_none() && name.eq_ignore_ascii_case("RP-Application-Reason") {
+            reason = Some(line[colon + 1..].trim().to_owned());
+        }
+        supports_gcm |= name.eq_ignore_ascii_case("RP-SupportGcm");
+    }
+    Some(Reply { status, reason, supports_gcm, body: &response[sep + 4..] })
 }
 
 /// A pairing record: what the console returns once registration succeeds.
@@ -94,6 +118,8 @@ pub struct PairingRecord {
     pub key_type: i32,
     /// Which family's field the console used: it names the field by its own family.
     pub is_ps5: bool,
+    /// The registration reply advertised `RP-SupportGcm`: a v2 pairing (§1).
+    pub supports_gcm: bool,
 }
 
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
@@ -126,7 +152,7 @@ pub fn parse_pairing_record(decrypted: &[u8]) -> Option<PairingRecord> {
     let registration_key = decode_hex(key).unwrap_or_else(|| key.as_bytes().to_vec());
     let companion: [u8; 16] = decode_hex(fields.get("rp-key")?.trim())?.try_into().ok()?;
     let key_type = fields.get("rp-keytype").and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-    Some(PairingRecord { registration_key, companion, key_type, is_ps5 })
+    Some(PairingRecord { registration_key, companion, key_type, is_ps5, supports_gcm: false })
 }
 
 /// Why an exchange did not produce a record.
@@ -158,13 +184,27 @@ impl Exchange {
         random_context: &[u8; CONTEXT_LENGTH],
         random_material: &[u8; 16],
     ) -> Result<(Self, Vec<u8>), RegistError> {
+        Self::pin_with(is_ps5, passcode, account_id, client_ip, random_context, random_material, None)
+    }
+
+    /// As [`Exchange::pin`], carrying the v2 PIN registration's `RP-Hmac` when given
+    /// ([`build_request_with`]).
+    pub fn pin_with(
+        is_ps5: bool,
+        passcode: u32,
+        account_id: &str,
+        client_ip: &str,
+        random_context: &[u8; CONTEXT_LENGTH],
+        random_material: &[u8; 16],
+        registration_hmac: Option<&[u8; 32]>,
+    ) -> Result<(Self, Vec<u8>), RegistError> {
         let mut context = *random_context;
         let wrapped =
             registration::wrap_material(is_ps5, random_material, &context).ok_or(RegistError::BadParams)?;
         registration::scatter(&wrapped, &mut context);
         let field =
             registration::field(is_ps5, &context, passcode, random_material).ok_or(RegistError::BadParams)?;
-        Self::finish(field, is_ps5, context, account_id, client_ip)
+        Self::finish(field, is_ps5, context, account_id, client_ip, registration_hmac)
     }
 
     /// The account (no-PIN) route: the seed the console published replaces the passcode, and the material
@@ -183,7 +223,7 @@ impl Exchange {
         registration::scatter(&wrapped, &mut context);
         let field = registration::account_field(is_ps5, &context, seed, random_material)
             .ok_or(RegistError::BadParams)?;
-        Self::finish(field, is_ps5, context, account_id, client_ip)
+        Self::finish(field, is_ps5, context, account_id, client_ip, None)
     }
 
     fn finish(
@@ -192,12 +232,14 @@ impl Exchange {
         context: [u8; CONTEXT_LENGTH],
         account_id: &str,
         client_ip: &str,
+        registration_hmac: Option<&[u8; 32]>,
     ) -> Result<(Self, Vec<u8>), RegistError> {
         let mut encrypted = field_plaintext(account_id).ok_or(RegistError::BadParams)?;
         field.encrypt(FIELD_COUNTER, &mut encrypted);
         let mut body = context.to_vec();
         body.extend_from_slice(&encrypted);
-        let request = build_request(is_ps5, client_ip, &body).ok_or(RegistError::BadParams)?;
+        let request =
+            build_request_with(is_ps5, client_ip, &body, registration_hmac).ok_or(RegistError::BadParams)?;
         Ok((Self { field, is_ps5 }, request))
     }
 
@@ -221,7 +263,9 @@ impl Exchange {
         }
         let mut plain = reply.body.to_vec();
         self.field.decrypt(FIELD_COUNTER, &mut plain);
-        parse_pairing_record(&plain).ok_or(RegistError::BadRecord)
+        let mut record = parse_pairing_record(&plain).ok_or(RegistError::BadRecord)?;
+        record.supports_gcm = reply.supports_gcm;
+        Ok(record)
     }
 }
 
@@ -295,5 +339,26 @@ mod tests {
             exchange.open(b"HTTP/1.1 403 Forbidden\r\nRP-Application-Reason: 80108b09\r\n\r\n"),
             Err(RegistError::Refused { status: 403, reason: Some("80108b09".into()) })
         );
+    }
+
+    /// v2 PIN registration: `RP-SupportCmd` and `RP-Hmac` (base64) follow `RP-Version`, and only then; the
+    /// reply's `RP-SupportGcm` is read by its presence, as .NET reads it.
+    #[test]
+    fn v2_registration_carries_the_hmac_and_reads_support_gcm() {
+        let hmac = [0x5a; 32];
+        let v2 = String::from_utf8(build_request_with(true, "192.0.2.5", b"", Some(&hmac)).unwrap()).unwrap();
+        let expected = format!(
+            "RP-Version: 1.0\r\nRP-SupportCmd: 120000\r\nRP-Hmac: {}\r\n\r\n",
+            crate::base64::encode(&hmac)
+        );
+        assert!(v2.ends_with(&expected), "{v2}");
+        let v1 = String::from_utf8(build_request(true, "192.0.2.5", b"").unwrap()).unwrap();
+        assert!(!v1.contains("RP-Hmac") && !v1.contains("RP-SupportCmd"));
+
+        let gcm =
+            split_response(b"HTTP/1.1 200 OK\r\nrp-supportgcm: 1\r\nContent-Length: 0\r\n\r\n").unwrap();
+        assert!(gcm.supports_gcm);
+        let plain = split_response(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+        assert!(!plain.supports_gcm);
     }
 }

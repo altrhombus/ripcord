@@ -27,15 +27,23 @@ public sealed class HalyardSearchClient
     public const string ProtocolVersion = "00030010";
 
     private readonly HalyardDiscoveryProfile _profile;
+    private readonly IHalyardDiscoveryCodec _codec;
+    private readonly IPAddress _searchAddress;
     private readonly byte[] _searchProbe;
 
     /// <summary>Defaults to the PS5 profile; pass a PS4 profile to probe a PS4 (port 987 / version 00020020).</summary>
-    public HalyardSearchClient(HalyardDiscoveryProfile? profile = null)
+    /// <param name="codec">Who builds the probe and reads the replies: the managed codec unless the Rust engine's is passed.</param>
+    /// <param name="searchAddress">Where the SRCH goes: the LAN broadcast address unless a test points it at loopback.</param>
+    public HalyardSearchClient(
+        HalyardDiscoveryProfile? profile = null, IHalyardDiscoveryCodec? codec = null, IPAddress? searchAddress = null)
     {
         _profile = profile ?? HalyardDiscoveryProfile.Ps5;
-        _searchProbe = Encoding.ASCII.GetBytes(
-            $"SRCH * HTTP/1.1\r\ndevice-discovery-protocol-version:{_profile.ProtocolVersion}\r\n\r\n");
+        _codec = codec ?? HalyardDiscoveryCodec.Managed;
+        _searchAddress = searchAddress ?? IPAddress.Broadcast;
+        _searchProbe = _codec.BuildSearch(_profile);
     }
+
+    private IPEndPoint SearchEndPoint => new(_searchAddress, _profile.DiscoveryPort);
 
     /// <summary>
     /// Probe for one known console by address and return its reply, or null if it does not answer within
@@ -56,7 +64,7 @@ public sealed class HalyardSearchClient
         IPAddress console, TimeSpan window, CancellationToken cancellationToken, int localPort = 0)
     {
         using var udp = OpenProbeSocket(localPort);
-        await udp.SendBroadcastAsync(_searchProbe, _profile.DiscoveryPort, cancellationToken).ConfigureAwait(false);
+        await udp.SendAsync(_searchProbe, SearchEndPoint, cancellationToken).ConfigureAwait(false);
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(window);
@@ -69,7 +77,7 @@ public sealed class HalyardSearchClient
                 // Only the console we asked about — a broadcast hears every console's reply, and on a busy LAN
                 // another one's could otherwise be mistaken for ours.
                 if (received.RemoteEndPoint.Address.Equals(console)
-                    && TryParse(received.Buffer, received.RemoteEndPoint.Address, out HalyardSearchResult? result))
+                    && _codec.ParseReply(received.Buffer, received.RemoteEndPoint.Address) is { } result)
                 {
                     return result;
                 }
@@ -119,7 +127,7 @@ public sealed class HalyardSearchClient
         TimeSpan window, CancellationToken cancellationToken, IProgress<HalyardSearchResult>? onResult = null)
     {
         using var udp = new UdpChannel(localPort: 0, enableBroadcast: true);
-        await udp.SendBroadcastAsync(_searchProbe, _profile.DiscoveryPort, cancellationToken).ConfigureAwait(false);
+        await udp.SendAsync(_searchProbe, SearchEndPoint, cancellationToken).ConfigureAwait(false);
 
         var results = new Dictionary<string, HalyardSearchResult>(StringComparer.OrdinalIgnoreCase);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -130,7 +138,7 @@ public sealed class HalyardSearchClient
             while (!cts.IsCancellationRequested)
             {
                 var received = await udp.ReceiveAsync(cts.Token).ConfigureAwait(false);
-                if (TryParse(received.Buffer, received.RemoteEndPoint.Address, out HalyardSearchResult? result))
+                if (_codec.ParseReply(received.Buffer, received.RemoteEndPoint.Address) is { } result)
                 {
                     bool isNew = !results.ContainsKey(result!.HostId);
                     results[result!.HostId] = result;

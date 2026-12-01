@@ -1,12 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The .NET side of engine-plan.md's Phase 1 gate: the Rust engine reached through its generated
-    bindings (NativeMethods.g.cs), the way Phase 4's Ripcord.Protocol.Halyard.Native will reach it.
-    Deliberately outside Ripcord.slnx until then, so the Windows build does not need cargo yet.
+    The .NET side of engine-plan.md's Phase 1 gate: the Rust engine reached through its generated bindings,
+    a differential run against the managed engine, and the per-packet benchmark on both. Outside Ripcord.slnx:
+    CI runs it from the engine job on every host.
 
-    The engine is built by cargo before this project compiles, so `dotnet run` alone is enough on any
-    machine with a Rust toolchain. -p:RipcordCargoProfile=debug for a debug engine.
+    The bindings and the platform's key agreement (PlatformEcdh, CNG on Windows) are
+    Ripcord.Protocol.Halyard.Native's, the one copy the dotnet client uses too; this harness reaches them
+    through InternalsVisibleTo. It needs the engine's test-support exports, so it builds that library itself
+    (into engine/target/test-support, beside rather than over the shipping one) and copies it over the one its
+    reference brings. `dotnet run` alone is enough on any machine with a Rust toolchain.
   -->
 
   <PropertyGroup>
@@ -16,29 +19,22 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
-    <RipcordCargoProfile Condition="'$(RipcordCargoProfile)' == ''">release</RipcordCargoProfile>
-    <RipcordEngineDir>$(MSBuildThisFileDirectory)../../../</RipcordEngineDir>
-    <RipcordEngineTarget>$(RipcordEngineDir)target/</RipcordEngineTarget>
-    <RipcordCargoFlag Condition="'$(RipcordCargoProfile)' == 'release'">--release</RipcordCargoFlag>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../../../../clients/windows/src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj" />
+    <ProjectReference Include="../../../../clients/windows/src/Ripcord.Protocol.Halyard.Native/Ripcord.Protocol.Halyard.Native.csproj" />
   </ItemGroup>
 
-  <Target Name="BuildRipcordEngine" BeforeTargets="CoreCompile">
-    <Exec Command="cargo build -p ripcord-ffi --features test-support $(RipcordCargoFlag)" WorkingDirectory="$(RipcordEngineDir)" />
-    <ItemGroup>
-      <Compile Include="$(RipcordEngineTarget)include/NativeMethods.g.cs" Link="NativeMethods.g.cs" />
-    </ItemGroup>
+  <Import Project="../../../../clients/windows/src/Ripcord.Protocol.Halyard.Native/RipcordEngine.targets" />
+
+  <Target Name="BuildTestEngine" BeforeTargets="CoreCompile">
+    <Exec Command="$(RipcordCargoTestCommand)" WorkingDirectory="$(RipcordEngineDir)" />
   </Target>
 
-  <!-- Whichever of the three a platform produces; the others do not exist and are skipped. -->
-  <Target Name="CopyRipcordEngine" AfterTargets="Build">
-    <ItemGroup>
-      <RipcordEngineLibrary Include="$(RipcordEngineTarget)$(RipcordCargoProfile)/libripcord.dylib;$(RipcordEngineTarget)$(RipcordCargoProfile)/libripcord.so;$(RipcordEngineTarget)$(RipcordCargoProfile)/ripcord.dll" />
-    </ItemGroup>
-    <Copy SourceFiles="@(RipcordEngineLibrary)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="Exists('%(RipcordEngineLibrary.FullPath)')" />
+  <Target Name="CopyTestEngine" AfterTargets="Build">
+    <Error Condition="!Exists('$(RipcordTestEngineLibrary)')" Text="The test-support engine is missing: $(RipcordTestEngineLibrary)." />
+    <Copy SourceFiles="$(RipcordTestEngineLibrary)" DestinationFiles="$(OutDir)$(RipcordEngineShippedName)" />
   </Target>
 
 </Project>

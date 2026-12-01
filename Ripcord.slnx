@@ -33,6 +33,7 @@
     <Project Path="clients/windows/src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj" />
     <Project Path="clients/windows/src/Ripcord.Protocol.Halyard/Ripcord.Protocol.Halyard.csproj" />
     <Project Path="clients/windows/src/Ripcord.Protocol.Halyard.Takion/Ripcord.Protocol.Halyard.Takion.csproj" />
+    <Project Path="clients/windows/src/Ripcord.Protocol.Halyard.Native/Ripcord.Protocol.Halyard.Native.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="clients/windows/tools/Ripcord.ProtocolLab/Ripcord.ProtocolLab.csproj" />
@@ -41,5 +42,6 @@
   <Folder Name="/tests/">
     <Project Path="clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj" />
     <Project Path="clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj" />
+    <Project Path="clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj" />
   </Folder>
 </Solution>

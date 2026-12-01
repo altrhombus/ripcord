@@ -17,7 +17,16 @@
 //!             → sign-in → the A/V leg (STUN, the host's media negotiation, prelude, SESSION_ID)
 //!             → senkusha on that socket → PROBE_REPORT → STREAM_READY → Takion on that socket
 //!             → key agreement → STREAM_INFO → streaming
+//! LAN, v2     arm probe → v2 /sess/init → /sess/init2 → enveloped /sess/ctrl (each its own TCP
+//!             connection) → RPCS on the ctrl connection → senkusha → Takion → key agreement
+//!             (version 20, field 7) → STREAM_INFO → streaming, every packet in the v2 layout
 //! ```
+//!
+//! **The v2 control plane is opt-in** ([`Config::control_v2`], off by default) and has never streamed,
+//! from this engine or the .NET one (`docs/protocol/ps5-v2-control-plane.md`). It runs only on the LAN,
+//! only for a PS5, and only when the pairing selects it (a rolled token, or the console's `RP-SupportGcm`
+//! at registration); otherwise the session is v1. A v2 `/sess/init` refused for its token is retried as v1
+//! (§3). The rendezvous route's v2 is not in the engine yet.
 
 pub mod bandwidth;
 mod session;
@@ -124,6 +133,8 @@ pub enum EndReason {
     Refused,
     /// Rendezvous: the host gave up on the media connection, or it never came.
     NoMedia,
+    /// The host's CSPRNG refused a draw. Nothing keyed from it went out.
+    RandomRefused,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,11 +226,16 @@ pub struct Pairing {
     pub companion: [u8; 16],
     /// The stored passcode, used for the first attempt when present.
     pub login_pin: Option<String>,
+    /// The console advertised `RP-SupportGcm` in its registration reply: a v2 pairing (§1) [W].
+    pub supports_gcm: bool,
+    /// The v2 session token the last accepted v2 session rolled to, if any: the next session's `K16`.
+    /// Without one, the first v2 session keys from the bundled `K16_reg` (§2).
+    pub rolled_token: Option<[u8; 16]>,
 }
 
 impl Pairing {
     pub fn new(is_ps5: bool, registration_key: Vec<u8>, companion: [u8; 16]) -> Self {
-        Self { is_ps5, registration_key, companion, login_pin: None }
+        Self { is_ps5, registration_key, companion, login_pin: None, supports_gcm: false, rolled_token: None }
     }
 }
 
@@ -256,6 +272,9 @@ pub struct Config {
     pub control_echo_probe: bool,
     /// HDR is an HEVC profile, and "HDR" in the launch spec is an inference, never observed [X].
     pub hdr: bool,
+    /// Run the v2 control plane when the pairing selects it (LAN, PS5). Off by default: it has never
+    /// streamed (`docs/protocol/ps5-v2-control-plane.md`), and the module notes say what it does.
+    pub control_v2: bool,
 
     /// Also send the arm probe to 255.255.255.255, which a console that has not been spoken to recently
     /// answers (both references do). A test on loopback turns it off so nothing leaves the machine.
@@ -307,6 +326,7 @@ impl Config {
             report_connection_quality: false,
             control_echo_probe: false,
             hdr: false,
+            control_v2: false,
             arm_broadcast: true,
             control_port: 9295,
             stream_port: 9296,
@@ -394,6 +414,18 @@ pub struct Outcome {
     pub probe_report_sent: bool,
     pub stream_ready_seen: bool,
     pub stray_dropped: u64,
+    /// The session ran the v2 control plane.
+    pub control_v2: bool,
+    /// v2: the token this session minted and the console accepted in `/sess/init2`, set once `/sess/ctrl`
+    /// is accepted. **Persisting it is the host's job**, as the pairing's next `rolled_token`, and only
+    /// once the session is accepted; whether the console has committed it by then is [X] (§2).
+    pub v2_next_token: Option<[u8; 16]>,
+    /// v2: the console refused our token (`0x80108d6c`) and the session fell back to v1. The pairing's
+    /// token is out of step with the console's; re-pairing recovers it.
+    pub v2_token_desync: bool,
+    /// v2: RPCS messages read and sent on the control connection.
+    pub rpcs_received: u64,
+    pub rpcs_sent: u64,
 }
 
 /// A controller as the host reports it; `None` sends nothing, since neutral is a position and absence is

@@ -150,21 +150,24 @@ The rules:
    mismatch.
 5. **No panic crosses the boundary.** Every export runs inside `catch_unwind`. A panic ends that session
    with an error the host can report; it never unwinds into Swift or .NET, and never aborts the app.
-   Panics are also treated as bugs: parsers return errors, arithmetic on wire values is checked, and the
-   fuzzers flag any panic.
+   Panics are also treated as bugs: parsers return errors, arithmetic on wire values is checked (the
+   release profile keeps `overflow-checks` on), and the fuzzers flag any panic. A host CSPRNG that refuses
+   a draw is not a panic: the session ends with its own reason, `RANDOM_REFUSED`.
 6. **The threading contract is unchanged.** One host-owned thread calls connect and pump, the engine
    creates no threads and takes no locks, and everything the host tells the session is pulled through a
    callback on that thread.
 7. **Buffers passed to a callback are borrowed;** the host copies what it keeps.
 8. **Sockets cross as `intptr_t`,** because `SOCKET` is pointer-sized on Windows.
 9. **Logging is per session,** not process-wide as `rc_log_set_sink` is today.
+10. **Re-entrancy is refused, not undefined.** A callback that calls into the handle whose call is running
+    it gets `Busy` and nothing happens; a free from inside a callback is deferred until that call returns.
 
 ### Builds
 
 | Host | How | Output |
 |---|---|---|
 | Apple | `cargo` for `aarch64-apple-darwin`, and the iOS device and simulator targets later, packaged as an XCFramework the Xcode project links | static |
-| Windows | a small MSBuild project in `Ripcord.slnx` that runs `cargo` for `x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc` and places the DLL where `$(RipcordNativePlatform)` expects it | `ripcord.dll` per architecture |
+| Windows | `Ripcord.Protocol.Halyard.Native` and `Ripcord.App` in `Ripcord.slnx` run `cargo` for `x86_64-pc-windows-msvc` or `aarch64-pc-windows-msvc`, as `$(RipcordNativePlatform)` says (`RipcordEngine.targets`) | `ripcord.dll` per architecture, shipped as `ripcord_engine.dll` beside the app, whose own assembly is `Ripcord.dll` |
 | Linux | `cargo` | static or shared |
 | Android | `cargo-ndk`, per ABI | `.so` |
 
@@ -334,8 +337,10 @@ present, and each driven on hardware before the next starts:
 | 3 | `IStreamingSessionSource`, LAN route | `HalyardStreamingSession`, Takion, stream crypto | `SessionController`, `AdaptiveBandwidthController`, media, input |
 | 4 | `IAccountConsolePairing` and the account route (`AccountRouteSession`, `HalyardAccountConsoleSession`) | the 9303 transport, rendezvous, account registration | `Ripcord.Cloud.Halyard`, which drives the engine's rendezvous calls the way `RipcordKit/Cloud` does |
 
-The switch is a developer setting (`RIPCORD_ENGINE=managed|native`), never a user-facing control,
-because the standing rule is that no user-visible control is inert. `ProtocolLab` gains the same switch
+The switch is a developer setting (`RIPCORD_ENGINE=rust`; unset, or anything else, is managed), never a
+user-facing control, because the standing rule is that no user-visible control is inert. It is read once,
+in `HalyardAppServices.Create`. Asked for and unavailable, the app falls back to managed and the pairing
+trace (`RIPCORD_TRACE_PAIRING=1`) says why; the trace records the choice either way. `ProtocolLab` gains the same switch
 (`--engine native`), so a capture replay or a live connect can run through both engines and be compared.
 
 Check first: `clients/windows/src/Ripcord.App/Pages/SessionPage.xaml.cs` imports three `Ripcord.Protocol.Halyard*`

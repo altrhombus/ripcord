@@ -16,7 +16,6 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
 use std::time::{Duration, Instant};
 
-use ripcord_proto::RandomSource;
 pub use ripcord_proto::connect::{
     Config, Controller, EndReason, Endpoint, Event, Io, Leg, LogLevel, Outcome, Pairing, Peer, Route,
     Session, Socket, Stage, Stats,
@@ -24,12 +23,15 @@ pub use ripcord_proto::connect::{
 use ripcord_proto::crypto::ecdh::Ecdh;
 use ripcord_proto::dgram::rendezvous;
 use ripcord_proto::sess::regist;
+use ripcord_proto::{FallibleRandom, RandomSource};
 
 /// Why account registration over the control leg did not produce a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegisterError {
     /// Not between begin and connect.
     NotReady,
+    /// The host's CSPRNG refused a draw; nothing was sent.
+    NoRandom,
     Transport(rendezvous::Error),
     Regist(regist::RegistError),
 }
@@ -105,11 +107,23 @@ fn endpoint(a: SocketAddr) -> Option<Endpoint> {
     }
 }
 
+/// Socket setup a platform needs and this crate cannot do itself, applied to every UDP socket the session
+/// opens, after it is bound.
+///
+/// Windows is why it exists: unless `SIO_UDP_CONNRESET` is switched off, one ICMP port-unreachable for
+/// something a socket sent makes that socket's next receive fail with a connection reset (the dotnet
+/// client's `UdpChannelResetTests`). Switching it off is a `WSAIoctl`, which is `unsafe`, and this crate
+/// forbids `unsafe`; `socket2`, the one socket crate here, does not expose the option. So the C ABI, the
+/// one crate allowed `unsafe`, supplies the call (`ripcord-ffi`'s `winsock` module) and installs it with
+/// [`Client::set_udp_setup`]. A failed setup fails the socket's open, as a failed bind does.
+pub type UdpSetup = fn(&UdpSocket) -> std::io::Result<()>;
+
 fn open_udp(
     socket: Socket,
     bind: Ipv4Addr,
     local_port: u16,
     rcvbuf: usize,
+    setup: Option<UdpSetup>,
 ) -> std::io::Result<(UdpSocket, usize)> {
     let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))?;
     if socket == Socket::Arm {
@@ -122,7 +136,11 @@ fn open_udp(
     s.bind(&SocketAddr::V4(SocketAddrV4::new(bind, local_port)).into())?;
     s.set_nonblocking(true)?;
     let granted = s.recv_buffer_size().unwrap_or(0);
-    Ok((s.into(), granted))
+    let s: UdpSocket = s.into();
+    if let Some(setup) = setup {
+        setup(&s)?;
+    }
+    Ok((s, granted))
 }
 
 /// One session and its sockets.
@@ -137,15 +155,27 @@ pub struct Client {
     /// Where the rendezvous legs bind (the config's `bind_address`); the LAN sockets bind every interface.
     leg_bind: Ipv4Addr,
     rx: Vec<u8>,
+    udp_setup: Option<UdpSetup>,
 }
 
 impl Client {
     /// `random` must be the platform's CSPRNG; `ecdh` its key agreement.
     pub fn new(config: Config, ecdh: Box<dyn Ecdh + Send>, random: RandomSource) -> Self {
         let leg_bind = config.bind_address.map_or(Ipv4Addr::UNSPECIFIED, Ipv4Addr::from);
+        Self::with_session(leg_bind, Session::new(config, ecdh, random))
+    }
+
+    /// As [`Client::new`], with a CSPRNG that can refuse a draw: the session then ends with
+    /// [`EndReason::RandomRefused`] (`Session::with_fallible_random`).
+    pub fn with_fallible_random(config: Config, ecdh: Box<dyn Ecdh + Send>, random: FallibleRandom) -> Self {
+        let leg_bind = config.bind_address.map_or(Ipv4Addr::UNSPECIFIED, Ipv4Addr::from);
+        Self::with_session(leg_bind, Session::with_fallible_random(config, ecdh, random))
+    }
+
+    fn with_session(leg_bind: Ipv4Addr, session: Session) -> Self {
         Self {
             leg_bind,
-            session: Session::new(config, ecdh, random),
+            session,
             udp: HashMap::new(),
             tcp: None,
             epoch: Instant::now(),
@@ -153,7 +183,13 @@ impl Client {
             want_media: None,
             control_leg: None,
             rx: vec![0; 65_536],
+            udp_setup: None,
         }
+    }
+
+    /// Platform setup for every UDP socket this client opens from now on (see [`UdpSetup`]).
+    pub fn set_udp_setup(&mut self, setup: UdpSetup) {
+        self.udp_setup = Some(setup);
     }
 
     fn now(&self) -> u64 {
@@ -182,7 +218,7 @@ impl Client {
                         Socket::ControlLeg | Socket::MediaLeg => self.leg_bind,
                         _ => Ipv4Addr::UNSPECIFIED,
                     };
-                    match open_udp(socket, bind, local_port, rcvbuf) {
+                    match open_udp(socket, bind, local_port, rcvbuf, self.udp_setup) {
                         Ok((s, granted)) => {
                             let port = s.local_addr().map_or(0, |a| a.port());
                             self.udp.insert(socket, s);
@@ -244,7 +280,11 @@ impl Client {
                             self.run_io();
                         }
                     }
-                    // A would-block is "nothing yet"; an ICMP error surfacing here is too, as in C.
+                    // A reset is an ICMP report about something this socket sent, not a datagram: skip it and
+                    // read on, as the dotnet client's UdpChannel does. It only reaches here on Windows when
+                    // no UdpSetup switched SIO_UDP_CONNRESET off (a Rust host using this crate directly).
+                    Err(e) if e.kind() == ErrorKind::ConnectionReset => {}
+                    // A would-block is "nothing yet"; any other ICMP error surfacing here is too, as in C.
                     Err(_) => break,
                 }
             }
@@ -365,6 +405,9 @@ impl Client {
             self.turn(host, IDLE_SLEEP);
         }
         self.run_io();
+        // A session that ended inside `session.connect` (nothing to connect with) never took a turn, and its
+        // last events, the ENDED stage among them, would otherwise never reach the host.
+        self.deliver(host);
         self.session.stage()
     }
 
@@ -431,8 +474,10 @@ impl Client {
     ) -> Result<regist::PairingRecord, RegisterError> {
         let mut context = [0u8; ripcord_proto::halyard::registration::CONTEXT_LENGTH];
         let mut material = [0u8; 16];
-        self.session.fill_random(&mut context);
-        self.session.fill_random(&mut material);
+        if !self.session.fill_random(&mut context) || !self.session.fill_random(&mut material) {
+            material.fill(0);
+            return Err(RegisterError::NoRandom);
+        }
         let built = regist::Exchange::account(is_ps5, seed, account_id, client_ip, &context, &material);
         material.fill(0);
         let (exchange, request) = built.map_err(RegisterError::Regist)?;

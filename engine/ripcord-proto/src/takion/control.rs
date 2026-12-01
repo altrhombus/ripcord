@@ -193,6 +193,9 @@ pub struct SessionRequest<'a> {
     pub encrypted_key: &'a [u8],
     pub ecdh_public_key: Option<&'a [u8]>,
     pub ecdh_signature: Option<&'a [u8]>,
+    /// Field 7, `sessionId`: the v2 control plane's request carries the literal `InvalidSessionId` here
+    /// [W] (`ps5-v2-control-plane.md` §6); what it means is [X]. v1 sends none.
+    pub session_id: Option<&'a [u8]>,
 }
 
 impl SessionRequest<'_> {
@@ -210,6 +213,9 @@ impl SessionRequest<'_> {
         if let Some(s) = self.ecdh_signature {
             put_len_field(&mut p, 6, s);
         }
+        if let Some(id) = self.session_id {
+            put_len_field(&mut p, 7, id);
+        }
         let mut out = Vec::with_capacity(p.len() + 8);
         put_varint_field(&mut out, F_MSG_TYPE, u64::from(SESSION_REQUEST));
         put_len_field(&mut out, F_MSG_SESSION_REQUEST, &p);
@@ -221,7 +227,7 @@ impl SessionRequest<'_> {
 pub fn parse_session_request(data: &[u8]) -> Option<SessionRequest<'_>> {
     let mut r = Reader::new(envelope(data, SESSION_REQUEST, F_MSG_SESSION_REQUEST)?);
     let (mut version, mut session_key, mut launch_spec, mut encrypted_key) = (None, None, None, None);
-    let (mut public_key, mut signature) = (None, None);
+    let (mut public_key, mut signature, mut session_id) = (None, None, None);
     while !r.done() {
         match r.tag()? {
             (1, WT_VARINT) => version = Some(r.varint()? as u32),
@@ -230,7 +236,8 @@ pub fn parse_session_request(data: &[u8]) -> Option<SessionRequest<'_>> {
             (4, WT_LEN) => encrypted_key = Some(r.bytes()?),
             (5, WT_LEN) => public_key = Some(r.bytes()?),
             (6, WT_LEN) => signature = Some(r.bytes()?),
-            (1..=6, _) => return None,
+            (7, WT_LEN) => session_id = Some(r.bytes()?),
+            (1..=7, _) => return None,
             (_, wire) => r.skip(wire)?,
         }
     }
@@ -241,6 +248,7 @@ pub fn parse_session_request(data: &[u8]) -> Option<SessionRequest<'_>> {
         encrypted_key: encrypted_key?,
         ecdh_public_key: public_key,
         ecdh_signature: signature,
+        session_id,
     })
 }
 
@@ -658,11 +666,16 @@ mod tests {
             encrypted_key: &[0; 4],
             ecdh_public_key: Some(&[4; 133]),
             ecdh_signature: Some(&[9; 32]),
+            session_id: None,
         };
         let wire = req.build();
         assert!(validate(&wire));
         assert_eq!(peek_type(&wire), Some(SESSION_REQUEST));
         assert_eq!(parse_session_request(&wire), Some(req));
+        let v2 = SessionRequest { client_version: 20, session_id: Some(b"InvalidSessionId"), ..req };
+        let wire = v2.build();
+        assert!(wire.ends_with(b"\x3a\x10InvalidSessionId"), "field 7, length 16, last");
+        assert_eq!(parse_session_request(&wire), Some(v2));
 
         let reply = SessionReply {
             server_version: 17,

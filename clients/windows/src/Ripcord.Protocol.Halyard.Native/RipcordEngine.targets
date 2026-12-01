@@ -1,0 +1,48 @@
+<Project>
+
+  <!--
+    Where the Rust engine's build puts things, for every project that builds or carries it: this project
+    (the bindings), Ripcord.App (the shipping library, beside the exe and in the publish folder), the native
+    test suite and the engine harness (a test-support build of their own).
+
+    The architecture is $(RipcordNativePlatform) from Directory.Build.props, never hard-coded: on Windows the
+    library is built for that architecture's target triple, into its own directory under engine/target, so
+    x64 and ARM64 builds never overwrite each other. Elsewhere (the portable-core job on Linux, the harness on
+    macOS) it is built for the host.
+
+    The test-support build (the scripted consoles' exports) goes to its own target directory, so the shipping
+    library and the test one never take turns being rebuilt over each other.
+  -->
+
+  <PropertyGroup>
+    <RipcordEngineDir>$(RipcordRepoRoot)engine\</RipcordEngineDir>
+    <RipcordEngineTargetDir>$(RipcordEngineDir)target\</RipcordEngineTargetDir>
+    <!-- Written by ripcord-ffi's build.rs on every build of it; identical with or without test-support. -->
+    <RipcordEngineBindings>$(RipcordEngineTargetDir)include\NativeMethods.g.cs</RipcordEngineBindings>
+
+    <RipcordRustTarget Condition="'$(RipcordRustTarget)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$(RipcordNativePlatform)' == 'x64'">x86_64-pc-windows-msvc</RipcordRustTarget>
+    <RipcordRustTarget Condition="'$(RipcordRustTarget)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$(RipcordNativePlatform)' == 'ARM64'">aarch64-pc-windows-msvc</RipcordRustTarget>
+    <RipcordCargoTargetFlag Condition="'$(RipcordRustTarget)' != ''">--target $(RipcordRustTarget)</RipcordCargoTargetFlag>
+
+    <RipcordEngineLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">ripcord.dll</RipcordEngineLibraryName>
+    <RipcordEngineLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libripcord.dylib</RipcordEngineLibraryName>
+    <RipcordEngineLibraryName Condition="'$(RipcordEngineLibraryName)' == ''">libripcord.so</RipcordEngineLibraryName>
+
+    <!-- What a .NET host ships it as, beside its own assemblies. Not cargo's name: on Windows ripcord.dll would
+         overwrite the app's own Ripcord.dll, file names ignoring case. EngineLibrary.cs maps the bindings'
+         import to this file. -->
+    <RipcordEngineShippedName Condition="$([MSBuild]::IsOSPlatform('Windows'))">ripcord_engine.dll</RipcordEngineShippedName>
+    <RipcordEngineShippedName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libripcord_engine.dylib</RipcordEngineShippedName>
+    <RipcordEngineShippedName Condition="'$(RipcordEngineShippedName)' == ''">libripcord_engine.so</RipcordEngineShippedName>
+
+    <!-- The shipping library: no test-support exports. -->
+    <RipcordEngineLibrary Condition="'$(RipcordRustTarget)' != ''">$(RipcordEngineTargetDir)$(RipcordRustTarget)\release\$(RipcordEngineLibraryName)</RipcordEngineLibrary>
+    <RipcordEngineLibrary Condition="'$(RipcordRustTarget)' == ''">$(RipcordEngineTargetDir)release\$(RipcordEngineLibraryName)</RipcordEngineLibrary>
+    <RipcordCargoShippingCommand>cargo build -p ripcord-ffi --release $(RipcordCargoTargetFlag)</RipcordCargoShippingCommand>
+
+    <!-- The test-support library, for the host running the tests. -->
+    <RipcordTestEngineLibrary>$(RipcordEngineTargetDir)test-support\release\$(RipcordEngineLibraryName)</RipcordTestEngineLibrary>
+    <RipcordCargoTestCommand>cargo build -p ripcord-ffi --release --features test-support --target-dir target/test-support</RipcordCargoTestCommand>
+  </PropertyGroup>
+
+</Project>

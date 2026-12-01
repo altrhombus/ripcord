@@ -18,7 +18,8 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
 3. **Flip the reference.** The constants bundle moves under `engine/`, `Client-Type` gets one home in it,
    `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
    finished in Rust.
-4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware.
+4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
+   the LAN wake, is built behind `RIPCORD_ENGINE=rust` and waiting for its hardware run.
 
 Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
 engine. (I knew that going in!)
@@ -216,14 +217,16 @@ purchased signing certificate.
 
 ### Streaming quality and the protocol
 
-- [ ] **v2 (the PS5 GCM control plane): get the stream up,** now on the Rust engine (see "The Rust engine"
-      below). What follows is where the .NET attempt stopped. Implemented, opt-in (`RIPCORD_V2_HANDSHAKE`), and
-      specified in [`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md). It has not
-      streamed from our own client yet. The 2026-10-22 hardware run got through `/sess/rgst`, `init`, `init2`,
-      `ctrl`, RPCS and senkusha, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't
-      verify. Since then the v2 SESSION_REQUEST offers versions up to 20 and carries field 7, as the vendor
-      client's does, and 20 is taken as P-521. Next: pair by PIN (an account-route pairing never selects v2),
-      capture our own v2 session, and see whether the console acks 20 and the signature verifies.
+- [ ] **v2 (the PS5 GCM control plane): get the stream up,** now on the Rust engine, where it is implemented
+      and opt-in (`Config::control_v2`, the ABI's `control_v2`) and **untested on hardware**. Specified in
+      [`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md). The .NET attempt
+      (`RIPCORD_V2_HANDSHAKE`, frozen) got through `/sess/rgst`, `init`, `init2`, `ctrl`, RPCS and senkusha on
+      2026-10-22, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't verify. Its
+      packet path also had three defects the engine's layout type rules out: A/V opened at the v1 offsets, and
+      a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Next: pair by
+      PIN (the dotnet client's `ProtocolLab register` sends the v2 `RP-Hmac`; an account-route pairing never
+      selects v2), run the engine harness's `console --v2` against it, capture it, and see whether the console
+      acks 20 and the signature verifies.
 - [ ] **Do the senkusha probes succeed, or fall back silently?** `MtuConfirmed` answers the MTU half in two
       minutes; the echo half needs a new signal, since the RTT always has a fallback behind it.
 - [ ] **Capture `BANDWIDTH_COMMAND`**, the one senkusha piece never seen (absent from two LAN captures). Try
@@ -271,19 +274,22 @@ purchased signing certificate.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.
-- [ ] **Re-entrant ABI calls** from a host callback alias `&mut` (review). Return `Busy` before the .NET host
-      arrives.
-- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE`, now ahead of 1.0 (see "On hold"
-      at the top).
-- [ ] **The v2 control plane in the engine.** Port the derivations from .NET (they pass vectors from our own
-      captures) and finish the sequencing in Rust only. The .NET v2 path is frozen as it is.
+- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE=rust`, now ahead of 1.0 (see "On
+      hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
+      the SRCH probe and the LAN wake) is built, not yet on hardware: discovery and wake through the engine
+      against managed, on x64 and the ARM64 Surface. Then seam 2, PIN pairing. `ProtocolLab --engine native`
+      is not built yet.
+- [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat` from both
+      generators, the LAN sequence, the v2 packet layout and the v2 PIN registration (`PinParams::v2`, off by
+      default; `protocol-lab pair --v2`) are in, and `protocol-lab connect --v2` keeps the rolled token with the
+      pairing. None of it has streamed. Still to do: v2 on the rendezvous route, whether the engine's PIN
+      pairing should send `RP-Hmac` by default as .NET does, and every `[X]` the hardware run settles:
+      RPCS's send schedule, whether 0x0033 gates the stream, the v2 input header's bytes 1 to 11 and the loss
+      report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
+      v1's offsets (a v2 session counts failures instead of dropping). The .NET v2 path is frozen as it is.
 - [ ] **`protocol-lab`'s LAN commands on hardware.** `discover`, `pair`, `wake` and `connect` are in, on
       Windows, macOS and Linux, tested on loopback only; run them against a console and compare with the
       dotnet lab.
-- [ ] **The engine's UDP sockets on Windows,** before Windows moves onto it. `ripcord-net` doesn't switch off
-      `SIO_UDP_CONNRESET`, so one ICMP port-unreachable would fail the next receive, which ended dotnet-client
-      sessions until 2026-10-01 (`UdpChannelResetTests` is the model). The Mac and the console ports aren't
-      affected: it's Windows behaviour.
 
 ### The Mac, iPhone, iPad and Apple TV
 
@@ -325,10 +331,12 @@ purchased signing certificate.
       build (`msbuild -t:Publish` doesn't set `_IsPublishing`).
 - [ ] **ProtocolLab's `register` and `pair`** still print the registration key and `RP-Key`; route them through
       the redactor. And the leak guard should warn, not stay silent, when it can't read its denylist.
-- [ ] **The engine and ports items the second review found untracked:** its M1, M2, L4, and the `free` case of
-      the engine's re-entrancy finding (`ripcord_client_free` returns `void`, so "return Busy" can't cover a
-      free from inside a callback). Those gate the first `RIPCORD_ENGINE` seam. Also `halyard_client.c`, which
-      has no production consumer.
+- [ ] **`halyard_client.c` has no production consumer** (second review). Freeze it or delete it. The rest of
+      what that review found untracked (the engine's re-entrancy and its `free` case, the CSPRNG refusal, the
+      build script reaching into the C# tree, `overflow-checks` in release) has landed.
+- [ ] **The Mac reads the engine's new end reason as `.none`.** `RIPCORD_CLIENT_END_RANDOM_REFUSED` (ABI 7) has
+      no `SessionEndReason` case yet, so a refusal by `SecRandomCopyBytes` (not seen in practice) would end a
+      session with no reason given.
 
 - [ ] **Verify the review's store and market claims** before acting on any of them.
 - [ ] **Signing the MSIX:** try Azure Artifact Signing.

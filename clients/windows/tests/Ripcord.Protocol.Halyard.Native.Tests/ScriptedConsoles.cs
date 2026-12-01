@@ -1,0 +1,115 @@
+using System.Net;
+using Ripcord.Core.Consoles;
+using Ripcord.Core.Security;
+using Ripcord.Engine.Native;
+using Ripcord.Protocol.Halyard.Common.Crypto;
+using Ripcord.Protocol.Halyard.Common.Discovery;
+
+namespace Ripcord.Protocol.Halyard.Native.Tests;
+
+/// <summary>
+/// The engine's scripted discovery console (<c>ripcord_loopback_discovery_console_*</c>, test-support only): a
+/// console's discovery port on a loopback socket that answers its family's SRCH, as awake or resting, and wakes
+/// on a WAKEUP. One per family, so a test can point both implementations at the same pair.
+/// </summary>
+internal sealed unsafe class ScriptedDiscoveryConsole : IDisposable
+{
+    private RipcordLoopbackDiscoveryConsole* _console;
+
+    public ScriptedDiscoveryConsole(bool isPs5, bool awake, bool answers = true)
+    {
+        ushort port;
+        _console = NativeMethods.ripcord_loopback_discovery_console_start(isPs5, awake, answers, &port);
+        if (_console == null)
+        {
+            throw new InvalidOperationException("the scripted discovery console did not start");
+        }
+
+        Port = port;
+    }
+
+    public int Port { get; }
+
+    public Report Read()
+    {
+        RipcordDiscoveryConsoleReport r;
+        if (NativeMethods.ripcord_loopback_discovery_console_report(_console, &r) != RipcordStatus.Ok)
+        {
+            throw new InvalidOperationException("no report");
+        }
+
+        return new Report((int)r.probes, (int)r.wakes, r.awake, new ReadOnlySpan<byte>(r.last_wake, (int)r.last_wake_length).ToArray());
+    }
+
+    /// <summary>Waits briefly for a datagram the console may not have read yet.</summary>
+    public Report ReadWhen(Func<Report, bool> done)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+        Report report = Read();
+        while (!done(report) && DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(5);
+            report = Read();
+        }
+
+        return report;
+    }
+
+    public void Dispose()
+    {
+        if (_console != null)
+        {
+            NativeMethods.ripcord_loopback_discovery_console_stop(_console);
+            _console = null;
+        }
+    }
+
+    public sealed record Report(int Probes, int Wakes, bool Awake, byte[] LastWake);
+}
+
+/// <summary>A scripted console of each family, and the endpoints that point at them.</summary>
+internal sealed class ScriptedLan : IDisposable
+{
+    public ScriptedLan(bool ps5Awake = true, bool ps4Awake = false, bool ps5Answers = true, bool ps4Answers = true)
+    {
+        Ps5 = new ScriptedDiscoveryConsole(isPs5: true, ps5Awake, ps5Answers);
+        Ps4 = new ScriptedDiscoveryConsole(isPs5: false, ps4Awake, ps4Answers);
+
+        // The vendor's fixed source ports (9303, 987) are left to ephemeral ones here: a test binding 987 would
+        // want an administrator on some systems, and the source port is not what these tests are about.
+        Endpoints = new HalyardLanEndpoints(
+            IPAddress.Loopback,
+            HalyardDiscoveryProfile.Ps5 with { DiscoveryPort = Ps5.Port, WakeSourcePort = 0, WakeSearchSourcePort = 0 },
+            HalyardDiscoveryProfile.Ps4 with { DiscoveryPort = Ps4.Port, WakeSourcePort = 0, WakeSearchSourcePort = 0 });
+    }
+
+    public ScriptedDiscoveryConsole Ps5 { get; }
+
+    public ScriptedDiscoveryConsole Ps4 { get; }
+
+    public HalyardLanEndpoints Endpoints { get; }
+
+    public static ICredentialProtector Protector { get; } = new PlaintextCredentialProtector();
+
+    /// <summary>A paired console at loopback, with a registration key of eight hex digits.</summary>
+    public static PairedConsole Paired(string platform, string registrationKey = "1a2b3c4d")
+    {
+        var record = new HalyardPairingRecord(
+            System.Text.Encoding.ASCII.GetBytes(registrationKey),
+            new byte[16],
+            KeyType: 2,
+            Platform: platform == "Ps4" ? HalyardConsolePlatform.Ps4 : HalyardConsolePlatform.Ps5);
+        return new PairedConsole(
+            Id: $"scripted-{platform}",
+            Name: $"Scripted {platform}",
+            Host: "127.0.0.1",
+            Platform: platform,
+            CredentialBlob: PairedConsoleBlob.Encode(record.Serialize(), Protector));
+    }
+
+    public void Dispose()
+    {
+        Ps5.Dispose();
+        Ps4.Dispose();
+    }
+}

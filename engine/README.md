@@ -18,7 +18,9 @@ measurements. The dated measurement runs are in [`BRINGUP.md`](BRINGUP.md). What
 - STUN, the candidates, the 9303 association and the rendezvous control plane over it;
 - controller input;
 - the connect sequence and the running session (`connect::Session`), LAN and rendezvous, from the arm
-  probe to video, with scripted consoles for both routes.
+  probe to video, with scripted consoles for both routes;
+- the v2 control plane, opt-in and on the LAN only, which has **never met a console** from this engine (see
+  [The v2 control plane](#the-v2-control-plane)).
 
 `ripcord-net` runs that session on `std::net` sockets on the caller's thread. `ripcord-ffi` exports it as
 the client ABI (`ripcord_client_*`), which Swift and .NET both drive end to end. The engine is ported from
@@ -26,7 +28,9 @@ the client ABI (`ripcord_client_*`), which Swift and .NET both drive end to end.
 reasons below say otherwise. Since 2026-11-30 the engine is the project's reference implementation
 ([`docs/engine-plan.md`](../docs/engine-plan.md), "The reference implementation"). It first ran against a console on 2026-09-26 (docs/journal.md, "The Rust
 engine's first session on hardware"). The Mac has run on this engine since that day (Phase 3's relink). The
-dotnet client still runs its managed engine.
+dotnet client runs its managed engine by default; since 2026-11-30 `RIPCORD_ENGINE=rust` moves its first
+seam, discovery and the LAN wake, onto this one (`clients/windows/src/Ripcord.Protocol.Halyard.Native`,
+built but not yet on hardware).
 
 ## Layout
 
@@ -35,14 +39,15 @@ dotnet client still runs its managed engine.
 | `ripcord-proto/` | The protocol as sans-IO state machines. No sockets, no clock, no threads | forbidden |
 | `ripcord-ffi/` | The C ABI: every export. Its `build.rs` generates `ripcord.h` (cbindgen) and `NativeMethods.g.cs` (csbindgen) into `target/include/` | the only crate that uses it |
 | `ripcord-kat/` | Runs the `.kat` files `protocol-lab vectors` generates, unchanged | forbidden |
-| `ripcord-protocol-lab/` | The harness, binary `protocol-lab`, on Windows, macOS and Linux. `vectors [--out <dir>]` writes the same eight `.kat` files as .NET's `ProtocolLab vectors`, byte for byte (LF), from this engine's derivations; the LAN commands drive a console over `ripcord-net` ([below](#the-labs-lan-commands)) | forbidden |
+| `ripcord-protocol-lab/` | The harness, binary `protocol-lab`, on Windows, macOS and Linux. `vectors [--out <dir>]` writes the same nine `.kat` files as .NET's `ProtocolLab vectors`, byte for byte (LF), from this engine's derivations (the C core reads eight; `v2-control.kat` is the engine's); the LAN commands drive a console over `ripcord-net` ([below](#the-labs-lan-commands)) | forbidden |
 | `ripcord-net/` | The I/O driver: runs `connect::Session` on `std::net` sockets (plus `socket2` for the receive buffer), on the caller's thread, with the C client's threading contract | forbidden |
 | `ripcord-diff/` | Differential tests: builds the C core from `ports/libripcord/` with the `cc` crate and runs it beside the Rust engine on generated inputs | in its wrappers only: test tooling, never linked into a host |
 | `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings, a differential run against the managed engine, and the benchmark on both | — |
 | `deny.toml` | The dependency policy `cargo deny check` enforces | — |
 
 **Test features.** `ripcord-ffi`'s `test-support` feature adds `ripcord_kat_run` (a vector file through any
-`Ecdh` backend) and the scripted console, for host test suites. `ripcord-proto`'s `scripted-console` feature
+`Ecdh` backend) and the scripted consoles (the 9303 one, the LAN one on loopback, and a console's discovery
+port on loopback, `ripcord_loopback_discovery_console_*`), for host test suites. `ripcord-proto`'s `scripted-console` feature
 exposes the console to other crates. Neither belongs in a shipping engine.
 
 **Key agreement.** A host supplies its platform's key agreement through `RipcordEcdhBackend`. The Mac's is
@@ -110,6 +115,16 @@ dotnet run -c Release --project hosts/dotnet/Ripcord.Engine.Harness
 `ripcord-diff` needs Python 3 and a C compiler as well. Without the vectors, each vector test prints
 `SKIP` and passes, like the .NET suite's capture-backed tests. `cargo run -p ripcord-kat` fails instead,
 because running it without vectors is a mistake.
+
+**Capture-backed tests.** A few `ripcord-proto` tests check a derivation against our own captured ground
+truth, which is private and never committed (the v2 control keys and envelopes, the v2 stream keys, and v2
+A/V packets, from `v2_control_key_vectors.json`). They look for the captures folder in `RIPCORD_CAPTURES`,
+then at `docs/protocol/captures` (a junction in the main checkout; a worktree has none), and print `SKIP` and
+pass without it:
+
+```sh
+RIPCORD_CAPTURES=/path/to/captures cargo test -p ripcord-proto --all-features captured -- --nocapture
+```
 
 The Mac lab (`clients/apple`) builds this engine itself: RipcordKit's "Build the Rust engine" phase
 runs cargo, and `ripcord-lab bench` times both engines from the same Swift workload.
@@ -196,7 +211,7 @@ The same method as for Takion. A side-by-side read found 26 differences.
 
 | Topic | Rust follows | Why |
 |---|---|---|
-| Wake credential sign | C: signed 32-bit decimal | C cites a PS4 capture with a negative credential; .NET writes it unsigned (roadmap) |
+| Wake credential sign | C: signed 32-bit decimal | C cites a PS4 capture with a negative credential. .NET wrote it unsigned until it was fixed; the dotnet client's `ParityTests` now holds the two byte-identical |
 | Wake credential input | .NET's tolerance, refusing instead of throwing | |
 | SRCH awake test | an exact `200` token with the CR stripped | .NET misses a bare `200\r`; C prefix-matches `2000` |
 | SRCH fields | .NET: host-request-port read, no truncation | Non-ASCII host names are kept as lossy UTF-8 |
@@ -279,6 +294,50 @@ SESSION_ID means) and peer filtering belong to the connect sequence, not to this
 | CORRUPT_FRAME | A gap in the frame index sends the lost range, and the IDR latch asks for the repair |
 | Adaptive ladder | Unit tests hold the ladder, the cooldown, the clean streak, a tiny window's silence and the power caps to .NET's. CONNECTION_QUALITY goes out only when enabled: the first at once, then on changes and the 2 s refresh |
 | ABI | Version 5: the two switches in the config, the ladder's target in the stats, the probes' results in the outcome, and `ripcord_client_set_power` |
+| ABI | Version 6 (2026-11-30): `RIPCORD_STATUS_BUSY` for a re-entrant call, a deferred free from a callback, and `RIPCORD_CLIENT_END_RANDOM_REFUSED` |
+
+## The v2 control plane
+
+The PS5's v2 control plane ([`docs/protocol/ps5-v2-control-plane.md`](../docs/protocol/ps5-v2-control-plane.md))
+was implemented first in .NET, opt-in, and never streamed there. That path is frozen; the engine finishes
+it. Since 2026-11-30 the engine has all of it on the LAN, **opt-in and untested on hardware**:
+
+- **Derivations** (`halyard::v2`, `halyard::rpcs`, `sess::v2`): the PIN registration `RP-Hmac` under the
+  bundled `registAuthKey`, the token roll and the init choice, `RP-Hmac` over a control key, the control key
+  schedule and the AES-GCM envelope, RPCS messages and frames, and the init, init2 and ctrl requests.
+- **Vectors**: `v2-control.kat` covers every derivation above and the v2 packet sealing. Both generators
+  write it, the .NET one through the frozen v2 code, and CI's byte-identical diff covers it like the rest.
+  The C core has no v2 and reads its vector files by name, so it never opens this one.
+- **Sequencing** (`connect::Session`, behind `Config::control_v2`; the ABI's `control_v2`, API version 7): a PS5 pairing
+  that selects v2 (a rolled token, or `RP-SupportGcm` at registration) runs init, init2 and ctrl, then RPCS
+  on the ctrl connection, then the v1 stream bring-up on version 20 with SESSION_REQUEST's field 7. A token
+  the console refuses (`0x80108d6c`) is retried as v1. The minted token comes back as
+  `Outcome::v2_next_token`; **persisting it is the host's job**, once the session is accepted, as in .NET.
+- **The packet layout** (`stream::layout::PacketLayout`): every offset in one type, which the demuxer, the
+  sealer and the input writer ask. The scripted LAN console plays a v2 console and verifies the client's loss
+  reports and input where a v2 console reads them.
+
+The engine fixes, by that design, three defects a review found in .NET's v2 packet path (frozen, so left
+there):
+
+| .NET's v2 path | The engine |
+|---|---|
+| A/V received at v1's offsets (tag 10, keystream offset 14), so nothing verifies | The demuxer parses and opens at the session's layout: tag 18, keystream offset 22, payload 26 plus the prefix |
+| Loss reports built in the 15-byte v1 form, which its v2 sealer (23 bytes and up) leaves unsealed | A v2 session builds the 23-byte form, and the sealer seals it at 15 and 19 |
+| Input written with the 12-byte v1 header, which its v2 sealer (payload at 20 or later) leaves unsealed | The writer writes the 20-byte v2 header and the longer history events, and the sealer seals at 12 and 16 |
+
+What is not in it, and what stays `[X]`, is on the roadmap: v2 PIN registration on the wire, the rendezvous
+route, sign-in and rest on v2, RPCS's send schedule, the v2 input header's bytes 1 to 11 and the loss report's
+two counters. For a hardware run, `protocol-lab` drives a v2 session through the engine, redacted like every
+other command:
+
+```sh
+cargo run --release -p ripcord-protocol-lab -- connect <host> --v2 [--supports-gcm]
+```
+
+The pairing's rolled token keys it (the bundled registration key when there is none yet), and a token the
+session rolls to is kept with the pairing, sealed like its other secrets and never printed. `--supports-gcm`
+stands in for `RP-SupportGcm` until the engine's PIN pairing records it.
 
 ## The client ABI
 
@@ -311,7 +370,21 @@ Around the session, `ripcord-ffi/src/pairing.rs` exports the rest of what the Ma
 - account registration on a rendezvous client's control leg.
 
 A registration returns a `RipcordPairingRecord`; saving it is the host's. A CSPRNG that refuses a draw
-fails the registration rather than supplying zeroes.
+fails the registration with `RIPCORD_REGIST_NO_RANDOM` before anything is sent, and ends a session with
+`RIPCORD_CLIENT_END_RANDOM_REFUSED`: nothing keyed from the refused draw goes out, the DISCONNECT still does
+when the stream is up, and the handle stays usable. Until 2026-11-30 a refusal panicked and poisoned the
+handle.
+
+**Re-entrancy.** A callback may call into the ABI, but not into the handle whose call is running it: that
+call returns `RIPCORD_STATUS_BUSY` and does nothing. Each handle's state sits in a `RefCell` reached only
+through shared references, so the running call's borrow is never aliased; Miri checks it in the nightly
+run, which needs no sockets for these tests. A free from inside a callback is deferred: the handle is freed
+as the outermost call on it returns, and must not be used after the free.
+
+**Windows sockets.** Every UDP socket a session opens has `SIO_UDP_CONNRESET` switched off, so an ICMP
+port-unreachable for something it sent no longer fails its next receive. The `WSAIoctl` is `unsafe`, so it
+lives in `ripcord-ffi/src/winsock.rs` and reaches `ripcord-net` through its `UdpSetup` hook; `socket2` has no
+setter for it. The receive loop also skips a reset, for a Rust host that uses `ripcord-net` without the hook.
 
 `RipcordClientConfig`'s port fields and `no_arm_broadcast` exist for tests. The `test-support` feature adds
 `ripcord_loopback_console_*`, the scripted LAN console on loopback sockets, so each host's suite runs a real
@@ -322,16 +395,18 @@ What tests the ABI:
 | What | Result |
 |---|---|
 | Rust, through the ABI | `ripcord-ffi/tests/client_abi.rs`: a LAN session with a passcode, video, stats, input and the goodbye; bad configs refused; layouts reported |
-| .NET | The harness hosts a session through `[UnmanagedCallersOnly]` callbacks and a GCHandle, as Phase 4 will, and checks 16 struct layouts |
+| .NET | The harness hosts a session through `[UnmanagedCallersOnly]` callbacks and a GCHandle, as Phase 4 will, and checks 19 struct layouts with `Ripcord.Protocol.Halyard.Native`'s check |
+| .NET, the dotnet client | `Ripcord.Protocol.Halyard.Native.Tests`: seam 1 against the loopback discovery console, and beside the managed implementations against the same consoles |
 | Swift | `EngineClientTests`: the same session from `@convention(c)` callbacks, with CryptoKit doing the key agreement and `SecRandomCopyBytes` the randomness |
 | Pairing | `pairing_abi.rs`: discovery, wake, the account id, the seed, and PIN registration against the loopback console, whose `/sess/rgst` answer is the console's real side of the derivation |
 
 ## Key agreement on Windows
 
 The Windows host is .NET, so its backend is .NET's `ECDiffieHellman` (CNG, BCrypt, on Windows) behind the
-engine's backend table: `hosts/dotnet/Ripcord.Engine.Harness/PlatformEcdh.cs`, which Phase 4 moves into
-`Ripcord.Protocol.Halyard.Native` unchanged. The harness runs `session-crypto.kat` through the engine with
-it and compares the result with RustCrypto's. It passes on macOS on Apple's implementation (34 checks), and
+engine's backend table: `clients/windows/src/Ripcord.Protocol.Halyard.Native/PlatformEcdh.cs`, moved there
+unchanged from the harness on 2026-11-30, so the app and the harness share one copy. The harness and the
+native test suite run `session-crypto.kat` through the engine with it and compare the result with
+RustCrypto's. It passes on macOS on Apple's implementation (34 checks), and
 on CNG itself on Windows x64 (34 checks, 2026-09-30).
 
 ## Measurements
@@ -346,6 +421,10 @@ The current headline figures. The dated runs behind them, and every other run, a
 | Swift, one harness for both engines (`ripcord-lab bench`), 2026-09-25, M4 Max, macOS 27 | 7.71–8.11 µs | 0.53–0.57 µs | — |
 | .NET, same date and machine | — | 0.67–0.71 µs through P/Invoke | 16.1–17.3 µs |
 | .NET on Windows x64, 2026-09-30, an x64 desktop, one run | — | 0.92 µs through P/Invoke | 14.29 µs |
+
+With `overflow-checks = true` in the release profile (2026-11-30), the same harness on one Windows x64
+desktop measured 0.73, 0.75 and 0.79 µs a packet before and 0.74, 0.73 and 0.76 µs after: no measurable
+cost.
 
 All three run one workload: `PacketCryptoBenchmark.swift`'s packets, 1,426 bytes each, spaced so that every
 packet lands in its own GMAC rotation window. That is the worst case. At wire spacing Rust takes 0.54 µs

@@ -38,6 +38,12 @@ pub struct PairedConsole {
     pub device_id: Vec<u8>,
     /// A stored login passcode, used for the first sign-in attempt.
     pub login_pin: Option<String>,
+    /// The console takes the v2 control plane (`RP-SupportGcm`). Set once a `connect --v2 --supports-gcm`
+    /// session ran v2, until the engine's PIN pairing records `RP-SupportGcm` itself [X].
+    pub supports_gcm: bool,
+    /// v2: the token the last accepted v2 session rolled to, the next session's key. A secret: sealed
+    /// with the registration key, never printed.
+    pub rolled_token: Option<Vec<u8>>,
 }
 
 impl PairedConsole {
@@ -187,6 +193,8 @@ impl PairingStore {
                 companion,
                 device_id,
                 login_pin: secrets.get("loginPIN").and_then(Value::as_str).map(str::to_owned),
+                supports_gcm: o.get("supportsGCM").and_then(Value::as_bool).unwrap_or(false),
+                rolled_token: bytes_of(secrets.get("rolledToken")),
             });
         }
         Ok((consoles, problems))
@@ -220,6 +228,9 @@ impl PairingStore {
             if let Some(pin) = &c.login_pin {
                 s.insert("loginPIN".into(), Value::from(pin.as_str()));
             }
+            if let Some(token) = &c.rolled_token {
+                s.insert("rolledToken".into(), bytes_value(token));
+            }
             s
         };
         let sealed = if self.protection == Protection::Dpapi {
@@ -246,6 +257,9 @@ impl PairingStore {
                 o.insert("accountID".into(), json!(c.account_id));
                 o.insert("family".into(), json!(c.family()));
                 o.insert("deviceID".into(), bytes_value(&c.device_id));
+                if c.supports_gcm {
+                    o.insert("supportsGCM".into(), Value::Bool(true));
+                }
                 if let Some(blob) = sealed.get(n) {
                     // Empty where the Mac's decoder expects the fields; the real ones are in the seal.
                     o.insert("registrationKey".into(), json!([]));
@@ -415,6 +429,8 @@ mod tests {
             companion: vec![0x3c; 16],
             device_id: vec![7; 16],
             login_pin: Some("0000".into()),
+            supports_gcm: false,
+            rolled_token: None,
         }
     }
 

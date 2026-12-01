@@ -1,6 +1,7 @@
 // The Rust engine's key agreement on Windows: .NET's ECDiffieHellman, which is CNG (BCrypt) there, behind the
-// RipcordEcdhBackend table (docs/engine-plan.md, "Dependencies"). The harness runs session-crypto.kat
-// through it, which is the check the plan requires before a backend is used on its platform.
+// RipcordEcdhBackend table (docs/engine-plan.md, "Dependencies"). The engine harness and this project's tests
+// run session-crypto.kat through it, which is the check the plan requires before a backend is used on its
+// platform. One copy, here, for the app and the harness alike.
 // On macOS and Linux the same code runs on .NET's own backends there, which is a useful cross-check but
 // not the one that counts: CNG is only exercised on the Windows legs.
 //
@@ -13,7 +14,9 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Ripcord.Engine.Native;
 
-static unsafe class PlatformEcdh
+namespace Ripcord.Protocol.Halyard.Native;
+
+internal static unsafe class PlatformEcdh
 {
     // ripcord.h's RIPCORD_CURVE_*.
     const uint CurveP256 = 1;

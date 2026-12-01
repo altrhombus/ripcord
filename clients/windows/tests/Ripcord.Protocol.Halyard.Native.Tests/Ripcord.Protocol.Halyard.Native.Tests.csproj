@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The Rust engine's seam implementations, against the engine's own scripted consoles on loopback, and beside
+    the managed implementations against the same consoles (docs/engine-plan.md, Phase 4). Nothing here leaves
+    the machine: every console is a loopback socket.
+
+    It needs the engine's test-support exports, which the shipping library does not carry, so it builds its own
+    library (for the host that runs the tests) and copies it over the one its references bring.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.23" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Ripcord.Protocol.Halyard.Native\Ripcord.Protocol.Halyard.Native.csproj" />
+    <!-- The managed implementations, for the parity tests, and the composition root. -->
+    <ProjectReference Include="..\..\src\Ripcord.Presentation.Halyard\Ripcord.Presentation.Halyard.csproj" />
+  </ItemGroup>
+
+  <Import Project="..\..\src\Ripcord.Protocol.Halyard.Native\RipcordEngine.targets" />
+
+  <Target Name="BuildTestEngine" BeforeTargets="CoreCompile">
+    <Exec Command="$(RipcordCargoTestCommand)" WorkingDirectory="$(RipcordEngineDir)" />
+  </Target>
+
+  <Target Name="CopyTestEngine" AfterTargets="Build">
+    <Error Condition="!Exists('$(RipcordTestEngineLibrary)')" Text="The test-support engine is missing: $(RipcordTestEngineLibrary)." />
+    <Copy SourceFiles="$(RipcordTestEngineLibrary)" DestinationFiles="$(OutDir)$(RipcordEngineShippedName)" />
+  </Target>
+
+</Project>

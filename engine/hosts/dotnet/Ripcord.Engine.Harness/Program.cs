@@ -4,12 +4,15 @@
 // and the per-packet benchmark on both engines.
 //
 //   dotnet run -c Release --project engine/hosts/dotnet/Ripcord.Engine.Harness [check|bench]
+//
+// A session against a real console is protocol-lab's job (`protocol-lab connect`), which redacts what it prints.
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Ripcord.Engine.Native;
 using Ripcord.Protocol.Halyard.Common.Crypto.V1;
+using Ripcord.Protocol.Halyard.Native;
 
 [assembly: DisableRuntimeMarshalling]
 
@@ -42,42 +45,16 @@ static unsafe class Checks
         return 1;
     }
 
-    /// <summary>engine-plan.md rule 4: compare the library's view of every crossing struct with ours.</summary>
+    /// <summary>
+    /// engine-plan.md rule 4: compare the library's view of every crossing struct with ours. The list is
+    /// NativeEngine's, the same check the dotnet client makes before it uses the engine.
+    /// </summary>
     public static int Layout()
     {
         var f = 0;
-        const uint expectedApi = 5;
-        if (NativeMethods.ripcord_api_version() != expectedApi)
-            f += Fail($"api version {NativeMethods.ripcord_api_version()}, bindings expect {expectedApi}");
-        (RipcordStructId id, int size)[] structs =
-        [
-            (RipcordStructId.StreamHeader, sizeof(RipcordStreamHeader)),
-            (RipcordStructId.DemuxSink, sizeof(RipcordDemuxSink)),
-            (RipcordStructId.DemuxCounters, sizeof(RipcordDemuxCounters)),
-            (RipcordStructId.EcdhBackend, sizeof(RipcordEcdhBackend)),
-            (RipcordStructId.KatResult, sizeof(RipcordKatResult)),
-            (RipcordStructId.ScriptedConsoleCounts, sizeof(RipcordScriptedConsoleCounts)),
-            (RipcordStructId.ClientConfig, sizeof(RipcordClientConfig)),
-            (RipcordStructId.ClientCallbacks, sizeof(RipcordClientCallbacks)),
-            (RipcordStructId.ClientResult, sizeof(RipcordClientResult)),
-            (RipcordStructId.ClientStats, sizeof(RipcordClientStats)),
-            (RipcordStructId.InputState, sizeof(RipcordInputState)),
-            (RipcordStructId.StreamInfo, sizeof(RipcordStreamInfo)),
-            (RipcordStructId.Leg, sizeof(RipcordLeg)),
-            (RipcordStructId.Peer, sizeof(RipcordPeer)),
-            (RipcordStructId.Endpoint, sizeof(RipcordEndpoint)),
-            (RipcordStructId.Random, sizeof(RipcordRandom)),
-            (RipcordStructId.DiscoveredConsole, sizeof(RipcordDiscoveredConsole)),
-            (RipcordStructId.PairingRecord, sizeof(RipcordPairingRecord)),
-            (RipcordStructId.RegistResult, sizeof(RipcordRegistResult)),
-        ];
-        foreach (var (id, size) in structs)
-        {
-            var native = (int)NativeMethods.ripcord_struct_size((uint)id);
-            if (native != size)
-                f += Fail($"{id}: the library says {native} bytes, .NET lays it out in {size}");
-        }
-        Console.WriteLine($"layout: api {NativeMethods.ripcord_api_version()}, {structs.Length} structs agree");
+        foreach (string problem in NativeEngine.Mismatches())
+            f += Fail(problem);
+        Console.WriteLine($"layout: api {NativeMethods.ripcord_api_version()}, {NativeEngine.Layouts.Length} structs agree");
         return f;
     }
 

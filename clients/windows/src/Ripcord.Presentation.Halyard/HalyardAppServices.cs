@@ -16,6 +16,7 @@ using Ripcord.Presentation.Pairing;
 using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Settings;
 using Ripcord.Presentation.Threading;
+using Ripcord.Protocol.Halyard.Native;
 
 namespace Ripcord.Presentation.Halyard;
 
@@ -92,6 +93,14 @@ public static class HalyardAppServices
 
         IPairedConsoleStore resolvedConsoles = consoles ?? new PairedConsoleStore(resolvedPaths);
 
+        // The protocol engine for the seams that have moved (docs/engine-plan.md, Phase 4): decided here, once,
+        // from RIPCORD_ENGINE, and only consulted for a seam the caller did not supply. Seam 1 is discovery and
+        // the LAN wake; everything else is managed either way.
+        bool rust = HalyardEngineSwitch.UseRust(
+            Environment.GetEnvironmentVariable(HalyardEngineSwitch.Variable),
+            () => NativeEngine.IsAvailable(out string? reason) ? null : reason,
+            sharedTrace);
+
         return new RipcordAppServices
         {
             Account = resolvedAccount,
@@ -129,15 +138,17 @@ public static class HalyardAppServices
             Settings = settings ?? new SettingsStore(resolvedPaths),
             Consoles = resolvedConsoles,
 
-            Scanner = scanner ?? new HalyardConsoleScanner(),
+            Scanner = scanner ?? (rust ? new NativeConsoleScanner() : new HalyardConsoleScanner()),
             Registrar = registrar ?? new HalyardConsoleRegistrar(),
-            ReachabilityProbe = reachabilityProbe ?? new HalyardReachabilityProbe(),
+            ReachabilityProbe = reachabilityProbe
+                ?? (rust ? new NativeReachabilityProbe() : new HalyardReachabilityProbe()),
             // The local wake only. A console that is not on this network is woken by the account route's own
             // connect command, which is the command the console has to answer anyway. A separate remote wake going
             // first creates a session of its own and sends the console a connect command for it; the console
             // joins that one, and the route's messages to it are refused as "Member not joined session." from
             // rest and even awake (traced from a phone hotspot, 2026-10-10).
-            WakeCoordinator = wakeCoordinator ?? new HalyardConsoleWakeCoordinator(),
+            WakeCoordinator = wakeCoordinator
+                ?? (rust ? new NativeConsoleWakeCoordinator() : new HalyardConsoleWakeCoordinator()),
         };
     }
 

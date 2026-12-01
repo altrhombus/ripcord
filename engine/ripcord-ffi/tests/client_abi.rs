@@ -116,6 +116,10 @@ fn config(ports: (u16, u16, u16), key: &[u8], device: &[u8], companion: [u8; 16]
         senkusha_port: ports.1,
         stream_port: ports.2,
         no_arm_broadcast: true,
+        control_v2: false,
+        console_supports_gcm: false,
+        has_rolled_token: false,
+        rolled_token: [0; 16],
     }
 }
 
@@ -234,5 +238,71 @@ fn bad_configs_are_refused_and_layouts_are_reported() {
     }
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientConfig as u32), size_of::<RipcordClientConfig>());
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientResult as u32), size_of::<RipcordClientResult>());
-    assert_eq!(ripcord_api_version(), 5);
+    assert_eq!(ripcord_api_version(), 7);
+}
+
+/// A CSPRNG that answers the first two draws (the two Takion tags) and refuses the rest, which reaches the
+/// stream's key agreement with the stream's Takion up.
+extern "C" fn fill_then_refuse(user: *mut c_void, out: *mut u8, length: usize) -> bool {
+    // SAFETY: the test passes a live counter as `user`.
+    let draws = unsafe { &*(user as *const std::sync::atomic::AtomicUsize) };
+    if draws.fetch_add(1, Ordering::Relaxed) >= 2 {
+        return false;
+    }
+    fill(std::ptr::null_mut(), out, length)
+}
+
+#[test]
+fn a_refused_draw_ends_the_session_without_poisoning_the_handle() {
+    let (mut control, mut senkusha, mut stream) = (0u16, 0u16, 0u16);
+    // SAFETY: valid out pointers; no passcode.
+    let console =
+        unsafe { ripcord_loopback_console_start(std::ptr::null(), &mut control, &mut senkusha, &mut stream) };
+    assert!(!console.is_null());
+    let mut companion = [0u8; 16];
+    // SAFETY: 16 bytes.
+    assert_eq!(unsafe { ripcord_loopback_console_companion(companion.as_mut_ptr()) }, RipcordStatus::Ok);
+    let (key, device) = ([0xab; 8], [0x22; 32]);
+    let cfg = config((control, senkusha, stream), &key, &device, companion);
+    let mut recorder = Recorder::default();
+    let callbacks = RipcordClientCallbacks {
+        user: &mut recorder as *mut Recorder as *mut c_void,
+        log: Some(on_log),
+        stage: Some(on_stage),
+        stream_info: None,
+        video_frame: Some(on_video),
+        audio_frame: None,
+        poll_input: None,
+        poll_passcode: None,
+        poll_commands: None,
+        stats: None,
+        poll_media: None,
+    };
+    let draws = std::sync::atomic::AtomicUsize::new(0);
+    let random = RipcordRandom { user: &draws as *const _ as *mut c_void, fill: Some(fill_then_refuse) };
+    // SAFETY: every pointer valid for the client's life.
+    let client = unsafe { ripcord_client_new(&cfg, &callbacks, std::ptr::null(), &random) };
+    assert!(!client.is_null());
+    let mut stage = RipcordClientStage::Idle;
+    // SAFETY: a live client and a valid out pointer.
+    assert_eq!(unsafe { ripcord_client_connect(client, &mut stage) }, RipcordStatus::Ok, "not a panic");
+    // SAFETY: a zeroed result is a valid bit pattern, and the client is live and not poisoned.
+    let mut result: RipcordClientResult = unsafe { std::mem::zeroed() };
+    assert_eq!(unsafe { ripcord_client_result(client, &mut result) }, RipcordStatus::Ok);
+    assert_eq!(result.end_reason, RipcordClientEnd::RandomRefused);
+    assert_eq!(result.stage, RipcordClientStage::TakionUp, "refused at the stream's keys");
+    assert!(result.disconnect_sent, "the goodbye needs no randomness");
+    assert_eq!(recorder.stages.last(), Some(&RipcordClientStage::Ended));
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    // SAFETY: a live console.
+    while !unsafe { ripcord_loopback_console_saw_goodbye(console) } && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // SAFETY: as above, then each freed once.
+    unsafe {
+        assert!(ripcord_loopback_console_saw_goodbye(console));
+        ripcord_client_free(client);
+        ripcord_loopback_console_stop(console);
+    }
 }

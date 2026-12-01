@@ -27,11 +27,15 @@ public sealed class HalyardConsoleWakeCoordinator : IConsoleWakeCoordinator
 {
     private readonly ICredentialProtector _protector;
     private readonly TimeSpan _probeTimeout;
+    private readonly HalyardLanEndpoints _endpoints;
 
-    public HalyardConsoleWakeCoordinator(ICredentialProtector? protector = null, TimeSpan? probeTimeout = null)
+    /// <param name="endpoints">Where the probes and the wake go: the LAN unless a test points them at a scripted console.</param>
+    public HalyardConsoleWakeCoordinator(
+        ICredentialProtector? protector = null, TimeSpan? probeTimeout = null, HalyardLanEndpoints? endpoints = null)
     {
         _protector = protector ?? CredentialProtection.ForCurrentPlatform();
         _probeTimeout = probeTimeout ?? TimeSpan.FromSeconds(1);
+        _endpoints = endpoints ?? HalyardLanEndpoints.Lan;
     }
 
     public async Task<ConsoleWakeOutcome> EnsureAwakeAsync(
@@ -54,8 +58,8 @@ public sealed class HalyardConsoleWakeCoordinator : IConsoleWakeCoordinator
             return ConsoleWakeOutcome.Unknown;
         }
 
-        var profile = HalyardDiscoveryProfile.ForPlatformName(console.Platform);
-        var search = new HalyardSearchClient(profile);
+        var profile = _endpoints.ForPlatformName(console.Platform);
+        var search = new HalyardSearchClient(profile, searchAddress: _endpoints.SearchAddress);
         var wake = new HalyardWakeClient(profile);
 
         var coordinator = new HalyardWakeCoordinator(

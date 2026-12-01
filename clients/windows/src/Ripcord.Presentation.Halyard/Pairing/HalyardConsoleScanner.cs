@@ -19,72 +19,17 @@ namespace Ripcord.Presentation.Halyard.Pairing;
 /// <c>Ripcord.Protocol.Halyard</c> because there is one caller.
 /// </para>
 /// </summary>
-public sealed class HalyardConsoleScanner : IConsoleScanner
+/// <param name="endpoints">Where the probes go: the LAN unless a test points them at scripted consoles.</param>
+public sealed class HalyardConsoleScanner(HalyardLanEndpoints? endpoints = null) : IConsoleScanner
 {
+    private readonly HalyardLanEndpoints _endpoints = endpoints ?? HalyardLanEndpoints.Lan;
+
+    // One family failing to search must not sink the other, and the merged stream ends with the last family,
+    // not the first: TolerantMerge's two rules.
     public IObservable<DiscoveredConsole> Scan(TimeSpan window, CancellationToken cancellationToken)
-        => new MergedFamilyScan(window, cancellationToken);
-
-    private sealed class MergedFamilyScan(TimeSpan window, CancellationToken cancellationToken)
-        : IObservable<DiscoveredConsole>
-    {
-        public IDisposable Subscribe(IObserver<DiscoveredConsole> observer)
-        {
-            ArgumentNullException.ThrowIfNull(observer);
-
-            var subscriptions = new List<IDisposable>();
-            int outstanding = HalyardDiscoveryProfile.All.Count;
-            var gate = new Lock();
-
-            void OneFamilyDone()
-            {
-                bool last;
-                lock (gate)
-                {
-                    last = --outstanding == 0;
-                }
-
-                // The merged stream completes when the last family does, not the first — otherwise a PS4 scan
-                // that finishes early would cut off a PS5 still answering.
-                if (last)
-                {
-                    observer.OnCompleted();
-                }
-            }
-
-            foreach (HalyardDiscoveryProfile profile in HalyardDiscoveryProfile.All)
-            {
-                var service = new HalyardLanDiscoveryService(window, profile);
-                subscriptions.Add(service.Discover(cancellationToken).Subscribe(
-                    new AnonymousObserver<DiscoveredConsole>(
-                        onNext: console =>
-                        {
-                            lock (gate)
-                            {
-                                observer.OnNext(console);
-                            }
-                        },
-
-                        // One family failing to search must not sink the other: a PS4 probe on a machine where
-                        // 987 is already taken should still leave the PS5 results standing. So an error counts as
-                        // that family finishing, and is never forwarded to the merged observer.
-                        onError: _ => OneFamilyDone(),
-                        onCompleted: OneFamilyDone)));
-            }
-
-            return new CompositeSubscription(subscriptions);
-        }
-    }
-
-    private sealed class CompositeSubscription(List<IDisposable> subscriptions) : IDisposable
-    {
-        public void Dispose()
-        {
-            foreach (IDisposable subscription in subscriptions)
-            {
-                subscription.Dispose();
-            }
-
-            subscriptions.Clear();
-        }
-    }
+        => TolerantMerge.Create(
+            _endpoints.All
+                .Select(profile => new HalyardLanDiscoveryService(window, profile, searchAddress: _endpoints.SearchAddress)
+                    .Discover(cancellationToken))
+                .ToList());
 }

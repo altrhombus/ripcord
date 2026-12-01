@@ -20,15 +20,24 @@ use crate::stream::key_schedule::{
 pub const CLIENT_VERSION: u32 = 17;
 /// The versions offered in PROTOCOL_VERSION_REQUEST, as both references send them.
 pub const OFFERED_VERSIONS: [u32; 8] = [9, 10, 11, 13, 14, 15, 16, 17];
+/// The version a v2 control-plane session asks for and the console acks [W] (`ps5-v2-control-plane.md`
+/// §6). P-521 [W].
+pub const V2_CLIENT_VERSION: u32 = 20;
+/// What the vendor offers on the v2 path [W]: 9 to 11 and 13 to 20. 18 and 19 have never been acked, and
+/// their curve is [X].
+pub const V2_OFFERED_VERSIONS: [u32; 11] = [9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20];
+/// SESSION_REQUEST's field 7 on the v2 path [W].
+pub const V2_SESSION_ID: &[u8] = b"InvalidSessionId";
 /// The session-key string the vendor client sends on a direct LAN session: a literal, not a placeholder.
 pub const DEFAULT_SESSION_KEY: &[u8] = b"InvalidSessionId";
 /// The unused required `encryptedKey`: four zero bytes, which the console accepts on hardware. The vendor sends
 /// it present and empty (`22 00`, cap53 frame 10086), so these are ours rather than the wire's.
 const ENCRYPTED_KEY: [u8; 4] = [0; 4];
 
-/// The curve for a negotiated version: 0x0d to 0x11 are P-521, and nothing else has been validated.
+/// The curve for a negotiated version: 0x0d to 0x11 are P-521, and so is 0x14, the v2 path's [W]. Nothing
+/// else has been validated, as in .NET (`HalyardStreamKeySchedule.CurveForVersion`).
 pub fn curve_for_version(version: u32) -> Option<Curve> {
-    (0x0d..=0x11).contains(&version).then_some(Curve::P521)
+    ((0x0d..=0x11).contains(&version) || version == V2_CLIENT_VERSION).then_some(Curve::P521)
 }
 
 /// Why a SESSION_REPLY was refused. Diagnostic: the distinction that matters most is `Signature`, which
@@ -77,6 +86,20 @@ impl Negotiator {
         ecdh: &dyn Ecdh,
         fill: &mut dyn FnMut(&mut [u8]),
     ) -> Option<(Self, Vec<u8>)> {
+        Self::begin_with(protocol_version, handshake_key, session_key, launch_spec, None, ecdh, fill)
+    }
+
+    /// [`begin`](Self::begin) with SESSION_REQUEST's field 7, which the v2 path sends
+    /// ([`V2_SESSION_ID`]).
+    pub fn begin_with(
+        protocol_version: u32,
+        handshake_key: &[u8; 16],
+        session_key: &[u8],
+        launch_spec: &[u8],
+        session_id: Option<&[u8]>,
+        ecdh: &dyn Ecdh,
+        fill: &mut dyn FnMut(&mut [u8]),
+    ) -> Option<(Self, Vec<u8>)> {
         let curve = curve_for_version(protocol_version)?;
         let (private_key, public_key) = ecdh.generate(curve, fill)?;
         let signature = ecdh::public_key_signature(handshake_key, &public_key);
@@ -87,6 +110,7 @@ impl Negotiator {
             encrypted_key: &ENCRYPTED_KEY,
             ecdh_public_key: Some(&public_key),
             ecdh_signature: Some(&signature),
+            session_id,
         }
         .build();
         Some((Self { curve, handshake_key: *handshake_key, private_key, public_key }, request))

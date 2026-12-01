@@ -390,33 +390,16 @@ pub unsafe extern "C" fn ripcord_regist_pin(
         }
         params.arm_broadcast = !no_arm_broadcast;
         let user = random.user as usize;
-        let refused = std::cell::Cell::new(false);
-        let mut source: ripcord_proto::RandomSource = Box::new(move |b: &mut [u8]| {
-            if !fill(user as *mut c_void, b.as_mut_ptr(), b.len()) {
-                // A refused draw must never become key material: zero it and fail the registration below.
-                b.fill(0);
-                panic!("the host's CSPRNG refused");
-            }
+        // A refused draw fails the registration with NO_RANDOM before anything is sent.
+        let mut source = |b: &mut [u8]| fill(user as *mut c_void, b.as_mut_ptr(), b.len());
+        let outcome = pairing::register_pin_checked(&params, &mut source);
+        let r = outcome.result.map_err(|e| match e {
+            PinError::Connect => (RIPCORD_REGIST_CONNECT, 0, None),
+            PinError::Send => (RIPCORD_REGIST_SEND, 0, None),
+            PinError::NoReply => (RIPCORD_REGIST_NO_REPLY, 0, None),
+            PinError::NoRandom => (RIPCORD_REGIST_NO_RANDOM, 0, None),
+            PinError::Regist(e) => regist_error(e),
         });
-        let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            pairing::register_pin(&params, &mut source)
-        })) {
-            Ok(o) => o,
-            Err(_) => {
-                refused.set(true);
-                pairing::PinOutcome { saw_arm_reply: false, result: Err(PinError::Send) }
-            }
-        };
-        let r = if refused.get() {
-            Err((RIPCORD_REGIST_NO_RANDOM, 0, None))
-        } else {
-            outcome.result.map_err(|e| match e {
-                PinError::Connect => (RIPCORD_REGIST_CONNECT, 0, None),
-                PinError::Send => (RIPCORD_REGIST_SEND, 0, None),
-                PinError::NoReply => (RIPCORD_REGIST_NO_REPLY, 0, None),
-                PinError::Regist(e) => regist_error(e),
-            })
-        };
         // SAFETY: non-null, checked above.
         unsafe { out.write(result_of(outcome.saw_arm_reply, r)) };
         RipcordStatus::Ok
@@ -450,6 +433,7 @@ pub unsafe extern "C" fn ripcord_client_rendezvous_register(
     with_handle(client, |c| {
         let r = c.register(is_ps5, &seed, &account_id, &client_ip).map_err(|e| match e {
             RegisterError::NotReady | RegisterError::Transport(_) => (RIPCORD_REGIST_TRANSPORT, 0, None),
+            RegisterError::NoRandom => (RIPCORD_REGIST_NO_RANDOM, 0, None),
             RegisterError::Regist(e) => regist_error(e),
         });
         // SAFETY: non-null, checked above.
@@ -611,5 +595,100 @@ pub unsafe extern "C" fn ripcord_account_seed_seal(
         }
         write_text(&text, out);
         RipcordStatus::Ok
+    })
+}
+
+// ---- test support: a console's discovery port, on loopback ----
+
+/// A console's discovery port on a loopback socket, answering SRCH and woken by WAKEUP, for hosts' discovery
+/// and wake tests. Opaque. Test builds only (`test-support`).
+#[cfg(feature = "test-support")]
+pub struct RipcordLoopbackDiscoveryConsole {
+    inner: ripcord_net::testing::LoopbackDiscoveryConsole,
+}
+
+/// What the loopback discovery console saw. `last_wake` is the latest WAKEUP datagram, truncated to fit.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct RipcordDiscoveryConsoleReport {
+    pub probes: u32,
+    pub wakes: u32,
+    pub awake: bool,
+    pub probe_source_port: u16,
+    pub wake_source_port: u16,
+    pub last_wake_length: usize,
+    pub last_wake: [u8; 256],
+}
+
+/// Starts the console on 127.0.0.1 and writes its port: `is_ps5` picks the family whose probe it answers,
+/// `awake` its first state, and `answers` false makes it hear and never reply.
+///
+/// # Safety
+/// `out_port` valid for a write.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_discovery_console_start(
+    is_ps5: bool,
+    awake: bool,
+    answers: bool,
+    out_port: *mut u16,
+) -> *mut RipcordLoopbackDiscoveryConsole {
+    guard(std::ptr::null_mut(), || {
+        if out_port.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(inner) = ripcord_net::testing::LoopbackDiscoveryConsole::start(is_ps5, awake, answers) else {
+            return std::ptr::null_mut();
+        };
+        // SAFETY: non-null, checked above.
+        unsafe { out_port.write(inner.port) };
+        Box::into_raw(Box::new(RipcordLoopbackDiscoveryConsole { inner }))
+    })
+}
+
+/// # Safety
+/// `console` from [`ripcord_loopback_discovery_console_start`]; `out` valid for a write.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_discovery_console_report(
+    console: *const RipcordLoopbackDiscoveryConsole,
+    out: *mut RipcordDiscoveryConsoleReport,
+) -> RipcordStatus {
+    guard(RipcordStatus::Panicked, || {
+        // SAFETY: valid per the contract.
+        let (Some(c), false) = (unsafe { console.as_ref() }, out.is_null()) else {
+            return RipcordStatus::InvalidArgument;
+        };
+        let r = c.inner.report();
+        let mut report = RipcordDiscoveryConsoleReport {
+            probes: r.probes as u32,
+            wakes: r.wakes as u32,
+            awake: r.awake,
+            probe_source_port: r.probe_source_port,
+            wake_source_port: r.wake_source_port,
+            last_wake_length: r.last_wake.len().min(256),
+            last_wake: [0; 256],
+        };
+        report.last_wake[..report.last_wake_length].copy_from_slice(&r.last_wake[..report.last_wake_length]);
+        // SAFETY: non-null, checked above.
+        unsafe { out.write(report) };
+        RipcordStatus::Ok
+    })
+}
+
+/// Stops the console's thread and frees it.
+///
+/// # Safety
+/// `console` null or from [`ripcord_loopback_discovery_console_start`], not used after this call.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_discovery_console_stop(
+    console: *mut RipcordLoopbackDiscoveryConsole,
+) {
+    guard((), || {
+        if !console.is_null() {
+            // SAFETY: from Box::into_raw, freed once.
+            drop(unsafe { Box::from_raw(console) });
+        }
     })
 }

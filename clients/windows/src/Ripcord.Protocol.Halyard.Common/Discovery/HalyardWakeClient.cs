@@ -37,10 +37,15 @@ public sealed class HalyardWakeClient
     public const int SourcePort = 9303;
 
     private readonly HalyardDiscoveryProfile _profile;
+    private readonly IHalyardDiscoveryCodec _codec;
 
     /// <summary>Defaults to the PS5 profile; pass a PS4 profile to wake a PS4 (port 987 / version 00020020).</summary>
-    public HalyardWakeClient(HalyardDiscoveryProfile? profile = null)
-        => _profile = profile ?? HalyardDiscoveryProfile.Ps5;
+    /// <param name="codec">Who builds the WAKEUP: the managed codec unless the Rust engine's is passed.</param>
+    public HalyardWakeClient(HalyardDiscoveryProfile? profile = null, IHalyardDiscoveryCodec? codec = null)
+    {
+        _profile = profile ?? HalyardDiscoveryProfile.Ps5;
+        _codec = codec ?? HalyardDiscoveryCodec.Managed;
+    }
 
     /// <summary>
     /// Build the exact WAKEUP payload for a console. Kept public and pure so it can be asserted against the
@@ -73,14 +78,10 @@ public sealed class HalyardWakeClient
     /// </summary>
     public async Task WakeAsync(IPAddress consoleAddress, HalyardPairingRecord record, CancellationToken cancellationToken)
     {
-        if (!record.TryGetWakeCredential(out string? credential))
-        {
-            throw new InvalidOperationException(
+        byte[] payload = _codec.BuildWake(_profile, record)
+            ?? throw new InvalidOperationException(
                 "The pairing record's registration key is not a 32-bit hex value, so there is no wake credential. "
                 + "Pair the console again.");
-        }
-
-        byte[] payload = BuildWakePayload(credential, _profile.ProtocolVersion);
         var endpoint = new IPEndPoint(consoleAddress, _profile.DiscoveryPort);
 
         // Bind the vendor's source port when we can; fall back to ephemeral if it is taken, since a wake from

@@ -14,6 +14,7 @@
 
 use super::fec::{self, RecoverScratch};
 use super::header::{self, StreamHeader};
+use super::layout::PacketLayout;
 use super::packet_crypto::{self, PacketCrypto};
 
 pub const VIDEO_UNIT_PREFIX_LENGTH: usize = 2;
@@ -32,6 +33,19 @@ pub const ASSEMBLY_CAPACITY: usize = MAX_UNITS_PER_FRAME * MAX_CODED_LENGTH + VI
 /// `packet[payload_offset..]` in place. `false` drops the packet.
 pub trait PacketOpener {
     fn open(&mut self, packet: &mut [u8], keystream_offset: u32, payload_offset: usize) -> bool;
+
+    /// [`open`](Self::open) with the tag somewhere other than v1's offset 10: the v2 layout puts it at 18
+    /// (`ps5-v2-control-plane.md` §8). An opener that knows only v1 refuses any other offset, so a v2
+    /// packet is never verified at the wrong place.
+    fn open_at(
+        &mut self,
+        packet: &mut [u8],
+        keystream_offset: u32,
+        tag_offset: usize,
+        payload_offset: usize,
+    ) -> bool {
+        tag_offset == header::TAG_OFFSET && self.open(packet, keystream_offset, payload_offset)
+    }
 }
 
 /// Identity, matching `PassthroughHalyardSessionCrypto`: lets framing, reassembly and FEC run against
@@ -42,15 +56,28 @@ impl PacketOpener for Passthrough {
     fn open(&mut self, _: &mut [u8], _: u32, _: usize) -> bool {
         true
     }
+
+    fn open_at(&mut self, _: &mut [u8], _: u32, _: usize, _: usize) -> bool {
+        true
+    }
 }
 
 impl PacketOpener for PacketCrypto {
     fn open(&mut self, packet: &mut [u8], keystream_offset: u32, payload_offset: usize) -> bool {
-        // A/V: tag at offset 10, keystream offset not zeroed (confirmed byte for byte against a live
-        // capture; see HalyardPacketCrypto.ComputeTag).
+        self.open_at(packet, keystream_offset, header::TAG_OFFSET, payload_offset)
+    }
+
+    fn open_at(
+        &mut self,
+        packet: &mut [u8],
+        keystream_offset: u32,
+        tag_offset: usize,
+        payload_offset: usize,
+    ) -> bool {
+        // A/V: the tag alone zeroed, the keystream offset not (confirmed byte for byte against live
+        // captures in both layouts; see HalyardPacketCrypto.ComputeTag and the v2 spec §8).
         let keystream_offset = u64::from(keystream_offset);
-        if payload_offset > packet.len() || !self.verify(keystream_offset, packet, header::TAG_OFFSET, false)
-        {
+        if payload_offset > packet.len() || !self.verify(keystream_offset, packet, tag_offset, false) {
             return false;
         }
         self.crypt_payload(keystream_offset, &mut packet[payload_offset..]);
@@ -62,11 +89,31 @@ impl<T: PacketOpener + ?Sized> PacketOpener for &mut T {
     fn open(&mut self, packet: &mut [u8], keystream_offset: u32, payload_offset: usize) -> bool {
         (**self).open(packet, keystream_offset, payload_offset)
     }
+
+    fn open_at(
+        &mut self,
+        packet: &mut [u8],
+        keystream_offset: u32,
+        tag_offset: usize,
+        payload_offset: usize,
+    ) -> bool {
+        (**self).open_at(packet, keystream_offset, tag_offset, payload_offset)
+    }
 }
 
 impl<T: PacketOpener + ?Sized> PacketOpener for Box<T> {
     fn open(&mut self, packet: &mut [u8], keystream_offset: u32, payload_offset: usize) -> bool {
         (**self).open(packet, keystream_offset, payload_offset)
+    }
+
+    fn open_at(
+        &mut self,
+        packet: &mut [u8],
+        keystream_offset: u32,
+        tag_offset: usize,
+        payload_offset: usize,
+    ) -> bool {
+        (**self).open_at(packet, keystream_offset, tag_offset, payload_offset)
     }
 }
 
@@ -90,6 +137,8 @@ pub struct DemuxCounters {
 
 pub struct StreamDemux<O> {
     opener: O,
+    /// Where the header puts its fields: v1 unless the session runs the v2 control plane.
+    layout: PacketLayout,
 
     video_header: Vec<u8>,
     video_is_hevc: bool,
@@ -162,6 +211,7 @@ impl<O: PacketOpener> StreamDemux<O> {
     pub fn new(opener: O) -> Self {
         Self {
             opener,
+            layout: PacketLayout::V1,
             video_header: Vec::with_capacity(VIDEO_HEADER_CAPACITY),
             video_is_hevc: false,
             assembly: Vec::with_capacity(ASSEMBLY_CAPACITY),
@@ -181,6 +231,16 @@ impl<O: PacketOpener> StreamDemux<O> {
             units_lost: 0,
             counters: DemuxCounters::default(),
         }
+    }
+
+    /// Frames every packet after this under `layout`. The .NET client's v2 path opened v2 packets at the
+    /// v1 offsets (tag 10, keystream offset 14), so nothing it received ever verified.
+    pub fn set_layout(&mut self, layout: PacketLayout) {
+        self.layout = layout;
+    }
+
+    pub fn layout(&self) -> PacketLayout {
+        self.layout
     }
 
     pub fn opener_mut(&mut self) -> &mut O {
@@ -217,7 +277,7 @@ impl<O: PacketOpener> StreamDemux<O> {
 
     /// Feed one whole UDP payload from the stream port.
     pub fn ingest(&mut self, packet: &[u8], sink: &mut impl DemuxSink) {
-        let Some(header) = StreamHeader::parse(packet) else {
+        let Some(header) = StreamHeader::parse_with(packet, self.layout) else {
             return;
         };
         match header.packet_type {
@@ -236,7 +296,8 @@ impl<O: PacketOpener> StreamDemux<O> {
     ) -> Option<usize> {
         let buf = opened.get_mut(..packet.len())?;
         buf.copy_from_slice(packet);
-        if self.opener.open(buf, header.keystream_offset, header.payload_offset()) {
+        let tag_offset = header.layout.av_tag_offset();
+        if self.opener.open_at(buf, header.keystream_offset, tag_offset, header.payload_offset()) {
             Some(packet.len())
         } else {
             self.counters.auth_failures += 1;
@@ -704,6 +765,81 @@ mod tests {
         assert_eq!(c.video.len(), 1, "frame 0 flushed decrypted; frame 1 was dropped");
         assert_eq!(c.video[0].0, &slice[..]);
         assert_eq!(c.loss, [(1, 1)], "the dropped frame shows up as a gap");
+    }
+
+    /// The v2 layout end to end: a sealed packet with its tag at 18 and keystream offset at 22 opens
+    /// under `set_layout(V2)`, and the same bytes read as v1 never do.
+    #[test]
+    fn v2_packets_open_at_the_v2_offsets() {
+        let (key, iv) = ([0x31; 16], [0x42; 16]);
+        let mut sender = PacketCrypto::new(&key, &iv);
+        let slice = [0x00, 0x00, 0x00, 0x01, 0x65, 0x0a, 0x0b];
+        let mut seal = |frame: u16, keystream_offset: u32| {
+            let h = StreamHeader {
+                packet_type: header::TYPE_VIDEO,
+                packet_index: frame,
+                frame_index: frame,
+                total_units: 1,
+                keystream_offset,
+                layout: PacketLayout::V2,
+                ..Default::default()
+            };
+            let mut p = h.build_with().unwrap();
+            p.extend_from_slice(&[0, 0, 0]);
+            p.extend_from_slice(&(slice.len() as u16).to_be_bytes());
+            p.extend_from_slice(&slice);
+            sender.crypt_payload(u64::from(keystream_offset), &mut p[h.payload_offset()..]);
+            assert!(sender.seal(
+                u64::from(keystream_offset),
+                &mut p,
+                PacketLayout::V2.av_tag_offset(),
+                false
+            ));
+            p
+        };
+        let (a, b) = (seal(0, 0), seal(1, 90_000));
+
+        let mut v1 = StreamDemux::new(PacketCrypto::new(&key, &iv));
+        let mut c = Capture::default();
+        v1.ingest(&a, &mut c);
+        v1.ingest(&b, &mut c);
+        assert!(c.video.is_empty(), "read at the v1 offsets, nothing verifies");
+
+        let mut v2 = StreamDemux::new(PacketCrypto::new(&key, &iv));
+        v2.set_layout(PacketLayout::V2);
+        let mut c = Capture::default();
+        v2.ingest(&a, &mut c);
+        v2.ingest(&b, &mut c);
+        assert_eq!(v2.counters().auth_failures, 0);
+        assert_eq!(c.video.len(), 1, "frame 0 flushed when frame 1 began");
+        assert_eq!(c.video[0].0, &slice[..]);
+    }
+
+    /// The captured ground truth (`v2_control_key_vectors.json`, private): every console-to-client A/V
+    /// packet's tag verifies at 18 under the rotating GMAC, across several rotation windows, and the CTR
+    /// keystream reproduces the recorded plaintext head (recorded from offset 26). Skips without captures.
+    #[test]
+    fn captured_v2_av_packets_verify() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("v2_control_key_vectors.json") else { return };
+        let mut above_window_0 = 0;
+        let packets = captures::array(&fixture, "streamPackets");
+        for v in &packets {
+            let key: [u8; 16] = captures::hex(v, "aesKey").try_into().unwrap();
+            let iv: [u8; 16] = captures::hex(v, "baseIv").try_into().unwrap();
+            let mut packet = captures::hex(v, "packet");
+            let keystream_offset: u64 = captures::number(v, "keyPos");
+            let h = StreamHeader::parse_with(&packet, PacketLayout::V2).unwrap();
+            assert_eq!(u64::from(h.keystream_offset), keystream_offset, "the keystream offset is at 22");
+            let mut crypto = PacketCrypto::new(&key, &iv);
+            let tag = crypto.compute_tag(keystream_offset, &packet, PacketLayout::V2.av_tag_offset(), false);
+            assert_eq!(tag.map(|t| t.to_vec()), Some(captures::hex(v, "tag")));
+            crypto.crypt_payload(keystream_offset, &mut packet[PacketLayout::V2.av_header_length()..]);
+            assert_eq!(packet[26..42].to_vec(), captures::hex(v, "plaintextHead"));
+            above_window_0 += usize::from(captures::number(v, "window") > 0);
+        }
+        eprintln!("v2 A/V: {} captured packets verified", packets.len());
+        assert!(above_window_0 > 0, "the fixture should exercise the GMAC rotation");
     }
 
     /// A deterministic sweep of hostile packets that runs on the stable toolchain, which cargo-fuzz does

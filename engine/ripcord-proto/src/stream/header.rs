@@ -13,6 +13,9 @@
 //! off 18..        payload, after a type-specific prefix and the optional extended header
 //! ```
 //!
+//! The v2 control plane's packets carry the same fields 8 bytes later (`ps5-v2-control-plane.md` §8):
+//! [`StreamHeader::parse_with`] and [`StreamHeader::build_with`] take the [`PacketLayout`].
+//!
 //! There is deliberately no FEC packet type. A byte 0 of `0x12` is video (low nibble 2) with the
 //! extended-header bit set; parity units are video packets whose unit index is at or above the source
 //! unit count. Use [`StreamHeader::is_parity_unit`].
@@ -22,6 +25,8 @@ pub const TYPE_VIDEO: u8 = 0x02;
 pub const TYPE_AUDIO: u8 = 0x03;
 pub const TAG_OFFSET: usize = 10;
 pub const KEYSTREAM_OFFSET_AT: usize = 14;
+
+use super::layout::PacketLayout;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StreamHeader {
@@ -38,6 +43,8 @@ pub struct StreamHeader {
     pub parity_units: u16,
     pub codec: u8,
     pub keystream_offset: u32,
+    /// The scheme the packet was framed under, which places the payload.
+    pub layout: PacketLayout,
 }
 
 impl StreamHeader {
@@ -57,16 +64,31 @@ impl StreamHeader {
     /// u16 plus adaptive stream index) or 2 for audio (an unknown byte plus the haptics indicator, whose
     /// omission misaligns the audio keystream by one), then 3 more if the extended header is present.
     pub fn payload_offset(&self) -> usize {
-        LENGTH
+        self.layout.av_header_length()
             + if self.packet_type == TYPE_VIDEO { 3 } else { 2 }
             + if self.has_extended_header { 3 } else { 0 }
     }
 
-    /// Parses the fixed header from the front of `packet`. `None` if it is shorter than [`LENGTH`].
+    /// Parses the fixed v1 header from the front of `packet`. `None` if it is shorter than [`LENGTH`].
     pub fn parse(packet: &[u8]) -> Option<Self> {
-        let h: &[u8; LENGTH] = packet.get(..LENGTH)?.try_into().ok()?;
+        Self::parse_with(packet, PacketLayout::V1)
+    }
+
+    /// Parses the fixed header of either layout. v2 (§8): type at 0, the packet index at 5..8 (a u32, of
+    /// which the low 16 bits are kept), the frame index at 11..12, the packed unit word at 13..16, the
+    /// codec at 17, the keystream offset at 22..25 [W]. Bytes 1..4 and 9..10 are counters whose meaning is
+    /// [X], and are not read. Whether the extended-header bit (0x10) adds the same 3 bytes in v2 as in v1
+    /// is [X]; the v1 rule is kept.
+    pub fn parse_with(packet: &[u8], layout: PacketLayout) -> Option<Self> {
+        let h = packet.get(..layout.av_header_length())?;
+        // Where the frame index sits; v1's later fields follow it at the same distances in both.
+        let (packet_index, f) = match layout {
+            PacketLayout::V1 => (u16::from_be_bytes([h[1], h[2]]), 3),
+            PacketLayout::V2 => (u16::from_be_bytes([h[7], h[8]]), 11),
+        };
         let packet_type = h[0] & 0x0f;
-        let packed = u32::from_be_bytes([h[5], h[6], h[7], h[8]]);
+        let packed = u32::from_be_bytes([h[f + 2], h[f + 3], h[f + 4], h[f + 5]]);
+        let k = layout.av_keystream_offset_at();
 
         // The bytes 5..8 field is laid out differently for video and audio; parsing audio with the
         // video layout yields nonsense unit counts.
@@ -81,14 +103,15 @@ impl StreamHeader {
         Some(Self {
             packet_type,
             has_extended_header: h[0] & 0x10 != 0,
-            packet_index: u16::from_be_bytes([h[1], h[2]]),
-            frame_index: u16::from_be_bytes([h[3], h[4]]),
+            packet_index,
+            frame_index: u16::from_be_bytes([h[f], h[f + 1]]),
             // Each is at most 12 bits (video) or 16 bits (audio parity), so the narrowing is exact.
             unit_index: unit_index as u16,
             total_units: total_units as u16,
             parity_units: parity_units as u16,
-            codec: h[9],
-            keystream_offset: u32::from_be_bytes([h[14], h[15], h[16], h[17]]),
+            codec: h[f + 6],
+            keystream_offset: u32::from_be_bytes([h[k], h[k + 1], h[k + 2], h[k + 3]]),
+            layout,
         })
     }
 
@@ -96,10 +119,42 @@ impl StreamHeader {
     /// is written as zeros, which is what the AAD expects before the tag is computed. `None` if the type
     /// is neither video nor audio, or a field does not fit its wire width.
     pub fn build(&self) -> Option<[u8; LENGTH]> {
+        let packed = self.packed()?;
+        let mut out = [0u8; LENGTH];
+        out[0] = (self.packet_type & 0x0f) | if self.has_extended_header { 0x10 } else { 0 };
+        out[1..3].copy_from_slice(&self.packet_index.to_be_bytes());
+        out[3..5].copy_from_slice(&self.frame_index.to_be_bytes());
+        out[5..9].copy_from_slice(&packed.to_be_bytes());
+        out[9] = self.codec;
+        out[KEYSTREAM_OFFSET_AT..LENGTH].copy_from_slice(&self.keystream_offset.to_be_bytes());
+        Some(out)
+    }
+
+    /// [`build`](Self::build) for either layout, by `self.layout`. v2 writes the packet index as a u32 at
+    /// 5..8 and zeros in the counters at 1..4 and 9..10, whose meaning is [X].
+    pub fn build_with(&self) -> Option<Vec<u8>> {
+        match self.layout {
+            PacketLayout::V1 => self.build().map(|b| b.to_vec()),
+            PacketLayout::V2 => {
+                let packed = self.packed()?;
+                let mut out = vec![0u8; PacketLayout::V2.av_header_length()];
+                out[0] = (self.packet_type & 0x0f) | if self.has_extended_header { 0x10 } else { 0 };
+                out[5..9].copy_from_slice(&u32::from(self.packet_index).to_be_bytes());
+                out[11..13].copy_from_slice(&self.frame_index.to_be_bytes());
+                out[13..17].copy_from_slice(&packed.to_be_bytes());
+                out[17] = self.codec;
+                out[22..26].copy_from_slice(&self.keystream_offset.to_be_bytes());
+                Some(out)
+            }
+        }
+    }
+
+    /// The bytes 5..8 (v1) word: video and audio pack it differently.
+    fn packed(&self) -> Option<u32> {
         let unit = u32::from(self.unit_index);
         let total = u32::from(self.total_units);
         let parity = u32::from(self.parity_units);
-        let packed = match self.packet_type {
+        Some(match self.packet_type {
             TYPE_VIDEO => {
                 if unit > 0x7ff || !(1..=0x800).contains(&total) || parity > 0x3ff {
                     return None;
@@ -113,16 +168,7 @@ impl StreamHeader {
                 (unit << 24) | ((total - 1) << 16) | parity
             }
             _ => return None,
-        };
-
-        let mut out = [0u8; LENGTH];
-        out[0] = (self.packet_type & 0x0f) | if self.has_extended_header { 0x10 } else { 0 };
-        out[1..3].copy_from_slice(&self.packet_index.to_be_bytes());
-        out[3..5].copy_from_slice(&self.frame_index.to_be_bytes());
-        out[5..9].copy_from_slice(&packed.to_be_bytes());
-        out[9] = self.codec;
-        out[KEYSTREAM_OFFSET_AT..LENGTH].copy_from_slice(&self.keystream_offset.to_be_bytes());
-        Some(out)
+        })
     }
 }
 
@@ -203,6 +249,31 @@ mod tests {
         assert_eq!(h.payload_offset(), 20);
         h.has_extended_header = true;
         assert_eq!(h.payload_offset(), 23);
+    }
+
+    #[test]
+    fn v2_moves_the_fields_eight_bytes_later() {
+        let h = StreamHeader {
+            packet_type: TYPE_VIDEO,
+            packet_index: 0x3d,
+            frame_index: 4,
+            unit_index: 0,
+            total_units: 11,
+            parity_units: 1,
+            codec: 3,
+            keystream_offset: 45_968,
+            layout: PacketLayout::V2,
+            ..Default::default()
+        };
+        let bytes = h.build_with().unwrap();
+        assert_eq!(bytes.len(), 26);
+        assert_eq!(&bytes[18..22], &[0; 4], "tag region zeroed");
+        assert_eq!(&bytes[22..26], &45_968u32.to_be_bytes());
+        assert_eq!(StreamHeader::parse_with(&bytes, PacketLayout::V2), Some(h));
+        assert_eq!(h.payload_offset(), 29, "26, then the 3-byte video prefix (§8)");
+        let audio = StreamHeader { packet_type: TYPE_AUDIO, total_units: 2, ..h };
+        assert_eq!(audio.payload_offset(), 28);
+        assert_eq!(StreamHeader::parse_with(&bytes[..25], PacketLayout::V2), None);
     }
 
     #[test]
