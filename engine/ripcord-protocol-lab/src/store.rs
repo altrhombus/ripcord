@@ -318,6 +318,7 @@ pub(crate) fn to_base64(data: &[u8]) -> String {
     out
 }
 
+#[cfg(any(windows, test))]
 pub(crate) fn from_base64(text: &str) -> Option<Vec<u8>> {
     let t = text.trim().trim_end_matches('=');
     let mut out = Vec::with_capacity(t.len() * 3 / 4);
