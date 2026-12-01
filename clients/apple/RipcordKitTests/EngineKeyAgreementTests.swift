@@ -14,7 +14,7 @@ struct EngineKeyAgreementTests {
 
     @Test("CryptoKit passes session-crypto.kat through the engine, as RustCrypto does",
           .enabled(if: FileManager.default.fileExists(atPath: vectors.path),
-                   "generate the vectors: dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"))
+                   "generate the vectors: cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"))
     func sessionVectors() throws {
         let text = try String(contentsOf: Self.vectors, encoding: .utf8)
         let cryptoKit = RipcordEngineKat.run(text, backend: .cryptoKit)

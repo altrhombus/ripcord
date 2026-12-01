@@ -3,7 +3,7 @@
  *
  * Reads tests/vectors/stream-crypto.kat, produced by
  *
- *     dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+ *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * and checks the core's GMAC (rc_gmac_with_key), stream key schedule
  * (stream_key_schedule_derive_direction) and per-packet nonce/tag derivation (stream_packet_crypto)

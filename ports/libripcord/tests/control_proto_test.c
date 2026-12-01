@@ -3,7 +3,7 @@
  *
  * Reads tests/vectors/control-proto.kat, produced by
  *
- *     dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+ *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * Every expected byte string in that file was encoded by Google.Protobuf from
  * docs/protocol/stream_control.proto; every byte string here is produced (or consumed) by the ~200 hand-
@@ -888,7 +888,7 @@ int main(int argc, char **argv)
     if (file == NULL) {
         printf("could not open %s\n", path);
         printf("generate it from the repository root with:\n");
-        printf("    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors\n");
+        printf("    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors\n");
         return 1;
     }
 

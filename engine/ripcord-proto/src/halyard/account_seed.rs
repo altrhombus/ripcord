@@ -16,9 +16,10 @@ pub const SEED_LENGTH: usize = 16;
 /// bound because the input is console-supplied.
 pub const MAX_CIPHERTEXT: usize = 64;
 
-/// data1 is the key and data2 the material, as .NET has them; swapped, they yield noise nothing
-/// downstream can tell from a wrong seed.
-fn seed_field(is_ps5: bool, data1: &[u8; 16], data2: &[u8; 16]) -> Option<ControlField> {
+/// The field cipher the console seals its seed under. data1 is the key and data2 the material, as .NET
+/// has them; swapped, they yield noise nothing downstream can tell from a wrong seed. Public for the
+/// vector generator, which seals ciphertexts longer than [`seal`]'s 16 bytes, as the console does.
+pub fn seed_field(is_ps5: bool, data1: &[u8; 16], data2: &[u8; 16]) -> Option<ControlField> {
     Some(ControlField { key: *data1, material: *data2, context_key: seed_context_key(is_ps5)? })
 }
 

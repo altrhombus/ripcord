@@ -12,7 +12,7 @@
 #
 # The vector files come from the .NET side and are not checked in:
 #
-#     dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+#     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 #
 # Override the compiler the usual way (CC=clang, CC=gcc-13, ...).
 
@@ -438,7 +438,7 @@ $(WAN_TARGET): $(WAN_SOURCES) $(CORE)/session/halyard_wan_candidates.h $(CORE)/n
 $(DGRAM_VECTORS):
 	@echo "missing $(DGRAM_VECTORS)"
 	@echo "generate it from the repository root with:"
-	@echo "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"
+	@echo "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"
 	@false
 
 # The connect sequence (client/). Links most of the core, because that is what the sequence strings
@@ -581,13 +581,13 @@ $(ACCOUNT_PAIRING_TARGET): $(ACCOUNT_PAIRING_SOURCES) $(REGISTRATION_GENERATED)
 $(RENDEZVOUS_VECTORS):
 	@echo "missing $(RENDEZVOUS_VECTORS)"
 	@echo "generate it from the repository root with:"
-	@echo "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"
+	@echo "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"
 	@false
 
 $(ACCOUNT_PAIRING_VECTORS):
 	@echo "missing $(ACCOUNT_PAIRING_VECTORS)"
 	@echo "generate it from the repository root with:"
-	@echo "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"
+	@echo "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"
 	@false
 
 # Not a rule that generates it: the emitter is a .NET project and quietly shelling out to `dotnet` from a
@@ -595,25 +595,25 @@ $(ACCOUNT_PAIRING_VECTORS):
 $(VECTORS):
 	@echo "missing $(VECTORS)"
 	@echo "generate it from the repository root with:"
-	@echo "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"
+	@echo "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"
 	@false
 
 $(STREAM_VECTORS):
 	@echo "missing $(STREAM_VECTORS)"
 	@echo "generate it from the repository root with:"
-	@echo "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"
+	@echo "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"
 	@false
 
 $(SESSION_VECTORS):
 	@echo "missing $(SESSION_VECTORS)"
 	@echo "generate it from the repository root with:"
-	@echo "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"
+	@echo "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"
 	@false
 
 $(PROTO_VECTORS):
 	@echo "missing $(PROTO_VECTORS)"
 	@echo "generate it from the repository root with:"
-	@echo "    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors"
+	@echo "    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors"
 	@false
 
 clean:

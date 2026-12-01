@@ -6,7 +6,7 @@
 //!
 //! Ported from `libripcord` (this project's own C core), which is itself a port of the .NET reference
 //! in `clients/windows/src/Ripcord.Protocol.Halyard*`. The .NET side stays the reference for derivations, and
-//! `ProtocolLab vectors` generates the known-answer files `ripcord-kat` checks this crate against.
+//! `protocol-lab vectors` generates the known-answer files `ripcord-kat` checks this crate against.
 #![forbid(unsafe_code)]
 
 pub mod base64;

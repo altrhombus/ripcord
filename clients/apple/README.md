@@ -64,7 +64,7 @@ cargo, which it looks for in `~/.cargo/bin` and Homebrew's `rustup` prefix. From
 
 ```sh
 # The known-answer vectors, generated from the .NET reference (needs the .NET 10 SDK)
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 
 cd clients/apple
 xcodebuild -project Ripcord.xcodeproj -scheme RipcordLab -derivedDataPath build build

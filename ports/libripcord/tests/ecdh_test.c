@@ -3,7 +3,7 @@
  *
  * Reads tests/vectors/session-crypto.kat, produced by
  *
- *     dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+ *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * and checks the core's ECDH seam (rc_ecdh) and the chain hanging off it against the .NET
  * implementation's answers (HalyardStreamKeySchedule). Same cross-language method as vector_runner.c and
@@ -569,7 +569,7 @@ int main(int argc, char **argv)
     if (file == NULL) {
         printf("could not open %s\n", path);
         printf("generate it from the repository root with:\n");
-        printf("    dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors\n");
+        printf("    cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors\n");
         return 1;
     }
 

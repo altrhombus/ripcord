@@ -80,7 +80,7 @@ No console, no cross-compiler, just a C compiler:
 
 ```sh
 # 1. Generate the known-answer vectors from the .NET implementation (from the repo root)
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 
 # 2. Run them
 make -C ports/libripcord/tests

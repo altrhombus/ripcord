@@ -78,7 +78,8 @@ A Cargo workspace at **`engine/`**, beside `ports/libripcord/`:
 | `ripcord-proto` | The protocol as pure state machines: parsers, codecs, crypto, Takion, stream, FEC, pairing, STUN, the connect sequence. **Sans-IO**: it owns no socket, reads no clock and starts no thread. The host (the crate below) hands it datagrams and the current time; it hands back datagrams to send, frames and events | `#![forbid(unsafe_code)]` |
 | `ripcord-net` | The I/O driver: sockets (`std::net`), deadlines, the connect and pump loop that runs `ripcord-proto` on the caller's thread | forbidden |
 | `ripcord-ffi` | The C ABI. Every exported function, the generated header `ripcord.h`, `staticlib` and `cdylib` outputs | the only crate that may use it |
-| `ripcord-kat` | Runs the `.kat` files `ProtocolLab vectors` generates, unchanged | forbidden |
+| `ripcord-kat` | Runs the `.kat` files `protocol-lab vectors` generates, unchanged | forbidden |
+| `ripcord-protocol-lab` | The harness, binary `protocol-lab`: `vectors` writes the known-answer files (added 2026-11-30); the LAN commands come next | forbidden |
 | `fuzz/` | `cargo-fuzz` targets, one per surface, mirroring `ports/libripcord/tests/fuzz/` | — |
 
 **Why sans-IO**, when the ports no longer force it: it is the right design on its own merits. It lets the
@@ -183,9 +184,11 @@ leave the project's most-tested code in its least-used place.
 
 **Known-answer vectors cannot be committed**, because they are derived from the bundled constants
 (`ports/libripcord/README.md`, "The interop constants are generated, never copied"). A vector exists only while
-code exists to generate it. Today that code is `ProtocolLab vectors`, in .NET; it moves to `ripcord-kat`,
-and the .NET and C suites then check against what the engine generates. Until that lands, the .NET
-generator stays in place and CI keeps running it.
+code exists to generate it. That code is the engine's `protocol-lab vectors` (`engine/ripcord-protocol-lab`),
+and the C core, the engine and the Apple clients check against what it writes. The .NET generator
+(`ProtocolLab vectors`) draws the same inputs through the .NET derivations, and CI requires its files to be
+byte-identical to the engine's, line endings aside. That diff is the .NET cross-check for every derivation
+the vectors cover, without a second set of readers.
 
 The rule:
 

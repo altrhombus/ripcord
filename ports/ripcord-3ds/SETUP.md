@@ -120,7 +120,7 @@ Run these in order. Each one is a real gate; do not skip ahead when one fails.
 
 ```sh
 # 1. The .NET side builds and the vector emitter runs. It writes four files, not one.
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 #    expect: wrote ports/libripcord/tests/vectors/control-crypto.kat
 #            kdf=80 ctxkey=21 iv=13 mode=33 field=14  (ps4 tables present)
 #            wrote .../stream-crypto.kat    gmac=9 streamkdf=4 packetnonce=12 packettag=12
@@ -185,7 +185,7 @@ buffers in RAM and writes once, after the media window closes.
 Regenerate vectors only when the .NET crypto changes:
 
 ```sh
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 ```
 
 The `.kat` file is deterministic, so an unexpected diff there means the crypto changed — treat it as a

@@ -128,7 +128,7 @@ ports/*/.buildno
 *halyard_v1_constants.g.c
 *halyard_v1_constants.g.h
 
-## Ripcord: known-answer vectors emitted by `ProtocolLab vectors` for the ports to check
+## Ripcord: known-answer vectors emitted by `protocol-lab vectors` for the ports to check
 ## themselves against. Derived from the committed bundle plus synthetic inputs, so they carry
 ## nothing sensitive - but they are a build artifact with a one-command recipe, and a
 ## committed copy would only invite the question of whether it is a second bundle.

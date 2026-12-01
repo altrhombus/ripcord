@@ -150,7 +150,7 @@ make -C ports/ripcord-ps3/tests
 
 # 2. The shared core's known-answer suite, which is what actually verifies the crypto and transport.
 #    Emit the vectors first - the C runners read .kat files, they do not generate them.
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 #    expect: wrote ports/libripcord/tests/vectors/control-crypto.kat  (and three more beside it)
 make -C ports/libripcord/tests
 #    expect: 3,287 assertions across eleven runners, 0 failed, 0 skipped

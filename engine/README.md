@@ -34,7 +34,8 @@ dotnet client still runs its managed engine.
 |---|---|---|
 | `ripcord-proto/` | The protocol as sans-IO state machines. No sockets, no clock, no threads | forbidden |
 | `ripcord-ffi/` | The C ABI: every export. Its `build.rs` generates `ripcord.h` (cbindgen) and `NativeMethods.g.cs` (csbindgen) into `target/include/` | the only crate that uses it |
-| `ripcord-kat/` | Runs the `.kat` files `ProtocolLab vectors` generates, unchanged | forbidden |
+| `ripcord-kat/` | Runs the `.kat` files `protocol-lab vectors` generates, unchanged | forbidden |
+| `ripcord-protocol-lab/` | The harness, binary `protocol-lab`. `vectors [--out <dir>]` writes the same eight `.kat` files as .NET's `ProtocolLab vectors`, byte for byte (LF), from this engine's derivations | forbidden |
 | `ripcord-net/` | The I/O driver: runs `connect::Session` on `std::net` sockets (plus `socket2` for the receive buffer), on the caller's thread, with the C client's threading contract | forbidden |
 | `ripcord-diff/` | Differential tests: builds the C core from `ports/libripcord/` with the `cc` crate and runs it beside the Rust engine on generated inputs | in its wrappers only: test tooling, never linked into a host |
 | `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings, a differential run against the managed engine, and the benchmark on both | — |
@@ -94,7 +95,7 @@ repository root:
 
 ```sh
 # The known-answer vectors, generated from the .NET reference (never committed)
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 
 cd engine
 cargo test --workspace --release      # unit tests, every vector file, and the differential runs against C
@@ -119,7 +120,7 @@ Phase 1 wants the per-packet cost on Windows x64 and ARM64, where the C core was
 each machine, with `rustup` and the .NET 10 SDK installed:
 
 ```sh
-dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -c Release -- vectors
+cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 cd engine && cargo test --workspace --release
 dotnet run -c Release --project hosts/dotnet/Ripcord.Engine.Harness
 ```

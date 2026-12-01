@@ -3,7 +3,7 @@
  *
  * Reads vectors/registration-crypto.kat, produced by
  *
- *     dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -- vectors
+ *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * and checks halyard_registration.c against it line by line. Every answer in that file was computed by
  * the .NET implementation; every answer here is computed by the C one.

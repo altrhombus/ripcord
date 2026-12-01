@@ -584,6 +584,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ripcord-protocol-lab"
+version = "0.1.0"
+dependencies = [
+ "ripcord-kat",
+ "ripcord-proto",
+ "sha2",
+]
+
+[[package]]
 name = "rustix"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

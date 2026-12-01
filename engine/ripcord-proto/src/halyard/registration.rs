@@ -36,6 +36,12 @@ fn wrap_entry(is_ps5: bool, context: &[u8]) -> Option<&'static [u8; 16]> {
     Some(entry(table, usize::from(*context.get(MATERIAL_SELECTOR_OFFSET)? >> 3)))
 }
 
+/// Where in the context the transport key's table selector sits: the context must be longer than this.
+/// `None` in an engine built without the constants.
+pub fn selector_offset() -> Option<usize> {
+    c::SELECTOR_OFFSET
+}
+
 /// The transport key from the transmitted context and the 8-digit PIN. `None` if the family's tables are
 /// absent or the context is too short to hold the selector.
 pub fn derive_key(is_ps5: bool, context: &[u8], passcode: u32) -> Option<[u8; 16]> {
