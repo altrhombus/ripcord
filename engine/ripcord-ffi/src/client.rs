@@ -704,9 +704,11 @@ pub unsafe extern "C" fn ripcord_client_new(
             assert!(fill(user as *mut c_void, out.as_mut_ptr(), out.len()), "the host's CSPRNG refused");
         });
         let callbacks = RipcordClientCallbacks { ..*callbacks };
-        Box::into_raw(Box::new(RipcordClient {
-            guarded: Guarded::new(ClientState { inner: Client::new(cfg, backend, source), callbacks }),
-        }))
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut inner = Client::new(cfg, backend, source);
+        #[cfg(windows)]
+        inner.set_udp_setup(super::winsock::disable_udp_connreset);
+        Box::into_raw(Box::new(RipcordClient { guarded: Guarded::new(ClientState { inner, callbacks }) }))
     })
 }
 

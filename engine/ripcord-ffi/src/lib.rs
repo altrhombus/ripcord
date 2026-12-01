@@ -29,6 +29,8 @@ use ripcord_proto::crypto::ecdh::{Curve, Ecdh};
 
 mod client;
 mod pairing;
+#[cfg(windows)]
+mod winsock;
 pub use client::*;
 pub use pairing::*;
 use ripcord_proto::stream::demux::{DemuxSink, PacketOpener, Passthrough, StreamDemux};
