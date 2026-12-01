@@ -77,11 +77,12 @@ impl Sealer {
         self.seal_at(packet, CONTROL_TAG_OFFSET, CONTROL_KEYSTREAM_OFFSET_AT);
     }
 
-    /// A loss report, of this layout's length: one too short is left alone, as .NET's v2 sealer leaves a
-    /// 15-byte report; the engine builds a v2 session's with [`loss_report_v2`].
+    /// A loss report. Under v2 one shorter than the 23-byte form is left alone, as .NET's v2 sealer leaves a
+    /// 15-byte report; the engine builds a v2 session's with [`loss_report_v2`]. Under v1 the rule is the C
+    /// core's and .NET's, unchanged, which `ripcord-diff` holds byte for byte.
     pub fn seal_loss_report(&mut self, packet: &mut [u8]) {
         let l = self.layout;
-        if packet.len() < l.loss_report_length() {
+        if l == PacketLayout::V2 && packet.len() < l.loss_report_length() {
             return;
         }
         self.seal_at(packet, l.loss_report_tag_offset(), l.loss_report_keystream_offset_at());
@@ -89,12 +90,19 @@ impl Sealer {
 
     /// A controller-input packet: encrypts `packet[payload_offset..]` with AES-CTR, then seals the
     /// ciphertext with the tag-only AAD rule. A plaintext payload is faithfully decrypted by the console
-    /// into noise, having passed authentication. A payload offset inside this layout's header is refused,
-    /// since encrypting it would overwrite the tag.
+    /// into noise, having passed authentication. Under v2 a payload offset inside the header is refused,
+    /// since encrypting it would overwrite the tag. Under v1 the rule is the C core's and .NET's, unchanged,
+    /// which `ripcord-diff` holds byte for byte; the engine's own writer never passes such an offset.
     pub fn seal_input(&mut self, packet: &mut [u8], payload_offset: usize) {
         let l = self.layout;
-        let header = l.input_header_length();
-        if packet.len() < header || payload_offset < header || payload_offset > packet.len() {
+        let refused = match l {
+            PacketLayout::V1 => packet.len() < INPUT_TAG_OFFSET + 4 || payload_offset > packet.len(),
+            PacketLayout::V2 => {
+                let header = l.input_header_length();
+                packet.len() < header || payload_offset < header || payload_offset > packet.len()
+            }
+        };
+        if refused {
             return;
         }
         let keystream_offset = self.reserve(packet, l.input_keystream_offset_at());
