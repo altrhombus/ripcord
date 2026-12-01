@@ -11,7 +11,12 @@
 //! | control | 9 | 5 | tag and keystream offset [V] |
 //! | loss report | 11 | 7 | tag and keystream offset [V] |
 //! | input | 4 | 8 | tag only, and the payload is CTR-encrypted first |
+//!
+//! Under the v2 control plane ([`Sealer::set_layout`]) the loss report is the 23-byte form (keystream
+//! offset 19, tag 15) and input moves to keystream offset 12, tag 16, payload 20; control is unchanged
+//! (`ps5-v2-control-plane.md` §8, [V] against our captures of the vendor client).
 
+use crate::stream::layout::PacketLayout;
 use crate::stream::packet_crypto::PacketCrypto;
 
 pub const CONTROL_TAG_OFFSET: usize = 5;
@@ -26,11 +31,23 @@ pub const LOSS_REPORT_SIZE: usize = 15;
 pub struct Sealer {
     crypto: PacketCrypto,
     keystream_offset: u64,
+    layout: PacketLayout,
 }
 
 impl Sealer {
     pub fn new(aes_key: &[u8; 16], base_iv: &[u8; 16]) -> Self {
-        Self { crypto: PacketCrypto::new(aes_key, base_iv), keystream_offset: 0 }
+        Self { crypto: PacketCrypto::new(aes_key, base_iv), keystream_offset: 0, layout: PacketLayout::V1 }
+    }
+
+    /// Where the loss report and input keep their fields from now on. The .NET client's v2 path sealed
+    /// v2 sessions' loss reports and input at the v1 places, or (its loss report being 15 bytes, its input
+    /// header 12) not at all.
+    pub fn set_layout(&mut self, layout: PacketLayout) {
+        self.layout = layout;
+    }
+
+    pub fn layout(&self) -> PacketLayout {
+        self.layout
     }
 
     pub fn keystream_offset(&self) -> u64 {
@@ -60,21 +77,29 @@ impl Sealer {
         self.seal_at(packet, CONTROL_TAG_OFFSET, CONTROL_KEYSTREAM_OFFSET_AT);
     }
 
-    /// A loss report.
+    /// A loss report, of this layout's length: one too short is left alone, as .NET's v2 sealer leaves a
+    /// 15-byte report; the engine builds a v2 session's with [`loss_report_v2`].
     pub fn seal_loss_report(&mut self, packet: &mut [u8]) {
-        self.seal_at(packet, LOSS_REPORT_TAG_OFFSET, LOSS_REPORT_KEYSTREAM_OFFSET_AT);
+        let l = self.layout;
+        if packet.len() < l.loss_report_length() {
+            return;
+        }
+        self.seal_at(packet, l.loss_report_tag_offset(), l.loss_report_keystream_offset_at());
     }
 
     /// A controller-input packet: encrypts `packet[payload_offset..]` with AES-CTR, then seals the
     /// ciphertext with the tag-only AAD rule. A plaintext payload is faithfully decrypted by the console
-    /// into noise, having passed authentication.
+    /// into noise, having passed authentication. A payload offset inside this layout's header is refused,
+    /// since encrypting it would overwrite the tag.
     pub fn seal_input(&mut self, packet: &mut [u8], payload_offset: usize) {
-        if packet.len() < INPUT_TAG_OFFSET + 4 || payload_offset > packet.len() {
+        let l = self.layout;
+        let header = l.input_header_length();
+        if packet.len() < header || payload_offset < header || payload_offset > packet.len() {
             return;
         }
-        let keystream_offset = self.reserve(packet, INPUT_KEYSTREAM_OFFSET_AT);
+        let keystream_offset = self.reserve(packet, l.input_keystream_offset_at());
         self.crypto.crypt_payload(keystream_offset, &mut packet[payload_offset..]);
-        self.crypto.seal(keystream_offset, packet, INPUT_TAG_OFFSET, false);
+        self.crypto.seal(keystream_offset, packet, l.input_tag_offset(), false);
     }
 }
 
@@ -118,6 +143,22 @@ pub fn loss_report(received: u64, lost: u64) -> [u8; LOSS_REPORT_SIZE] {
     p
 }
 
+/// The v2 loss report's 23 bytes, from our own captures (the lab notebook's `session8` map, and the
+/// vendor client's v2 sessions): base type 5, a u16 sequence at 1 [W], a u16 90 kHz timestamp at 3 [W], a
+/// u32 at 5 that only climbs and a u32 at 9 that counts per interval [W], two unread bytes at 13, then the
+/// tag at 15 and keystream offset at 19 the sealer fills. What the two counters count is [X]: they are
+/// written here as the session's cumulative lost units and this interval's received units, the closest
+/// reading of their behaviour, and saturate rather than wrap.
+pub fn loss_report_v2(sequence: u16, timestamp_90khz: u16, cumulative_lost: u64, received: u64) -> [u8; 23] {
+    let mut p = [0u8; 23];
+    p[0] = 0x05;
+    p[1..3].copy_from_slice(&sequence.to_be_bytes());
+    p[3..5].copy_from_slice(&timestamp_90khz.to_be_bytes());
+    p[5..9].copy_from_slice(&(cumulative_lost.min(u64::from(u32::MAX)) as u32).to_be_bytes());
+    p[9..13].copy_from_slice(&(received.min(u64::from(u32::MAX)) as u32).to_be_bytes());
+    p
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +187,38 @@ mod tests {
         s.seal_control(&mut tiny);
         assert_eq!((tiny, s.keystream_offset()), ([0x3c; 8], 96), "too short: untouched, nothing spent");
         assert_eq!(&loss_report(70_000, 70_000)[3..7], &[0xff; 4], "saturates");
+    }
+
+    /// The v2 offsets (§8): the 23-byte loss report and the 20-byte input header, sharing one keystream
+    /// offset with control, each verifiable where the console reads it.
+    #[test]
+    fn v2_seals_the_loss_report_and_input_where_v2_reads_them() {
+        let mut s = Sealer::new(&KEY, &IV);
+        s.set_layout(PacketLayout::V2);
+        let mut peer = PacketCrypto::new(&KEY, &IV);
+
+        let mut short = loss_report(1, 2);
+        s.seal_loss_report(&mut short);
+        assert_eq!((short, s.keystream_offset()), (loss_report(1, 2), 0), "the 15-byte form is not v2's");
+
+        let mut control = [0x11u8; 32];
+        s.seal_control(&mut control);
+        let mut report = loss_report_v2(3, 19_440, 0, 351);
+        assert_eq!(&report[..13], &[0x05, 0, 3, 0x4b, 0xf0, 0, 0, 0, 0, 0, 0, 0x01, 0x5f]);
+        s.seal_loss_report(&mut report);
+        assert_eq!(&report[19..23], &32u32.to_be_bytes(), "after control's 32 bytes");
+        assert!(peer.verify(32, &report, 15, true));
+
+        let plain: Vec<u8> = (0..36u8).collect();
+        let mut input = plain.clone();
+        s.seal_input(&mut input, 12);
+        assert_eq!(input, plain, "a payload inside the v2 header is refused");
+        s.seal_input(&mut input, 20);
+        assert_eq!(&input[12..16], &64u32.to_be_bytes(), "after the report's 23 bytes, rounded to 32");
+        assert!(peer.verify(64, &input, 16, false));
+        peer.crypt_payload(64, &mut input[20..]);
+        assert_eq!(input[20..], plain[20..]);
+        assert_eq!(s.keystream_offset(), 112);
     }
 
     #[test]
