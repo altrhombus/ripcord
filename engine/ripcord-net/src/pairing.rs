@@ -35,6 +35,10 @@ pub struct PinParams {
     pub port: u16,
     /// Also broadcast the arm probe, as both references do. Off in a loopback test.
     pub arm_broadcast: bool,
+    /// Pair as v2 (PS5 only): send the PIN registration's `RP-Hmac` under the bundled `registAuthKey`,
+    /// and record whether the console answers `RP-SupportGcm`. Off by default; the .NET client sends it on
+    /// every PS5 PIN pairing, and whether the engine should too waits on a console confirming it [X].
+    pub v2: bool,
 }
 
 impl PinParams {
@@ -47,6 +51,7 @@ impl PinParams {
             client_ip: client_ip.into(),
             port: regist::PORT,
             arm_broadcast: true,
+            v2: false,
         }
     }
 }
@@ -113,13 +118,21 @@ pub fn register_pin_checked(params: &PinParams, random: &mut dyn FnMut(&mut [u8]
         material.fill(0);
         return PinOutcome { saw_arm_reply: false, result: Err(PinError::NoRandom) };
     }
-    let built = Exchange::pin(
+    // v2 needs the bundled key; without it (an inert build) the pairing is a v1 one, as .NET does.
+    let hmac = (params.v2 && params.is_ps5)
+        .then(|| {
+            ripcord_proto::halyard::v2::registration_auth_key()
+                .map(|k| ripcord_proto::halyard::v2::registration_hmac(k, params.passcode))
+        })
+        .flatten();
+    let built = Exchange::pin_with(
         params.is_ps5,
         params.passcode,
         &params.account_id,
         &params.client_ip,
         &context,
         &material,
+        hmac.as_ref(),
     );
     material.fill(0);
     let (exchange, request) = match built {

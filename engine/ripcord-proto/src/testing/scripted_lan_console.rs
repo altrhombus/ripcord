@@ -137,6 +137,9 @@ pub struct ScriptedLanConsole {
     pub regist_pin: u32,
     /// Refuse /sess/rgst with this RP-Application-Reason instead.
     pub regist_refuse: Option<&'static str>,
+    /// /sess/rgst carried the v2 `RP-Hmac`: whether it verified under [`Self::v2_token`] and the PIN. A v2
+    /// console that verifies it answers `RP-SupportGcm` (§1).
+    pub regist_hmac_ok: Option<bool>,
 
     tcp_buf: Vec<u8>,
     field: Option<ControlField>,
@@ -202,6 +205,7 @@ impl ScriptedLanConsole {
             pings_echoed: 0,
             echo_probe_read: false,
             regist_pin: 12_345_678,
+            regist_hmac_ok: None,
             regist_refuse: None,
             tcp_buf: Vec::new(),
             field: None,
@@ -379,6 +383,15 @@ impl ScriptedLanConsole {
             return out;
         }
         let Some(end) = self.tcp_buf.windows(4).position(|w| w == b"\r\n\r\n") else { return out };
+        // A v2 console pairs on the same port: /sess/rgst is answered as a v1 console answers it, with
+        // RP-SupportGcm when the request's RP-Hmac verifies. Its body may still be arriving.
+        if String::from_utf8_lossy(&self.tcp_buf[..end]).contains("/sess/rgst") {
+            if let Some(reply) = self.answer_regist(end) {
+                out.push(Tcp::Data(reply));
+                out.push(Tcp::Close);
+            }
+            return out;
+        }
         let text = String::from_utf8_lossy(&self.tcp_buf[..end + 4]).into_owned();
         self.tcp_buf.drain(..end + 4);
         self.requests.push(text.clone());
@@ -498,6 +511,11 @@ impl ScriptedLanConsole {
         }
         let body = self.tcp_buf[body_start..body_start + length].to_vec();
         self.tcp_buf.clear();
+        self.regist_hmac_ok = head.lines().find_map(|l| l.strip_prefix("RP-Hmac:")).map(|v| {
+            let expected = halyard_v2::registration_hmac(&self.v2_token, self.regist_pin);
+            v.trim() == crate::base64::encode(&expected)
+        });
+        let supports_gcm = self.v2 && self.regist_hmac_ok == Some(true);
         self.requests.push(head);
         if let Some(reason) = self.regist_refuse {
             return Some(
@@ -520,7 +538,10 @@ impl ScriptedLanConsole {
         )
         .into_bytes();
         field.encrypt(registration::FIELD_COUNTER, &mut record);
-        let mut reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", record.len()).into_bytes();
+        // The header's value is [X]; its presence is what a client reads.
+        let gcm = if supports_gcm { "RP-SupportGcm: 1\r\n" } else { "" };
+        let mut reply =
+            format!("HTTP/1.1 200 OK\r\n{gcm}Content-Length: {}\r\n\r\n", record.len()).into_bytes();
         reply.extend(record);
         Some(reply)
     }
