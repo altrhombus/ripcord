@@ -63,6 +63,15 @@
   <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
     <SelfContained>true</SelfContained>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!--
+      Its own intermediate folder. Several build outputs depend on the two switches above but don't list them
+      as inputs: above all Ripcord.pri, which a self-contained build must merge with WinUI's own resources. A
+      publish after an ordinary build of the same configuration otherwise reused that build's framework-only
+      Ripcord.pri, and the published app crashed at start-up ("Cannot locate resource from
+      'ms-appx:///Microsoft.UI.Xaml/Themes/themeresources.xaml'"). CI's release job builds and then publishes,
+      so its zips crashed too. The SDK still appends the target framework and runtime identifier.
+    -->
+    <IntermediateOutputPath>obj\publish\$(Platform)\$(Configuration)\</IntermediateOutputPath>
   </PropertyGroup>
 
   <!-- The licences and the privacy statement travel with the binaries, not just with the source. -->
