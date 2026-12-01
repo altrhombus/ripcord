@@ -160,10 +160,11 @@ internal static class LabCommands
             return 1;
         }
 
-        WarnSecretsFollow();
-        Console.WriteLine("registration SUCCEEDED — pairing record:");
-        Console.WriteLine($"  registkey (hex)  : {Convert.ToHexString(rec!.RegistrationKey).ToLowerInvariant()}");
-        Console.WriteLine($"  companion (RP-Key): {Convert.ToHexString(rec.Companion).ToLowerInvariant()}");
+        // The record's secrets are not printed: comparing the engines needs their shape, not their bytes, and an
+        // ASCII-hex registration key's hex is all digits, which the redactor's hex rule doesn't catch.
+        Console.WriteLine("registration SUCCEEDED — pairing record (secrets not printed):");
+        Console.WriteLine($"  registkey        : {rec!.RegistrationKey.Length} bytes");
+        Console.WriteLine($"  companion (RP-Key): {rec.Companion.Length} bytes");
         Console.WriteLine($"  keytype          : {rec.KeyType}");
         Console.WriteLine($"  family           : {rec.Platform}");
         Console.WriteLine(asV2
