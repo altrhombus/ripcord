@@ -34,6 +34,26 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### The Rust engine becomes the reference, and 1.0 waits for it (2026-11-30)
+
+Coming back to the project after a couple of weeks away, the honest picture was this: three implementations of
+the protocol (.NET, C and Rust), a dotnet client about to ship 1.0 on the one I'm planning to retire, and a Rust
+engine that has already streamed on hardware and passes every vector. So I flipped it. The Rust engine is now
+the reference implementation, and the dotnet client moves onto it before 1.0 instead of after.
+
+What that changes, in [`engine-plan.md`](engine-plan.md):
+
+- **Derivations still keep two implementations.** The engine is the reference and the .NET code is the second
+  one. The vectors move to `ripcord-kat` as a generator; until that lands, `ProtocolLab vectors` keeps making them.
+- **The v2 control plane gets finished in Rust.** It only exists in .NET today, opt-in, and hasn't streamed. Its
+  .NET derivations stay as the cross-check; its sequencing is frozen there.
+- **Phase 4 comes first.** The hardware checks already done for 1.0 on the managed engine will need running
+  again on the Rust one. That's the price, and I'm paying it on purpose.
+
+A parity read of the three engines found that nothing else the dotnet client uses is missing from the Rust
+engine except the Windows UDP reset handling and the CNG key-agreement backend outside the test harness. Both
+were already on the roadmap. The roadmap's new "On hold" section has the order.
+
 ### CI green again, `ps3-v1.1` built, and three READMEs split (2026-11-17)
 
 The first CI run on the recreated repository failed four jobs. Three shared one cause: an unescaped quote in

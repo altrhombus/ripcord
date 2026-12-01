@@ -69,7 +69,8 @@ full implementation to keep in step forever. Its only real advantage over "C cor
 memory safety, and fuzzing covers most of that.
 
 **The .NET stack stays the reference implementation.** `ProtocolLab vectors` keeps generating the
-known-answer vectors the C core is tested against, as it does for the ports.
+known-answer vectors the C core is tested against, as it does for the ports. (Superseded 2026-11-30: the
+Rust engine is now the reference; see [`engine-plan.md`](engine-plan.md).)
 
 ## The split
 

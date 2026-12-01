@@ -142,14 +142,15 @@ meets, so none of it is a surprise:
 
 ### What's next
 
-1. **The dotnet client's 1.0:** a download a stranger can install, pair and play with. The short version and
+1. **Windows on the Rust engine,** which now comes before 1.0 (the order is at the top of
+   [`ROADMAP.md`](ROADMAP.md)).
+2. **The dotnet client's 1.0:** a download a stranger can install, pair and play with. The short version and
    the checklist are in [`ROADMAP.md`](ROADMAP.md#10-the-short-version).
-2. **The Mac app's first hardware session,** then its first release.
-3. **iPhone, iPad and Apple TV** on real devices ([`docs/ios-plan.md`](docs/ios-plan.md)).
-4. **A Linux client,** on the same Rust engine as the Mac ([`docs/engine-plan.md`](docs/engine-plan.md)).
-5. **Pairing a console port from your desktop,** so a PS3 never needs its own keyboard dance
+3. **The Mac app's first hardware session,** then its first release.
+4. **iPhone, iPad and Apple TV** on real devices ([`docs/ios-plan.md`](docs/ios-plan.md)).
+5. **A Linux client,** on the same Rust engine as the Mac ([`docs/engine-plan.md`](docs/engine-plan.md)).
+6. **Pairing a console port from your desktop,** so a PS3 never needs its own keyboard dance
    ([`docs/port-pairing.md`](docs/port-pairing.md)).
-6. **Windows on the Rust engine,** after its 1.0.
 
 [`ROADMAP.md`](ROADMAP.md) is the whole backlog, and [`docs/journal.md`](docs/journal.md) is the dated story of
 how everything above came to work. [`docs/README.md`](docs/README.md) maps the rest of the documentation.
