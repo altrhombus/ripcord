@@ -33,6 +33,7 @@
     <Project Path="clients/windows/src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj" />
     <Project Path="clients/windows/src/Ripcord.Protocol.Halyard/Ripcord.Protocol.Halyard.csproj" />
     <Project Path="clients/windows/src/Ripcord.Protocol.Halyard.Takion/Ripcord.Protocol.Halyard.Takion.csproj" />
+    <Project Path="clients/windows/src/Ripcord.Protocol.Halyard.Native/Ripcord.Protocol.Halyard.Native.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="clients/windows/tools/Ripcord.ProtocolLab/Ripcord.ProtocolLab.csproj" />

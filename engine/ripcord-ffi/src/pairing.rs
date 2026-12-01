@@ -597,3 +597,98 @@ pub unsafe extern "C" fn ripcord_account_seed_seal(
         RipcordStatus::Ok
     })
 }
+
+// ---- test support: a console's discovery port, on loopback ----
+
+/// A console's discovery port on a loopback socket, answering SRCH and woken by WAKEUP, for hosts' discovery
+/// and wake tests. Opaque. Test builds only (`test-support`).
+#[cfg(feature = "test-support")]
+pub struct RipcordLoopbackDiscoveryConsole {
+    inner: ripcord_net::testing::LoopbackDiscoveryConsole,
+}
+
+/// What the loopback discovery console saw. `last_wake` is the latest WAKEUP datagram, truncated to fit.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct RipcordDiscoveryConsoleReport {
+    pub probes: u32,
+    pub wakes: u32,
+    pub awake: bool,
+    pub probe_source_port: u16,
+    pub wake_source_port: u16,
+    pub last_wake_length: usize,
+    pub last_wake: [u8; 256],
+}
+
+/// Starts the console on 127.0.0.1 and writes its port: `is_ps5` picks the family whose probe it answers,
+/// `awake` its first state, and `answers` false makes it hear and never reply.
+///
+/// # Safety
+/// `out_port` valid for a write.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_discovery_console_start(
+    is_ps5: bool,
+    awake: bool,
+    answers: bool,
+    out_port: *mut u16,
+) -> *mut RipcordLoopbackDiscoveryConsole {
+    guard(std::ptr::null_mut(), || {
+        if out_port.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(inner) = ripcord_net::testing::LoopbackDiscoveryConsole::start(is_ps5, awake, answers) else {
+            return std::ptr::null_mut();
+        };
+        // SAFETY: non-null, checked above.
+        unsafe { out_port.write(inner.port) };
+        Box::into_raw(Box::new(RipcordLoopbackDiscoveryConsole { inner }))
+    })
+}
+
+/// # Safety
+/// `console` from [`ripcord_loopback_discovery_console_start`]; `out` valid for a write.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_discovery_console_report(
+    console: *const RipcordLoopbackDiscoveryConsole,
+    out: *mut RipcordDiscoveryConsoleReport,
+) -> RipcordStatus {
+    guard(RipcordStatus::Panicked, || {
+        // SAFETY: valid per the contract.
+        let (Some(c), false) = (unsafe { console.as_ref() }, out.is_null()) else {
+            return RipcordStatus::InvalidArgument;
+        };
+        let r = c.inner.report();
+        let mut report = RipcordDiscoveryConsoleReport {
+            probes: r.probes as u32,
+            wakes: r.wakes as u32,
+            awake: r.awake,
+            probe_source_port: r.probe_source_port,
+            wake_source_port: r.wake_source_port,
+            last_wake_length: r.last_wake.len().min(256),
+            last_wake: [0; 256],
+        };
+        report.last_wake[..report.last_wake_length].copy_from_slice(&r.last_wake[..report.last_wake_length]);
+        // SAFETY: non-null, checked above.
+        unsafe { out.write(report) };
+        RipcordStatus::Ok
+    })
+}
+
+/// Stops the console's thread and frees it.
+///
+/// # Safety
+/// `console` null or from [`ripcord_loopback_discovery_console_start`], not used after this call.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_discovery_console_stop(
+    console: *mut RipcordLoopbackDiscoveryConsole,
+) {
+    guard((), || {
+        if !console.is_null() {
+            // SAFETY: from Box::into_raw, freed once.
+            drop(unsafe { Box::from_raw(console) });
+        }
+    })
+}

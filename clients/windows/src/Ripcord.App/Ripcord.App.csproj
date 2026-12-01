@@ -227,4 +227,29 @@
 
     <Message Importance="high" Text="Staged native interop DLLs into $(PublishDir)" />
   </Target>
+
+  <!--
+    The Rust engine, beside the exe and in the publish folder as ripcord_engine.dll (cargo's ripcord.dll would
+    overwrite this app's own Ripcord.dll), built for this app's architecture.
+    It is the shipping build, without the test exports. Ripcord.Protocol.Halyard.Native builds it too, for the
+    bindings, but for the architecture that project resolved, which on a cross-architecture build need not be
+    this one; so the app asks cargo for its own (a no-op when it is already built) and copies that, the way it
+    copies the C++ interop DLLs. Whether the app then runs on it is RIPCORD_ENGINE's question, answered in
+    HalyardAppServices.Create; the library ships either way, so the switch needs no rebuild.
+  -->
+  <Import Project="..\Ripcord.Protocol.Halyard.Native\RipcordEngine.targets" />
+
+  <Target Name="CopyRipcordEngine" AfterTargets="Build">
+    <Exec Command="$(RipcordCargoShippingCommand)" WorkingDirectory="$(RipcordEngineDir)" />
+    <Error Condition="!Exists('$(RipcordEngineLibrary)')"
+           Text="The Rust engine was not built for $(RipcordNativePlatform): $(RipcordEngineLibrary) is missing. For a cross-architecture build, install the target first (rustup target add $(RipcordRustTarget))." />
+    <Copy SourceFiles="$(RipcordEngineLibrary)" DestinationFiles="$(OutDir)$(RipcordEngineShippedName)" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="CopyRipcordEngineOnPublish" AfterTargets="Publish">
+    <Error Condition="!Exists('$(RipcordEngineLibrary)')"
+           Text="The Rust engine is missing: $(RipcordEngineLibrary). A publish without it ships an app whose RIPCORD_ENGINE=rust does nothing." />
+    <Copy SourceFiles="$(RipcordEngineLibrary)" DestinationFiles="$(PublishDir)$(RipcordEngineShippedName)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Staged the Rust engine ($(RipcordNativePlatform)) into $(PublishDir)" />
+  </Target>
 </Project>

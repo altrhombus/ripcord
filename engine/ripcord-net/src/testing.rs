@@ -183,3 +183,83 @@ impl Drop for LoopbackDgramConsole {
         let _ = self.thread.take().map(|t| t.join());
     }
 }
+
+/// What the loopback discovery console saw.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiscoveryReport {
+    /// SRCH probes in this console's own family's form.
+    pub probes: usize,
+    pub wakes: usize,
+    pub awake: bool,
+    /// The source port of the latest probe and of the latest wake, 0 before the first.
+    pub probe_source_port: u16,
+    pub wake_source_port: u16,
+    /// The latest WAKEUP datagram, as it arrived.
+    pub last_wake: Vec<u8>,
+}
+
+/// A console's discovery port on a loopback socket, on its own thread, for the hosts' discovery and wake
+/// tests: it answers its family's SRCH probe as `HTTP/1.1 200 Ok` while awake and `620 Server Standby`
+/// while resting, and a WAKEUP wakes it. Its identity is a placeholder: host-id `SCRIPTED-PS5` (or
+/// `-PS4`), host-name `Scripted PS5`. With `answers` false it hears everything and says nothing, as an
+/// unplugged console would.
+pub struct LoopbackDiscoveryConsole {
+    stop: Arc<AtomicBool>,
+    state: Arc<Mutex<DiscoveryReport>>,
+    pub port: u16,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl LoopbackDiscoveryConsole {
+    pub fn start(is_ps5: bool, awake: bool, answers: bool) -> std::io::Result<Self> {
+        use ripcord_proto::discovery;
+        let profile = if is_ps5 { discovery::PS5 } else { discovery::PS4 };
+        let socket = UdpSocket::bind("127.0.0.1:0")?;
+        socket.set_read_timeout(Some(Duration::from_millis(2)))?;
+        let port = socket.local_addr()?.port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let state = Arc::new(Mutex::new(DiscoveryReport { awake, ..Default::default() }));
+        let (stop2, state2) = (stop.clone(), state.clone());
+        let probe = discovery::probe(&profile);
+        let thread = std::thread::spawn(move || {
+            let mut buf = [0u8; 2048];
+            while !stop2.load(Ordering::Relaxed) {
+                let Ok((n, from)) = socket.recv_from(&mut buf) else { continue };
+                let data = &buf[..n];
+                let mut s = state2.lock().unwrap();
+                if data == probe.as_slice() {
+                    s.probes += 1;
+                    s.probe_source_port = from.port();
+                    if answers {
+                        let status = if s.awake { "200 Ok" } else { "620 Server Standby" };
+                        let reply = format!(
+                            "HTTP/1.1 {status}\r\nhost-id:SCRIPTED-{t}\r\nhost-type:{t}\r\nhost-name:Scripted {t}\r\n\
+                             host-request-port:997\r\ndevice-discovery-protocol-version:{v}\r\n\
+                             system-version:09000000\r\n\r\n",
+                            t = profile.host_type,
+                            v = profile.protocol_version,
+                        );
+                        let _ = socket.send_to(reply.as_bytes(), from);
+                    }
+                } else if data.starts_with(b"WAKEUP * HTTP/1.1\n") {
+                    s.wakes += 1;
+                    s.wake_source_port = from.port();
+                    s.last_wake = data.to_vec();
+                    s.awake = true;
+                }
+            }
+        });
+        Ok(Self { stop, state, port, thread: Some(thread) })
+    }
+
+    pub fn report(&self) -> DiscoveryReport {
+        self.state.lock().unwrap().clone()
+    }
+}
+
+impl Drop for LoopbackDiscoveryConsole {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let _ = self.thread.take().map(|t| t.join());
+    }
+}

@@ -185,3 +185,72 @@ fn pin_registration_through_the_abi() {
         ripcord_loopback_console_stop(console);
     }
 }
+
+/// The loopback discovery console, driven the way a host drives the engine's discovery: the engine builds
+/// the probe and the wake and parses the reply, and the host owns the socket.
+#[test]
+fn the_loopback_discovery_console_answers_and_wakes() {
+    use std::net::UdpSocket;
+    use std::time::Duration;
+
+    let mut port = 0u16;
+    // SAFETY: a valid out pointer.
+    let console = unsafe { ripcord_loopback_discovery_console_start(true, false, true, &mut port) };
+    assert!(!console.is_null());
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let (mut buf, mut n, mut vendor_port, mut source) = ([0u8; 512], 0usize, 0u16, 0u16);
+    let search = |buf: &mut [u8; 512], n: &mut usize| -> RipcordDiscoveredConsole {
+        let mut probe_port = 0u16;
+        // SAFETY: valid buffers.
+        unsafe {
+            assert_eq!(
+                ripcord_discovery_probe(true, buf.as_mut_ptr(), buf.len(), n, &mut probe_port),
+                RipcordStatus::Ok
+            );
+            socket.send_to(&buf[..*n], ("127.0.0.1", port)).unwrap();
+            let (got, _) = socket.recv_from(buf).unwrap();
+            let mut c: RipcordDiscoveredConsole = std::mem::zeroed();
+            assert_eq!(ripcord_discovery_parse(buf.as_ptr(), got, &mut c), RipcordStatus::Ok);
+            c
+        }
+    };
+    let resting = search(&mut buf, &mut n);
+    assert_eq!(text(&resting.host_id), "SCRIPTED-PS5");
+    assert!(!resting.is_awake);
+
+    let key = b"1a2b3c4d";
+    // SAFETY: valid buffers.
+    unsafe {
+        assert_eq!(
+            ripcord_wake_payload(
+                true,
+                key.as_ptr(),
+                key.len(),
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut n,
+                &mut vendor_port,
+                &mut source
+            ),
+            RipcordStatus::Ok
+        );
+    }
+    socket.send_to(&buf[..n], ("127.0.0.1", port)).unwrap();
+    let wake = buf[..n].to_vec();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    // SAFETY: a zeroed report is a valid bit pattern; the console is live.
+    let mut report: RipcordDiscoveryConsoleReport = unsafe { std::mem::zeroed() };
+    while report.wakes == 0 && std::time::Instant::now() < deadline {
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { ripcord_loopback_discovery_console_report(console, &mut report) },
+            RipcordStatus::Ok
+        );
+    }
+    assert_eq!((report.probes, report.wakes), (1, 1));
+    assert_eq!(&report.last_wake[..report.last_wake_length], wake.as_slice());
+    assert!(search(&mut buf, &mut n).is_awake, "a wake wakes it");
+    // SAFETY: freed once.
+    unsafe { ripcord_loopback_discovery_console_stop(console) };
+}
