@@ -27,6 +27,8 @@ console.
   until the cloud half lets it proceed. It then connects over that association, and answers `poll_media` by
   starting the cloud half's negotiation of the A/V leg and polling it. The cloud session and the push channel
   stay alive until the stream ends, then are released with a bounded wait.
+- **`ProtocolLab account-pair` and `account-connect` take `--engine native`,** building the same two objects
+  the app does with the engine's factories, so each runs once per engine against a console.
 - **The orchestrator** gains `RendezvousAsync`, the same rendezvous for an association the caller owns; the A/V
   leg's negotiation moved into a method both paths share, so the managed route is unchanged.
 
