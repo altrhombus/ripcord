@@ -64,7 +64,8 @@ public sealed class NativeSessionTests
         Assert.Equal(SessionState.Closed, session.State);
         Assert.True(completed, "the frames complete when the session ends");
         Assert.Null(session.EndReason);
-        Assert.True(console.SawGoodbye, "the console heard the Takion DISCONNECT");
+        // The loopback console reads the DISCONNECT on its own thread, so give it a moment, as the Rust test does.
+        await Until(() => console.SawGoodbye);
     }
 
     [Fact]
