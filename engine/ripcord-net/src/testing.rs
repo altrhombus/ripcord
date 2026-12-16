@@ -9,6 +9,49 @@ use std::time::{Duration, Instant};
 
 pub use ripcord_proto::testing::scripted_lan_console::{self as console, ScriptedLanConsole, Tcp};
 
+/// How many port numbers [`shared_port`] tries before giving up.
+const SHARED_PORT_TRIES: u32 = 256;
+
+/// A TCP listener and a UDP socket on one loopback port number: the arm probe's UDP port has the control
+/// port's number.
+///
+/// The OS picks a free port for one protocol only, and on Windows the same number can be taken or reserved
+/// for the other: Hyper-V and WSL exclude blocks of ports inside the dynamic range (49152 and up by default).
+/// Taking only the OS's choice, a Windows CI runner refused 64 pairs in a row (`os error 10013`). So most
+/// tries name a port at random from 20000 to 48999, below that range, and every fourth still takes the OS's
+/// choice. The tries alternate which protocol binds first, the OS's choices included, so neither always
+/// picks. A refused pair is dropped and another tried; the last refusal is kept for the panic.
+fn shared_port() -> (TcpListener, u16, UdpSocket) {
+    use std::collections::hash_map::RandomState;
+    use std::hash::BuildHasher;
+
+    fn tcp_first(port: u16) -> std::io::Result<(TcpListener, u16, UdpSocket)> {
+        let listener = TcpListener::bind(("127.0.0.1", port))?;
+        let port = listener.local_addr()?.port();
+        Ok((listener, port, UdpSocket::bind(("127.0.0.1", port))?))
+    }
+    fn udp_first(port: u16) -> std::io::Result<(TcpListener, u16, UdpSocket)> {
+        let arm = UdpSocket::bind(("127.0.0.1", port))?;
+        let port = arm.local_addr()?.port();
+        Ok((TcpListener::bind(("127.0.0.1", port))?, port, arm))
+    }
+
+    // Randomly keyed per process, so parallel tests and parallel test binaries start apart.
+    let random = RandomState::new();
+    let mut last = String::new();
+    for attempt in 0..SHARED_PORT_TRIES {
+        let port = if attempt % 4 == 3 { 0 } else { 20_000 + (random.hash_one(attempt) % 29_000) as u16 };
+        // attempt + attempt / 4 flips parity across each run of four, so the OS's tries (3, 7, 11, ...)
+        // alternate too: UDP first, then TCP first, and so on.
+        let bound = if (attempt + attempt / 4) % 2 == 0 { tcp_first(port) } else { udp_first(port) };
+        match bound {
+            Ok(pair) => return pair,
+            Err(e) => last = format!("{e} ({:?})", e.kind()),
+        }
+    }
+    panic!("no loopback port free for both TCP and UDP in {SHARED_PORT_TRIES} tries: {last}")
+}
+
 /// A scripted LAN console on 127.0.0.1, on its own thread: TCP and the arm probe on one port, senkusha and
 /// the stream on two more. Stopped when dropped.
 pub struct LoopbackConsole {
@@ -23,27 +66,7 @@ pub struct LoopbackConsole {
 impl LoopbackConsole {
     /// `configure` adjusts the scripted console before it starts answering.
     pub fn start(configure: impl FnOnce(&mut ScriptedLanConsole)) -> Self {
-        // The arm probe's UDP port has the control port's number, and the OS picks a port for one protocol
-        // only. On Windows the same number can be taken or reserved for the other (Hyper-V and WSL exclude
-        // blocks of ports inside the dynamic range), so a refused pair is dropped and another tried, letting
-        // TCP and UDP take turns choosing the number. The last refusal is kept for the panic.
-        let mut last = String::new();
-        let pair = (0..64).find_map(|attempt| {
-            let bound = if attempt % 2 == 0 {
-                TcpListener::bind("127.0.0.1:0").and_then(|listener| {
-                    let port = listener.local_addr()?.port();
-                    Ok((listener, port, UdpSocket::bind(("127.0.0.1", port))?))
-                })
-            } else {
-                UdpSocket::bind("127.0.0.1:0").and_then(|arm| {
-                    let port = arm.local_addr()?.port();
-                    Ok((TcpListener::bind(("127.0.0.1", port))?, port, arm))
-                })
-            };
-            bound.map_err(|e| last = format!("{e} ({:?})", e.kind())).ok()
-        });
-        let (listener, control, arm) =
-            pair.unwrap_or_else(|| panic!("no loopback port free for both TCP and UDP in 64 tries: {last}"));
+        let (listener, control, arm) = shared_port();
         let senkusha = UdpSocket::bind("127.0.0.1:0").unwrap();
         let stream = UdpSocket::bind("127.0.0.1:0").unwrap();
         let ports = (control, senkusha.local_addr().unwrap().port(), stream.local_addr().unwrap().port());
@@ -279,5 +302,22 @@ impl Drop for LoopbackDiscoveryConsole {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.thread.take().map(|t| t.join());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shared_port;
+
+    /// Many pairs held at once, so later tries meet ports the earlier ones hold and must move on.
+    #[test]
+    fn shared_port_gives_both_protocols_one_number_and_never_repeats_a_held_one() {
+        let held: Vec<_> = (0..32).map(|_| shared_port()).collect();
+        let mut numbers = std::collections::HashSet::new();
+        for (listener, port, udp) in &held {
+            assert_eq!(listener.local_addr().unwrap().port(), *port);
+            assert_eq!(udp.local_addr().unwrap().port(), *port);
+            assert!(numbers.insert(*port), "port {port} handed out twice while held");
+        }
     }
 }

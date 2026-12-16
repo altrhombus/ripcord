@@ -159,7 +159,11 @@ fn a_session_through_the_c_abi() {
     let mut stage = RipcordClientStage::Idle;
     // SAFETY: a live client and a valid out pointer.
     assert_eq!(unsafe { ripcord_client_connect(client, &mut stage) }, RipcordStatus::Ok);
-    assert_eq!(stage, RipcordClientStage::StreamReady);
+    // "STREAM_READY or later": on a busy machine the console's first frame can land before connect returns.
+    assert!(
+        matches!(stage, RipcordClientStage::StreamReady | RipcordClientStage::Streaming),
+        "connect stopped at {stage:?}"
+    );
     // SAFETY: a live client on this thread.
     assert_eq!(unsafe { ripcord_client_set_power(client, true, 90, false, false, false) }, RipcordStatus::Ok);
     let mut alive = true;

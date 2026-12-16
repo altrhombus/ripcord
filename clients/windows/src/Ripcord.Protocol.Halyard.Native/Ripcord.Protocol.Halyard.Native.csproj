@@ -31,9 +31,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- NativeMethods is internal (csbindgen's setting). These two drive the engine's test exports through it. -->
+    <!-- NativeMethods is internal (csbindgen's setting). The first two drive the engine's test exports through it;
+         the .NET lab hosts its demuxer for a native replay. -->
     <InternalsVisibleTo Include="Ripcord.Protocol.Halyard.Native.Tests" />
     <InternalsVisibleTo Include="Ripcord.Engine.Harness" />
+    <InternalsVisibleTo Include="Ripcord.ProtocolLab" />
   </ItemGroup>
 
   <Import Project="RipcordEngine.targets" />
