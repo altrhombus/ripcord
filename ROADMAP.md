@@ -287,7 +287,10 @@ purchased signing certificate.
       `IStreamingSession`, `NativeStreamingSession`) streamed on x64 hardware on 2026-12-16, a PS5 and a PS4
       (see the journal); left for it: every input, the ARM64 machine, and a hardware look at ABI 9's two
       figures (the overlay's end-to-end time and the console's target, both built since). Left out of it: v2
-      sessions. Then seam 4, the account route.
+      sessions. **Seam 4** (the account route: its pairing's association and its sessions, with the cloud half
+      still in .NET) was built on 2026-12-16 and has not met a console; it needs a hardware checklist of its
+      own: account pairing on each family, an account connect on the LAN and from another network, and a
+      reconnect. After that, the Phase 4 exit.
 - [ ] **The end-of-stream dialog offers "Wake & play" when the console is awake,** as after another controller
       takes the console over. Offer it only when the console went to rest, or word it for both.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips

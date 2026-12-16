@@ -11,10 +11,11 @@ namespace Ripcord.Presentation.Halyard;
 /// </para>
 ///
 /// <para>
-/// Three seams move today. Seam 1 is <c>IConsoleScanner</c>, <c>IConsoleReachabilityProbe</c> and
+/// All four seams move. Seam 1 is <c>IConsoleScanner</c>, <c>IConsoleReachabilityProbe</c> and
 /// <c>IConsoleWakeCoordinator</c>, the SRCH probe and the LAN wake; seam 2 is <c>IConsoleRegistrar</c>, PIN
-/// pairing; seam 3 is the LAN route's <c>IStreamingSession</c>. Account pairing, the account route's sessions,
-/// mDNS and the cloud wake stay managed whatever this says.
+/// pairing; seam 3 is the LAN route's <c>IStreamingSession</c>; seam 4 is the account route, its pairing's
+/// association and its sessions, with the cloud half (signaling, the seed's delivery) still in .NET. mDNS and
+/// the cloud wake stay managed whatever this says.
 /// </para>
 /// </summary>
 public static class HalyardEngineSwitch
@@ -39,7 +40,7 @@ public static class HalyardEngineSwitch
                 trace?.Invoke($"engine: {Variable}={setting} is not a known engine; using the managed engine");
             }
 
-            trace?.Invoke("engine: managed for discovery, wake, PIN pairing and LAN sessions");
+            trace?.Invoke("engine: managed for discovery, wake, pairing and sessions");
             return false;
         }
 
@@ -52,7 +53,7 @@ public static class HalyardEngineSwitch
             return false;
         }
 
-        trace?.Invoke("engine: the Rust engine for discovery, wake, PIN pairing and LAN sessions (seams 1 to 3)");
+        trace?.Invoke("engine: the Rust engine for discovery, wake, pairing and sessions, LAN and account (seams 1 to 4)");
         return true;
     }
 }

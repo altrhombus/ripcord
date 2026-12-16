@@ -175,6 +175,11 @@ public static class HalyardAppServices
             ? (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace)
             : null;
 
+        // Seam 4: account-route sessions on the engine too; the cloud half stays here, in .NET.
+        EngineAccountSessionFactory? account = rust
+            ? (id, address, drive, stun, pin) => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace)
+            : null;
+
         return new HalyardStreamingSessionSource(
             factory,
             progress => gateway() is { } live
@@ -186,7 +191,8 @@ public static class HalyardAppServices
                         // The rendezvous takes tens of seconds and says useful things while it does; without
                         // this the surface shows one unchanging line and reads as a hang.
                         Log = Tee(progress is null ? null : progress.Report, trace),
-                    })
+                    },
+                    engineSession: account)
                 : null,
             () => gateway() is not null,
             cryptoSource,

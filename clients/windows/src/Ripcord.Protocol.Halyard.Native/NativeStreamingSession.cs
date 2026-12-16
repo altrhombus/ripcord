@@ -10,6 +10,7 @@ using Ripcord.Core.Reactive;
 using Ripcord.Core.Sessions;
 using Ripcord.Engine.Native;
 using Ripcord.Protocol.Halyard.Common.Crypto;
+using Ripcord.Protocol.Halyard.Discovery;
 using Ripcord.Protocol.Halyard.Session;
 
 namespace Ripcord.Protocol.Halyard.Native;
@@ -27,8 +28,16 @@ namespace Ripcord.Protocol.Halyard.Native;
 /// </para>
 ///
 /// <para>
+/// <b>Two routes.</b> The LAN route (seam 3) reaches the console at its address. The account route (seam 4,
+/// <see cref="ForAccount"/>) reaches it through the cloud rendezvous: the session thread binds the control leg,
+/// hands a <see cref="NativeRendezvousLink"/> to the cloud half (signaling, in .NET), runs the association and
+/// registration jobs it posts, and then connects over that association, asking the cloud half for the A/V leg
+/// when the engine wants it (<c>poll_media</c>). The cloud session stays joined until the stream ends.
+/// </para>
+///
+/// <para>
 /// <b>What it does not do yet.</b> The v2 control plane (sessions open v1, as managed does without
-/// <c>RIPCORD_V2_HANDSHAKE</c>), and the account route (seam 4).
+/// <c>RIPCORD_V2_HANDSHAKE</c>).
 /// </para>
 /// </summary>
 public sealed class NativeStreamingSession : IStreamingSession
@@ -45,6 +54,7 @@ public sealed class NativeStreamingSession : IStreamingSession
     private readonly Func<bool, CancellationToken, Task<string?>>? _loginPin;
     private readonly Action<string>? _trace;
     private readonly LoopbackPorts? _loopback;
+    private readonly AccountRoute? _account;
 
     private readonly Subject<EncodedVideoFrame> _video = new();
     private readonly Subject<EncodedAudioFrame> _audio = new();
@@ -72,6 +82,14 @@ public sealed class NativeStreamingSession : IStreamingSession
     private double? _declaredRttMs;
     private bool _mtuConfirmed;
 
+    // The account route's, touched only on the session thread.
+    private NativeRendezvousLink? _link;
+    private Func<RendezvousLeg, CancellationToken, Task<HalyardMediaEndpoint?>>? _media;
+    private Task<HalyardMediaEndpoint?>? _mediaAnswer;
+    private IAsyncDisposable? _accountLifetime;
+    private Task? _drive;
+    private bool _isPs5;
+
     /// <param name="consoleId">Keys the credential store, as for the managed session.</param>
     /// <param name="credentials">Where the pairing record is: the same store the managed session reads.</param>
     /// <param name="loginPin">Asked for the console's login passcode; the bool says a previous one was refused.</param>
@@ -86,6 +104,24 @@ public sealed class NativeStreamingSession : IStreamingSession
     {
     }
 
+    /// <summary>
+    /// A session over the account route (seam 4). <paramref name="drive"/> is the cloud half: given the link once
+    /// the control leg is bound, it runs the rendezvous and either lets the session proceed or abandons it. It is
+    /// cancelled when the session is.
+    /// </summary>
+    /// <param name="address">The console's stored address, which the engine's requests name; it need not route.</param>
+    /// <param name="stunServers">Resolved IPv4 STUN servers for our legs' reflexive addresses; empty asks none.</param>
+    public static NativeStreamingSession ForAccount(
+        string consoleId,
+        IPAddress address,
+        IConsoleCredentialStore credentials,
+        Func<NativeRendezvousLink, CancellationToken, Task> drive,
+        IReadOnlyList<IPEndPoint> stunServers,
+        Func<bool, CancellationToken, Task<string?>>? loginPin = null,
+        Action<string>? trace = null)
+        => new(consoleId, address, credentials, loginPin, trace, loopback: null,
+               new AccountRoute(drive, stunServers, DriveBudget, Bind: null, StageTimeoutMs: 0, SigninWindowMs: 0));
+
     /// <summary>For tests: a session against the engine's loopback console, on its ports, with no broadcast.</summary>
     internal NativeStreamingSession(
         string consoleId,
@@ -93,8 +129,16 @@ public sealed class NativeStreamingSession : IStreamingSession
         IConsoleCredentialStore credentials,
         Func<bool, CancellationToken, Task<string?>>? loginPin,
         Action<string>? trace,
-        LoopbackPorts? loopback)
+        LoopbackPorts? loopback,
+        AccountRoute? account = null)
     {
+        if (account is not null)
+        {
+            ArgumentNullException.ThrowIfNull(account.Drive);
+            ArgumentNullException.ThrowIfNull(account.StunServers);
+        }
+
+        _account = account;
         ArgumentException.ThrowIfNullOrEmpty(consoleId);
         _consoleId = consoleId;
         _address = address ?? throw new ArgumentNullException(nameof(address));
@@ -106,6 +150,27 @@ public sealed class NativeStreamingSession : IStreamingSession
 
     /// <summary>The loopback console's ports, in place of 9295-9297, and no arm broadcast.</summary>
     internal readonly record struct LoopbackPorts(ushort Control, ushort Senkusha, ushort Stream);
+
+    /// <summary>
+    /// The account route: the cloud half, the STUN servers, and how long the rendezvous may take. A test binds
+    /// loopback (<paramref name="Bind"/>) and shortens the engine's stage and sign-in windows; zero takes its defaults.
+    /// </summary>
+    internal sealed record AccountRoute(
+        Func<NativeRendezvousLink, CancellationToken, Task> Drive,
+        IReadOnlyList<IPEndPoint> StunServers,
+        TimeSpan DriveTimeout,
+        IPAddress? Bind,
+        uint StageTimeoutMs,
+        uint SigninWindowMs);
+
+    /// <summary>
+    /// How long the cloud half may take to let the session proceed. Generous: a console was measured taking about
+    /// twenty seconds to send its ACCEPT, and a rest-mode wake comes first.
+    /// </summary>
+    internal static readonly TimeSpan DriveBudget = TimeSpan.FromSeconds(90);
+
+    /// <summary>How long the end of a session waits for the cloud half to leave its session.</summary>
+    internal static readonly TimeSpan TeardownBudget = TimeSpan.FromSeconds(10);
 
     public IObservable<EncodedVideoFrame> VideoFrames => _video;
 
@@ -238,6 +303,7 @@ public sealed class NativeStreamingSession : IStreamingSession
     {
         GCHandle self = GCHandle.Alloc(this);
         RipcordClient* client = null;
+        _isPs5 = request.Pairing.Platform != HalyardConsolePlatform.Ps4;
         bool streamed = false;
         try
         {
@@ -246,6 +312,12 @@ public sealed class NativeStreamingSession : IStreamingSession
             {
                 _handshake!.TrySetResult(new SessionHandshakeResult(
                     false, "The Rust engine refused this session's settings.", SessionFailureKind.Permanent));
+                return;
+            }
+
+            if (_account is not null && RunRendezvous(client, _account) is { } failure)
+            {
+                _handshake!.TrySetResult(failure);
                 return;
             }
 
@@ -303,6 +375,7 @@ public sealed class NativeStreamingSession : IStreamingSession
             }
 
             self.Free();
+            ReleaseAccountRoute();
             _state = SessionState.Closed;
             Finish();
             _ended.TrySetResult();
@@ -360,6 +433,21 @@ public sealed class NativeStreamingSession : IStreamingSession
                 config.companion[i] = pairing.Companion[i];
             }
 
+            if (_account is { } account)
+            {
+                config.route = NativeAccountRegistration.RendezvousRoute;
+                config.dgram_stage_timeout_ms = account.StageTimeoutMs;
+                config.signin_prompt_window_ms = account.SigninWindowMs;
+                if (account.Bind is { } bind)
+                {
+                    byte[] bindAddress = bind.GetAddressBytes();
+                    for (int i = 0; i < 4; i++)
+                    {
+                        config.bind_address[i] = bindAddress[i];
+                    }
+                }
+            }
+
             if (_loopback is { } ports)
             {
                 config.control_port = ports.Control;
@@ -379,12 +467,291 @@ public sealed class NativeStreamingSession : IStreamingSession
                 poll_passcode = &OnPollPasscode,
                 poll_commands = &OnPollCommands,
                 stats = &OnStats,
+                poll_media = _account is null ? null : &OnPollMedia,
             };
             RipcordEcdhBackend ecdh = PlatformEcdh.Table;
             RipcordRandom random = EngineRandom.Table;
-            return NativeMethods.ripcord_client_new(&config, &callbacks, &ecdh, &random);
+
+            // The STUN servers too are copied by ripcord_client_new.
+            RipcordEndpoint[] stun = [.. (_account?.StunServers ?? []).Where(e => e.AddressFamily == AddressFamily.InterNetwork).Take(16).Select(Endpoint)];
+            fixed (RipcordEndpoint* servers = stun)
+            {
+                config.stun_servers = servers;
+                config.stun_server_count = (nuint)stun.Length;
+                return NativeMethods.ripcord_client_new(&config, &callbacks, &ecdh, &random);
+            }
         }
     }
+
+    private static unsafe RipcordEndpoint Endpoint(IPEndPoint endpoint)
+    {
+        var e = new RipcordEndpoint { port = (ushort)endpoint.Port };
+        byte[] address = endpoint.Address.GetAddressBytes();
+        for (int i = 0; i < 4; i++)
+        {
+            e.address[i] = address[i];
+        }
+
+        return e;
+    }
+
+    // ---- the account route, on the session thread ----
+
+    /// <summary>
+    /// Binds the control leg, starts the cloud half with a link to it, and runs what it asks for until it lets the
+    /// session proceed. Null to go on to the connect; otherwise the handshake's answer.
+    /// </summary>
+    private unsafe SessionHandshakeResult? RunRendezvous(RipcordClient* client, AccountRoute account)
+    {
+        RipcordLeg leg = default;
+        if (NativeMethods.ripcord_client_rendezvous_prepare(client, &leg) != RipcordStatus.Ok)
+        {
+            return new SessionHandshakeResult(false, "The account route's connection could not be opened on this PC.", SessionFailureKind.Retryable);
+        }
+
+        var link = new NativeRendezvousLink(Leg(leg));
+        _link = link;
+        Trace($"engine: rendezvous control leg on local port {leg.local_port}"
+              + (leg.has_reflexive ? $", reflexive {Describe(leg.reflexive)}" : ", no reflexive address"));
+
+        CancellationToken lifetime = _lifetime.Token;
+        _drive = StartDrive(account, link, lifetime);
+
+        long deadline = Environment.TickCount64 + (long)account.DriveTimeout.TotalMilliseconds;
+        string? failure = null;
+        while (failure is null)
+        {
+            if (lifetime.IsCancellationRequested)
+            {
+                link.Close("cancelled before the connect began");
+                return new SessionHandshakeResult(false, "Connecting was cancelled.", SessionFailureKind.Permanent);
+            }
+
+            if (Environment.TickCount64 >= deadline)
+            {
+                failure = $"the account service did not finish within {account.DriveTimeout.TotalSeconds:0} s";
+                break;
+            }
+
+            if (!link.TryTake(5, out NativeRendezvousLink.Job? job) || job is null)
+            {
+                continue;
+            }
+
+            switch (job)
+            {
+                case NativeRendezvousLink.Begin begin:
+                    RipcordPeer peer = NativeAccountRegistration.Peer(begin.Console, begin.ConsoleHashedId);
+                    RipcordStatus begun;
+                    fixed (byte* local = begin.LocalHashedId)
+                    {
+                        begun = NativeMethods.ripcord_client_rendezvous_begin(client, local, &peer);
+                    }
+
+                    if (begun == RipcordStatus.Ok)
+                    {
+                        begin.Done.TrySetResult(true);
+                    }
+                    else
+                    {
+                        begin.Done.TrySetException(new InvalidOperationException($"our Init could not be sent to {begin.Console}: {begun}"));
+                    }
+
+                    break;
+
+                case NativeRendezvousLink.Register register:
+                    register.Done.TrySetResult(RegisterOnLeg(client, register, account));
+                    break;
+
+                case NativeRendezvousLink.Go go:
+                    _media = go.Media;
+                    _accountLifetime = go.Lifetime;
+                    link.Close("the session has moved on to its connect");
+                    return null;
+
+                case NativeRendezvousLink.GiveUp giveUp:
+                    failure = giveUp.Reason;
+                    break;
+            }
+        }
+
+        // A cancel reaches the cloud half too, which may abandon before this loop sees the token: still a cancel.
+        if (lifetime.IsCancellationRequested)
+        {
+            link.Close("cancelled before the connect began");
+            return new SessionHandshakeResult(false, "Connecting was cancelled.", SessionFailureKind.Permanent);
+        }
+
+        link.Close(failure);
+        Trace($"engine: the rendezvous ended without a connect: {failure}");
+        return new SessionHandshakeResult(
+            false, $"Couldn't reach the console through your account: {failure}", SessionFailureKind.Retryable);
+    }
+
+    /// <summary>The cloud half, on the thread pool: whatever it throws, or returning without proceeding, abandons.</summary>
+    private static Task StartDrive(AccountRoute account, NativeRendezvousLink link, CancellationToken lifetime)
+        => Task.Run(async () =>
+        {
+            try
+            {
+                await account.Drive(link, lifetime).ConfigureAwait(false);
+                link.Abandon("the rendezvous finished without letting the session proceed");
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+                link.Abandon("cancelled");
+            }
+            catch (Exception ex)
+            {
+                link.Abandon(ex.Message);
+            }
+        });
+
+    /// <summary>/sess/rgst on the session's own association. Null when it registered, or the reason it did not.</summary>
+    private unsafe string? RegisterOnLeg(RipcordClient* client, NativeRendezvousLink.Register job, AccountRoute account)
+    {
+        if (job.Seed.Length != 16)
+        {
+            return "The console's registration seed did not arrive, so there is nothing to register with.";
+        }
+
+        if (!NativeConsoleRegistrar.NormaliseAccountId(job.AccountId, out string accountId, out string? refusal))
+        {
+            return refusal ?? "The account id is not one the engine can use.";
+        }
+
+        byte[] accountText = NativeConsoleRegistrar.NulTerminated(accountId);
+        // The address our requests come from, toward the console's stored address; a test is on loopback.
+        string clientAddress = account.Bind?.ToString() ?? LocalAddressOrAny(_address);
+        byte[] clientText = NativeConsoleRegistrar.NulTerminated(clientAddress);
+        RipcordRegistResult result = default;
+        try
+        {
+            RipcordStatus status;
+            fixed (byte* seed = job.Seed, a = accountText, c = clientText)
+            {
+                status = NativeMethods.ripcord_client_rendezvous_register(client, _isPs5, seed, a, c, &result);
+            }
+
+            if (status != RipcordStatus.Ok)
+            {
+                return $"The engine refused the registration call: {status}.";
+            }
+
+            return result.status == NativeConsoleRegistrar.RegistStatus.Ok ? null : NativeConsoleRegistrar.Describe(ref result);
+        }
+        finally
+        {
+            // This connect keeps the stored record; the new one, a long-term secret, is not kept anywhere.
+            result = default;
+            Array.Clear(job.Seed);
+        }
+    }
+
+    private static string LocalAddressOrAny(IPAddress console)
+    {
+        try
+        {
+            return NativeConsoleRegistrar.LocalAddressToward(console, 9303);
+        }
+        catch (SocketException)
+        {
+            return IPAddress.Any.ToString();
+        }
+    }
+
+    /// <summary>
+    /// poll_media: the first call starts the cloud half's negotiation of the A/V leg and says "not yet"; later calls
+    /// say "not yet" until it answers, then hand the console's endpoint to the engine. -1 gives up.
+    /// </summary>
+    private unsafe int PollMedia(RipcordLeg* leg, RipcordPeer* peer)
+    {
+        if (_media is not { } media)
+        {
+            return -1;
+        }
+
+        if (_mediaAnswer is null)
+        {
+            RendezvousLeg ours = Leg(*leg);
+            Trace($"engine: rendezvous A/V leg on local port {ours.LocalPort}"
+                  + (ours.Reflexive is { } r ? $", reflexive {r.Address}:{r.Port}" : string.Empty) + "; negotiating");
+            CancellationToken lifetime = _lifetime.Token;
+            _mediaAnswer = Task.Run(() => media(ours, lifetime));
+            return 0;
+        }
+
+        if (!_mediaAnswer.IsCompleted)
+        {
+            return 0;
+        }
+
+        if (!_mediaAnswer.IsCompletedSuccessfully)
+        {
+            Trace($"engine: the media negotiation failed: {_mediaAnswer.Exception?.GetBaseException().Message ?? "cancelled"}");
+            return -1;
+        }
+
+        if (_mediaAnswer.Result is not { } endpoint
+            || !IPAddress.TryParse(endpoint.Address, out IPAddress? address)
+            || address.AddressFamily != AddressFamily.InterNetwork
+            || endpoint.ConsoleHashedId.Length != 20)
+        {
+            return -1;
+        }
+
+        *peer = NativeAccountRegistration.Peer(new IPEndPoint(address, endpoint.Port), endpoint.ConsoleHashedId);
+        return 1;
+    }
+
+    /// <summary>
+    /// After the client is freed: the link closes, and what the cloud half kept alive for the stream (the cloud
+    /// session, the push channel) is let go, waiting a bounded time for it and for the cloud half to finish.
+    /// </summary>
+    private void ReleaseAccountRoute()
+    {
+        if (_account is null)
+        {
+            return;
+        }
+
+        _link?.Close("the session ended");
+        _lifetime.Cancel();
+        IAsyncDisposable? lifetime = Interlocked.Exchange(ref _accountLifetime, null);
+        Task release = Task.Run(async () =>
+        {
+            if (lifetime is not null)
+            {
+                await lifetime.DisposeAsync().ConfigureAwait(false);
+            }
+
+            if (_drive is { } drive)
+            {
+                await drive.ConfigureAwait(false);
+            }
+        });
+
+        try
+        {
+            if (!release.Wait(TeardownBudget))
+            {
+                Trace("engine: the account service was still leaving its session when the session ended");
+            }
+        }
+        catch (AggregateException ex)
+        {
+            Trace($"engine: leaving the account session failed: {ex.GetBaseException().Message}");
+        }
+    }
+
+    private static unsafe RendezvousLeg Leg(RipcordLeg leg)
+        => new(
+            leg.local_port,
+            leg.has_reflexive ? (new IPAddress(new ReadOnlySpan<byte>(leg.reflexive.address, 4)).ToString(), leg.reflexive.port) : null,
+            leg.endpoint_independent switch { 1 => true, 0 => false, _ => null });
+
+    private static unsafe string Describe(RipcordEndpoint endpoint)
+        => $"{new IPAddress(new ReadOnlySpan<byte>(endpoint.address, 4))}:{endpoint.port}";
 
     /// <summary>The device's power and thermal state, which caps the engine's adaptive ladder. An unknown battery is -1.</summary>
     private static unsafe void SetPower(RipcordClient* client, PowerState power)
@@ -508,6 +875,10 @@ public sealed class NativeStreamingSession : IStreamingSession
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe uint OnPollCommands(void* user) => (uint)Interlocked.Exchange(ref Of(user)._commands, 0);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe int OnPollMedia(void* user, RipcordLeg* leg, RipcordPeer* peer)
+        => leg is null || peer is null ? -1 : Of(user).PollMedia(leg, peer);
 
     /// <summary>
     /// The passcode, asked for on the thread pool and polled: 0 while the person is still typing, 1 with the digits

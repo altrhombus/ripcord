@@ -10,6 +10,33 @@ different purpose.
 
 ## Session log
 
+### Seam 4, the account route on the engine, built (2026-12-16)
+
+Under `RIPCORD_ENGINE=rust` the account route now reaches the console through the engine, in both of its uses.
+The cloud half stays in .NET (`HalyardAccountPairing`: the signaling, the OFFER/ACCEPT exchange, the seed's
+delivery and recovery), so the split is the Mac's: .NET talks to the account service, the engine talks to the
+console.
+
+- **Account pairing.** `NativeAccountRegistration` is a rendezvous client that only registers, like the Mac's
+  `DatagramAccountTransport`. It binds its control leg when it opens, so the OFFER advertises its real port with
+  no bind-and-release window, and the orchestrator's registration factory gets an `IHalyardRegistration` over it:
+  `ripcord_client_rendezvous_begin`, then `ripcord_client_rendezvous_register` under the recovered seed.
+- **Account sessions.** `NativeStreamingSession.ForAccount` binds the control leg on the session thread (its
+  reflexive address from the engine's own STUN, against the same three servers `PRIVACY.md` names), hands a
+  `NativeRendezvousLink` to the cloud half, and runs the jobs it posts (open the association, register on it)
+  until the cloud half lets it proceed. It then connects over that association, and answers `poll_media` by
+  starting the cloud half's negotiation of the A/V leg and polling it. The cloud session and the push channel
+  stay alive until the stream ends, then are released with a bounded wait.
+- **The orchestrator** gains `RendezvousAsync`, the same rendezvous for an association the caller owns; the A/V
+  leg's negotiation moved into a method both paths share, so the managed route is unchanged.
+
+Tested against the engine's scripted 9303 console on loopback: a registration the console reads under the seed;
+and a whole account session that registers, runs `/sess/init` and `/sess/ctrl`, signs in, asks for the A/V leg
+on a second leg of its own, and ends "no media" when the cloud half has none (the scripted console offers no A/V
+leg). Also a cloud half that gives up, a cancel during the rendezvous, and the link refusing work afterwards.
+Native tests 60/60 (five runs), protocol 1,102 (6 skipped), presentation 561, the app builds. **None of it has met
+a console.** Not in it: PS4's account route stays `[X]` on both engines, and v2 sessions.
+
 ### Seam 3's gaps closed: power to the engine, the console's target, a frame's age (ABI 9, 2026-12-16)
 
 The three things the native session left out after its hardware run, closed without hardware:

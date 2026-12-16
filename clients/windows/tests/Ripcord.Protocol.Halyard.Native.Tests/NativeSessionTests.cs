@@ -204,6 +204,143 @@ public sealed class NativeSessionTests
         Assert.Equal(1u << 1, state.buttons);
     }
 
+    // ---- the account route (seam 4) ----
+
+    /// <summary>
+    /// The account route against the engine's scripted 9303 console: the cloud half opens the association and
+    /// registers through the link, the session connects over it (/sess/init, /sess/ctrl, sign-in), and the engine
+    /// asks for the A/V leg. The scripted console offers none, so the cloud half answers "no media" and the session
+    /// ends saying so, releasing what the cloud half kept alive.
+    /// </summary>
+    [Fact]
+    public async Task TheAccountRouteRegistersConnectsAndAsksForTheAvLeg()
+    {
+        using var console = new ScriptedAccountConsole();
+        string? registered = "not asked";
+        RendezvousLeg? control = null, media = null;
+        var kept = new Kept();
+
+        await using NativeStreamingSession session = AccountSession(console, async (link, token) =>
+        {
+            control = link.ControlLeg;
+            await link.BeginAsync(console.Endpoint, console.ClientHashedId, console.ConsoleHashedId, token);
+            registered = await link.RegisterAsync(ScriptedAccountConsole.Seed, "1234567890123456", token);
+            link.Proceed(
+                (leg, _) =>
+                {
+                    media = leg;
+                    return Task.FromResult<Ripcord.Protocol.Halyard.Discovery.HalyardMediaEndpoint?>(null);
+                },
+                kept);
+        });
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("The console didn't send a stream.", result.FailureReason);
+        Assert.Equal(SessionFailureKind.Retryable, result.Kind);
+        Assert.Null(registered);
+        Assert.NotEqual(0, control?.LocalPort);
+        Assert.NotNull(media);
+        Assert.NotEqual(control?.LocalPort, media?.LocalPort);
+        Assert.Equal(["/sess/rgst", "/sess/init", "/sess/ctrl"], console.Read().Paths);
+        await Until(() => kept.Released);
+        Assert.Equal(SessionState.Closed, session.State);
+    }
+
+    [Fact]
+    public async Task ACloudHalfThatGivesUpEndsTheSessionInItsWords()
+    {
+        using var console = new ScriptedAccountConsole();
+        await using NativeStreamingSession session = AccountSession(console, (link, _) =>
+        {
+            link.Abandon("the console never joined the session");
+            return Task.CompletedTask;
+        });
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(SessionFailureKind.Retryable, result.Kind);
+        Assert.Contains("the console never joined the session", result.FailureReason);
+        Assert.Empty(console.Read().Paths);
+    }
+
+    [Fact]
+    public async Task CancellingDuringTheRendezvousStopsTheCloudHalf()
+    {
+        using var console = new ScriptedAccountConsole();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool stopped = false;
+        await using NativeStreamingSession session = AccountSession(console, async (_, token) =>
+        {
+            started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            finally
+            {
+                stopped = true;
+            }
+        });
+
+        using var cancel = new CancellationTokenSource();
+        Task<SessionHandshakeResult> connecting = session.ConnectAsync(Config, cancel.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancel.CancelAsync();
+        SessionHandshakeResult result = await connecting.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Connecting was cancelled.", result.FailureReason);
+        await Until(() => stopped);
+    }
+
+    [Fact]
+    public async Task TheLinkRefusesWorkOnceTheSessionHasMovedOn()
+    {
+        using var console = new ScriptedAccountConsole();
+        NativeRendezvousLink? kept = null;
+        await using NativeStreamingSession session = AccountSession(console, (link, _) =>
+        {
+            kept = link;
+            link.Abandon("stop");
+            return Task.CompletedTask;
+        });
+
+        await session.ConnectAsync(Config, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => kept!.BeginAsync(console.Endpoint, console.ClientHashedId, console.ConsoleHashedId, CancellationToken.None));
+        Assert.NotNull(await kept!.RegisterAsync(ScriptedAccountConsole.Seed, "1234567890123456", CancellationToken.None)
+            .ContinueWith(t => t.IsFaulted ? "refused" : t.Result));
+    }
+
+    private static NativeStreamingSession AccountSession(
+        ScriptedAccountConsole console, Func<NativeRendezvousLink, CancellationToken, Task> drive)
+        => new(
+            ConsoleId,
+            IPAddress.Loopback,
+            new Credentials(new HalyardPairingRecord(
+                System.Text.Encoding.ASCII.GetBytes("1a2b3c4d"), new byte[16], KeyType: 2, Platform: HalyardConsolePlatform.Ps5)),
+            loginPin: null,
+            trace: null,
+            loopback: null,
+            new NativeStreamingSession.AccountRoute(
+                drive, [], TimeSpan.FromSeconds(10), IPAddress.Loopback, StageTimeoutMs: 3000, SigninWindowMs: 300));
+
+    /// <summary>What a cloud half keeps alive for the stream, recording that the session let it go.</summary>
+    private sealed class Kept : IAsyncDisposable
+    {
+        public volatile bool Released;
+
+        public ValueTask DisposeAsync()
+        {
+            Released = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
     // ---- helpers ----
 
     private static HalyardPairingRecord Paired()

@@ -328,7 +328,8 @@ How a session is hosted:
 - The session's storage is `NativeMemory.AlignedAlloc`, outside the GC.
 
 One seam at a time, lowest risk first, each behind a switch with the managed implementation still
-present, and each driven on hardware before the next starts. Seam 3 was built (2026-12-16) while seams 1 and
+present, and each driven on hardware before the next starts. Seam 4 was built (2026-12-16) straight after seam 3,
+both waiting on hardware together. Seam 3 was built (2026-12-16) while seams 1 and
 2 still wait for their ARM64 run, as seam 2 was built ahead of seam 1. Seam 2 was built before seam 1's hardware run
 (2026-12-01, on its own branch), so that it is ready the night seam 1 passes; it merges only after that:
 
