@@ -187,6 +187,67 @@ public class PairedConsoleStoreTests : IDisposable
         Assert.Equal(2, store.Load().Count);
     }
 
+    // ---- order ------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Upsert_AnExistingConsole_KeepsItsPlaceInTheList()
+    {
+        // Every connect stamps LastConnectedUtc through Upsert, and the consoles page lists in stored order.
+        // Remove-and-append moved the console just used to the bottom of the list after every connect.
+        var store = NewStore();
+        store.Upsert(Console("host-id-abc", "10.0.0.7"));
+        store.Upsert(Console("host-id-def", "10.0.0.8"));
+        store.Upsert(Console("host-id-ghi", "10.0.0.9"));
+
+        store.Upsert(Console("host-id-abc", "10.0.0.7") with { LastConnectedUtc = DateTimeOffset.UtcNow });
+        store.Upsert(Console("host-id-def", "10.0.0.18"));
+
+        Assert.Equal(["host-id-abc", "host-id-def", "host-id-ghi"], NewStore().Load().Select(c => c.Id));
+        Assert.Equal("10.0.0.18", NewStore().Load()[1].Host);
+    }
+
+    [Fact]
+    public void Upsert_ANewConsole_GoesAtTheEnd()
+    {
+        var store = NewStore();
+        store.Upsert(Console("host-id-abc", "10.0.0.7"));
+        store.Upsert(Console("host-id-def", "10.0.0.8"));
+
+        Assert.Equal(["host-id-abc", "host-id-def"], store.Load().Select(c => c.Id));
+    }
+
+    [Fact]
+    public void Upsert_OverStaleDuplicates_KeepsOneRecordAtTheFirstOnesPlace()
+    {
+        // A file written by a build that duplicated consoles: the upsert collapses them, in the first one's place.
+        var store = NewStore();
+        store.Save([
+            Console("10.0.0.7", "10.0.0.7"),
+            Console("host-id-def", "10.0.0.8"),
+            Console("10.0.0.7", "10.0.0.7"),
+        ]);
+
+        store.Upsert(Console("10.0.0.7", "10.0.0.7", "dpapi:AQID"));
+
+        List<PairedConsole> loaded = store.Load();
+        Assert.Equal(["10.0.0.7", "host-id-def"], loaded.Select(c => c.Id));
+        Assert.Equal("dpapi:AQID", loaded[0].CredentialBlob);
+    }
+
+    [Fact]
+    public void InMemoryStore_Upsert_KeepsItsPlaceToo()
+    {
+        // The twin the presentation tests run against: it must order the way the real store does.
+        var store = new InMemoryPairedConsoleStore([
+            Console("host-id-abc", "10.0.0.7"),
+            Console("host-id-def", "10.0.0.8"),
+        ]);
+
+        store.Upsert(Console("host-id-abc", "10.0.0.7") with { LastConnectedUtc = DateTimeOffset.UtcNow });
+
+        Assert.Equal(["host-id-abc", "host-id-def"], store.Load().Select(c => c.Id));
+    }
+
     [Fact]
     public void Upsert_AConsoleMovingOntoAnotherConsolesOldAddress_KeepsTheOther()
     {

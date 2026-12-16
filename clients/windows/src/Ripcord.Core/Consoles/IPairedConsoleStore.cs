@@ -29,7 +29,10 @@ public interface IPairedConsoleStore
     /// <summary>Replace the stored set wholesale.</summary>
     void Save(List<PairedConsole> consoles);
 
-    /// <summary>Add or replace one console and persist. Returns the resulting set.</summary>
+    /// <summary>
+    /// Add or replace one console and persist. Returns the resulting set. A replaced console keeps its place:
+    /// the order is the user's list order, and updating a record must not move it.
+    /// </summary>
     List<PairedConsole> Upsert(PairedConsole console);
 
     /// <summary>Forget a console by its <see cref="PairedConsole.Id"/>. Returns the resulting set.</summary>

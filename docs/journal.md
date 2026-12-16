@@ -67,6 +67,15 @@ under `RIPCORD_ENGINE=rust`, with the pairing trace on.
   a self-contained build, which made `Ripcord.exe` ask for .NET to be installed. A copied repo needs
   `cargo clean` and fresh `bin`/`obj` folders before its first build.
 
+### The console list stops reshuffling itself (2026-12-16)
+
+Spotted during the seam 1 hardware run: the console list reordered itself between connects, on either engine.
+Every connect stamps `LastConnectedUtc` through `IPairedConsoleStore.Upsert`, and both stores upserted by
+removing the record and appending the new one, so the console just used moved to the bottom of the list, and
+the page lists in stored order. A rename or an address change did the same. `Upsert` now replaces a record
+where it stands, and still collapses stale duplicates into the first one's place; a new console still goes at
+the end. Tests cover both stores. Letting people arrange the list themselves is on the roadmap.
+
 ### Seam 2, PIN pairing on the engine, built ahead of its turn (2026-12-01)
 
 Built on its own branch before seam 1 met hardware, so it's ready the night seam 1 passes, and held until

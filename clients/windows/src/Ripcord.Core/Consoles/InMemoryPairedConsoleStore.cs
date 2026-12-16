@@ -49,8 +49,7 @@ public sealed class InMemoryPairedConsoleStore : IPairedConsoleStore
     {
         ArgumentNullException.ThrowIfNull(console);
         var list = Load();
-        list.RemoveAll(c => PairedConsoleStore.IsSameConsole(c, console));
-        list.Add(console);
+        PairedConsoleStore.ReplaceInPlace(list, console);
         Save(list);
         return list;
     }

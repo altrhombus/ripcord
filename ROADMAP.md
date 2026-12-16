@@ -143,6 +143,9 @@ purchased signing certificate.
 - [ ] **The title bar's gap at 200% scale** is WinUI's
       ([microsoft-ui-xaml#10344](https://github.com/microsoft/microsoft-ui-xaml/issues/10344)). Check each
       Windows App SDK release for the fix, and don't work around it before then.
+- [ ] **Let people arrange their console list.** The list keeps pairing order (since 2026-12-16; before that,
+      each connect moved the console to the bottom). Drag to reorder, with a keyboard and gamepad way to move a
+      card too, saved through the store, which already keeps an updated console in its place.
 - [ ] **Ask about signing in before the console scan?** Signed in, the account already knows your consoles,
       so finding them could become picking one. Worth deciding when the Xbox backend reshapes setup.
 - [ ] **A two-word name trims on a regular card at 150% text** ("Bedroom PS4" shows as "Bedroom…"): at that

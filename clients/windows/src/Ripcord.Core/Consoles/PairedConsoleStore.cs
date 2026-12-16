@@ -80,14 +80,13 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
         }
     }
 
-    /// <summary>Add or replace a console and persist.</summary>
+    /// <summary>Add or replace a console and persist. A replaced console keeps its place in the list.</summary>
     public List<PairedConsole> Upsert(PairedConsole console)
     {
         lock (WriteGate)
         {
             List<PairedConsole> list = LoadForUpdate();
-            list.RemoveAll(c => IsSameConsole(c, console));
-            list.Add(console);
+            ReplaceInPlace(list, console);
             SaveUnlocked(list);
             return list;
         }
@@ -159,6 +158,30 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
         {
             try { File.Delete(tmp); } catch (IOException) { }
         }
+    }
+
+    /// <summary>
+    /// Replace <paramref name="console"/>'s record where it stands, or append it when it is new.
+    ///
+    /// <para>
+    /// <b>In place, not remove-and-append.</b> The consoles page lists consoles in stored order, and every
+    /// connect stamps <see cref="PairedConsole.LastConnectedUtc"/> through here, so remove-and-append moved the
+    /// console just used to the bottom of the list each time. Any stale duplicates of the same console are
+    /// still dropped; the record takes the place of the first.
+    /// </para>
+    /// </summary>
+    internal static void ReplaceInPlace(List<PairedConsole> list, PairedConsole console)
+    {
+        int index = list.FindIndex(c => IsSameConsole(c, console));
+        if (index < 0)
+        {
+            list.Add(console);
+            return;
+        }
+
+        // Every match is at or after index, so removing them leaves index where it was.
+        list.RemoveAll(c => IsSameConsole(c, console));
+        list.Insert(index, console);
     }
 
     /// <summary>
