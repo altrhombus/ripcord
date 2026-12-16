@@ -994,6 +994,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
             ReportedName = _selected?.Console.DisplayName,
             SystemVersion = _selected?.Console.SystemVersion,
             CloudDeviceId = ResolveCloudDeviceId(),
+            PairedUtc = DateTimeOffset.UtcNow,
         };
     }
 

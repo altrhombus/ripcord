@@ -1,5 +1,6 @@
 using Ripcord.Core.Discovery;
 using Ripcord.Core.Consoles;
+using Ripcord.Core.Sessions;
 using Ripcord.Presentation.Halyard.Sessions;
 using Ripcord.Presentation.Sessions;
 using Ripcord.Protocol.Halyard.Session;
@@ -83,6 +84,151 @@ public class HalyardStreamingSessionSourceTests
         Assert.False(availability.Available);
         Assert.Contains("control-plane constants", availability.Detail);
         Assert.Contains("test", availability.Detail);
+    }
+
+    // ---- a console paired moments ago ----
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 16, 22, 0, 0, TimeSpan.Zero);
+
+    private static readonly SessionConfig Config = new(1280, 720, 60, 10_000, VideoCodec.H264, LatencyMode.Lowest);
+
+    private static SessionHandshakeResult Refused => new(false, "/sess/init rejected (403).", SessionFailureKind.Permanent)
+    {
+        RefusedByConsole = true,
+    };
+
+    private static (HalyardStreamingSessionSource Source, List<ScriptedSession> Opened) Scripted(
+        params SessionHandshakeResult[] answers)
+    {
+        var opened = new List<ScriptedSession>();
+        var source = new HalyardStreamingSessionSource(
+            new HalyardSessionFactory(null, new NullCredentialStore()),
+            _ => null,
+            accountAvailable: () => false,
+            cryptoSource: "test",
+            isOnThisNetwork: _ => true,
+            localSession: (_, _, _) =>
+            {
+                var session = new ScriptedSession(answers[Math.Min(opened.Count, answers.Length - 1)]);
+                opened.Add(session);
+                return session;
+            },
+            now: () => Now);
+        return (source, opened);
+    }
+
+    private static PairedConsole PairedAgo(TimeSpan? ago)
+        => Console("10.0.0.7", null) with { PairedUtc = ago is { } a ? Now - a : null };
+
+    [Fact]
+    public async Task AJustPairedConsoleThatRefusesIsAskedOnceMore()
+    {
+        (HalyardStreamingSessionSource source, List<ScriptedSession> opened) =
+            Scripted(Refused, new SessionHandshakeResult(true, null));
+        var lines = new List<string>();
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(TimeSpan.FromSeconds(10)), StreamingRoute.Local, null, new SyncProgress(lines), CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(2, opened.Count);
+        Assert.True(opened[0].Disposed, "the refused session is let go before the next");
+        Assert.Contains(lines, l => l.Contains("trying once more"));
+
+        // From here it is the second session the controller talks to.
+        session.RequestKeyFrame();
+        Assert.Equal(1, opened[1].KeyFrames);
+        await session.DisposeAsync();
+        Assert.True(opened[1].Disposed);
+    }
+
+    [Fact]
+    public async Task OnlyOnceMore()
+    {
+        (HalyardStreamingSessionSource source, List<ScriptedSession> opened) = Scripted(Refused, Refused);
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(TimeSpan.FromSeconds(10)), StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.True(result.RefusedByConsole);
+        Assert.Equal(2, opened.Count);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(600)]
+    public async Task AConsolePairedLongAgoTakesTheRefusalAsFinal(int? secondsAgo)
+    {
+        (HalyardStreamingSessionSource source, List<ScriptedSession> opened) = Scripted(Refused);
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(secondsAgo is { } s ? TimeSpan.FromSeconds(s) : null), StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Single(opened);
+    }
+
+    [Fact]
+    public async Task AJustPairedConsoleIsNotRetriedForAnythingButARefusal()
+    {
+        (HalyardStreamingSessionSource source, List<ScriptedSession> opened) =
+            Scripted(new SessionHandshakeResult(false, "The console stopped answering.", SessionFailureKind.Retryable));
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(TimeSpan.FromSeconds(10)), StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Single(opened);
+    }
+
+    /// <summary>Reports on the caller's thread, unlike <see cref="Progress{T}"/>.</summary>
+    private sealed class SyncProgress(List<string> lines) : IProgress<string>
+    {
+        public void Report(string value) => lines.Add(value);
+    }
+
+    /// <summary>A session whose connect answers as scripted.</summary>
+    private sealed class ScriptedSession(SessionHandshakeResult answer) : IStreamingSession
+    {
+        public bool Disposed { get; private set; }
+
+        public int KeyFrames { get; private set; }
+
+        public Task<SessionHandshakeResult> ConnectAsync(SessionConfig config, CancellationToken cancellationToken)
+            => Task.FromResult(answer);
+
+        public IObservable<EncodedVideoFrame> VideoFrames => throw new NotSupportedException();
+
+        public IObservable<EncodedAudioFrame> AudioFrames => throw new NotSupportedException();
+
+        public IObservable<SessionStatistics> Statistics => throw new NotSupportedException();
+
+        public ISessionInputSink InputSink => throw new NotSupportedException();
+
+        public IBandwidthController BandwidthController => throw new NotSupportedException();
+
+        public SessionState State => answer.Succeeded ? SessionState.Streaming : SessionState.Closed;
+
+        public string? EndReason => null;
+
+        public SessionEndKind EndKind => SessionEndKind.Unknown;
+
+        public double? MillisecondsSinceConsoleActivity => null;
+
+        public bool RestConsoleOnDisconnect { get; set; }
+
+        public void RequestKeyFrame() => KeyFrames++;
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class NullCredentialStore : IConsoleCredentialStore

@@ -10,6 +10,23 @@ different purpose.
 
 ## Session log
 
+### A connect moments after pairing tries once more if the console refuses (2026-12-16)
+
+A console can refuse a connect for a few seconds after a pairing (`/sess/init` 403), and a connect a few seconds
+later streams; until now the refusal was final and the person retried by hand. Now:
+
+- `PairedConsole.PairedUtc` records when a console was paired (the add-console flow stamps it; older records
+  have none and are never "just paired").
+- `SessionHandshakeResult.RefusedByConsole` says the console itself refused: a 401 or 403 at `/sess/init` on
+  the managed engine, any of the engine's refusals on the Rust one.
+- On the LAN route, a console paired in the last two minutes gets `FreshPairingSession`: a refused connect is let
+  go, and after 3 s a fresh session tries once more, inside the same attempt, so the session controller still sees
+  one attempt. Anything but a refusal, and any console paired earlier, is untouched.
+
+Tested through the session source with scripted sessions: a refusal then a success, two refusals (one retry
+only), an old or unrecorded pairing (no retry), and a non-refusal failure (no retry). Not yet on hardware: the next
+PIN pairing followed straight away by a connect is the check.
+
 ### Seam 4, the account route on the engine, built (2026-12-16)
 
 Under `RIPCORD_ENGINE=rust` the account route now reaches the console through the engine, in both of its uses.

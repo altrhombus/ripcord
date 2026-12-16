@@ -354,7 +354,10 @@ public sealed class NativeStreamingSession : IStreamingSession
             {
                 (string reason, SessionFailureKind kind) = Failure(result);
                 Trace($"engine: connect ended at {result.stage}, {result.end_reason}");
-                _handshake!.TrySetResult(new SessionHandshakeResult(false, reason, kind));
+                _handshake!.TrySetResult(new SessionHandshakeResult(false, reason, kind)
+                {
+                    RefusedByConsole = result.end_reason == RipcordClientEnd.Refused,
+                });
             }
         }
         catch (Exception ex)

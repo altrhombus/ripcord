@@ -23,6 +23,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     private readonly Func<bool> _accountAvailable;
     private readonly Func<string, bool> _isOnThisNetwork;
     private readonly LocalSessionFactory? _localSession;
+    private readonly Func<DateTimeOffset> _now;
 
     /// <param name="accountSession">
     /// Built per attempt, not once: it holds a single-use push socket, so a connect that has been tried and
@@ -45,17 +46,19 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// </param>
     /// <param name="localSession">
     /// Builds the LAN route's sessions in place of <paramref name="factory"/>: Phase 4's seam 3, the Rust engine's
-    /// session under <c>RIPCORD_ENGINE=rust</c>. Null keeps the managed session. The account route is managed
-    /// either way until seam 4.
+    /// session under <c>RIPCORD_ENGINE=rust</c>. Null keeps the managed session.
     /// </param>
+    /// <param name="now">The clock that decides whether a console was paired moments ago; the system's by default.</param>
     public HalyardStreamingSessionSource(
         HalyardSessionFactory factory,
         Func<IProgress<string>?, HalyardAccountConsoleSession?> accountSession,
         Func<bool> accountAvailable,
         string cryptoSource,
         Func<string, bool>? isOnThisNetwork = null,
-        LocalSessionFactory? localSession = null)
+        LocalSessionFactory? localSession = null,
+        Func<DateTimeOffset>? now = null)
     {
+        _now = now ?? (() => DateTimeOffset.UtcNow);
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _accountSession = accountSession ?? throw new ArgumentNullException(nameof(accountSession));
         _accountAvailable = accountAvailable ?? throw new ArgumentNullException(nameof(accountAvailable));
@@ -133,8 +136,13 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                     $"'{console.Host}' is not an address this console can be reached at.");
             }
 
-            return _localSession?.Invoke(console.Id, address, loginPin)
+            IStreamingSession Open() => _localSession?.Invoke(console.Id, address, loginPin)
                 ?? _factory.Create(console.Id, address, loginPinProvider: loginPin);
+
+            // A console paired moments ago can refuse for a few seconds; such a connect tries once more.
+            return FreshPairingSession.IsFresh(console.PairedUtc, _now())
+                ? new FreshPairingSession(Open(), Open, progress)
+                : Open();
         }
 
         HalyardAccountConsoleSession? account = _accountSession(progress)
