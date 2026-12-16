@@ -121,7 +121,9 @@ public static class HalyardAppServices
                     // what it had been waiting for.
                     ? new HalyardAccountConsolePairing(
                         forPairing,
-                        options: new HalyardAccountPairingOptions { Log = sharedTrace })
+                        options: new HalyardAccountPairingOptions { Log = sharedTrace },
+                        // Seam 4: the account route's association and registration on the Rust engine.
+                        engineAssociation: rust ? platform => NativeAccountRegistration.Open(platform, sharedTrace) : null)
                     : new UnavailableAccountPairing()),
             // The connect sequence reports its stages here as well as to the surface. The surface shows the
             // latest line; a connect that sits in one stage for minutes needs the one that came before it.

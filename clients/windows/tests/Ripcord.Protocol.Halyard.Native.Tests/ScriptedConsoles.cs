@@ -185,3 +185,77 @@ internal sealed unsafe class ScriptedRegistConsole : IDisposable
 
     public sealed record Report(int ArmProbes, int RegistRequests, Hmac Hmac);
 }
+
+/// <summary>
+/// The engine's scripted 9303 console (<c>ripcord_loopback_dgram_console_*</c>, test-support only): the account
+/// route's association on a loopback socket, answering <c>/sess/rgst</c> under <see cref="Seed"/>, then
+/// <c>/sess/init</c> and <c>/sess/ctrl</c>. It offers no A/V leg.
+/// </summary>
+internal sealed unsafe class ScriptedAccountConsole : IDisposable
+{
+    public static readonly byte[] Seed = [.. Enumerable.Repeat((byte)0x40, 16)];
+    private static readonly byte[] Nonce = [.. Enumerable.Repeat((byte)0x10, 16)];
+
+    private RipcordLoopbackDgramConsole* _console;
+
+    public ScriptedAccountConsole(bool isPs5 = true)
+    {
+        ushort port;
+        fixed (byte* seed = Seed, nonce = Nonce)
+        {
+            _console = NativeMethods.ripcord_loopback_dgram_console_start(isPs5, seed, nonce, &port);
+        }
+
+        if (_console == null)
+        {
+            throw new InvalidOperationException("the scripted 9303 console did not start");
+        }
+
+        Endpoint = new IPEndPoint(IPAddress.Loopback, port);
+        byte[] consoleId = new byte[20];
+        byte[] clientId = new byte[20];
+        fixed (byte* c = consoleId, k = clientId)
+        {
+            NativeMethods.ripcord_loopback_dgram_console_ids(c, k);
+        }
+
+        ConsoleHashedId = consoleId;
+        ClientHashedId = clientId;
+    }
+
+    public IPEndPoint Endpoint { get; }
+
+    /// <summary>The id the console names itself by, as its OFFER would carry.</summary>
+    public byte[] ConsoleHashedId { get; }
+
+    /// <summary>The id it expects of us, as our OFFER would announce.</summary>
+    public byte[] ClientHashedId { get; }
+
+    public Report Read()
+    {
+        RipcordDgramConsoleReport r;
+        if (NativeMethods.ripcord_loopback_dgram_console_report(_console, &r) != RipcordStatus.Ok)
+        {
+            throw new InvalidOperationException("no report");
+        }
+
+        var paths = new List<string>();
+        for (int i = 0; i < Math.Min((int)r.request_count, 4); i++)
+        {
+            paths.Add(r.requests[i] switch { 1 => "/sess/rgst", 2 => "/sess/init", 3 => "/sess/ctrl", _ => "?" });
+        }
+
+        return new Report((int)r.inits, (int)r.rgst_requests, r.rgst_field_ok, paths);
+    }
+
+    public void Dispose()
+    {
+        if (_console != null)
+        {
+            NativeMethods.ripcord_loopback_dgram_console_stop(_console);
+            _console = null;
+        }
+    }
+
+    public sealed record Report(int Inits, int RegistrationRequests, bool RegistrationFieldOk, IReadOnlyList<string> Paths);
+}
