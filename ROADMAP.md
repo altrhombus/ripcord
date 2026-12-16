@@ -20,7 +20,8 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
    finished in Rust.
 4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
    the LAN wake, and seam 2, PIN pairing, are built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
-   on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is next.
+   on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is built behind
+   the same switch and waits for its hardware run.
 
 Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
 engine. (I knew that going in!)
@@ -282,7 +283,12 @@ purchased signing certificate.
       hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
       the SRCH probe and the LAN wake) and **seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) passed on x64
       hardware on 2026-12-16, matching managed (see the journal). Left for both: the run on the ARM64 Surface
-      (steps 11 and 12 of their checklists), and seam 1's address-change step. Then seam 3, the LAN session.
+      (steps 11 and 12 of their checklists), and seam 1's address-change step. **Seam 3** (the LAN route's
+      `IStreamingSession`, `NativeStreamingSession`) is built and streams against the loopback console; it
+      has not met a console. Its hardware run checks the recorded LAN figures (1080p60, 0.4% loss, about
+      23 Mb/s, demux to present at or under 18 ms) on both engines. Left out of it so far: power and thermal
+      state to the engine (`ripcord_client_set_power`), the console's own target bitrate (the engine does
+      not report it), and v2 sessions. Then seam 4, the account route.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **A connect seconds after a PIN pairing can be refused** (`/sess/init` `403`, `80108bff`), and a 403 isn't

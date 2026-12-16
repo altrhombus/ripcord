@@ -21,6 +21,7 @@ internal static class LabEngine
     {
         ["discover"] = "seam 1: the engine builds each SRCH and reads each reply",
         ["register"] = "seam 2: the engine's PIN registration, as the app's NativeConsoleRegistrar",
+        ["connect"] = "seam 3: the engine's LAN session, as the app's NativeStreamingSession",
         ["replay"] = "the engine's stream demuxer, passthrough",
     };
 

@@ -34,6 +34,23 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### Seam 3, the LAN session on the engine, built (2026-12-16)
+
+`NativeStreamingSession` is the LAN route's `IStreamingSession` on the Rust engine, chosen under
+`RIPCORD_ENGINE=rust` through a new `LocalSessionFactory` on `HalyardStreamingSessionSource`; the account
+route stays managed until seam 4. It follows the plan's hosting shape and the Mac's `ConsoleSession`: a
+dedicated thread runs `connect` and then `pump`, every callback runs on it, and the rest of the app reaches it
+only through atomics (the latest pad state, a commands word, a polled passcode prompt). It reads the same
+pairing records the managed session does, uses CNG for the key agreement, reuses one buffer for video frames
+as the managed demuxer does, and reports the same statistics and failure kinds, so `SessionController` sees no
+difference. The input sink maps the neutral buttons to the engine's pad bits and scales sticks, triggers and
+motion exactly as the managed writer does. A whole session against the engine's loopback console (passcode,
+frames, statistics, input, goodbye) runs through `IStreamingSession` in the native tests, and
+`ProtocolLab connect --engine native` runs it against a console. It has not met one yet.
+
+The harness's loopback session had the same over-strict "connect stops at exactly STREAM_READY" check the
+Rust test had; it now accepts STREAM_READY or later, as the ABI promises.
+
 ### Seams 1 and 2 meet the consoles, and a PS5 pairs as v2 through the engine (2026-12-16)
 
 The first hardware run of Phase 4, on the x64 machine, one PS5 and one PS4. Each step ran on managed and then

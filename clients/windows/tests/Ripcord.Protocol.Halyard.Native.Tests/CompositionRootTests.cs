@@ -1,17 +1,21 @@
+using Ripcord.Core.Consoles;
 using Ripcord.Core.Platform;
+using Ripcord.Core.Sessions;
 using Ripcord.Presentation;
 using Ripcord.Presentation.Halyard;
 using Ripcord.Presentation.Halyard.Consoles;
 using Ripcord.Presentation.Halyard.Pairing;
 using Ripcord.Presentation.Halyard.Sessions;
+using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Settings;
 using Ripcord.Presentation.Threading;
+using Ripcord.Protocol.Halyard.Session;
 using Xunit;
 
 namespace Ripcord.Protocol.Halyard.Native.Tests;
 
 /// <summary>
-/// The switch where it is read: <see cref="HalyardAppServices.Create"/> builds seams 1 and 2 on the Rust engine under
+/// The switch where it is read: <see cref="HalyardAppServices.Create"/> builds seams 1 to 3 on the Rust engine under
 /// <c>RIPCORD_ENGINE=rust</c> and on the managed one otherwise, and a seam the caller supplies wins either way.
 /// Builds the real graph over a throwaway data folder; nothing in it touches the network at construction.
 /// </summary>
@@ -53,6 +57,21 @@ public sealed class CompositionRootTests : IDisposable
         Assert.IsType<HalyardReachabilityProbe>(managed.ReachabilityProbe);
         Assert.IsType<HalyardConsoleWakeCoordinator>(managed.WakeCoordinator);
         Assert.IsType<HalyardConsoleRegistrar>(managed.Registrar);
+    }
+
+    /// <summary>Seam 3: the LAN route opens the Rust engine's session only when asked for. Opening one sends nothing.</summary>
+    [Fact]
+    public async Task TheLanRouteOpensTheRustSessionOnlyWhenAskedFor()
+    {
+        PairedConsole console = ScriptedLan.Paired("Ps5") with { Host = "192.0.2.10" };
+
+        await using IStreamingSession rust = await Create("rust").Sessions
+            .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
+        Assert.IsType<NativeStreamingSession>(rust);
+
+        await using IStreamingSession managed = await Create(null).Sessions
+            .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
+        Assert.IsType<HalyardStreamingSession>(managed);
     }
 
     private sealed class InlineDispatcher : IUiDispatcher
