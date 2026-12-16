@@ -299,11 +299,17 @@ struct Streaming {
     video_frames: u64,
     audio_frames: u64,
     keyframes: u64,
+    /// When the frame being assembled had its first packet: the age a delivered frame carries.
+    video_opened: Option<u64>,
+    /// The console's own target from its CONNECTION_QUALITY reports, in kbps; 0 before the first.
+    console_target_kbps: u32,
 }
 
 /// The demuxer's sink for one ingest: frames become events, counts are kept.
 struct Sink<'a> {
     events: &'a mut VecDeque<Event>,
+    now: u64,
+    video_opened: &'a mut Option<u64>,
     video: u64,
     audio: u64,
     keyframes: u64,
@@ -311,10 +317,15 @@ struct Sink<'a> {
 }
 
 impl DemuxSink for Sink<'_> {
+    fn video_frame_opened(&mut self) {
+        *self.video_opened = Some(self.now);
+    }
+
     fn video_frame(&mut self, data: &[u8], keyframe: bool) {
         self.video += 1;
         self.keyframes += u64::from(keyframe);
-        self.events.push_back(Event::Video { data: data.to_vec(), keyframe });
+        let age_us = self.video_opened.map_or(0, |opened| self.now.saturating_sub(opened));
+        self.events.push_back(Event::Video { data: data.to_vec(), keyframe, age_us });
     }
 
     fn audio_frame(&mut self, data: &[u8]) {
@@ -902,8 +913,15 @@ impl Session {
         }
         let (Some(demux), Some(live)) = (self.demux.as_mut(), self.live.as_mut()) else { return };
         live.window_bytes += data.len() as u64;
-        let mut sink =
-            Sink { events: &mut self.events, video: 0, audio: 0, keyframes: 0, losses: Vec::new() };
+        let mut sink = Sink {
+            events: &mut self.events,
+            now: now_us,
+            video_opened: &mut live.video_opened,
+            video: 0,
+            audio: 0,
+            keyframes: 0,
+            losses: Vec::new(),
+        };
         demux.ingest(data, &mut sink);
         let (video, audio, keyframes) = (sink.video, sink.audio, sink.keyframes);
         let losses = std::mem::take(&mut sink.losses);
@@ -2772,6 +2790,8 @@ impl Session {
             video_frames: 0,
             audio_frames: 0,
             keyframes: 0,
+            video_opened: None,
+            console_target_kbps: 0,
         });
         self.step = Step::Streaming;
     }
@@ -2791,6 +2811,13 @@ impl Session {
                 Some(tc::DISCONNECT) => {
                     self.console_disconnected(&m.payload);
                     return;
+                }
+                Some(tc::CONNECTION_QUALITY) => {
+                    if let (Some(bps), Some(live)) =
+                        (tc::parse_connection_quality_target(&m.payload), self.live.as_mut())
+                    {
+                        live.console_target_kbps = (bps / 1000).min(u64::from(u32::MAX)) as u32;
+                    }
                 }
                 _ => {}
             }
@@ -2885,6 +2912,7 @@ impl Session {
                 rtt_ms,
                 target_bitrate_kbps: target.bitrate_kbps.max(0) as u32,
                 target_height: target.height.max(0) as u32,
+                console_target_kbps: live.console_target_kbps,
             }));
             live.window_start = now;
             live.window_bytes = 0;

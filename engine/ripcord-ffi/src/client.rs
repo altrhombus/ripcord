@@ -287,6 +287,8 @@ pub struct RipcordClientStats {
     /// The adaptive ladder's bitrate and rung height.
     pub target_bitrate_kbps: u32,
     pub target_height: u32,
+    /// The bitrate the console says it aims for, from its CONNECTION_QUALITY reports; 0 before the first.
+    pub console_target_kbps: u32,
 }
 
 /// One of our rendezvous legs, for the OFFER.
@@ -393,7 +395,11 @@ pub struct RipcordClientCallbacks {
     pub stage: Option<extern "C" fn(user: *mut c_void, stage: RipcordClientStage)>,
     pub stream_info: Option<extern "C" fn(user: *mut c_void, info: *const RipcordStreamInfo)>,
     /// One Annex-B access unit; keyframes carry the parameter sets.
-    pub video_frame: Option<extern "C" fn(user: *mut c_void, data: *const u8, length: usize, keyframe: bool)>,
+    ///
+    /// `age_us` is how long ago the frame's first packet arrived, in microseconds. A frame is delivered when the
+    /// next one opens, so it is at least a frame interval: the start of a host's latency figure.
+    pub video_frame:
+        Option<extern "C" fn(user: *mut c_void, data: *const u8, length: usize, keyframe: bool, age_us: u32)>,
     /// One Opus packet, 10 ms.
     pub audio_frame: Option<extern "C" fn(user: *mut c_void, data: *const u8, length: usize)>,
     /// The current pad; false when no controller is attached, and then nothing is sent.
@@ -471,9 +477,9 @@ impl Host for FfiHost<'_> {
                     f(cb.user, &info);
                 }
             }
-            Event::Video { data, keyframe } => {
+            Event::Video { data, keyframe, age_us } => {
                 if let Some(f) = cb.video_frame {
-                    f(cb.user, data.as_ptr(), data.len(), keyframe);
+                    f(cb.user, data.as_ptr(), data.len(), keyframe, age_us.min(u64::from(u32::MAX)) as u32);
                 }
             }
             Event::Audio(data) => {
@@ -498,6 +504,7 @@ impl Host for FfiHost<'_> {
                         rtt_ms: s.rtt_ms,
                         target_bitrate_kbps: s.target_bitrate_kbps,
                         target_height: s.target_height,
+                        console_target_kbps: s.console_target_kbps,
                     };
                     f(cb.user, &out);
                 }
@@ -1112,7 +1119,7 @@ mod tests {
             }
         }
     }
-    extern "C" fn no_video(_: *mut c_void, _: *const u8, _: usize, _: bool) {}
+    extern "C" fn no_video(_: *mut c_void, _: *const u8, _: usize, _: bool, _: u32) {}
     extern "C" fn no_media(_: *mut c_void, _: *const RipcordLeg, _: *mut RipcordPeer) -> i32 {
         -1
     }

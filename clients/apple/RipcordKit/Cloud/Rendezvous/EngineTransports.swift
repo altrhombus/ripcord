@@ -263,7 +263,7 @@ final class ClientBox: @unchecked Sendable {
         let sink = log.map { Unmanaged.passRetained(LogSink($0)) }
         var callbacks = RipcordClientCallbacks()
         callbacks.user = sink?.toOpaque()
-        callbacks.video_frame = { _, _, _, _ in }
+        callbacks.video_frame = { _, _, _, _, _ in }
         callbacks.poll_media = { _, _, _ in -1 }
         if sink != nil {
             callbacks.log = { user, _, line in

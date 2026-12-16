@@ -182,6 +182,8 @@ pub struct Stats {
     /// is told only when `Config::report_connection_quality` is on.
     pub target_bitrate_kbps: u32,
     pub target_height: u32,
+    /// The bitrate the console says it aims for, from its CONNECTION_QUALITY reports; 0 before the first.
+    pub console_target_kbps: u32,
 }
 
 /// What the session says.
@@ -207,10 +209,13 @@ pub enum Event {
         hevc: bool,
         video_header: Vec<u8>,
     },
-    /// One Annex-B access unit; keyframes carry the parameter sets.
+    /// One Annex-B access unit; keyframes carry the parameter sets. `age_us` is how long ago its first packet
+    /// arrived: a frame is delivered when the next one opens, so this is at least a frame interval, and it is what
+    /// a host's latency figure starts from.
     Video {
         data: Vec<u8>,
         keyframe: bool,
+        age_us: u64,
     },
     /// One Opus packet, 10 ms.
     Audio(Vec<u8>),

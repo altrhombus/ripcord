@@ -28,8 +28,7 @@ namespace Ripcord.Protocol.Halyard.Native;
 ///
 /// <para>
 /// <b>What it does not do yet.</b> The v2 control plane (sessions open v1, as managed does without
-/// <c>RIPCORD_V2_HANDSHAKE</c>); the account route (seam 4); and the console's own target bitrate, which the engine
-/// does not report, so <see cref="SessionStatistics.ConsoleTargetBitrateKbps"/> stays 0.
+/// <c>RIPCORD_V2_HANDSHAKE</c>), and the account route (seam 4).
 /// </para>
 /// </summary>
 public sealed class NativeStreamingSession : IStreamingSession
@@ -480,7 +479,7 @@ public sealed class NativeStreamingSession : IStreamingSession
     private static unsafe void OnStage(void* user, RipcordClientStage stage) => Of(user)._stage = stage;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static unsafe void OnVideo(void* user, byte* data, nuint length, bool keyframe)
+    private static unsafe void OnVideo(void* user, byte* data, nuint length, bool keyframe, uint ageUs)
     {
         NativeStreamingSession s = Of(user);
         int n = checked((int)length);
@@ -491,9 +490,13 @@ public sealed class NativeStreamingSession : IStreamingSession
 
         new ReadOnlySpan<byte>(data, n).CopyTo(s._frame);
 
+        // Stamped when its first packet arrived, as the managed demuxer stamps a frame, so the overlay's end-to-end
+        // figure means the same on both engines: the engine says how long ago that was.
+        long stamp = DateTime.UtcNow.Ticks - ageUs * (TimeSpan.TicksPerMillisecond / 1000);
+
         // One buffer, reused: the frame is valid only during this call, the contract the managed demuxer keeps, and
         // its consumer copies what it keeps.
-        s._video.OnNext(new EncodedVideoFrame(new ReadOnlyMemory<byte>(s._frame, 0, n), DateTime.UtcNow.Ticks, keyframe));
+        s._video.OnNext(new EncodedVideoFrame(new ReadOnlyMemory<byte>(s._frame, 0, n), stamp, keyframe));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -572,7 +575,8 @@ public sealed class NativeStreamingSession : IStreamingSession
             DecodeTimeMs: 0,
             DeclaredMtu: s._declaredMtu,
             DeclaredRttMs: s._declaredRttMs,
-            MtuConfirmed: s._mtuConfirmed));
+            MtuConfirmed: s._mtuConfirmed,
+            ConsoleTargetBitrateKbps: (int)Math.Min(stats->console_target_kbps, int.MaxValue)));
     }
 }
 

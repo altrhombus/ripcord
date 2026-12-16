@@ -119,6 +119,38 @@ impl Rig {
     }
 }
 
+/// The console's own target reaches the stats in kbps, and a frame carries the time since its first packet:
+/// delivered when the next frame opens, so its age is the gap between the two.
+#[test]
+fn the_consoles_target_and_a_frames_age_reach_the_host() {
+    let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming(), "stage {:?}", r.s.stage());
+
+    let report = r.c.connection_quality(19_400_000);
+    r.feed_stream(report);
+    r.run_until(|_| false, 300_000);
+    let target = r
+        .events
+        .iter()
+        .rev()
+        .find_map(|e| if let Event::Stats(s) = e { Some(s.console_target_kbps) } else { None });
+    assert_eq!(target, Some(19_400));
+
+    let k1 = r.c.video_keyframe().unwrap();
+    let k2 = r.c.video_keyframe().unwrap();
+    r.feed_stream(k1);
+    r.now += 16_000;
+    r.feed_stream(k2);
+    let ages: Vec<u64> = r
+        .events
+        .iter()
+        .filter_map(|e| if let Event::Video { age_us, .. } = e { Some(*age_us) } else { None })
+        .collect();
+    assert_eq!(ages, [16_000]);
+}
+
 #[test]
 fn a_lan_session_runs_from_the_arm_probe_to_video() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));

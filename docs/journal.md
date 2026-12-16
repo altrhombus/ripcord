@@ -10,6 +10,29 @@ different purpose.
 
 ## Session log
 
+### Seam 3's gaps closed: power to the engine, the console's target, a frame's age (ABI 9, 2026-12-16)
+
+The three things the native session left out after its hardware run, closed without hardware:
+
+- **Power and thermal state** reach the engine's adaptive ladder. `SessionController` reports them to the
+  session's bandwidth controller as before; on the native session that controller also keeps the newest
+  state, and the session thread hands it to `ripcord_client_set_power` between pump calls, the one thread the
+  export allows.
+- **The console's own target bitrate.** The engine now reads the console's CONNECTION_QUALITY reports
+  (targetBitrate, field 1, in bits per second as the .NET stream reads it) and puts the target in the stats,
+  `console_target_kbps`, so the overlay's "console aims for" line appears on the engine too.
+- **A frame's age.** The demuxer tells its sink when a frame's first packet arrives, and the client's
+  `video_frame` callback carries how long ago that was (`age_us`). The native session stamps a frame with its
+  first packet's time, as the managed demuxer does, so the overlay's end-to-end figure means the same on both
+  engines; it read 1 ms before because a frame was stamped on delivery. The Mac takes the new argument and
+  ignores it for now.
+
+Both crossings changed, so the ABI is 9: the dotnet client's bindings, its harness and the three Swift
+callbacks move with it. The C core's own client header is untouched. Tests: the session test drives a
+console's report and two frames 16 ms apart through the scripted console (19,400 kbps, one frame aged
+16 ms); the C ABI test bounds a frame's age; the native suite runs a whole session with a battery-and-
+throttling state handed over mid-stream. None of it has met a console yet.
+
 > **↻ Attribution note — seven commits without a model trailer.**
 >
 > Almost every commit in this repository carries `Co-Authored-By: Claude <model>`, naming the specific
