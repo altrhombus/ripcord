@@ -34,6 +34,15 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### The console list stops reshuffling itself (2026-12-16)
+
+Spotted during the seam 1 hardware run: the console list reordered itself between connects, on either engine.
+Every connect stamps `LastConnectedUtc` through `IPairedConsoleStore.Upsert`, and both stores upserted by
+removing the record and appending the new one, so the console just used moved to the bottom of the list, and
+the page lists in stored order. A rename or an address change did the same. `Upsert` now replaces a record
+where it stands, and still collapses stale duplicates into the first one's place; a new console still goes at
+the end. Tests cover both stores. Letting people arrange the list themselves is on the roadmap.
+
 ### The release zip would have crashed on launch (2026-12-01)
 
 Good thing we checked before tagging anything! A Release build ran fine, but `dotnet publish` after that build
