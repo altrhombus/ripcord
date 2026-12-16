@@ -128,8 +128,8 @@ internal static class LabCommands
     /// <summary>
     /// <c>register --engine native</c>: through <see cref="NativeConsoleRegistrar"/>, the object the app builds
     /// under <c>RIPCORD_ENGINE=rust</c>, so what this puts in front of a console is the app's own seam. A PS5
-    /// pairs as v1 unless <c>v2</c> is given (or <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/>
-    /// changes); the managed path always asks a PS5 for v2. The engine supplies its own client id, so
+    /// pairs as <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/> says (v2) unless <c>v1</c> or <c>v2</c>
+    /// is given; the managed path always asks a PS5 for v2. The engine supplies its own client id, so
     /// <c>clientIdHex</c> is ignored here.
     /// </summary>
     private static async Task<int> RegisterNativeAsync(string[] args)

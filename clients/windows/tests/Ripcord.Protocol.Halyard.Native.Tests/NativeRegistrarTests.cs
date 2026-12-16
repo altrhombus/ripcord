@@ -11,7 +11,8 @@ namespace Ripcord.Protocol.Halyard.Native.Tests;
 /// <summary>
 /// Seam 2 on the Rust engine: PIN pairing through <see cref="NativeConsoleRegistrar"/> against the engine's
 /// scripted registration console on loopback. Nothing leaves the machine. What a real console does with the
-/// engine's v2 <c>RP-Hmac</c> is the v2 hardware checklist's [X], not something a scripted console can settle.
+/// engine's v2 <c>RP-Hmac</c> no scripted console can settle; a PS5 answered it on 2026-12-16 (seam 2's
+/// hardware checklist).
 /// </summary>
 public class NativeRegistrarTests
 {
@@ -40,11 +41,23 @@ public class NativeRegistrarTests
     }
 
     [Fact]
-    public async Task APs5PairsAsV1ByDefault()
+    public async Task APs5AsksForV2ByDefault()
     {
-        Assert.False(NativeConsoleRegistrar.PairPs5AsV2ByDefault);
+        // As the managed registrar does, since a PS5 answered the engine's RP-Hmac on 2026-12-16.
+        Assert.True(NativeConsoleRegistrar.PairPs5AsV2ByDefault);
+        bool bundled = NativeMethods.ripcord_interop_constants_bundled();
         using var console = new ScriptedRegistConsole(v2: true);
         HalyardPairingRecord record = Paired(await Registrar(console).RegisterAsync(Pairing(), CancellationToken.None));
+
+        Assert.Equal(bundled, record.SupportsGcm);
+        Assert.Equal(bundled ? ScriptedRegistConsole.Hmac.Verified : ScriptedRegistConsole.Hmac.Absent, console.Read().Hmac);
+    }
+
+    [Fact]
+    public async Task APs5AskedForV1PairsAsV1()
+    {
+        using var console = new ScriptedRegistConsole(v2: true);
+        HalyardPairingRecord record = Paired(await Registrar(console, v2: false).RegisterAsync(Pairing(), CancellationToken.None));
 
         Assert.Equal(Enumerable.Repeat((byte)0xab, 8), record.RegistrationKey);
         Assert.Equal(ScriptedRegistConsole.Companion, record.Companion);

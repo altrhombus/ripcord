@@ -61,7 +61,8 @@ usage: protocol-lab pair <host> <PIN> <account-id> [--v2]
   pairing store; its registration key and RP-Key are never printed.
 
   --v2    pair a PS5 as v2: send RP-Hmac under the bundled registration key, and record whether the console
-          answers RP-SupportGcm, which is what `connect --v2` then needs. Untested on a console [X]";
+          answers RP-SupportGcm, which is what `connect --v2` then needs. A PS5 answered the engine's RP-Hmac
+          (2026-12-16, through the dotnet client's seam); this command itself hasn't met a console [X]";
 
 const WAKE_HELP: &str = "\
 usage: protocol-lab wake <host> [--timeout <s>]

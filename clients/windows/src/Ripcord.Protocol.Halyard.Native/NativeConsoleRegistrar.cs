@@ -17,10 +17,11 @@ namespace Ripcord.Protocol.Halyard.Native;
 /// and every session read it unchanged.
 ///
 /// <para>
-/// <b>v1 or v2.</b> The managed registrar sends the v2 <c>RP-Hmac</c> on every PS5 PIN pairing. The engine
-/// asks for v2 only when told to, and <see cref="PairPs5AsV2ByDefault"/> says whether it is, until a console
-/// confirms the header [X]. A v1 pairing is not a lesser one: its <c>SupportsGcm</c> is false, so every
-/// session opens as v1, which is what the dotnet client streams today.
+/// <b>v1 or v2.</b> The managed registrar sends the v2 <c>RP-Hmac</c> on every PS5 PIN pairing, and so does this
+/// one by default (<see cref="PairPs5AsV2ByDefault"/>): a PS5 answered the engine's <c>RP-Hmac</c> with
+/// <c>RP-SupportGcm</c> on 2026-12-16. Asked for v1, a PS5 pairs as v1 and its <c>SupportsGcm</c> is false. A
+/// pairing that records <c>SupportsGcm</c> still streams as v1 in the dotnet client today, because its session
+/// opens v2 only behind <c>RIPCORD_V2_HANDSHAKE</c>; the same console streamed over such a pairing that day.
 /// </para>
 ///
 /// <para>
@@ -33,10 +34,11 @@ namespace Ripcord.Protocol.Halyard.Native;
 public sealed class NativeConsoleRegistrar : IConsoleRegistrar
 {
     /// <summary>
-    /// Whether a PS5 PIN pairing asks for v2 when the caller doesn't say. False until a console has answered
-    /// the engine's <c>RP-Hmac</c> with <c>RP-SupportGcm</c> (the v2 hardware checklist's step 6) [X].
+    /// Whether a PS5 PIN pairing asks for v2 when the caller doesn't say. True since 2026-12-16, when a PS5
+    /// answered the engine's <c>RP-Hmac</c> with <c>RP-SupportGcm</c> (seam 2's hardware checklist, step 3), as
+    /// the managed registrar always asks.
     /// </summary>
-    public const bool PairPs5AsV2ByDefault = false;
+    public const bool PairPs5AsV2ByDefault = true;
 
     /// <summary>The PIN route's TCP port, and its arm probe's UDP port.</summary>
     private const int RegistrationPort = 9295;

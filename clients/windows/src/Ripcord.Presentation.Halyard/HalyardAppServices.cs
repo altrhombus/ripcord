@@ -139,8 +139,8 @@ public static class HalyardAppServices
             Consoles = resolvedConsoles,
 
             Scanner = scanner ?? (rust ? new NativeConsoleScanner() : new HalyardConsoleScanner()),
-            // Seam 2. The engine asks a PS5 to pair as v2 only when NativeConsoleRegistrar.PairPs5AsV2ByDefault
-            // says to, where the managed registrar always does: a v1 pairing streams as v1 on either engine.
+            // Seam 2. Both registrars ask a PS5 to pair as v2 (the engine's through
+            // NativeConsoleRegistrar.PairPs5AsV2ByDefault); the session still opens v1 unless RIPCORD_V2_HANDSHAKE.
             Registrar = registrar ?? (rust ? new NativeConsoleRegistrar() : new HalyardConsoleRegistrar()),
             ReachabilityProbe = reachabilityProbe
                 ?? (rust ? new NativeReachabilityProbe() : new HalyardReachabilityProbe()),
