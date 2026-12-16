@@ -110,7 +110,7 @@ public static class HalyardAppServices
             // between the local and account routes
             // needs the account tier as well, and a page deciding that for itself would be the second place in
             // the app with an opinion about what "signed in" means.
-            Sessions = sessions ?? BuildSessionSource(resolvedConsoles, Gateway, sharedTrace),
+            Sessions = sessions ?? BuildSessionSource(resolvedConsoles, Gateway, sharedTrace, rust),
 
             // Absent rather than broken when there is no gateway: the code route is unaffected, and the flow
             // renders the reason instead of offering an action that cannot work.
@@ -163,11 +163,15 @@ public static class HalyardAppServices
     /// </para>
     /// </summary>
     private static IStreamingSessionSource BuildSessionSource(
-        IPairedConsoleStore consoles, Func<HalyardAccountGateway?> gateway, Action<string>? trace)
+        IPairedConsoleStore consoles, Func<HalyardAccountGateway?> gateway, Action<string>? trace, bool rust)
     {
-        var factory = new HalyardSessionFactory(
-            HalyardControlSecretsLoader.Load(out string cryptoSource),
-            new PairedConsoleCredentialStore(consoles));
+        var credentials = new PairedConsoleCredentialStore(consoles);
+        var factory = new HalyardSessionFactory(HalyardControlSecretsLoader.Load(out string cryptoSource), credentials);
+
+        // Seam 3: LAN sessions on the Rust engine, reading the same pairing records the managed session does.
+        LocalSessionFactory? local = rust
+            ? (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace)
+            : null;
 
         return new HalyardStreamingSessionSource(
             factory,
@@ -183,7 +187,8 @@ public static class HalyardAppServices
                     })
                 : null,
             () => gateway() is not null,
-            cryptoSource);
+            cryptoSource,
+            localSession: local);
     }
 
     /// <summary>

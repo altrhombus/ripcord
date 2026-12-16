@@ -635,9 +635,32 @@ pub fn build_connection_quality(target_bitrate_kbps: u32, rtt_ms: f64, loss_perc
     out
 }
 
+/// The console's own CONNECTION_QUALITY report (it sends one about once a second): the targetBitrate it aims
+/// for, field 1. The console's unit is bits per second: its reports sat just under the session's cap in bps on
+/// hardware (research log, 2026-10-02; 19.4 Mb/s against a 20 Mb/s cap on 2026-12-16), as the .NET stream reads
+/// them. `None` for anything else, or a report without a target.
+pub fn parse_connection_quality_target(data: &[u8]) -> Option<u64> {
+    let mut r = Reader::new(envelope(data, CONNECTION_QUALITY, F_MSG_CONNECTION_QUALITY)?);
+    while !r.done() {
+        match r.tag()? {
+            (1, WT_VARINT) => return r.varint(),
+            (_, wire) => r.skip(wire)?,
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_connection_quality_report_gives_its_target() {
+        let report = build_connection_quality(19_400_000, 3.5, 0.0);
+        assert_eq!(parse_connection_quality_target(&report), Some(19_400_000));
+        assert_eq!(parse_connection_quality_target(&build_bare(HEARTBEAT)), None);
+        assert_eq!(parse_connection_quality_target(&report[..report.len() - 3]), None, "truncated");
+    }
 
     #[test]
     fn corrupt_frame_and_probe_replies() {

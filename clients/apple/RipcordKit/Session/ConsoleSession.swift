@@ -479,7 +479,8 @@ public final class ConsoleSession: Sendable {
             ctx.builder = AnnexBSampleBuilder(codec: codec)
             ctx.session.handlers.streamInfo(SessionStreamInfo(width: Int(info.width), height: Int(info.height), codec: codec))
         }
-        c.video_frame = { user, data, length, isKeyframe in
+        // The frame's age (ABI 9) is not used here yet: the Mac times frames from delivery.
+        c.video_frame = { user, data, length, isKeyframe, _ in
             guard let data else { return }
             let ctx = sessionContext(user)
             guard var builder = ctx.builder else { return }

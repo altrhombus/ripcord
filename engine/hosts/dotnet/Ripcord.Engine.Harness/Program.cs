@@ -289,7 +289,7 @@ static unsafe class ClientCheck
     static void OnInfo(void* user, RipcordStreamInfo* info) => Of(user).Info = (info->width, info->height);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static void OnVideo(void* user, byte* data, nuint length, bool keyframe) => Of(user).Video++;
+    static void OnVideo(void* user, byte* data, nuint length, bool keyframe, uint ageUs) => Of(user).Video++;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static void OnStats(void* user, RipcordClientStats* stats) => Of(user).Stats++;
@@ -375,8 +375,9 @@ static unsafe class ClientCheck
 
             RipcordClientStage stage;
             NativeMethods.ripcord_client_connect(client, &stage);
-            if (stage != RipcordClientStage.StreamReady)
-                f += fail($"connect reached {stage}, not StreamReady");
+            // "STREAM_READY or later": on a busy machine the console's first frame can land before connect returns.
+            if (stage is not (RipcordClientStage.StreamReady or RipcordClientStage.Streaming))
+                f += fail($"connect reached {stage}, not StreamReady or later");
             var alive = true;
             var clock = Stopwatch.StartNew();
             while (alive && clock.Elapsed < TimeSpan.FromSeconds(10))

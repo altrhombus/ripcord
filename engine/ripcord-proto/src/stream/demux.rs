@@ -119,6 +119,9 @@ impl<T: PacketOpener + ?Sized> PacketOpener for Box<T> {
 
 /// What the demuxer reports. Every slice is borrowed for the call only; copy what you keep.
 pub trait DemuxSink {
+    /// A new frame's first packet arrived: the frame [`video_frame`](Self::video_frame) will later deliver
+    /// (a frame is delivered when the next one opens, or when it completes). A session times frames from here.
+    fn video_frame_opened(&mut self) {}
     fn video_frame(&mut self, _data: &[u8], _is_keyframe: bool) {}
     fn audio_frame(&mut self, _data: &[u8]) {}
     /// An inclusive range of lost frame indices: a frame flushed incomplete, or the index jumped. The
@@ -327,6 +330,7 @@ impl<O: PacketOpener> StreamDemux<O> {
             }
             self.frame_index = Some(header.frame_index);
             self.open_frame(header, payload);
+            sink.video_frame_opened();
         }
 
         if self.frame_open {

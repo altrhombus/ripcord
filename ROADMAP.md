@@ -20,7 +20,8 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
    finished in Rust.
 4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
    the LAN wake, and seam 2, PIN pairing, are built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
-   on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is next.
+   on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is built behind
+   the same switch and waits for its hardware run.
 
 Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
 engine. (I knew that going in!)
@@ -282,7 +283,13 @@ purchased signing certificate.
       hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
       the SRCH probe and the LAN wake) and **seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) passed on x64
       hardware on 2026-12-16, matching managed (see the journal). Left for both: the run on the ARM64 Surface
-      (steps 11 and 12 of their checklists), and seam 1's address-change step. Then seam 3, the LAN session.
+      (steps 11 and 12 of their checklists), and seam 1's address-change step. **Seam 3** (the LAN route's
+      `IStreamingSession`, `NativeStreamingSession`) streamed on x64 hardware on 2026-12-16, a PS5 and a PS4
+      (see the journal); left for it: every input, the ARM64 machine, and a hardware look at ABI 9's two
+      figures (the overlay's end-to-end time and the console's target, both built since). Left out of it: v2
+      sessions. Then seam 4, the account route.
+- [ ] **The end-of-stream dialog offers "Wake & play" when the console is awake,** as after another controller
+      takes the console over. Offer it only when the console went to rest, or word it for both.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **A connect seconds after a PIN pairing can be refused** (`/sess/init` `403`, `80108bff`), and a 403 isn't

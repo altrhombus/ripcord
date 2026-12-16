@@ -792,7 +792,17 @@ internal static class LabCommands
             };
         }
 
-        await using IStreamingSession session = factory.Create(parameters, login);
+        // --engine native: the app's seam 3 session, on the Rust engine, over the same pairing store. Its ports are
+        // the console's own; the engine takes no others outside its loopback tests.
+        if (LabEngine.Native && (ctrlPort != 9295 || strmPort != 9296))
+        {
+            Console.Error.WriteLine("connect --engine native uses the console's own ports (9295, 9296); drop the port arguments");
+            return 1;
+        }
+
+        await using IStreamingSession session = LabEngine.Native
+            ? new NativeStreamingSession(ip.ToString(), ip, HalyardPairingCredentialStore.ForCurrentUser(), login, Console.WriteLine)
+            : factory.Create(parameters, login);
 
         Console.WriteLine($"connecting to {ip}:{ctrlPort} (control) / {strmPort} (stream)...");
         var config = new SessionConfig(1280, 720, 60, 10_000, VideoCodec.H264, LatencyMode.Balanced);

@@ -8,6 +8,10 @@ using Ripcord.Protocol.Halyard.Transport;
 
 namespace Ripcord.Presentation.Halyard.Sessions;
 
+/// <summary>Builds a LAN session: the console's id (the credential store's key), its address, and the passcode prompt.</summary>
+public delegate IStreamingSession LocalSessionFactory(
+    string consoleId, IPAddress address, Func<bool, CancellationToken, Task<string?>>? loginPin);
+
 /// <summary>
 /// The PlayStation implementation of <see cref="IStreamingSessionSource"/>: LAN when the console is on this
 /// network, the account rendezvous when it is not.
@@ -18,6 +22,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     private readonly Func<IProgress<string>?, HalyardAccountConsoleSession?> _accountSession;
     private readonly Func<bool> _accountAvailable;
     private readonly Func<string, bool> _isOnThisNetwork;
+    private readonly LocalSessionFactory? _localSession;
 
     /// <param name="accountSession">
     /// Built per attempt, not once: it holds a single-use push socket, so a connect that has been tried and
@@ -38,17 +43,24 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// it away on every route decision.
     /// </para>
     /// </param>
+    /// <param name="localSession">
+    /// Builds the LAN route's sessions in place of <paramref name="factory"/>: Phase 4's seam 3, the Rust engine's
+    /// session under <c>RIPCORD_ENGINE=rust</c>. Null keeps the managed session. The account route is managed
+    /// either way until seam 4.
+    /// </param>
     public HalyardStreamingSessionSource(
         HalyardSessionFactory factory,
         Func<IProgress<string>?, HalyardAccountConsoleSession?> accountSession,
         Func<bool> accountAvailable,
         string cryptoSource,
-        Func<string, bool>? isOnThisNetwork = null)
+        Func<string, bool>? isOnThisNetwork = null,
+        LocalSessionFactory? localSession = null)
     {
         _factory = factory ?? throw new ArgumentNullException(nameof(factory));
         _accountSession = accountSession ?? throw new ArgumentNullException(nameof(accountSession));
         _accountAvailable = accountAvailable ?? throw new ArgumentNullException(nameof(accountAvailable));
         _isOnThisNetwork = isOnThisNetwork ?? DefaultIsOnThisNetwork;
+        _localSession = localSession;
 
         Availability = factory.HasRealCrypto
             ? new StreamingAvailability(true, cryptoSource)
@@ -121,7 +133,8 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                     $"'{console.Host}' is not an address this console can be reached at.");
             }
 
-            return _factory.Create(console.Id, address, loginPinProvider: loginPin);
+            return _localSession?.Invoke(console.Id, address, loginPin)
+                ?? _factory.Create(console.Id, address, loginPinProvider: loginPin);
         }
 
         HalyardAccountConsoleSession? account = _accountSession(progress)

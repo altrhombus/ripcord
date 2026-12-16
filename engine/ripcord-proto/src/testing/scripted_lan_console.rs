@@ -764,6 +764,11 @@ impl ScriptedLanConsole {
     }
 
     /// The console's heartbeat on the stream: it starts every exchange, and the client answers (cap48).
+    /// The console's own CONNECTION_QUALITY report, its target in bits per second.
+    pub fn connection_quality(&mut self, target_bps: u32) -> Vec<u8> {
+        self.stream.data(CHANNEL_SESSION, &tc::build_connection_quality(target_bps, 3.0, 0.0))
+    }
+
     pub fn heartbeat(&mut self) -> Vec<u8> {
         self.stream.data(CHANNEL_SESSION, &tc::build_bare(tc::HEARTBEAT))
     }

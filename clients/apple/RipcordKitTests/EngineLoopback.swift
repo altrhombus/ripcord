@@ -51,7 +51,7 @@ enum RipcordEngineLoopback {
 
         var callbacks = RipcordClientCallbacks()
         callbacks.user = user.toOpaque()
-        callbacks.video_frame = { user, _, _, _ in RipcordEngineLoopback.box(user).frames += 1 }
+        callbacks.video_frame = { user, _, _, _, _ in RipcordEngineLoopback.box(user).frames += 1 }
         callbacks.stats = { user, _ in RipcordEngineLoopback.box(user).stats += 1 }
         callbacks.stage = { user, stage in
             if stage == RIPCORD_CLIENT_STAGE_ENDED { RipcordEngineLoopback.box(user).ended = true }

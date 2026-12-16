@@ -10,6 +10,29 @@ different purpose.
 
 ## Session log
 
+### Seam 3's gaps closed: power to the engine, the console's target, a frame's age (ABI 9, 2026-12-16)
+
+The three things the native session left out after its hardware run, closed without hardware:
+
+- **Power and thermal state** reach the engine's adaptive ladder. `SessionController` reports them to the
+  session's bandwidth controller as before; on the native session that controller also keeps the newest
+  state, and the session thread hands it to `ripcord_client_set_power` between pump calls, the one thread the
+  export allows.
+- **The console's own target bitrate.** The engine now reads the console's CONNECTION_QUALITY reports
+  (targetBitrate, field 1, in bits per second as the .NET stream reads it) and puts the target in the stats,
+  `console_target_kbps`, so the overlay's "console aims for" line appears on the engine too.
+- **A frame's age.** The demuxer tells its sink when a frame's first packet arrives, and the client's
+  `video_frame` callback carries how long ago that was (`age_us`). The native session stamps a frame with its
+  first packet's time, as the managed demuxer does, so the overlay's end-to-end figure means the same on both
+  engines; it read 1 ms before because a frame was stamped on delivery. The Mac takes the new argument and
+  ignores it for now.
+
+Both crossings changed, so the ABI is 9: the dotnet client's bindings, its harness and the three Swift
+callbacks move with it. The C core's own client header is untouched. Tests: the session test drives a
+console's report and two frames 16 ms apart through the scripted console (19,400 kbps, one frame aged
+16 ms); the C ABI test bounds a frame's age; the native suite runs a whole session with a battery-and-
+throttling state handed over mid-stream. None of it has met a console yet.
+
 > **↻ Attribution note — seven commits without a model trailer.**
 >
 > Almost every commit in this repository carries `Co-Authored-By: Claude <model>`, naming the specific
@@ -33,6 +56,42 @@ different purpose.
 > it would either reject honest human commits or teach everyone to paste a trailer that no longer means
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
+
+### Seam 3, the LAN session on the engine, built (2026-12-16)
+
+`NativeStreamingSession` is the LAN route's `IStreamingSession` on the Rust engine, chosen under
+`RIPCORD_ENGINE=rust` through a new `LocalSessionFactory` on `HalyardStreamingSessionSource`; the account
+route stays managed until seam 4. It follows the plan's hosting shape and the Mac's `ConsoleSession`: a
+dedicated thread runs `connect` and then `pump`, every callback runs on it, and the rest of the app reaches it
+only through atomics (the latest pad state, a commands word, a polled passcode prompt). It reads the same
+pairing records the managed session does, uses CNG for the key agreement, reuses one buffer for video frames
+as the managed demuxer does, and reports the same statistics and failure kinds, so `SessionController` sees no
+difference. The input sink maps the neutral buttons to the engine's pad bits and scales sticks, triggers and
+motion exactly as the managed writer does. A whole session against the engine's loopback console (passcode,
+frames, statistics, input, goodbye) runs through `IStreamingSession` in the native tests, and
+`ProtocolLab connect --engine native` runs it against a console. It has not met one yet.
+
+The harness's loopback session had the same over-strict "connect stops at exactly STREAM_READY" check the
+Rust test had; it now accepts STREAM_READY or later, as the ABI promises.
+
+**On hardware the same day** (x64, Wi-Fi 7, one PS5 and one PS4), the app under `RIPCORD_ENGINE=rust` against a
+managed baseline on the PS5:
+
+- **The stream.** Managed: 1080p60 HEVC 10-bit, 11.7 Mb/s, 0.0% loss, RTT 3.4 ms, MTU 1454 probed, connect
+  8.2 s after a wake. Rust: 1080p at 58-60 fps HEVC 10-bit, 9.7 Mb/s, 0.0% loss, 6.0 ms, MTU 1454 probed,
+  connect 4.5 s on an awake console, 2.3 s of it the arm probe that is never answered.
+- **The passcode:** a wrong one refused (verdict 0x01), asked again, the right one accepted.
+- **Rest from Ripcord's disconnect:** the console rested and the session ended as ours.
+- **The console ending it** (its own controller taking over, or rested from its menu): DISCONNECT "Server shutting
+  down", reported as the console ending the stream, and no reconnect.
+- **Wi-Fi off for about ten seconds:** the watchdog caught the stall, and the second reconnect streamed, about
+  33 s from drop to picture.
+- **The PS4,** paired on the engine and connected moments later: streaming in about 3 s, no `/sess/init` 403.
+
+Not yet run: every input, and the ARM64 machine. Two figures don't compare across engines. The overlay's "end to
+end" reads 1 ms on the engine because the native session stamps a frame when it completes, and managed on its
+first packet; and the engine's RTT is its smoothed SACK estimate. The console's target bitrate is absent, as
+expected.
 
 ### Seams 1 and 2 meet the consoles, and a PS5 pairs as v2 through the engine (2026-12-16)
 
