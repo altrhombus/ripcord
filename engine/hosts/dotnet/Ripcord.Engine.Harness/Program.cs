@@ -375,8 +375,9 @@ static unsafe class ClientCheck
 
             RipcordClientStage stage;
             NativeMethods.ripcord_client_connect(client, &stage);
-            if (stage != RipcordClientStage.StreamReady)
-                f += fail($"connect reached {stage}, not StreamReady");
+            // "STREAM_READY or later": on a busy machine the console's first frame can land before connect returns.
+            if (stage is not (RipcordClientStage.StreamReady or RipcordClientStage.Streaming))
+                f += fail($"connect reached {stage}, not StreamReady or later");
             var alive = true;
             var clock = Stopwatch.StartNew();
             while (alive && clock.Elapsed < TimeSpan.FromSeconds(10))
