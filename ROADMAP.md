@@ -284,11 +284,14 @@ purchased signing certificate.
       the SRCH probe and the LAN wake) and **seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) passed on x64
       hardware on 2026-12-16, matching managed (see the journal). Left for both: the run on the ARM64 Surface
       (steps 11 and 12 of their checklists), and seam 1's address-change step. **Seam 3** (the LAN route's
-      `IStreamingSession`, `NativeStreamingSession`) is built and streams against the loopback console; it
-      has not met a console. Its hardware run checks the recorded LAN figures (1080p60, 0.4% loss, about
-      23 Mb/s, demux to present at or under 18 ms) on both engines. Left out of it so far: power and thermal
-      state to the engine (`ripcord_client_set_power`), the console's own target bitrate (the engine does
-      not report it), and v2 sessions. Then seam 4, the account route.
+      `IStreamingSession`, `NativeStreamingSession`) streamed on x64 hardware on 2026-12-16, a PS5 and a PS4
+      (see the journal); left for it: every input, and the ARM64 machine. Left out of it so far: a frame's
+      first-packet arrival time from the engine (so the overlay's end-to-end figure, and the plan's demux to
+      present bar, can be read on it), power and thermal state to the engine (`ripcord_client_set_power`), the
+      console's own target bitrate (the engine does not report it), and v2 sessions. Then seam 4, the
+      account route.
+- [ ] **The end-of-stream dialog offers "Wake & play" when the console is awake,** as after another controller
+      takes the console over. Offer it only when the console went to rest, or word it for both.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **A connect seconds after a PIN pairing can be refused** (`/sess/init` `403`, `80108bff`), and a 403 isn't

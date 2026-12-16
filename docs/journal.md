@@ -51,6 +51,25 @@ frames, statistics, input, goodbye) runs through `IStreamingSession` in the nati
 The harness's loopback session had the same over-strict "connect stops at exactly STREAM_READY" check the
 Rust test had; it now accepts STREAM_READY or later, as the ABI promises.
 
+**On hardware the same day** (x64, Wi-Fi 7, one PS5 and one PS4), the app under `RIPCORD_ENGINE=rust` against a
+managed baseline on the PS5:
+
+- **The stream.** Managed: 1080p60 HEVC 10-bit, 11.7 Mb/s, 0.0% loss, RTT 3.4 ms, MTU 1454 probed, connect
+  8.2 s after a wake. Rust: 1080p at 58-60 fps HEVC 10-bit, 9.7 Mb/s, 0.0% loss, 6.0 ms, MTU 1454 probed,
+  connect 4.5 s on an awake console, 2.3 s of it the arm probe that is never answered.
+- **The passcode:** a wrong one refused (verdict 0x01), asked again, the right one accepted.
+- **Rest from Ripcord's disconnect:** the console rested and the session ended as ours.
+- **The console ending it** (its own controller taking over, or rested from its menu): DISCONNECT "Server shutting
+  down", reported as the console ending the stream, and no reconnect.
+- **Wi-Fi off for about ten seconds:** the watchdog caught the stall, and the second reconnect streamed, about
+  33 s from drop to picture.
+- **The PS4,** paired on the engine and connected moments later: streaming in about 3 s, no `/sess/init` 403.
+
+Not yet run: every input, and the ARM64 machine. Two figures don't compare across engines. The overlay's "end to
+end" reads 1 ms on the engine because the native session stamps a frame when it completes, and managed on its
+first packet; and the engine's RTT is its smoothed SACK estimate. The console's target bitrate is absent, as
+expected.
+
 ### Seams 1 and 2 meet the consoles, and a PS5 pairs as v2 through the engine (2026-12-16)
 
 The first hardware run of Phase 4, on the x64 machine, one PS5 and one PS4. Each step ran on managed and then
