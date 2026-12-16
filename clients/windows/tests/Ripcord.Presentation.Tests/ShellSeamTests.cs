@@ -46,10 +46,11 @@ public class ShellSeamTests
     public void Shell_ReferencesNoProtocolProject()
     {
         string project = Path.Combine(AppRoot(), "Ripcord.App.csproj");
+        // The project writes its paths with Windows separators, which Path doesn't split on Linux or macOS.
         string[] references =
         [
             .. XDocument.Load(project).Descendants("ProjectReference")
-                .Select(r => Path.GetFileNameWithoutExtension((string?)r.Attribute("Include") ?? "")),
+                .Select(r => Path.GetFileNameWithoutExtension(((string?)r.Attribute("Include") ?? "").Replace('\\', '/'))),
         ];
 
         Assert.Contains("Ripcord.Presentation.Halyard", references);

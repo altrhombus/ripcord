@@ -1125,6 +1125,9 @@ mod tests {
     /// A rendezvous client made only to register: its connect ends at once, without a socket, so this runs
     /// under Miri. The ENDED stage arrives from inside connect.
     fn pairing_only(r: &mut Reentry) -> *mut RipcordClient {
+        // Every later access goes through this one pointer: the callback reborrows it, and a write through `r`
+        // after handing it out would invalidate it (Miri's Stacked Borrows caught exactly that).
+        let user = r as *mut Reentry;
         let device = [2u8; 16];
         let config = RipcordClientConfig {
             route: RIPCORD_ROUTE_RENDEZVOUS,
@@ -1173,7 +1176,7 @@ mod tests {
             rolled_token: [0; 16],
         };
         let callbacks = RipcordClientCallbacks {
-            user: r as *mut Reentry as *mut c_void,
+            user: user.cast::<c_void>(),
             log: None,
             stage: Some(reenter),
             stream_info: None,
@@ -1189,7 +1192,8 @@ mod tests {
         // SAFETY: every pointer valid for the call; the config and callbacks are copied.
         let client = unsafe { ripcord_client_new(&config, &callbacks, null(), &random) };
         assert!(!client.is_null());
-        r.client = client;
+        // SAFETY: `user` is `r`, live for this call, and nothing else holds it yet.
+        unsafe { (*user).client = client };
         client
     }
 
