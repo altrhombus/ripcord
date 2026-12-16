@@ -295,6 +295,7 @@ SESSION_ID means) and peer filtering belong to the connect sequence, not to this
 | Adaptive ladder | Unit tests hold the ladder, the cooldown, the clean streak, a tiny window's silence and the power caps to .NET's. CONNECTION_QUALITY goes out only when enabled: the first at once, then on changes and the 2 s refresh |
 | ABI | Version 5: the two switches in the config, the ladder's target in the stats, the probes' results in the outcome, and `ripcord_client_set_power` |
 | ABI | Version 6 (2026-11-30): `RIPCORD_STATUS_BUSY` for a re-entrant call, a deferred free from a callback, and `RIPCORD_CLIENT_END_RANDOM_REFUSED` |
+| ABI | Version 8 (2026-12-01): `ripcord_regist_pin` takes `v2`, and `RipcordPairingRecord` carries `supports_gcm`, for the dotnet client's seam 2 |
 
 ## The v2 control plane
 
@@ -369,7 +370,9 @@ Around the session, `ripcord-ffi/src/pairing.rs` exports the rest of what the Ma
 - PIN registration over TCP 9295 (`ripcord-net::pairing`, with C's arm probe and read-until-close);
 - account registration on a rendezvous client's control leg.
 
-A registration returns a `RipcordPairingRecord`; saving it is the host's. A CSPRNG that refuses a draw
+A registration returns a `RipcordPairingRecord`; saving it is the host's. Its `supports_gcm` is whether the
+console answered `RP-SupportGcm`, which only a PS5 registration asked for as v2 (`ripcord_regist_pin`'s `v2`)
+can produce; a host stores it with the pairing, since it decides the first session's control plane. A CSPRNG that refuses a draw
 fails the registration with `RIPCORD_REGIST_NO_RANDOM` before anything is sent, and ends a session with
 `RIPCORD_CLIENT_END_RANDOM_REFUSED`: nothing keyed from the refused draw goes out, the DISCONNECT still does
 when the stream is up, and the handle stays usable. Until 2026-11-30 a refusal panicked and poisoned the

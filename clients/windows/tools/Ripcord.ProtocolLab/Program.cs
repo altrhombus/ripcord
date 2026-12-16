@@ -73,7 +73,7 @@ static void PrintUsage()
 
         Commands:
           discover                       LAN SRCH discovery; lists reachable consoles
-          register <ip> <passcode> <accountId> [clientIdHex] [ps4|ps5]   live PIN pairing -> pairing record (Stage 5)
+          register <ip> <passcode> <accountId> [clientIdHex] [ps4|ps5] [v1|v2]   live PIN pairing -> pairing record (v1|v2: native only)
           accountpair <ip> <duid> [ps4|ps5]   live account (no-PIN) pairing: the console delivers the seed over the cloud
           accountconnect <ip> <duid> [ps4|ps5]   open a session over the account route (pair first)
           sessions <id>... | sessions leave <id>...   read back or leave cloud sessions (PSN has no list endpoint)

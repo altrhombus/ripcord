@@ -19,7 +19,8 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
    `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
    finished in Rust.
 4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
-   the LAN wake, is built behind `RIPCORD_ENGINE=rust` and waiting for its hardware run.
+   the LAN wake, and seam 2, PIN pairing, are built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
+   on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is next.
 
 Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
 engine. (I knew that going in!)
@@ -276,14 +277,24 @@ purchased signing certificate.
       association, registering on every connect, and PS4's account route.
 - [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE=rust`, now ahead of 1.0 (see "On
       hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
-      the SRCH probe and the LAN wake) is built, not yet on hardware: discovery and wake through the engine
-      against managed, on x64 and the ARM64 Surface, and `ProtocolLab discover --engine native` beside
-      `--engine managed`. Then seam 2, PIN pairing.
+      the SRCH probe and the LAN wake) and **seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) passed on x64
+      hardware on 2026-12-16, matching managed (see the journal). Left for both: the run on the ARM64 Surface
+      (steps 11 and 12 of their checklists), and seam 1's address-change step. Then seam 3, the LAN session.
+- [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
+      the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
+- [ ] **A connect seconds after a PIN pairing can be refused** (`/sess/init` `403`, `80108bff`), and a 403 isn't
+      retried; a manual retry a few seconds later streamed. Retry it once, shortly after a pairing.
+- [ ] **A powered-off console's failure misleads.** It says "This console is on your network", retries for about
+      a minute, and ends by pointing at the firewall or another device streaming. When the console never
+      answered discovery, say it looks off or unreachable, and fail sooner.
+- [ ] **The pairing trace doesn't record PIN pairing,** on either engine; it covers connects, the account route
+      and the passcode prompt.
 - [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat` from both
       generators, the LAN sequence, the v2 packet layout and the v2 PIN registration (`PinParams::v2`, off by
       default; `protocol-lab pair --v2`) are in, and `protocol-lab connect --v2` keeps the rolled token with the
-      pairing. None of it has streamed. Still to do: v2 on the rendezvous route, whether the engine's PIN
-      pairing should send `RP-Hmac` by default as .NET does, and every `[X]` the hardware run settles:
+      pairing. A PS5 answers the engine's PIN `RP-Hmac` with `RP-SupportGcm` (2026-12-16), so the dotnet client
+      and the Mac now ask for v2 when pairing a PS5. None of it has streamed. Still to do: v2 on the rendezvous
+      route, and every `[X]` the hardware run settles:
       RPCS's send schedule, whether 0x0033 gates the stream, the v2 input header's bytes 1 to 11 and the loss
       report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
       v1's offsets (a v2 session counts failures instead of dropping). The .NET v2 path is frozen as it is.

@@ -95,7 +95,7 @@ public static class HalyardAppServices
 
         // The protocol engine for the seams that have moved (docs/engine-plan.md, Phase 4): decided here, once,
         // from RIPCORD_ENGINE, and only consulted for a seam the caller did not supply. Seam 1 is discovery and
-        // the LAN wake; everything else is managed either way.
+        // the LAN wake, seam 2 PIN pairing; everything else is managed either way.
         bool rust = HalyardEngineSwitch.UseRust(
             Environment.GetEnvironmentVariable(HalyardEngineSwitch.Variable),
             () => NativeEngine.IsAvailable(out string? reason) ? null : reason,
@@ -139,7 +139,9 @@ public static class HalyardAppServices
             Consoles = resolvedConsoles,
 
             Scanner = scanner ?? (rust ? new NativeConsoleScanner() : new HalyardConsoleScanner()),
-            Registrar = registrar ?? new HalyardConsoleRegistrar(),
+            // Seam 2. Both registrars ask a PS5 to pair as v2 (the engine's through
+            // NativeConsoleRegistrar.PairPs5AsV2ByDefault); the session still opens v1 unless RIPCORD_V2_HANDSHAKE.
+            Registrar = registrar ?? (rust ? new NativeConsoleRegistrar() : new HalyardConsoleRegistrar()),
             ReachabilityProbe = reachabilityProbe
                 ?? (rust ? new NativeReachabilityProbe() : new HalyardReachabilityProbe()),
             // The local wake only. A console that is not on this network is woken by the account route's own

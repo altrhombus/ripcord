@@ -160,6 +160,7 @@ fn pin_registration_through_the_abi() {
             c"127.0.0.1".as_ptr(),
             control,
             true,
+            false,
             &random,
             &mut result,
         );
@@ -178,11 +179,118 @@ fn pin_registration_through_the_abi() {
             c"127.0.0.1".as_ptr(),
             control,
             true,
+            false,
             &refusing,
             &mut result,
         );
         assert_eq!(result.status, RIPCORD_REGIST_NO_RANDOM, "a refused draw never becomes key material");
         ripcord_loopback_console_stop(console);
+    }
+}
+
+/// A PIN registration against the loopback registration console, as a host makes one.
+///
+/// # Safety
+/// `random` valid.
+unsafe fn register(
+    port: u16,
+    is_ps5: bool,
+    passcode: u32,
+    v2: bool,
+    random: &RipcordRandom,
+) -> RipcordRegistResult {
+    let host = [127u8, 0, 0, 1];
+    // SAFETY: valid pointers throughout; zeroes are a valid RipcordRegistResult.
+    unsafe {
+        let mut result: RipcordRegistResult = std::mem::zeroed();
+        let status = ripcord_regist_pin(
+            host.as_ptr(),
+            is_ps5,
+            c"1234567890123456789".as_ptr(),
+            passcode,
+            c"127.0.0.1".as_ptr(),
+            port,
+            true,
+            v2,
+            random,
+            &mut result,
+        );
+        assert_eq!(status, RipcordStatus::Ok);
+        result
+    }
+}
+
+/// # Safety
+/// `console` live.
+unsafe fn regist_report(console: *const RipcordLoopbackRegistConsole) -> RipcordRegistConsoleReport {
+    let mut report = RipcordRegistConsoleReport::default();
+    // SAFETY: forwarded; a valid out pointer.
+    assert_eq!(unsafe { ripcord_loopback_regist_console_report(console, &mut report) }, RipcordStatus::Ok);
+    report
+}
+
+/// The v2 flag reaches the wire, and RP-SupportGcm comes back in the record: a PS5 asked for v2 sends an
+/// RP-Hmac the console verifies and is answered as a v2 pairing; asked for v1, it sends none.
+#[test]
+fn pin_registration_as_v2_through_the_abi() {
+    let random = RipcordRandom { user: std::ptr::null_mut(), fill: Some(fill) };
+    // Without the constants there is no key to send RP-Hmac under, and the pairing is a v1 one.
+    let bundled = ripcord_interop_constants_bundled();
+    let mut port = 0u16;
+    // SAFETY: valid pointers throughout; the console is stopped once, last.
+    unsafe {
+        let console = ripcord_loopback_regist_console_start(true, true, false, &mut port);
+        assert!(!console.is_null());
+
+        let v2 = register(port, true, RIPCORD_LOOPBACK_REGIST_PIN, true, &random);
+        assert_eq!(v2.status, RIPCORD_REGIST_OK);
+        assert_eq!(v2.record.supports_gcm, bundled);
+        assert_eq!(regist_report(console).hmac, if bundled { 1 } else { 0 });
+
+        let v1 = register(port, true, RIPCORD_LOOPBACK_REGIST_PIN, false, &random);
+        assert_eq!(v1.status, RIPCORD_REGIST_OK);
+        assert!(!v1.record.supports_gcm);
+        let report = regist_report(console);
+        assert_eq!(report.hmac, 0, "a v1 request carries no RP-Hmac");
+        assert_eq!(report.regist_requests, 2);
+        assert!(report.arm_probes >= 2);
+
+        // A wrong PIN decrypts to noise, which is not a record.
+        let wrong = register(port, true, 11_111_111, false, &random);
+        assert_eq!(wrong.status, RIPCORD_REGIST_BAD_RECORD);
+        ripcord_loopback_regist_console_stop(console);
+    }
+}
+
+#[test]
+fn a_refused_pin_registration_says_why() {
+    let random = RipcordRandom { user: std::ptr::null_mut(), fill: Some(fill) };
+    let mut port = 0u16;
+    // SAFETY: valid pointers throughout; the console is stopped once, last.
+    unsafe {
+        let console = ripcord_loopback_regist_console_start(true, false, true, &mut port);
+        let refused = register(port, true, RIPCORD_LOOPBACK_REGIST_PIN, false, &random);
+        assert_eq!(refused.status, RIPCORD_REGIST_REFUSED);
+        assert_eq!(refused.http_status, 403);
+        assert_eq!(text(&refused.console_reason), "80108b10");
+        ripcord_loopback_regist_console_stop(console);
+    }
+}
+
+#[test]
+fn pin_registration_with_a_ps4() {
+    let random = RipcordRandom { user: std::ptr::null_mut(), fill: Some(fill) };
+    let mut port = 0u16;
+    // SAFETY: valid pointers throughout; the console is stopped once, last.
+    unsafe {
+        let console = ripcord_loopback_regist_console_start(false, false, false, &mut port);
+        // v2 is a PS5's only: asked for it, a PS4 pairs as v1 and sends no RP-Hmac.
+        let r = register(port, false, RIPCORD_LOOPBACK_REGIST_PIN, true, &random);
+        assert_eq!(r.status, RIPCORD_REGIST_OK);
+        assert!(!r.record.is_ps5);
+        assert!(!r.record.supports_gcm);
+        assert_eq!(regist_report(console).hmac, 0);
+        ripcord_loopback_regist_console_stop(console);
     }
 }
 
