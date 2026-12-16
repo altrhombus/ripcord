@@ -10,6 +10,30 @@ different purpose.
 
 ## Session log
 
+### SRCH is sent three times a window, and the flaky discovery tests are steady (2026-12-16)
+
+The native seam and parity tests failed now and then on one machine: 1 to 4 runs in 12-40, each a probe that
+came back empty. Traced:
+
+- The engine's scripted discovery console is not at fault. Driven from Python over loopback it answered 4,500 of
+  4,500 probes, with all cores busy too, and after a miss in the suite it counted a probe sent by hand.
+- Nor is the managed client on its own: in one warm process, 2,180 probes (up to 32 at once) and 300 runs of the
+  failing tests passed. Misses came at a cold start, in the first tests of a run.
+- At a miss the console had counted **no** probe, even 3 s later, and the probe's bytes matched. The datagram was
+  sent and never delivered. Defender's network inspection and Hyper-V's container networking were running;
+  which of them, if either, is unproven.
+
+A lost SRCH is a lost datagram, and the client sent one per window, so a single loss read as a console that
+isn't there: offline in the console list, nothing to wake in the wake flow. `HalyardSearchClient` now sends SRCH
+at the start of a window and a third and two thirds of the way through (`SendsPerWindow`). A probe stops at its
+first answer; a scan keeps on, since other consoles may still answer. Consoles answer every SRCH they hear.
+
+`SearchClientRepeatTests` pin it with a loopback console that loses the first SRCH on purpose. The tests that
+counted one SRCH per scan now accept one to three. Afterwards: 40 runs of the seam and parity tests, no failures;
+the protocol, presentation and native suites pass. The 1.0 item "the console list shows a reachable console as
+away or offline" gains this as a candidate cause, unconfirmed. The Apple clients still send once; that is on the
+roadmap.
+
 ### A connect moments after pairing tries once more if the console refuses (2026-12-16)
 
 A console can refuse a connect for a few seconds after a pairing (`/sess/init` 403), and a connect a few seconds

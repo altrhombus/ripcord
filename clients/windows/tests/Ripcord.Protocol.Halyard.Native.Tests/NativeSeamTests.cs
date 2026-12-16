@@ -51,8 +51,9 @@ public class NativeSeamTests
         Assert.False(ps4.IsAwake);
         Assert.Equal(IPAddress.Loopback, ps5.IpAddress);
         Assert.Equal(DiscoveryTransport.LanBroadcast, ps5.DiscoveryTransport);
-        Assert.Equal(1, lan.Ps5.Read().Probes);
-        Assert.Equal(1, lan.Ps4.Read().Probes);
+        // A window sends its SRCH up to three times (HalyardSearchClient.SendsPerWindow); any one may be lost.
+        Assert.InRange(lan.Ps5.ReadWhen(r => r.Probes >= 3).Probes, 1, 3);
+        Assert.InRange(lan.Ps4.ReadWhen(r => r.Probes >= 3).Probes, 1, 3);
     }
 
     [Fact]

@@ -43,7 +43,46 @@ public sealed class HalyardSearchClient
         _searchProbe = _codec.BuildSearch(_profile);
     }
 
+    /// <summary>
+    /// How many times one window sends its SRCH: at its start, then a third and two thirds of the way through.
+    ///
+    /// <para>
+    /// A SRCH is one datagram, and one datagram can be lost: on Wi-Fi, and (seen 2026-12-16) over loopback, where a
+    /// test's probe never reached a scripted console that counted the next one. Sent once, a lost SRCH reads as a
+    /// console that isn't there, which the console list shows as offline and the wake flow takes as nothing to
+    /// wake. A console answers every SRCH it hears, so a repeat costs one reply more at worst. A probe stops
+    /// repeating at its first answer; a scan keeps on, since other consoles may still be answering.
+    /// </para>
+    /// </summary>
+    internal const int SendsPerWindow = 3;
+
     private IPEndPoint SearchEndPoint => new(_searchAddress, _profile.DiscoveryPort);
+
+    /// <summary>
+    /// The SRCH's repeats, after the first: one every third of <paramref name="window"/> until
+    /// <paramref name="cancellationToken"/> ends them. Best effort: a repeat that cannot be sent is left out, since
+    /// the first went and the window's answer is still read.
+    /// </summary>
+    private async Task RepeatSearchAsync(UdpChannel udp, TimeSpan window, CancellationToken cancellationToken)
+    {
+        TimeSpan gap = window / SendsPerWindow;
+        try
+        {
+            for (int sent = 1; sent < SendsPerWindow; sent++)
+            {
+                await Task.Delay(gap, cancellationToken).ConfigureAwait(false);
+                await udp.SendAsync(_searchProbe, SearchEndPoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the window ended, or the answer came
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            // a repeat is best effort
+        }
+    }
 
     /// <summary>
     /// Probe for one known console by address and return its reply, or null if it does not answer within
@@ -68,6 +107,7 @@ public sealed class HalyardSearchClient
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(window);
+        Task repeats = RepeatSearchAsync(udp, window, cts.Token);
 
         try
         {
@@ -86,6 +126,12 @@ public sealed class HalyardSearchClient
         catch (OperationCanceledException)
         {
             // window elapsed with no reply from this console
+        }
+        finally
+        {
+            // The repeats send on the socket, so they end before it is disposed.
+            await cts.CancelAsync().ConfigureAwait(false);
+            await repeats.ConfigureAwait(false);
         }
 
         return null;
@@ -132,6 +178,7 @@ public sealed class HalyardSearchClient
         var results = new Dictionary<string, HalyardSearchResult>(StringComparer.OrdinalIgnoreCase);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(window);
+        Task repeats = RepeatSearchAsync(udp, window, cts.Token);
 
         try
         {
@@ -152,6 +199,11 @@ public sealed class HalyardSearchClient
         catch (OperationCanceledException)
         {
             // window elapsed
+        }
+        finally
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+            await repeats.ConfigureAwait(false);
         }
 
         return [.. results.Values];

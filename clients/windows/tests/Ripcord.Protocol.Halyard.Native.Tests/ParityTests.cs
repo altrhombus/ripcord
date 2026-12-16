@@ -37,12 +37,18 @@ public class ParityTests
     {
         using var lan = new ScriptedLan(ps5Awake: true, ps4Awake: false);
         List<DiscoveredConsole> managed = await NativeSeamTests.Collect(Scanner(native: false, lan.Endpoints));
+        (int ps5, int ps4) = (lan.Ps5.ReadWhen(r => r.Probes >= 3).Probes, lan.Ps4.ReadWhen(r => r.Probes >= 3).Probes);
         List<DiscoveredConsole> native = await NativeSeamTests.Collect(Scanner(native: true, lan.Endpoints));
 
         Assert.Equal(2, managed.Count);
         Assert.Equal(managed.OrderBy(c => c.Id), native.OrderBy(c => c.Id));
-        Assert.Equal(2, lan.Ps5.Read().Probes); // one SRCH from each, byte-identical or the console would not answer
-        Assert.Equal(2, lan.Ps4.Read().Probes);
+
+        // Each scanner's SRCH counted at least once, so byte-identical: the console counts only its own
+        // family's exact probe. A window sends up to three (HalyardSearchClient.SendsPerWindow).
+        Assert.InRange(ps5, 1, 3);
+        Assert.InRange(ps4, 1, 3);
+        Assert.InRange(lan.Ps5.ReadWhen(r => r.Probes >= ps5 + 3).Probes - ps5, 1, 3);
+        Assert.InRange(lan.Ps4.ReadWhen(r => r.Probes >= ps4 + 3).Probes - ps4, 1, 3);
     }
 
     [Fact]

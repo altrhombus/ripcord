@@ -119,7 +119,9 @@ purchased signing certificate.
       console showed as "away" and a freshly re-paired one as "offline", while the same session's capture has
       its mDNS responses, the SRC3 probe and a successful LAN connect. Re-pairing also left two entries instead
       of updating one. Connectivity is fine; the status display is wrong. Bisect the scan and console-list
-      status path. Not related to v2.
+      status path. Not related to v2. One candidate, unconfirmed: a single lost SRCH, which the reachability probe
+      read as silence. Since 2026-12-16 the dotnet client sends SRCH three times per window; see whether this
+      still happens.
 
 ### Stated as a limit, not fixed for 1.0
 
@@ -295,11 +297,9 @@ purchased signing certificate.
       takes the console over. Offer it only when the console went to rest, or word it for both.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
-- [ ] **The native seam tests' discovery replies go missing now and then** (2026-12-16): about one run in four
-      on one machine, across the scanner, reachability, wake and parity tests, each a reply from the engine's
-      scripted discovery console on loopback that never arrived. A longer wait did not help, so it is not
-      slowness. Five full runs passed the same afternoon; a file-sync client was busy on the repo at the time.
-      Find out whether the scripted console drops a datagram or the client's socket misses it.
+- [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a
+      console that isn't there. The dotnet client repeats it three times per window since 2026-12-16
+      (`HalyardSearchClient.SendsPerWindow`); do the same there.
 - [ ] **A powered-off console's failure misleads.** It says "This console is on your network", retries for about
       a minute, and ends by pointing at the firewall or another device streaming. When the console never
       answered discovery, say it looks off or unreachable, and fail sooner.
