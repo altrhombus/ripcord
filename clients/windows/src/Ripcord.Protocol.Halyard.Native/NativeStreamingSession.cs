@@ -28,9 +28,8 @@ namespace Ripcord.Protocol.Halyard.Native;
 ///
 /// <para>
 /// <b>What it does not do yet.</b> The v2 control plane (sessions open v1, as managed does without
-/// <c>RIPCORD_V2_HANDSHAKE</c>); the account route (seam 4); power and thermal state to the engine
-/// (<c>ripcord_client_set_power</c>); and the console's own target bitrate, which the engine does not report, so
-/// <see cref="SessionStatistics.ConsoleTargetBitrateKbps"/> stays 0.
+/// <c>RIPCORD_V2_HANDSHAKE</c>); the account route (seam 4); and the console's own target bitrate, which the engine
+/// does not report, so <see cref="SessionStatistics.ConsoleTargetBitrateKbps"/> stays 0.
 /// </para>
 /// </summary>
 public sealed class NativeStreamingSession : IStreamingSession
@@ -56,7 +55,7 @@ public sealed class NativeStreamingSession : IStreamingSession
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private TaskCompletionSource<SessionHandshakeResult>? _handshake;
-    private AdaptiveBandwidthController? _bandwidth;
+    private EngineBandwidthController? _bandwidth;
     private int _started;
     private int _finished;
     private int _commands;
@@ -142,7 +141,7 @@ public sealed class NativeStreamingSession : IStreamingSession
             throw new InvalidOperationException("A session connects once.");
         }
 
-        _bandwidth = new AdaptiveBandwidthController(config);
+        _bandwidth = new EngineBandwidthController(new AdaptiveBandwidthController(config));
         RestConsoleOnDisconnect = config.RestConsoleOnDisconnect;
 
         HalyardPairingRecord? pairing = await LoadPairingAsync(cancellationToken).ConfigureAwait(false);
@@ -267,9 +266,15 @@ public sealed class NativeStreamingSession : IStreamingSession
                 _handshake!.TrySetResult(new SessionHandshakeResult(true, null));
 
                 bool alive = true;
-                while (alive && NativeMethods.ripcord_client_pump(client, PumpWaitMs, &alive) == RipcordStatus.Ok)
+                do
                 {
+                    // The power state is the engine's to apply on this thread only (ripcord_client_set_power).
+                    if (_bandwidth?.TakePendingPower() is { } power)
+                    {
+                        SetPower(client, power);
+                    }
                 }
+                while (alive && NativeMethods.ripcord_client_pump(client, PumpWaitMs, &alive) == RipcordStatus.Ok);
 
                 NativeMethods.ripcord_client_result(client, &result);
                 (EndReason, EndKind) = Ending(result);
@@ -381,6 +386,16 @@ public sealed class NativeStreamingSession : IStreamingSession
             return NativeMethods.ripcord_client_new(&config, &callbacks, &ecdh, &random);
         }
     }
+
+    /// <summary>The device's power and thermal state, which caps the engine's adaptive ladder. An unknown battery is -1.</summary>
+    private static unsafe void SetPower(RipcordClient* client, PowerState power)
+        => NativeMethods.ripcord_client_set_power(
+            client,
+            power.Source == PowerSource.Battery,
+            power.BatteryPercent ?? -1,
+            power.ThermalThrottling,
+            power.EnergySaverActive,
+            power.BatteryCritical);
 
     // ---- what the session's result means, in words ----
 
@@ -569,4 +584,30 @@ internal enum ClientCommand
     Keyframe = 1 << 1,
     Disconnect = 1 << 2,
     RestConsole = 1 << 3,
+}
+
+/// <summary>
+/// The native session's <see cref="IBandwidthController"/>: the .NET adaptive controller, as managed uses, plus a hand-off
+/// of the power and thermal state to the engine, whose own ladder it caps. <see cref="ReportThermalPowerState"/> runs on
+/// whatever thread the power monitor raises on; the session thread takes the newest state between pump calls.
+/// </summary>
+internal sealed class EngineBandwidthController(AdaptiveBandwidthController inner) : IBandwidthController
+{
+    private PowerState? _pending;
+
+    public string LastDecisionReason => inner.LastDecisionReason;
+
+    public void ReportNetworkSample(NetworkSample sample) => inner.ReportNetworkSample(sample);
+
+    public BitrateDecision RecommendBitrate() => inner.RecommendBitrate();
+
+    public void ReportThermalPowerState(PowerState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        inner.ReportThermalPowerState(state);
+        Volatile.Write(ref _pending, state);
+    }
+
+    /// <summary>The newest state reported since the last call, or null: each one reaches the engine once.</summary>
+    internal PowerState? TakePendingPower() => Interlocked.Exchange(ref _pending, null);
 }

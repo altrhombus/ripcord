@@ -287,8 +287,9 @@ purchased signing certificate.
       `IStreamingSession`, `NativeStreamingSession`) streamed on x64 hardware on 2026-12-16, a PS5 and a PS4
       (see the journal); left for it: every input, and the ARM64 machine. Left out of it so far: a frame's
       first-packet arrival time from the engine (so the overlay's end-to-end figure, and the plan's demux to
-      present bar, can be read on it), power and thermal state to the engine (`ripcord_client_set_power`), the
-      console's own target bitrate (the engine does not report it), and v2 sessions. Then seam 4, the
+      present bar, can be read on it), the console's own target bitrate (the engine does not read the
+      console's CONNECTION_QUALITY), and v2 sessions. Power and thermal state reach the engine's ladder
+      (`ripcord_client_set_power`) since 2026-12-16. Then seam 4, the
       account route.
 - [ ] **The end-of-stream dialog offers "Wake & play" when the console is awake,** as after another controller
       takes the console over. Offer it only when the console went to rest, or word it for both.

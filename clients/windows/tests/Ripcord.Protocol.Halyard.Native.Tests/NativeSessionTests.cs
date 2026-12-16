@@ -55,6 +55,9 @@ public sealed class NativeSessionTests
         session.InputSink.SubmitControllerState(Pad(ControllerButtons.South, leftStickY: 1f));
         session.RequestKeyFrame();
 
+        // As SessionController reports it after connect; the session thread hands it to the engine.
+        session.BandwidthController.ReportThermalPowerState(new PowerState(PowerSource.Battery, 20, ThermalThrottling: true));
+
         await allFrames.Task.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.True(keyframes >= 1, "the first frame is a keyframe");
         await Until(() => stats > 0 && session.MillisecondsSinceConsoleActivity is not null);
@@ -66,6 +69,22 @@ public sealed class NativeSessionTests
         Assert.Null(session.EndReason);
         // The loopback console reads the DISCONNECT on its own thread, so give it a moment, as the Rust test does.
         await Until(() => console.SawGoodbye);
+    }
+
+    [Fact]
+    public void ThePowerStateReachesTheEngineOnceAndTheNewestWins()
+    {
+        var config = new SessionConfig(1920, 1080, 60, 15_000, VideoCodec.H264, LatencyMode.Lowest);
+        var controller = new EngineBandwidthController(new AdaptiveBandwidthController(config));
+        Assert.Null(controller.TakePendingPower());
+
+        var mains = new PowerState(PowerSource.ExternalPower, null, ThermalThrottling: false);
+        var battery = new PowerState(PowerSource.Battery, 15, ThermalThrottling: false, BatteryCritical: true);
+        controller.ReportThermalPowerState(mains);
+        controller.ReportThermalPowerState(battery);
+
+        Assert.Same(battery, controller.TakePendingPower());
+        Assert.Null(controller.TakePendingPower());
     }
 
     [Fact]
