@@ -13,9 +13,21 @@ using Ripcord.ProtocolLab;
 // (LabOutput), so what a hardware run prints is already safe to copy into a record.
 args = LabOutput.Install(args);
 
+// --engine managed|native (LabEngine): the app's RIPCORD_ENGINE, for the commands that have both.
+if (LabEngine.Install(args) is not { } rest)
+{
+    return 1;
+}
+
+args = rest;
 if (args.Length == 0)
 {
     PrintUsage();
+    return 1;
+}
+
+if (!LabEngine.Check(args[0]))
+{
     return 1;
 }
 
@@ -61,9 +73,9 @@ static void PrintUsage()
 
         Commands:
           discover                       LAN SRCH discovery; lists reachable consoles
-          register <ip> <passcode> <accountId> [clientIdHex] [ps4|ps5]   live PIN pairing -> pairing record (Stage 5)
+          register <ip> <passcode> <accountId> [clientIdHex] [ps4|ps5] [v1|v2]   live PIN pairing -> pairing record (v1|v2: native only)
           accountpair <ip> <duid> [ps4|ps5]   live account (no-PIN) pairing: the console delivers the seed over the cloud
-          Console.WriteLine("  accountconnect <ip> <duid> [ps4|ps5]   open a session over the account route (pair first)");
+          accountconnect <ip> <duid> [ps4|ps5]   open a session over the account route (pair first)
           sessions <id>... | sessions leave <id>...   read back or leave cloud sessions (PSN has no list endpoint)
           replay synth                   run synthetic stream packets through the demuxer (Stage 0)
           replay <file>                  replay length-prefixed packets from a file through the demuxer
@@ -76,5 +88,9 @@ static void PrintUsage()
           connect <ip> [ctrlPort] [strmPort]   run the direct /sess handshake (stub crypto; MAC will be rejected)
           mediademo                      wire synthetic stream -> demux -> decode pipeline, and a controller frame -> input packet (Stage 6)
           vectors [outPath]              emit control-crypto known-answer vectors for the ripcord-3ds port
+
+        Options:
         """);
+    Console.WriteLine(LabEngine.Usage);
+    Console.WriteLine("  --show-identifiers              print names, addresses and ids raw (your terminal only)");
 }

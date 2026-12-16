@@ -34,6 +34,39 @@ different purpose.
 > anything. The list above is short, it is checkable in one `git log --format=%B | grep`, and it stops
 > growing the moment someone notices — which is the property that actually matters.
 
+### Seams 1 and 2 meet the consoles, and a PS5 pairs as v2 through the engine (2026-12-16)
+
+The first hardware run of Phase 4, on the x64 machine, one PS5 and one PS4. Each step ran on managed and then
+under `RIPCORD_ENGINE=rust`, with the pairing trace on.
+
+- **Seam 1 (discovery and LAN wake) matched managed everywhere.** `ProtocolLab discover`, four runs
+  alternating engines, found both consoles with identical results. In the app: the console list, the status
+  dots, Find, and connecting to an awake console all behaved the same. The LAN wake took 14.3 s on the PS5 and
+  14.2 s on the PS4 under the engine, against 14.5 s and 14.6 s managed. The PS4's registration key is above
+  `0x7fffffff`, so its wake was also the signed-credential case. A powered-off console got no wake and the same
+  failure, about 65 s, on both.
+- **Seam 2 (PIN pairing) passed too.** Through `ProtocolLab register --engine native`: the PS5 as v1 and as
+  v2, and the PS4, each with an 8-byte registration key, a 16-byte companion and key type 2, like managed's;
+  a wrong PIN got the console's `403`; an address with no console failed in seconds. In the app, both consoles
+  paired through the engine, and the managed session streamed over that pairing and woke the console with it.
+  A wrong PIN reads the same sentence on both engines.
+- **A PS5 answered the engine's `RP-Hmac` with `RP-SupportGcm`.** So `NativeConsoleRegistrar.PairPs5AsV2ByDefault`
+  is now true, as the managed registrar always asked, and the Mac's `Pairing.swift` asks for v2 too. It changes
+  what the pairing records, not how anything streams yet: the dotnet client's session opens v2 only behind
+  `RIPCORD_V2_HANDSHAKE`, the Mac doesn't read the flag, and a PS5 paired as v2 streamed as v1 the same day.
+  None of the v2 control plane has streamed.
+- **Not run:** the ARM64 Surface for either seam, and the address-change step. Seam 1 stays open on the roadmap
+  until the Surface has run it.
+- **Seen along the way, not from the seams:** a console on its way into rest mode still answers discovery as
+  awake, so a connect in that window skips the wake and times out once before the retry wakes it. A PS5 with
+  nobody signed in fails at the stream handshake after about two minutes of retries. A connect made seconds
+  after a pairing was refused once (`403`, `80108bff`), and the retry streamed. A powered-off console's failure
+  says it is on your network and blames the firewall. The console list moved the last-used console to the
+  bottom; that one is fixed on its own branch.
+- **Also on this machine:** build folders copied from the old machine kept a stale engine and the leftovers of
+  a self-contained build, which made `Ripcord.exe` ask for .NET to be installed. A copied repo needs
+  `cargo clean` and fresh `bin`/`obj` folders before its first build.
+
 ### The console list stops reshuffling itself (2026-12-16)
 
 Spotted during the seam 1 hardware run: the console list reordered itself between connects, on either engine.
@@ -42,6 +75,44 @@ removing the record and appending the new one, so the console just used moved to
 the page lists in stored order. A rename or an address change did the same. `Upsert` now replaces a record
 where it stands, and still collapses stale duplicates into the first one's place; a new console still goes at
 the end. Tests cover both stores. Letting people arrange the list themselves is on the roadmap.
+
+### Seam 2, PIN pairing on the engine, built ahead of its turn (2026-12-01)
+
+Built on its own branch before seam 1 met hardware, so it's ready the night seam 1 passes, and held until
+then. Tested on loopback only.
+
+- **`NativeConsoleRegistrar`** implements `IConsoleRegistrar` on `ripcord_regist_pin`. It does in .NET what the
+  Mac does in Swift: it normalises the account id through the engine, finds this PC's address toward the
+  console, and runs the blocking call on its own thread. The record comes back serialized the way the managed
+  registrar's does, so the store, the wake and every session read it unchanged. Its failures use the managed
+  registrar's words where the cause is the same, so `FailureCopy` gives the person the same sentence.
+- **ABI 8.** `ripcord_regist_pin` takes `v2`, and `RipcordPairingRecord` carries `supports_gcm`. Without the
+  flag, a record from the engine couldn't say it was a v2 pairing, and the first session reads exactly that.
+  The Mac passes `false`, as before. A new test-support console, `ripcord_loopback_regist_console_*`, answers
+  `/sess/rgst` on loopback as v1 or v2, or refuses, and reports whether `RP-Hmac` verified.
+- **The one behaviour that differs.** The managed registrar asks every PS5 to pair as v2. The engine asks only
+  when `NativeConsoleRegistrar.PairPs5AsV2ByDefault` says so, and it's false until a console answers the
+  engine's `RP-Hmac` with `RP-SupportGcm`. A PS5 paired through the engine is a v1 pairing until then, and
+  streams as v1, which is what the dotnet client streams today.
+- **`ProtocolLab register --engine native`**, with `v1` or `v2` to choose, runs the app's own registrar against
+  a console.
+
+### ProtocolLab picks its engine, and the shell's route to the protocol is held (2026-12-01)
+
+Two of the jobs Phase 4 lists before its later seams. Neither needs a console.
+
+- **`--engine managed|native`** on the .NET lab, its counterpart of `RIPCORD_ENGINE`. Native runs what the app
+  runs under `RIPCORD_ENGINE=rust`. For now that's `discover` through the engine's codec, and `replay` through
+  the engine's passthrough demuxer, hosted with `[UnmanagedCallersOnly]` callbacks as a session will be. Every
+  other command refuses native rather than quietly running managed, and so does a machine where the engine
+  won't load. The lab now builds the engine and carries `ripcord_engine.dll`, as the app does.
+- **`replay synth` had been failing on its own.** Its packets predated the A/V format the demuxers read: the
+  video units had no size extension, a frame claimed 12 units and sent 3, and audio had neither the Opus codec
+  byte nor its 2-byte prefix. Managed found no audio and exited 2; the engine found nothing at all. Rebuilt to
+  the format, both engines reassemble the same two video frames (the first an IDR keyframe) and one audio frame.
+- **`ShellSeamTests`.** The engine plan asked for `SessionPage`'s stray `Ripcord.Protocol.Halyard*` imports to be
+  settled before seam 3. They had gone on 2026-09-30, so the test keeps them gone: no file in `Ripcord.App`
+  names a protocol, cloud or engine namespace, and the App project references none of those projects.
 
 ### The release zip would have crashed on launch (2026-12-01)
 

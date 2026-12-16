@@ -11,7 +11,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Native.Tests;
 
 /// <summary>
-/// The switch where it is read: <see cref="HalyardAppServices.Create"/> builds seam 1 on the Rust engine under
+/// The switch where it is read: <see cref="HalyardAppServices.Create"/> builds seams 1 and 2 on the Rust engine under
 /// <c>RIPCORD_ENGINE=rust</c> and on the managed one otherwise, and a seam the caller supplies wins either way.
 /// Builds the real graph over a throwaway data folder; nothing in it touches the network at construction.
 /// </summary>
@@ -46,11 +46,13 @@ public sealed class CompositionRootTests : IDisposable
         Assert.IsType<NativeConsoleScanner>(rust.Scanner);
         Assert.IsType<NativeReachabilityProbe>(rust.ReachabilityProbe);
         Assert.IsType<NativeConsoleWakeCoordinator>(rust.WakeCoordinator);
+        Assert.IsType<NativeConsoleRegistrar>(rust.Registrar);
 
         RipcordAppServices managed = Create(null);
         Assert.IsType<HalyardConsoleScanner>(managed.Scanner);
         Assert.IsType<HalyardReachabilityProbe>(managed.ReachabilityProbe);
         Assert.IsType<HalyardConsoleWakeCoordinator>(managed.WakeCoordinator);
+        Assert.IsType<HalyardConsoleRegistrar>(managed.Registrar);
     }
 
     private sealed class InlineDispatcher : IUiDispatcher

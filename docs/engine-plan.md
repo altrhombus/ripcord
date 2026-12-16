@@ -328,7 +328,8 @@ How a session is hosted:
 - The session's storage is `NativeMemory.AlignedAlloc`, outside the GC.
 
 One seam at a time, lowest risk first, each behind a switch with the managed implementation still
-present, and each driven on hardware before the next starts:
+present, and each driven on hardware before the next starts. Seam 2 was built before seam 1's hardware run
+(2026-12-01, on its own branch), so that it is ready the night seam 1 passes; it merges only after that:
 
 | Order | Seam | Replaces | Stays in .NET |
 |---|---|---|---|
@@ -340,12 +341,16 @@ present, and each driven on hardware before the next starts:
 The switch is a developer setting (`RIPCORD_ENGINE=rust`; unset, or anything else, is managed), never a
 user-facing control, because the standing rule is that no user-visible control is inert. It is read once,
 in `HalyardAppServices.Create`. Asked for and unavailable, the app falls back to managed and the pairing
-trace (`RIPCORD_TRACE_PAIRING=1`) says why; the trace records the choice either way. `ProtocolLab` gains the same switch
-(`--engine native`), so a capture replay or a live connect can run through both engines and be compared.
+trace (`RIPCORD_TRACE_PAIRING=1`) says why; the trace records the choice either way. `ProtocolLab` has the same
+switch (`--engine managed|native`, since 2026-12-01), so a command run once each way compares the two engines.
+It covers each seam as the seam lands (`discover` for seam 1) and `replay`, through the engine's demuxer. Unlike
+the app it never falls back: native on a command without a native implementation, or with no engine to load,
+is an error.
 
-Check first: `clients/windows/src/Ripcord.App/Pages/SessionPage.xaml.cs` imports three `Ripcord.Protocol.Halyard*`
-namespaces, and the App project references those assemblies directly. Either the usings are stale or
-the shell has a dependency that goes around the seams; either way it is resolved before step 3.
+The shell goes through the seams and nothing else. `SessionPage`'s three `Ripcord.Protocol.Halyard*` imports and the
+App's direct references to those projects were stale, and both went on 2026-09-30. Since 2026-12-01
+`ShellSeamTests` holds it: no file in `Ripcord.App` names a `Ripcord.Protocol.*`, `Ripcord.Cloud.*` or
+`Ripcord.Engine.*` namespace, and the App project references none of those projects.
 
 **Exit:**
 

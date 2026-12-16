@@ -113,3 +113,75 @@ internal sealed class ScriptedLan : IDisposable
         Ps4.Dispose();
     }
 }
+
+/// <summary>
+/// The engine's scripted registration console (<c>ripcord_loopback_regist_console_*</c>, test-support only): a
+/// console's TCP 9295 and arm probe on loopback, answering <c>/sess/rgst</c> under the PIN 12345678 with the
+/// scripted registration key (eight bytes of 0xab) and companion.
+/// </summary>
+internal sealed unsafe class ScriptedRegistConsole : IDisposable
+{
+    public const string Pin = "12345678";
+
+    private RipcordLoopbackRegistConsole* _console;
+
+    /// <param name="v2">A PS5 that answers a verified RP-Hmac with RP-SupportGcm.</param>
+    /// <param name="refuse">Refuse every registration with HTTP 403 and RP-Application-Reason 80108b10.</param>
+    public ScriptedRegistConsole(bool isPs5 = true, bool v2 = false, bool refuse = false)
+    {
+        ushort port;
+        _console = NativeMethods.ripcord_loopback_regist_console_start(isPs5, v2, refuse, &port);
+        if (_console == null)
+        {
+            throw new InvalidOperationException("the scripted registration console did not start");
+        }
+
+        Port = port;
+    }
+
+    public ushort Port { get; }
+
+    /// <summary>The companion the console hands out.</summary>
+    public static byte[] Companion
+    {
+        get
+        {
+            var companion = new byte[16];
+            fixed (byte* c = companion)
+            {
+                NativeMethods.ripcord_loopback_console_companion(c);
+            }
+
+            return companion;
+        }
+    }
+
+    public Report Read()
+    {
+        RipcordRegistConsoleReport r;
+        if (NativeMethods.ripcord_loopback_regist_console_report(_console, &r) != RipcordStatus.Ok)
+        {
+            throw new InvalidOperationException("no report");
+        }
+
+        return new Report((int)r.arm_probes, (int)r.regist_requests, (Hmac)r.hmac);
+    }
+
+    public void Dispose()
+    {
+        if (_console != null)
+        {
+            NativeMethods.ripcord_loopback_regist_console_stop(_console);
+            _console = null;
+        }
+    }
+
+    public enum Hmac
+    {
+        Absent = 0,
+        Verified = 1,
+        Wrong = 2,
+    }
+
+    public sealed record Report(int ArmProbes, int RegistRequests, Hmac Hmac);
+}

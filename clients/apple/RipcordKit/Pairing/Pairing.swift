@@ -47,8 +47,11 @@ public enum Pairing {
 
         var random = EngineRandom.table
         var result = RipcordRegistResult()
+        // A PS5 is asked to pair as v2 (RP-Hmac), as the dotnet client asks: a PS5 answered the engine's RP-Hmac
+        // on 2026-12-16. The engine ignores it for a PS4. RipcordKit doesn't read the record's RP-SupportGcm yet,
+        // so its sessions open as v1 either way, which a PS5 paired as v2 accepted that day.
         let status = address.withUnsafeBufferPointer { a in
-            ripcord_regist_pin(a.baseAddress, family == .ps5, account, passcode, clientIP, 0, false, &random, &result)
+            ripcord_regist_pin(a.baseAddress, family == .ps5, account, passcode, clientIP, 0, false, true, &random, &result)
         }
         defer { EngineRecords.wipe(&result) }
         guard status == RIPCORD_STATUS_OK, result.status == UInt32(RIPCORD_REGIST_OK) else {

@@ -278,6 +278,9 @@ pub struct RipcordPairingRecord {
     pub key_type: i32,
     /// The family whose field the console used.
     pub is_ps5: bool,
+    /// The console answered `RP-SupportGcm`: a v2 pairing, whose first session opens as v2. Only a PIN
+    /// registration asked for as v2 can produce one.
+    pub supports_gcm: bool,
 }
 
 pub const RIPCORD_REGIST_OK: u32 = 0;
@@ -325,6 +328,7 @@ fn result_of(
             companion: [0; 16],
             key_type: 0,
             is_ps5: false,
+            supports_gcm: false,
         },
     };
     match r {
@@ -335,6 +339,7 @@ fn result_of(
             out.record.companion = rec.companion;
             out.record.key_type = rec.key_type;
             out.record.is_ps5 = rec.is_ps5;
+            out.record.supports_gcm = rec.supports_gcm;
             out.http_status = 200;
         }
         Err((status, http, reason)) => {
@@ -360,7 +365,9 @@ fn regist_error(e: RegistError) -> (u32, i32, Option<String>) {
 /// Registers with the PIN the console shows, over TCP 9295. Blocking: about two seconds arming the
 /// console's listener, then the exchange. `console` is 4 bytes; `account_id` and `client_ip` (this
 /// machine's address toward the console) NUL-terminated. `port` 0 is 9295; only a test changes it, and
-/// `no_arm_broadcast` keeps a loopback test on the machine.
+/// `no_arm_broadcast` keeps a loopback test on the machine. `v2` asks a PS5 to pair as v2 (`RP-Hmac` under
+/// the bundled key; ignored for a PS4 and in a build without the constants), and the record's `supports_gcm`
+/// says whether it did.
 ///
 /// # Safety
 /// Every pointer valid per the above; `random` valid; `out` valid for a write.
@@ -373,6 +380,7 @@ pub unsafe extern "C" fn ripcord_regist_pin(
     client_ip: *const c_char,
     port: u16,
     no_arm_broadcast: bool,
+    v2: bool,
     random: *const RipcordRandom,
     out: *mut RipcordRegistResult,
 ) -> RipcordStatus {
@@ -389,6 +397,7 @@ pub unsafe extern "C" fn ripcord_regist_pin(
             params.port = port;
         }
         params.arm_broadcast = !no_arm_broadcast;
+        params.v2 = v2;
         let user = random.user as usize;
         // A refused draw fails the registration with NO_RANDOM before anything is sent.
         let mut source = |b: &mut [u8]| fill(user as *mut c_void, b.as_mut_ptr(), b.len());
@@ -595,6 +604,103 @@ pub unsafe extern "C" fn ripcord_account_seed_seal(
         }
         write_text(&text, out);
         RipcordStatus::Ok
+    })
+}
+
+// ---- test support: a console's registration port, on loopback ----
+
+/// The scripted LAN console on loopback, for hosts' PIN-registration tests: it answers the arm probe and
+/// `/sess/rgst` under the PIN 12345678, with the scripted registration key (8 bytes of 0xab) and companion.
+/// Opaque. Test builds only (`test-support`).
+#[cfg(feature = "test-support")]
+pub struct RipcordLoopbackRegistConsole {
+    inner: ripcord_net::testing::LoopbackConsole,
+}
+
+/// The PIN the loopback registration console answers under.
+pub const RIPCORD_LOOPBACK_REGIST_PIN: u32 = 12_345_678;
+
+/// What the loopback registration console saw. `hmac` is the latest `/sess/rgst`'s `RP-Hmac`: 0 absent, 1
+/// verified under the bundled key and the PIN, 2 present and wrong.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RipcordRegistConsoleReport {
+    pub arm_probes: u32,
+    pub regist_requests: u32,
+    pub hmac: u32,
+}
+
+/// Starts the console on 127.0.0.1 and writes its port (TCP for `/sess/rgst`, and UDP for the arm probe).
+/// `is_ps5` picks the family; `v2` makes a PS5 answer `RP-SupportGcm` to a verified `RP-Hmac`; `refuse`
+/// makes it refuse every registration with HTTP 403 and an `RP-Application-Reason`.
+///
+/// # Safety
+/// `out_port` valid for a write.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_regist_console_start(
+    is_ps5: bool,
+    v2: bool,
+    refuse: bool,
+    out_port: *mut u16,
+) -> *mut RipcordLoopbackRegistConsole {
+    guard(std::ptr::null_mut(), || {
+        if out_port.is_null() {
+            return std::ptr::null_mut();
+        }
+        let inner = ripcord_net::testing::LoopbackConsole::start(|c| {
+            c.is_ps5 = is_ps5;
+            c.v2 = v2;
+            c.regist_pin = RIPCORD_LOOPBACK_REGIST_PIN;
+            c.regist_refuse = refuse.then_some("80108b10");
+        });
+        // SAFETY: non-null, checked above.
+        unsafe { out_port.write(inner.ports.0) };
+        Box::into_raw(Box::new(RipcordLoopbackRegistConsole { inner }))
+    })
+}
+
+/// # Safety
+/// `console` from [`ripcord_loopback_regist_console_start`]; `out` valid for a write.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_regist_console_report(
+    console: *const RipcordLoopbackRegistConsole,
+    out: *mut RipcordRegistConsoleReport,
+) -> RipcordStatus {
+    guard(RipcordStatus::Panicked, || {
+        // SAFETY: valid per the contract.
+        let (Some(c), false) = (unsafe { console.as_ref() }, out.is_null()) else {
+            return RipcordStatus::InvalidArgument;
+        };
+        let Ok(s) = c.inner.state.lock() else { return RipcordStatus::Panicked };
+        let report = RipcordRegistConsoleReport {
+            arm_probes: s.arm_probes,
+            regist_requests: s.requests.iter().filter(|r| r.contains("/sess/rgst")).count() as u32,
+            hmac: match s.regist_hmac_ok {
+                None => 0,
+                Some(true) => 1,
+                Some(false) => 2,
+            },
+        };
+        // SAFETY: non-null, checked above.
+        unsafe { out.write(report) };
+        RipcordStatus::Ok
+    })
+}
+
+/// Stops the console's thread and frees it.
+///
+/// # Safety
+/// `console` null or from [`ripcord_loopback_regist_console_start`], not used after this call.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_regist_console_stop(console: *mut RipcordLoopbackRegistConsole) {
+    guard((), || {
+        if !console.is_null() {
+            // SAFETY: from Box::into_raw, freed once.
+            drop(unsafe { Box::from_raw(console) });
+        }
     })
 }
 
