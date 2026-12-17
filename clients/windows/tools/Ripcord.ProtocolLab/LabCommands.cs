@@ -424,8 +424,8 @@ internal static class LabCommands
 
             // --engine native: the engine's account session, as the app's under RIPCORD_ENGINE=rust.
             engineSession: LabEngine.Native
-                ? (id, address, drive, stun, pin) => NativeStreamingSession.ForAccount(
-                    id, address, HalyardPairingCredentialStore.ForCurrentUser(), drive, stun, pin, Console.WriteLine)
+                ? (id, address, drive, stun, pin, platform) => NativeStreamingSession.ForAccount(
+                    id, address, HalyardPairingCredentialStore.ForCurrentUser(), drive, stun, pin, Console.WriteLine, platform)
                 : null);
 
         WarnSecretsFollow();

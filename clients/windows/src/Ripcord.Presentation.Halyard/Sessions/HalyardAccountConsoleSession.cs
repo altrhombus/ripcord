@@ -58,15 +58,18 @@ public sealed record HalyardAccountSessionResult(
 /// </para>
 /// </summary>
 /// <summary>
-/// Builds the account route's session on the Rust engine (seam 4): the console's id and stored address, the cloud
-/// half to run once the engine has bound its control leg, the resolved STUN servers, and the passcode prompt.
+/// Builds the account route's session on the Rust engine (seam 4): the console's id and stored address
+/// (<see cref="IPAddress.Any"/> when none is known yet), the cloud half to run once the engine has bound its control
+/// leg, the resolved STUN servers, the passcode prompt, and the console's family, which a session that pairs as it
+/// connects has no stored record to read it from.
 /// </summary>
 public delegate IStreamingSession EngineAccountSessionFactory(
     string consoleId,
     IPAddress address,
     Func<NativeRendezvousLink, CancellationToken, Task> drive,
     IReadOnlyList<IPEndPoint> stunServers,
-    Func<bool, CancellationToken, Task<string?>>? loginPin);
+    Func<bool, CancellationToken, Task<string?>>? loginPin,
+    HalyardConsolePlatform platform);
 
 public sealed class HalyardAccountConsoleSession
 {
@@ -108,7 +111,7 @@ public sealed class HalyardAccountConsoleSession
     /// <param name="consoleHost">The console's address, which also keys its pairing record.</param>
     /// <param name="consoleDuid">The cloud device id, as the account's console list reports it.</param>
     /// <param name="loginPinProvider">Supplies the console login passcode when the console's user is locked.</param>
-    public async Task<HalyardAccountSessionResult> ConnectAsync(
+    public Task<HalyardAccountSessionResult> ConnectAsync(
         string consoleHost,
         string consoleDuid,
         HalyardConsolePlatform platform,
@@ -116,6 +119,25 @@ public sealed class HalyardAccountConsoleSession
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(consoleHost);
+        return ConnectAsync(consoleHost, consoleHost, consoleDuid, platform, loginPinProvider, cancellationToken);
+    }
+
+    /// <param name="consoleId">Keys the console's pairing record.</param>
+    /// <param name="consoleHost">
+    /// The console's stored address, or empty for one not yet located (made from the account's list): the Rust
+    /// engine's session then pairs it as it connects (<see cref="NativeStreamingSession"/>). The managed path needs
+    /// an address.
+    /// </param>
+    public async Task<HalyardAccountSessionResult> ConnectAsync(
+        string consoleId,
+        string consoleHost,
+        string consoleDuid,
+        HalyardConsolePlatform platform,
+        Func<bool, CancellationToken, Task<string?>>? loginPinProvider,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(consoleId);
+        ArgumentNullException.ThrowIfNull(consoleHost);
         ArgumentException.ThrowIfNullOrEmpty(consoleDuid);
 
         // The very first thing, ahead of even the signed-in check. A route that reports nothing until after
@@ -135,8 +157,14 @@ public sealed class HalyardAccountConsoleSession
 
         if (_engineSession is not null)
         {
-            return await OpenOnEngineAsync(consoleHost, consoleDuid, platform, loginPinProvider, cancellationToken)
+            return await OpenOnEngineAsync(consoleId, consoleHost, consoleDuid, platform, loginPinProvider, cancellationToken)
                 .ConfigureAwait(false);
+        }
+
+        if (consoleHost.Length == 0)
+        {
+            return HalyardAccountSessionResult.Failed(
+                "This console hasn't been located yet, and connecting to it needs the Rust engine.");
         }
 
         HalyardDatagramRegistrationTransport? transport = null;
@@ -393,13 +421,17 @@ public sealed class HalyardAccountConsoleSession
     /// </para>
     /// </summary>
     private async Task<HalyardAccountSessionResult> OpenOnEngineAsync(
+        string consoleId,
         string consoleHost,
         string consoleDuid,
         HalyardConsolePlatform platform,
         Func<bool, CancellationToken, Task<string?>>? loginPinProvider,
         CancellationToken cancellationToken)
     {
-        if (!IPAddress.TryParse(consoleHost, out IPAddress? address) || address.AddressFamily != AddressFamily.InterNetwork)
+        // A console made from the account's list has no address yet: the engine names the candidate it reaches.
+        IPAddress address = IPAddress.Any;
+        if (consoleHost.Length > 0
+            && (!IPAddress.TryParse(consoleHost, out address!) || address.AddressFamily != AddressFamily.InterNetwork))
         {
             return HalyardAccountSessionResult.Failed($"'{consoleHost}' is not an IPv4 address this console was paired at.");
         }
@@ -440,7 +472,9 @@ public sealed class HalyardAccountConsoleSession
                       }
                     : "no reflexive address discovered; offering the local candidate only");
 
-                string localAddress = HalyardDatagramRegistrationTransport.LocalAddressFor(address);
+                string localAddress = address.Equals(IPAddress.Any)
+                    ? HalyardDatagramRegistrationTransport.DefaultRouteAddress()
+                    : HalyardDatagramRegistrationTransport.LocalAddressFor(address);
                 var rendezvous = new HalyardAccountPairing(
                     new HalyardCloudSignalingClient(_gateway.Cloud),
                     _ => throw new InvalidOperationException("A connect registers through the link, never this factory."),
@@ -454,7 +488,7 @@ public sealed class HalyardAccountConsoleSession
                 HalyardAccountRendezvous result = await rendezvous
                     .RendezvousAsync(
                         new HalyardAccountPairingRequest(
-                            ConsoleId: consoleHost,
+                            ConsoleId: consoleHost.Length > 0 ? consoleHost : consoleDuid,
                             ConsoleHost: consoleHost,
                             ConsoleDuid: consoleDuid,
                             AccountId: accountId,
@@ -505,7 +539,7 @@ public sealed class HalyardAccountConsoleSession
             }
         }
 
-        IStreamingSession session = _engineSession!(consoleHost, address, DriveAsync, stun, loginPinProvider);
+        IStreamingSession session = _engineSession!(consoleId, address, DriveAsync, stun, loginPinProvider, platform);
 
         // The engine's association and the cloud session both belong to the session now.
         return new HalyardAccountSessionResult(session, Association: null, null);

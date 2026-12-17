@@ -583,14 +583,6 @@ Windows Firewall can block the answer too: if this network is set to Public, all
     <value>Undo</value>
     <comment>Puts back a console just removed.</comment>
   </data>
-  <data name="Suggestion_AddingFromAway" xml:space="preserve">
-    <value>It isn't on this network, so this goes through your account and can take a minute.</value>
-    <comment>Shown on a suggested console while it pairs from another network.</comment>
-  </data>
-  <data name="Suggestion_AwayFailed" xml:space="preserve">
-    <value>Couldn't add it from here. Check that the console is on or in rest mode with Remote Play turned on, then try again, or add it on the console's own network.</value>
-    <comment>Why adding a suggested console from another network didn't work, when nothing more specific is known.</comment>
-  </data>
   <data name="Pairing_AwayNatPerDestination" xml:space="preserve">
     <value>This network may not let the console reach this PC from outside. Try again on another network, or on the console's own network.</value>
     <comment>Why pairing from another network failed, when this network's router maps each destination separately.</comment>

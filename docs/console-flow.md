@@ -215,6 +215,16 @@ the second reuses it.
    specific says what to check; one from behind a NAT that maps per destination says this network may not let
    the console reach this PC. It always tries. The vendor's relay (`ps5-wan-relay.md`) is out of scope here.
    **Ready for H2, H4 and H5** on the Rust engine, the default (no variable needed).
+
+   **Changed 2026-12-17: away, Add pairs nothing.** The hardware run showed the console ignoring a connect that
+   comes within about half a minute of a session it was in, and a pairing is such a session, so Play after Add
+   lost 30 s or more. Every account-route session registers on its own association anyway (`/sess/rgst` before
+   `/sess/init`, as the captured client does), so a console not found here is now added from the account's
+   entry at once, unpaired, and its **first Play pairs and streams in one session**: the session registers,
+   connects on the record that returned (the engine adopts it, `Session::adopt_registration`), and saves it. An
+   unpaired card with an account link takes the account route even at home, and discovery locates it as for
+   any card from away. Nothing is sent at Add, so nothing fails there; a problem shows at Play, in the connect's
+   words. A console found on this network is still paired at Add.
 5. **Link, the data half** (built 2026-12-16). A card with no account link, because matching by name couldn't
    settle it (two consoles of one name, or a renamed console), has **Link to your account…** in its menu. It
    lists the account's consoles of the same family that no other card holds (`ConsoleLinking`); picking one

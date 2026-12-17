@@ -75,6 +75,21 @@ public class HalyardStreamingSessionSourceTests
         Assert.Contains("can't connect through an account", choice.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConsoleAddedFromTheAccount_TakesTheAccountRouteToPairAsItConnects(bool onThisNetwork)
+    {
+        // Listed, not paired (Add from away): only the account route can pair as it connects, here too.
+        PairedConsole unpaired = new("duid-lr", "PlayStation 5", "", "Ps5", "") { CloudDeviceId = "duid-lr" };
+
+        StreamingRouteChoice choice = await Build(onThisNetwork, hasAccount: true)
+            .ChooseRouteAsync(unpaired, CancellationToken.None);
+
+        Assert.Equal(StreamingRoute.Account, choice.Route);
+        Assert.Contains("first connect", choice.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void WithoutTheControlConstants_StreamingReportsUnavailableWithTheDetail()
     {

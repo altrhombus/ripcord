@@ -31,10 +31,11 @@ public sealed record AccountAddOutcome(AccountAddResult Result, PairedConsole? C
 /// (docs/console-flow.md, "Your consoles appear without asking").
 ///
 /// <para>
-/// <b>Here first, then from anywhere.</b> It looks for the console on this network first, by the name it reports
-/// and its family, because pairing there is quicker and asks nothing of STUN. A console that isn't here is paired
-/// from away (step 4): the console's own OFFER says where to reach it, and the record is built from the account's
-/// entry (<see cref="NewPairing.FromAccount"/>).
+/// <b>Here, paired; away, listed.</b> It looks for the console on this network first, by the name it reports and
+/// its family, and pairs one it finds there. A console that isn't here is added from the account's entry at once,
+/// unpaired (<see cref="NewPairing.FromAccount"/>): its first Play pairs it and streams in one session through the
+/// account (docs/console-flow.md, step 4). Pairing it here first would cost a session of its own, and the console
+/// ignores another one for about half a minute after it (journal 2026-12-17).
 /// </para>
 ///
 /// <para>
@@ -76,12 +77,7 @@ public sealed class AccountConsoleAdder
         _pairingTimeout = pairingTimeout ?? new AddConsoleFlowOptions().AccountPairingTimeout;
     }
 
-    /// <param name="progress">
-    /// Told a sentence worth showing while it works: that the console isn't here, so this goes through the
-    /// account and can take a minute. Called from any thread.
-    /// </param>
-    public async Task<AccountAddOutcome> AddAsync(
-        CloudConsole console, CancellationToken cancellationToken, Action<string>? progress = null)
+    public async Task<AccountAddOutcome> AddAsync(CloudConsole console, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(console);
 
@@ -104,13 +100,15 @@ public sealed class AccountConsoleAdder
         }
 
         DiscoveredConsole? found = await FindAsync(console, family, cancellationToken).ConfigureAwait(false);
-        bool away = found is null;
-        if (away)
+        if (found is null)
         {
-            progress?.Invoke(Strings.Suggestion_AddingFromAway);
+            // Away: listed now, paired by its first Play. Nothing is sent, so nothing can fail here.
+            PairedConsole listed = NewPairing.FromAccount(console, consoleLocalAddress: null, family, encodedCredential: string.Empty, _now());
+            _store.Upsert(listed);
+            return new AccountAddOutcome(AccountAddResult.Added, listed, string.Empty, string.Empty);
         }
 
-        string? host = found?.IpAddress.ToString();
+        string host = found.IpAddress.ToString();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_pairingTimeout);
 
@@ -130,20 +128,13 @@ public sealed class AccountConsoleAdder
         if (!result.Succeeded || result.CredentialRecord is null)
         {
             PlainFailure failure = FailureCopy.ForPairing(result.FailureReason);
-
-            // From away, "pairing didn't work" with nothing else leaves the player nowhere: say what to check.
-            string message = away && failure.Message == Strings.Pairing_Failed
-                ? Strings.Suggestion_AwayFailed
-                : failure.Message;
-            return new AccountAddOutcome(AccountAddResult.Failed, null, message, failure.Technical);
+            return new AccountAddOutcome(AccountAddResult.Failed, null, failure.Message, failure.Technical);
         }
 
         // Stored at once, as the add flow does: the console has registered this PC, so the record is true now,
         // and losing it to a closed window would leave the console paired with nothing to show for it.
         string blob = _store.EncodeBlob(result.CredentialRecord);
-        PairedConsole paired = found is not null
-            ? NewPairing.Record(found, host!, family, blob, console.Id, _now())
-            : NewPairing.FromAccount(console, result.ConsoleLocalAddress, family, blob, _now());
+        PairedConsole paired = NewPairing.Record(found, host, family, blob, console.Id, _now());
         _store.Upsert(paired);
         return new AccountAddOutcome(AccountAddResult.Added, paired, string.Empty, string.Empty);
     }

@@ -218,9 +218,13 @@ purchased signing certificate.
             change 6 isn't needed. The fixes from that run (fail fast when the console never joins, plain progress
             on an account connect, one try at a last address, learning and saving a host id) are rechecked on
             hardware. The Link dialog has never been opened.
-      - [ ] **The first account connect after a session or a pairing goes unjoined** and costs a 30 s wait before
-            the retry. Whether sending the command again at about 10 s brings the console in, without breaking
-            a wake from rest (14 s to join), needs a run `[X]`.
+      - [ ] **Pairing and streaming in one session** (journal 2026-12-17): Add from away lists the console and its
+            first Play pairs and streams. Needs a hardware run: remove the PS5, Add it from the hotspot, Play once
+            (it pairs and streams), then Play again at home on the LAN.
+      - [ ] **The console ignores a connect for 24–38 s after a session ends** `[X]`. A reconnect straight after
+            a disconnect still pays it (about 30 s, then the retry). Narrowing it takes reconnects at about 28 s
+            and 34 s; then the connect could wait out the rest with a message instead of sending a command the
+            console will ignore.
       - [ ] **Hardware:** pairing through the account from a network that maps per destination; why a PS4 paired
             through the account isn't in the account's list.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.

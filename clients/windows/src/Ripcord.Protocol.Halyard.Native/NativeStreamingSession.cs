@@ -99,6 +99,12 @@ public sealed class NativeStreamingSession : IStreamingSession
     private Task? _drive;
     private bool _isPs5;
 
+    /// <summary>Set when no pairing is stored: this account-route session pairs the console and connects on it.</summary>
+    private bool _pairsHere;
+
+    /// <summary>The candidate the rendezvous aimed the control leg at, once it has.</summary>
+    private IPEndPoint? _reached;
+
     /// <param name="consoleId">Keys the credential store, as for the managed session.</param>
     /// <param name="credentials">Where the pairing record is: the same store the managed session reads.</param>
     /// <param name="loginPin">Asked for the console's login passcode; the bool says a previous one was refused.</param>
@@ -127,9 +133,10 @@ public sealed class NativeStreamingSession : IStreamingSession
         Func<NativeRendezvousLink, CancellationToken, Task> drive,
         IReadOnlyList<IPEndPoint> stunServers,
         Func<bool, CancellationToken, Task<string?>>? loginPin = null,
-        Action<string>? trace = null)
+        Action<string>? trace = null,
+        HalyardConsolePlatform platform = HalyardConsolePlatform.Ps5)
         => new(consoleId, address, credentials, loginPin, trace, loopback: null,
-               new AccountRoute(drive, stunServers, DriveBudget, Bind: null, StageTimeoutMs: 0, SigninWindowMs: 0));
+               new AccountRoute(drive, stunServers, DriveBudget, Bind: null, StageTimeoutMs: 0, SigninWindowMs: 0, platform));
 
     /// <summary>For tests: a session against the engine's loopback console, on its ports, with no broadcast.</summary>
     internal NativeStreamingSession(
@@ -172,7 +179,8 @@ public sealed class NativeStreamingSession : IStreamingSession
         TimeSpan DriveTimeout,
         IPAddress? Bind,
         uint StageTimeoutMs,
-        uint SigninWindowMs);
+        uint SigninWindowMs,
+        HalyardConsolePlatform Platform = HalyardConsolePlatform.Ps5);
 
     /// <summary>
     /// How long the cloud half may take to let the session proceed. Generous: a console was measured taking about
@@ -220,12 +228,25 @@ public sealed class NativeStreamingSession : IStreamingSession
         RestConsoleOnDisconnect = config.RestConsoleOnDisconnect;
 
         HalyardPairingRecord? pairing = await LoadPairingAsync(cancellationToken).ConfigureAwait(false);
-        if (pairing is null)
+        bool usable = pairing is { Companion.Length: 16, RegistrationKey.Length: > 0 };
+
+        // **The account route pairs as it connects.** Every session on it registers on its own association
+        // anyway (/sess/rgst before /sess/init), so with no usable pairing stored this session keeps what that
+        // registration returns, connects on it, and saves it: one rendezvous, as the captured client does,
+        // rather than a pairing session and then a second one the console ignores (journal 2026-12-17).
+        if (!usable && _account is not null)
+        {
+            Trace(pairing is null
+                ? "engine: no pairing is stored for this console, so this session pairs it and connects on the result"
+                : "engine: the stored pairing is from an older version, so this session pairs the console again");
+            pairing = null;
+            _pairsHere = true;
+        }
+        else if (pairing is null)
         {
             return Fail("This console isn't paired with this PC. Pair it again to connect.", SessionFailureKind.Permanent);
         }
-
-        if (pairing.Companion.Length != 16 || pairing.RegistrationKey.Length == 0)
+        else if (!usable)
         {
             return Fail(
                 "This console's pairing is from an older version and can't open a session. Pair it again to connect.",
@@ -341,8 +362,9 @@ public sealed class NativeStreamingSession : IStreamingSession
         return blob is not null && HalyardPairingRecord.TryDeserialize(blob, out HalyardPairingRecord? record) ? record : null;
     }
 
+    /// <summary>What the session thread connects with. <see cref="Pairing"/> is null when it pairs as it connects.</summary>
     private sealed record ConnectRequest(
-        HalyardPairingRecord Pairing, byte[] DeviceId, int? InterfaceMtu, SessionConfig Config);
+        HalyardPairingRecord? Pairing, byte[] DeviceId, int? InterfaceMtu, SessionConfig Config);
 
     // ---- the session thread ----
 
@@ -350,7 +372,7 @@ public sealed class NativeStreamingSession : IStreamingSession
     {
         GCHandle self = GCHandle.Alloc(this);
         RipcordClient* client = null;
-        _isPs5 = request.Pairing.Platform != HalyardConsolePlatform.Ps4;
+        _isPs5 = (request.Pairing?.Platform ?? _account?.Platform) != HalyardConsolePlatform.Ps4;
         bool streamed = false;
         try
         {
@@ -377,7 +399,10 @@ public sealed class NativeStreamingSession : IStreamingSession
             if (stage is RipcordClientStage.StreamReady or RipcordClientStage.Streaming)
             {
                 streamed = true;
-                KeepRolledToken(request.Pairing, result);
+                if (request.Pairing is { } kept)
+                {
+                    KeepRolledToken(kept, result);
+                }
                 _declaredMtu = LinkMetrics.MtuToDeclare(request.InterfaceMtu);
                 _declaredRttMs = result.echo_rtt_us >= 0 ? result.echo_rtt_us / 1000.0 : null;
                 _mtuConfirmed = result.mtu_confirmed;
@@ -451,18 +476,20 @@ public sealed class NativeStreamingSession : IStreamingSession
 
     private unsafe RipcordClient* NewClient(ConnectRequest request, GCHandle self)
     {
-        HalyardPairingRecord pairing = request.Pairing;
+        // With no pairing the client starts without a key and adopts the one its registration opens.
+        HalyardPairingRecord? pairing = request.Pairing;
+        byte[] registrationKey = pairing?.RegistrationKey ?? [];
         SessionConfig session = request.Config;
         byte[] address = _address.GetAddressBytes();
 
         // The engine copies the config and the callbacks (ripcord_client_new's contract), so neither outlives this.
-        fixed (byte* key = pairing.RegistrationKey, device = request.DeviceId)
+        fixed (byte* key = registrationKey, device = request.DeviceId)
         {
             var config = new RipcordClientConfig
             {
-                is_ps5 = pairing.Platform != HalyardConsolePlatform.Ps4,
+                is_ps5 = _isPs5,
                 registration_key = key,
-                registration_key_length = (nuint)pairing.RegistrationKey.Length,
+                registration_key_length = (nuint)registrationKey.Length,
                 device_id = device,
                 device_id_length = (nuint)request.DeviceId.Length,
                 os_major = Environment.OSVersion.Version.Major,
@@ -475,18 +502,18 @@ public sealed class NativeStreamingSession : IStreamingSession
                 hdr = session.RequestedDynamicRange == DynamicRange.Hdr,
                 report_connection_quality = session.ReportConnectionQuality,
                 interface_mtu = (uint)Math.Max(request.InterfaceMtu ?? 0, 0),
-                console_supports_gcm = pairing.SupportsGcm,
+                console_supports_gcm = pairing?.SupportsGcm ?? false,
 
                 // The LAN route only: an account-route pairing never selects v2 (ps5-v2-control-plane.md).
-                control_v2 = _v2OptIn && _account is null && pairing.Platform != HalyardConsolePlatform.Ps4,
-                has_rolled_token = pairing.RolledToken.Length == RolledTokenLength,
+                control_v2 = _v2OptIn && _account is null && _isPs5,
+                has_rolled_token = pairing?.RolledToken.Length == RolledTokenLength,
             };
 
             if (config.has_rolled_token)
             {
                 for (int i = 0; i < RolledTokenLength; i++)
                 {
-                    config.rolled_token[i] = pairing.RolledToken[i];
+                    config.rolled_token[i] = pairing!.RolledToken[i];
                 }
             }
 
@@ -495,7 +522,7 @@ public sealed class NativeStreamingSession : IStreamingSession
                 config.console[i] = address[i];
             }
 
-            for (int i = 0; i < 16; i++)
+            for (int i = 0; pairing is not null && i < 16; i++)
             {
                 config.companion[i] = pairing.Companion[i];
             }
@@ -617,6 +644,7 @@ public sealed class NativeStreamingSession : IStreamingSession
 
                     if (begun == RipcordStatus.Ok)
                     {
+                        _reached = begin.Console;
                         begin.Done.TrySetResult(true);
                     }
                     else
@@ -688,8 +716,10 @@ public sealed class NativeStreamingSession : IStreamingSession
         }
 
         byte[] accountText = NativeConsoleRegistrar.NulTerminated(accountId);
-        // The address our requests come from, toward the console's stored address; a test is on loopback.
-        string clientAddress = account.Bind?.ToString() ?? LocalAddressOrAny(_address);
+        // The address our requests come from, toward the console's stored address, or the candidate reached
+        // when none is stored yet; a test is on loopback.
+        IPAddress toward = _address.Equals(IPAddress.Any) && _reached is { } reached ? reached.Address : _address;
+        string clientAddress = account.Bind?.ToString() ?? LocalAddressOrAny(toward);
         byte[] clientText = NativeConsoleRegistrar.NulTerminated(clientAddress);
         RipcordRegistResult result = default;
         try
@@ -705,13 +735,42 @@ public sealed class NativeStreamingSession : IStreamingSession
                 return $"The engine refused the registration call: {status}.";
             }
 
-            return result.status == NativeConsoleRegistrar.RegistStatus.Ok ? null : NativeConsoleRegistrar.Describe(ref result);
+            if (result.status != NativeConsoleRegistrar.RegistStatus.Ok)
+            {
+                return NativeConsoleRegistrar.Describe(ref result);
+            }
+
+            if (_pairsHere)
+            {
+                KeepPairing(NativeConsoleRegistrar.Record(ref result.record));
+            }
+
+            return null;
         }
         finally
         {
-            // This connect keeps the stored record; the new one, a long-term secret, is not kept anywhere.
+            // A connect with a stored record keeps it, and the new one, a long-term secret, is kept nowhere. One
+            // that pairs as it connects has saved it above, and the engine holds the copy it connects with.
             result = default;
             Array.Clear(job.Seed);
+        }
+    }
+
+    /// <summary>
+    /// Saves the pairing this session's registration opened, on the session thread, before the connect goes on:
+    /// the console has registered this PC whether or not the stream then starts. A save that fails is traced and
+    /// the connect goes on; the next session pairs again.
+    /// </summary>
+    private void KeepPairing(HalyardPairingRecord record)
+    {
+        try
+        {
+            _credentials.SaveAsync(_consoleId, record.Serialize(), CancellationToken.None).GetAwaiter().GetResult();
+            Trace("engine: this session paired the console, and the pairing is saved");
+        }
+        catch (Exception ex)
+        {
+            Trace($"engine: this session paired the console, but the pairing could not be saved: {ex.GetType().Name}: {ex.Message}");
         }
     }
 

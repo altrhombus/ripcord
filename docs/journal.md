@@ -10,6 +10,36 @@ different purpose.
 
 ## Session log
 
+### Pairing and streaming in one session (2026-12-17)
+
+The first account connect after a session went unjoined every time on hardware, and our captures of the vendor
+client say why it never meets it. Timing every connect command in them (15 of the vendor client's, cap71 to
+cap107 and two Fiddler captures) and in the day's trace (11 of ours): the vendor client's commands were all joined,
+within about 1.5 s awake and 15 s from rest, and it never sent one twice; its quickest reconnect came about 39 s
+after leaving the last session. Ours were ignored every time they came 2 to 24 s after a session the console had
+joined, and joined every time at 38 s or more. So the console ignores a connect for somewhere between 24 and 38 s
+after a session ends `[X]`; the push service's 30 s presence timeout may be the reason `[X]`. A pairing is such a
+session, which is why Play after an Add from away waited.
+
+Every account-route session registers on its own association anyway, and the engine already opened that
+registration into a pairing record that the connect then threw away. Now:
+
+- **The engine** adopts the record when its client was made without a key (`Session::adopt_registration`), so the
+  same session goes on to `/sess/init` with it; `rendezvous_begin` names the reached candidate when no console
+  address was configured, and the FFI accepts a rendezvous client with neither.
+- **The session** (`NativeStreamingSession`) with no usable pairing on the account route starts the client keyless,
+  saves the record its registration returns, and connects on it. One with a pairing keeps it, as before.
+- **Add from away** stores the account's entry at once, unpaired; its first Play pairs and streams. An unpaired
+  card with an account link takes the account route, here or away. Its progress line and away-failure message
+  are gone with the pairing they described.
+
+Tests: the engine's adoption rule and a keyless client pairing and connecting over loopback; the session pairing,
+connecting and saving against the scripted 9303 console with no stored record or address, and keeping a stored
+one; the route for an unpaired card; Add from away sending nothing. Presentation 621, protocol 1,128 (6 skipped),
+native 70, the engine workspace; the app and the lab build. **Not on hardware.** The Apple clients use the same
+engine; their pairing-only client now adopts what it registers, which changes nothing there because it never
+connects.
+
 ### Step 4 on hardware, and what it found (2026-12-17)
 
 The step 4 hardware session (`docs/console-flow.md`), from a phone hotspot, on the Rust engine with no variable

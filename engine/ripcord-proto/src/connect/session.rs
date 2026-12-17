@@ -635,6 +635,11 @@ impl Session {
         }
         self.local_hashed_id = local_hashed_id;
         self.control_peer = Some(console.endpoint);
+        // A console not yet located (one made from the account's list) is named in our requests by the
+        // candidate we reached `[X]`.
+        if self.cfg.console == [0; 4] {
+            self.cfg.console = console.endpoint.address;
+        }
         let assoc = Association::new(
             share(&self.random),
             local_hashed_id,
@@ -647,6 +652,21 @@ impl Session {
         self.channel = Some(channel);
         self.flush();
         let _ = now_us;
+        true
+    }
+
+    /// The account route's first session with a console: a client made without a registration key takes
+    /// the pairing its own registration just opened, so this session goes on to `/sess/init` with it rather
+    /// than ending at connect. One rendezvous then pairs and streams, as the captured client does (`rgst`,
+    /// `init` and `ctrl` over one association); a second session moments after a pairing is one the console
+    /// ignores (journal 2026-12-17). A client that has a key keeps it. False when nothing was adopted.
+    pub fn adopt_registration(&mut self, record: &crate::sess::regist::PairingRecord) -> bool {
+        if self.started || !self.cfg.pairing.registration_key.is_empty() || record.registration_key.is_empty() {
+            return false;
+        }
+        self.cfg.pairing.registration_key = record.registration_key.clone();
+        self.cfg.pairing.companion = record.companion;
+        self.cfg.pairing.supports_gcm = record.supports_gcm;
         true
     }
 
@@ -3005,5 +3025,46 @@ impl Session {
         self.step = Step::Ended;
         self.announce(Stage::Ended);
         self.events.push_back(Event::Ended(reason));
+    }
+}
+
+#[cfg(test)]
+mod adopt_registration_tests {
+    use super::*;
+    use crate::crypto::ecdh::RustCryptoEcdh;
+    use crate::sess::regist::PairingRecord;
+
+    fn record() -> PairingRecord {
+        PairingRecord { registration_key: vec![0x31; 8], companion: [7; 16], key_type: 2, is_ps5: true, supports_gcm: true }
+    }
+
+    fn session(key: Vec<u8>) -> Session {
+        let cfg = Config::new(Route::Rendezvous, [0; 4], Pairing::new(true, key, [0; 16]), Vec::new());
+        Session::new(cfg, Box::new(RustCryptoEcdh), Box::new(|b: &mut [u8]| b.fill(1)))
+    }
+
+    #[test]
+    fn a_client_made_without_a_key_takes_the_record_it_registered() {
+        let mut s = session(Vec::new());
+        assert!(s.adopt_registration(&record()));
+        assert_eq!(s.cfg.pairing.registration_key, vec![0x31; 8]);
+        assert_eq!(s.cfg.pairing.companion, [7; 16]);
+        assert!(s.cfg.pairing.supports_gcm);
+    }
+
+    #[test]
+    fn a_client_with_a_key_keeps_it() {
+        let mut s = session(vec![0xab; 8]);
+        assert!(!s.adopt_registration(&record()));
+        assert_eq!(s.cfg.pairing.registration_key, vec![0xab; 8]);
+        assert_eq!(s.cfg.pairing.companion, [0; 16]);
+    }
+
+    #[test]
+    fn nothing_is_adopted_once_the_connect_has_started() {
+        let mut s = session(Vec::new());
+        s.started = true;
+        assert!(!s.adopt_registration(&record()));
+        assert!(s.cfg.pairing.registration_key.is_empty());
     }
 }

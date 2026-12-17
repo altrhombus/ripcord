@@ -181,7 +181,7 @@ public static class HalyardAppServices
 
         // Seam 4: account-route sessions on the engine too; the cloud half stays here, in .NET.
         EngineAccountSessionFactory? account = rust
-            ? (id, address, drive, stun, pin) => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace)
+            ? (id, address, drive, stun, pin, platform) => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace, platform)
             : null;
 
         return new HalyardStreamingSessionSource(

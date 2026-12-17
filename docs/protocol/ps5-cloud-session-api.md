@@ -415,6 +415,19 @@ specific cause worth knowing before chasing it.
 > `GET asm/v1/apps/me/baseUrls/userProfile` lookup. It is **PS4-only**: the format string in the vendor
 > control library hard-codes `platform=PS4`, and no PS5 capture of ours contains the call. For PS5 the
 > `commands` POST above is the wake. Recorded so the endpoint is not mistaken for a missing PS5 step.
+### A console ignores a connect shortly after a session (observed 2026-12-17) `[X]`
+
+Timing every connect command against the console's `members:created` (`PROSPERO`), in our own captures of the
+vendor client and in Ripcord's own runs. The vendor client's commands were all joined, within about 1.5 s when the
+console was awake and about 15 s from rest mode, and it never sent one twice for a connect; its quickest reconnect
+in our captures came about 39 s after it left the last session. Ripcord's commands were ignored every time they
+came 2 to 24 s after a session the console had joined (a stream or an account pairing), and joined every time at
+38 s or more; a retry 4 s after an *ignored* command joined at once. So for somewhere between 24 and 38 s after a
+session ends, the console does not answer a new connect command, though the command is accepted (`202`). The
+push tier's `serverPresenceTimeout` of 30 s fits the window but is unconfirmed as its cause. A pairing and the
+stream that follows it should therefore share one session: on this route every session registers on its own
+association before `/sess/init`, which is what the captured client does.
+
 ## Candidate exchange / signaling — `remotePlaySessions/<id>/sessionMessage`
 
 This is the ICE-style candidate negotiation, carried **in cleartext over HTTPS** (not raw STUN) -

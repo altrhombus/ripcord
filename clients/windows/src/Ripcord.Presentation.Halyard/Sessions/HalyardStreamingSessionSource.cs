@@ -83,6 +83,16 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     {
         ArgumentNullException.ThrowIfNull(console);
 
+        // Added from the account's list and not paired yet: only the account route can pair as it connects,
+        // here or away (docs/console-flow.md, step 4). Its first connect saves the pairing, and the LAN route
+        // takes over once the console is also located.
+        if (string.IsNullOrEmpty(console.StoredBlob) && !string.IsNullOrEmpty(console.CloudDeviceId) && _accountAvailable())
+        {
+            return Task.FromResult(new StreamingRouteChoice(
+                StreamingRoute.Account,
+                "Pairing with this console through your account as it connects — this is its first connect."));
+        }
+
         // Reachability is asked of the interface table, not of the console: this runs before anything is
         // sent, and a probe that waits for a timeout would put seconds in front of every connect just to
         // learn what the routing table already knows.
@@ -175,6 +185,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
 
         HalyardAccountSessionResult result = await account
             .ConnectAsync(
+                console.Id,
                 console.Host,
                 console.CloudDeviceId,
                 console.Platform.Equals("PS4", StringComparison.OrdinalIgnoreCase)

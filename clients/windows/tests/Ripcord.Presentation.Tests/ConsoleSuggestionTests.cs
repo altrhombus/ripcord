@@ -160,38 +160,27 @@ public class ConsoleSuggestionTests
     }
 
     [Fact]
-    public async Task AConsoleNotOnThisNetwork_IsPairedFromAway_AndRecordedFromTheAccount()
+    public async Task AConsoleNotOnThisNetwork_IsAddedFromTheAccount_AndPairedByItsFirstPlay()
     {
-        // docs/console-flow.md, step 4: no host, so the console's OFFER says where to reach it.
-        var pairing = new Pairing { Result = new ConsoleRegistrationResult(true, null, [1, 2, 3, 4], "192.168.1.20") };
+        // docs/console-flow.md, step 4: pairing it here would cost a session of its own, and the console ignores
+        // another one for about half a minute after it (journal 2026-12-17). So nothing is sent: the card is the
+        // account's entry, unpaired, and its first connect pairs and streams in one session.
+        var pairing = new Pairing();
         var store = new InMemoryPairedConsoleStore();
-        var said = new List<string>();
         AccountConsoleAdder adder = Adder(new Scanner(OnTheNetwork("Den", "10.0.0.8")), pairing, SignedIn(), store);
-
-        AccountAddOutcome outcome = await adder.AddAsync(
-            Listed("duid-lr", "Living room"), CancellationToken.None, said.Add);
-
-        Assert.Equal(AccountAddResult.Added, outcome.Result);
-        Assert.Equal(new AccountPairingRequest(null, "acct-1", "duid-lr", ConsoleFamily.Ps5), pairing.Asked);
-        Assert.Equal([Strings.Suggestion_AddingFromAway], said);
-        PairedConsole stored = Assert.Single(store.Load());
-        Assert.Equal("duid-lr", stored.Id);
-        Assert.Equal("192.168.1.20", stored.Host);
-        Assert.Null(stored.HostId);
-    }
-
-    [Fact]
-    public async Task APairingFromAwayThatFails_SaysWhatToCheck_AndStoresNothing()
-    {
-        var store = new InMemoryPairedConsoleStore();
-        AccountConsoleAdder adder = Adder(
-            new Scanner(), new Pairing { Result = new ConsoleRegistrationResult(false, null, null) }, SignedIn(), store);
 
         AccountAddOutcome outcome = await adder.AddAsync(Listed("duid-lr", "Living room"), CancellationToken.None);
 
-        Assert.Equal(AccountAddResult.Failed, outcome.Result);
-        Assert.Equal(Strings.Suggestion_AwayFailed, outcome.Message);
-        Assert.Empty(store.Load());
+        Assert.Equal(AccountAddResult.Added, outcome.Result);
+        Assert.Null(pairing.Asked);
+        PairedConsole stored = Assert.Single(store.Load());
+        Assert.Equal("duid-lr", stored.Id);
+        Assert.Equal("duid-lr", stored.CloudDeviceId);
+        Assert.Equal("Living room", stored.ReportedName);
+        Assert.Equal(string.Empty, stored.Host);
+        Assert.Equal(string.Empty, stored.StoredBlob);
+        Assert.Null(stored.HostId);
+        Assert.Equal(stored, outcome.Console);
     }
 
     [Fact]
@@ -277,7 +266,7 @@ public class ConsoleSuggestionTests
         var suggestion = new SuggestedConsoleViewModel(
             Listed("duid-lr", "Living room"),
             Adder(
-                new Scanner(),
+                new Scanner(OnTheNetwork("Living room", "10.0.0.7")),
                 new Pairing { Result = new ConsoleRegistrationResult(false, null, null) },
                 SignedIn(),
                 new InMemoryPairedConsoleStore()),
@@ -290,7 +279,7 @@ public class ConsoleSuggestionTests
 
         Assert.False(added);
         Assert.True(suggestion.State.HasNote);
-        Assert.Equal(Strings.Suggestion_AwayFailed, suggestion.State.Note);
+        Assert.Equal(FailureCopy.ForPairing(null).Message, suggestion.State.Note);
         Assert.True(suggestion.State.CanAdd);
     }
 

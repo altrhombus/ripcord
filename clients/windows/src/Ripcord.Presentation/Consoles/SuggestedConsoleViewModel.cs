@@ -84,11 +84,7 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
         AccountAddOutcome outcome;
         try
         {
-            // A console that isn't here pairs through the account, which takes longer: the suggestion says so
-            // while it waits.
-            outcome = await _adder
-                .AddAsync(Console, cancellationToken, note => Mutate(() => _note = note))
-                .ConfigureAwait(false);
+            outcome = await _adder.AddAsync(Console, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

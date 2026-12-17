@@ -155,7 +155,7 @@ fn pin_registration_over_loopback() {
 }
 
 #[test]
-fn account_registration_over_a_pairing_only_client() {
+fn account_registration_pairs_and_connects_in_one_session() {
     use ripcord_net::testing::LoopbackDgramConsole;
     use ripcord_proto::testing::scripted_console::{ACCOUNT_REGISTRATION_KEY, client_id, console_id};
 
@@ -180,8 +180,11 @@ fn account_registration_over_a_pairing_only_client() {
     assert!(report.rgst_field_ok, "the console read our field under the seed key");
     assert!(report.inits >= 1);
 
-    // With no key it was made only to register: its connect ends at once, saying so.
-    assert!(client.connect(&mut host) < Stage::ControlOpen);
-    assert!(client.is_ended());
-    assert_eq!(host.ended, Some(EndReason::ChannelError), "the ending reaches the host from connect itself");
+    // Made with no key, it adopts the record its registration opened, and its connect goes on over the
+    // same association with it: /sess/init and /sess/ctrl, the control plane open (journal 2026-12-17).
+    let stage = client.connect(&mut host);
+    assert!(stage >= Stage::ControlOpen, "stage {stage:?}, stages {:?}, outcome {:?}", host.stages, client.outcome());
+    let paths = console.report().requests;
+    assert_eq!(paths.iter().filter(|p| *p == "/sess/rgst").count(), 1, "{paths:?}");
+    assert!(paths.iter().any(|p| p == "/sess/init") && paths.iter().any(|p| p == "/sess/ctrl"), "{paths:?}");
 }
