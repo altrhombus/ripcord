@@ -93,9 +93,9 @@ public static class HalyardAppServices
 
         IPairedConsoleStore resolvedConsoles = consoles ?? new PairedConsoleStore(resolvedPaths);
 
-        // The protocol engine for the seams that have moved (docs/engine-plan.md, Phase 4): decided here, once,
-        // from RIPCORD_ENGINE, and only consulted for a seam the caller did not supply. Seam 1 is discovery and
-        // the LAN wake, seam 2 PIN pairing; everything else is managed either way.
+        // The protocol engine (docs/engine-plan.md, Phase 4): decided here, once, from RIPCORD_ENGINE, and only
+        // consulted for a seam the caller did not supply. Rust unless RIPCORD_ENGINE=managed or the engine can't
+        // load, for all four seams; mDNS and the cloud wake are managed either way.
         bool rust = HalyardEngineSwitch.UseRust(
             Environment.GetEnvironmentVariable(HalyardEngineSwitch.Variable),
             () => NativeEngine.IsAvailable(out string? reason) ? null : reason,
