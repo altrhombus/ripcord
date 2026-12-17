@@ -29,7 +29,16 @@ public enum SessionFailureKind
 }
 
 public sealed record SessionHandshakeResult(
-    bool Succeeded, string? FailureReason, SessionFailureKind Kind = SessionFailureKind.Unknown);
+    bool Succeeded, string? FailureReason, SessionFailureKind Kind = SessionFailureKind.Unknown)
+{
+    /// <summary>
+    /// The console itself refused the session (managed: its <c>/sess/init</c> answered 401 or 403; the Rust engine
+    /// reports any of its refusals, /sess or SESSION_REPLY, the same way): an answer, not a fault,
+    /// and usually final. The one known exception is a console paired moments ago, which can refuse for a few
+    /// seconds before it accepts, so a caller that knows of a fresh pairing may try once more.
+    /// </summary>
+    public bool RefusedByConsole { get; init; }
+}
 
 /// <summary>How a running session ended, as a value; see <see cref="SessionFailureKind"/> for why.</summary>
 public enum SessionEndKind

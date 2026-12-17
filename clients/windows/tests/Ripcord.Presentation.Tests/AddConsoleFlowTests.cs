@@ -1407,6 +1407,9 @@ public class AddConsoleFlowTests
         PairedConsole saved = h.Completions.Single().Console;
         Assert.Equal("duid-living-room", saved.CloudDeviceId);
         Assert.Equal("PS5-8A2F", saved.ReportedName);
+
+        // Stamped, so a connect moments later can retry the console's early refusal (FreshPairingSession).
+        Assert.InRange(DateTimeOffset.UtcNow - saved.PairedUtc!.Value, TimeSpan.Zero, TimeSpan.FromMinutes(1));
         Assert.Equal("10.0.0.7", saved.Host);
         Assert.Equal("Living room", saved.Nickname);
     }

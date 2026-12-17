@@ -161,7 +161,7 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
     }
 
     /// <summary>The engine's record as the dotnet client's pairing record.</summary>
-    private static unsafe HalyardPairingRecord Record(ref RipcordPairingRecord r)
+    internal static unsafe HalyardPairingRecord Record(ref RipcordPairingRecord r)
     {
         int length = (int)Math.Min(r.registration_key_length, 64);
         fixed (byte* key = r.registration_key, companion = r.companion)
@@ -181,7 +181,7 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
     /// A failed registration in the managed registrar's words where the cause is the same, so
     /// <c>FailureCopy.ForPairing</c> gives the person the same sentence whichever engine paired.
     /// </summary>
-    private static unsafe string Describe(ref RipcordRegistResult r)
+    internal static unsafe string Describe(ref RipcordRegistResult r)
     {
         string probe = r.saw_arm_reply ? "the console answered the search probe" : "the console never answered the search probe";
         fixed (byte* reasonBytes = r.console_reason)
@@ -198,6 +198,7 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
                 RegistStatus.Send => $"Could not reach the console for registration: the connection dropped while sending, and {probe}.",
                 RegistStatus.NoReply => $"Could not reach the console for registration: it accepted the connection and never answered, and {probe}.",
                 RegistStatus.NoRandom => "This PC's random number generator refused a draw, so nothing was sent.",
+                RegistStatus.Transport => "Could not register over the account route's association: the console stopped answering on it.",
                 RegistStatus.BadParams => "Registration cipher is not available: the engine could not build the request for this console family.",
                 _ => $"Pairing failed (the engine's status {r.status}).",
             };
@@ -205,7 +206,7 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
     }
 
     /// <summary>The engine's account-id rule: a 64-bit id, typed in decimal, hex or the like, as decimal.</summary>
-    private static unsafe bool NormaliseAccountId(string typed, out string normalised, out string? refusal)
+    internal static unsafe bool NormaliseAccountId(string typed, out string normalised, out string? refusal)
     {
         byte[] input = NulTerminated(typed);
         Span<byte> output = stackalloc byte[32];
@@ -243,14 +244,14 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
     /// This PC's address on the interface that routes to the console: what the registration's HOST header
     /// carries. Connecting a UDP socket asks the routing table and sends nothing.
     /// </summary>
-    private static string LocalAddressToward(IPAddress console, int port)
+    internal static string LocalAddressToward(IPAddress console, int port)
     {
         using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
         probe.Connect(new IPEndPoint(console, port));
         return ((IPEndPoint)probe.LocalEndPoint!).Address.ToString();
     }
 
-    private static byte[] NulTerminated(string text) => [.. Encoding.UTF8.GetBytes(text), 0];
+    internal static byte[] NulTerminated(string text) => [.. Encoding.UTF8.GetBytes(text), 0];
 
     private static unsafe string Text(byte* field, int capacity)
     {
@@ -265,7 +266,7 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
     private const uint AccountIdOk = 0;
 
     /// <summary>The ABI's <c>RIPCORD_REGIST_*</c> (ripcord-ffi/src/pairing.rs).</summary>
-    private static class RegistStatus
+    internal static class RegistStatus
     {
         public const uint Ok = 0;
         public const uint BadParams = 1;
@@ -276,5 +277,6 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
         public const uint Malformed = 6;
         public const uint Refused = 7;
         public const uint BadRecord = 8;
+        public const uint Transport = 9;
     }
 }

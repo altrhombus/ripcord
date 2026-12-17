@@ -229,7 +229,7 @@ match. Only **three** wire values differ, and each is a straightforward console-
 |---|---|---|
 | Discovery + wake UDP port (`SRCH`/`WAKEUP`) | **987** | **9302** |
 | `device-discovery-protocol-version` (SRCH + WAKEUP) | **`00020020`** | **`00030010`** |
-| Control-listener-arming probe (UDP 9295 broadcast) | **`SRC2`** → reply **`RES2`** | `SRC3` → `RES3` `[X]`: our PS5 has not answered SRC3 sent unicast (ROADMAP, 2026-09-26) |
+| Control-listener-arming probe (UDP 9295, **from** UDP 9295) | **`SRC2`** → reply **`RES2`** | **`SRC3`** → reply **`RES3`** `[V]` (to the vendor's probes); what earns a reply is `[X]`, see below |
 | `/sess/*` URL family segment | **`/sie/ps4/rp/sess/…`** | `/sie/ps5/rp/sess/…` |
 | `RP-Version` header on `/sess/rgst` | **`10.0`** | `1.0` |
 
@@ -239,6 +239,30 @@ on-wire confirmation, so this validates existing behaviour rather than changing 
 distinct probes, exactly as on PS5: the 4-byte binary `SRC2`/`RES2` that arms the console's TCP 9295 control
 listener (cap53 frames 9913 client→`.255:9295` `SRC2`, 9917 console→client `RES2 01 05 00`), and the
 HTTP-like `SRCH * HTTP/1.1` discovery/wake broadcast on 987. Do not conflate them.
+
+### The arm probe's source port and timing (2026-12-16)
+
+A survey of every capture in the collection (113 arm probes; no addresses kept):
+
+- **The vendor client sends `SRC3`/`SRC2` from UDP source port 9295**, to the limited broadcast address on 9295,
+  once per connect `[V]` (39 probes). The console answered 38 of them, **to port 9295**, in 1-315 ms (most in
+  1-3 ms). The one it didn't answer (`cap60`) was followed by a fresh probe 30 s later, not by a connect.
+- **The vendor connects TCP 9295 about 500 ms after the reply** `[V]`: 501-504 ms after a 1-2 ms reply, 587 ms
+  after an 87 ms one, consistently reply + ~500 ms.
+- **Ripcord's clients sent the probe from an ephemeral port** (unicast and broadcast), and the console answered
+  4 of 42 `[V]`, each the first probe of its capture, to that ephemeral port. Unanswered, every client waited out
+  its 2 s reply window and a 200 ms settle before connecting, which the console then accepted (resets seen in a
+  few runs are not explained by the probe). Where the console did answer, a connect 200 ms after the reply was
+  accepted (`cap26`, `cap30`, two v2-validation captures) `[V]`.
+- **The source port is not the explanation** `[V]`. The same evening, live against both consoles (a PS5 and
+  a PS4, awake), neither answered `SRC3`/`SRC2` sent from UDP 9295 or from an ephemeral port, unicast,
+  broadcast, or both. So what earns the vendor its reply is still `[X]`; it may be something before the probe,
+  or the probe's sender, not its port. Ripcord sends from 9295 anyway (an ephemeral port when 9295 is taken),
+  as the vendor does, keeping the unicast copy so a stateful firewall matches any reply to an outbound flow.
+- **An awake console accepts the control connect without a reply** `[V]`: both consoles accepted TCP 9295 in
+  under 25 ms with no probe at all, and as fast 0, 100 and 300 ms after one. So for an awake console the 2 s
+  wait for `RES3`/`RES2` buys nothing; whether a resting or long-idle console needs the probe, and how long
+  after it, is `[X]`.
 
 Everything else is byte-for-byte the same shape: the `SRCH` (CRLF-terminated) and `WAKEUP` (LF-terminated)
 line formats, the full WAKEUP field set (`client-type:vr` / `auth-type:R` / `model:w` / `app-type:r` /

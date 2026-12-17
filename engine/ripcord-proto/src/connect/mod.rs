@@ -282,7 +282,11 @@ pub struct Config {
     pub control_v2: bool,
 
     /// Also send the arm probe to 255.255.255.255, which a console that has not been spoken to recently
-    /// answers (both references do). A test on loopback turns it off so nothing leaves the machine.
+    /// answers (both references do), and send it from the control port, as the vendor does. What earns the
+    /// console's reply is `[X]`: it answers the vendor's, and on 2026-12-16 answered none of ours from 9295
+    /// (`docs/protocol/ps5-local-discovery.md`, "The arm probe's source port and timing"). A test on loopback
+    /// turns it off, so nothing leaves the machine and the probe comes from an ephemeral port beside the
+    /// scripted console's own.
     pub arm_broadcast: bool,
     /// The console's ports. Only a test changes them.
     pub control_port: u16,

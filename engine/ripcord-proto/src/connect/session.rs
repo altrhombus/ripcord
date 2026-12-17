@@ -353,6 +353,8 @@ pub struct Session {
 
     opened: HashMap<Socket, Opened>,
     open_failed: Vec<Socket>,
+    /// The arm socket asked for the control port and was refused it, and was asked for again on any port.
+    arm_ephemeral: bool,
     control: Control,
     session_ready: bool,
     login_prompt: bool,
@@ -443,6 +445,7 @@ impl Session {
             started: false,
             opened: HashMap::new(),
             open_failed: Vec::new(),
+            arm_ephemeral: false,
             control: Control::None,
             session_ready: false,
             login_prompt: false,
@@ -757,6 +760,14 @@ impl Session {
     }
 
     pub fn on_udp_failed(&mut self, now_us: u64, socket: Socket) {
+        // The arm probe goes from the control port when it can; with that port taken (another client, a second
+        // session), from any port, which the console answers less often but still arms on.
+        if socket == Socket::Arm && self.arm_source_port() != 0 && !self.arm_ephemeral {
+            self.arm_ephemeral = true;
+            log(&mut self.events, LogLevel::Info, "the arm probe's port is taken; sending it from another");
+            self.io.push_back(Io::UdpOpen { socket: Socket::Arm, local_port: 0, rcvbuf: 0 });
+            return;
+        }
         self.open_failed.push(socket);
         self.advance(now_us);
     }
@@ -1216,7 +1227,8 @@ impl Session {
                     },
                 );
                 self.control = Control::Tcp { buf: Vec::new(), session: None };
-                self.io.push_back(Io::UdpOpen { socket: Socket::Arm, local_port: 0, rcvbuf: 0 });
+                let local_port = self.arm_source_port();
+                self.io.push_back(Io::UdpOpen { socket: Socket::Arm, local_port, rcvbuf: 0 });
                 self.step = Step::Arm { deadline: now_us + ARM_REPLY_WINDOW_US, settle: None };
             }
             Route::Rendezvous => {
@@ -2184,6 +2196,12 @@ impl Session {
 
     fn arm_sent(&self) -> bool {
         self.arm_probe_sent
+    }
+
+    /// The port the arm probe is sent from: the control port, as the vendor does, unless a loopback test
+    /// ([`Config::arm_broadcast`] off) needs an ephemeral one.
+    fn arm_source_port(&self) -> u16 {
+        if self.cfg.arm_broadcast { self.cfg.control_port } else { 0 }
     }
 
     fn send_arm_probe(&mut self) {

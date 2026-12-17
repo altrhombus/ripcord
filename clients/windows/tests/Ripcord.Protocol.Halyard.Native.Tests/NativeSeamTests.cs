@@ -51,8 +51,9 @@ public class NativeSeamTests
         Assert.False(ps4.IsAwake);
         Assert.Equal(IPAddress.Loopback, ps5.IpAddress);
         Assert.Equal(DiscoveryTransport.LanBroadcast, ps5.DiscoveryTransport);
-        Assert.Equal(1, lan.Ps5.Read().Probes);
-        Assert.Equal(1, lan.Ps4.Read().Probes);
+        // A window sends its SRCH up to three times (HalyardSearchClient.SendsPerWindow); any one may be lost.
+        Assert.InRange(lan.Ps5.ReadWhen(r => r.Probes >= 3).Probes, 1, 3);
+        Assert.InRange(lan.Ps4.ReadWhen(r => r.Probes >= 3).Probes, 1, 3);
     }
 
     [Fact]
@@ -119,10 +120,12 @@ public class NativeSeamTests
     [InlineData("RUST", true, true)]
     [InlineData("native", true, true)]
     [InlineData("rust", false, false)]
-    [InlineData(null, true, false)]
-    [InlineData("", true, false)]
+    [InlineData(null, true, true)]
+    [InlineData("", true, true)]
+    [InlineData(null, false, false)]
     [InlineData("managed", true, false)]
-    [InlineData("rusty", true, false)]
+    [InlineData("MANAGED", true, false)]
+    [InlineData("rusty", true, true)]
     public void TheSwitchPicksTheEngineOnce(string? setting, bool available, bool expected)
     {
         var trace = new List<string>();
@@ -138,7 +141,7 @@ public class NativeSeamTests
         Assert.Equal(expected, rust);
         Assert.True(asked <= 1);
         Assert.Contains(trace, line => line.StartsWith("engine: ", StringComparison.Ordinal));
-        if (setting is "rust" && !available)
+        if (expected is false && available is false)
         {
             Assert.Contains(trace, line => line.Contains("the library did not load", StringComparison.Ordinal));
         }

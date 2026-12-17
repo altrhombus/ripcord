@@ -53,6 +53,40 @@ public static class StunReflexiveAddress
     ];
 
     /// <summary>
+    /// The same servers, for a client that asks them itself (the Rust engine binds its own legs and runs its own
+    /// STUN): one list, so the engine never reaches a server <c>PRIVACY.md</c> does not name.
+    /// </summary>
+    public static IReadOnlyList<(string Host, int Port)> ServerNames => Servers;
+
+    /// <summary>
+    /// <see cref="ServerNames"/>, resolved to IPv4 endpoints. A name that does not resolve is left out, and a
+    /// network with no DNS gives an empty list, which is a working answer: the local candidate still stands.
+    /// </summary>
+    public static async Task<IReadOnlyList<IPEndPoint>> ResolveServersAsync(CancellationToken cancellationToken)
+    {
+        var resolved = new List<IPEndPoint>();
+        foreach ((string host, int port) in Servers)
+        {
+            try
+            {
+                IPAddress[] addresses = await Dns
+                    .GetHostAddressesAsync(host, AddressFamily.InterNetwork, cancellationToken)
+                    .ConfigureAwait(false);
+                if (addresses.FirstOrDefault() is { } address)
+                {
+                    resolved.Add(new IPEndPoint(address, port));
+                }
+            }
+            catch (SocketException)
+            {
+                // Down or unknown: the others are asked.
+            }
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
     /// The reflexive endpoint for <paramref name="localPort"/>, or null when no server answered — which is a
     /// normal outcome (a blocked network, a down server) and never an exception, because a caller that cannot
     /// learn its reflexive address can still try everything else.

@@ -116,7 +116,7 @@ public static class CloudConsoleMatch
             // next repair pass tries again.
             try
             {
-                store.Upsert(console with { CloudDeviceId = id });
+                store.Update(console.Id, stored => stored with { CloudDeviceId = id });
                 repaired++;
             }
             catch (IOException)

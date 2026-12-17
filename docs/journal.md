@@ -10,6 +10,173 @@ different purpose.
 
 ## Session log
 
+### The Rust engine is the default (2026-12-16)
+
+Owner's call, the morning after the hardware evening that ran nearly everything on the Rust engine:
+`RIPCORD_ENGINE` unset now means Rust for all four seams, and `RIPCORD_ENGINE=managed` opts back into the managed
+engine, which remains the fallback for one release, and the app falls back to it when the Rust engine can't
+load, as before. An unknown value means the default and the trace says so. The engine plan's exit list still
+stands (the 1.0 checklist on x64 and ARM64, the LAN figures, one release with managed as fallback); flipping
+first means those runs test what players get, and new work (pairing from another network, docs/console-flow.md
+step 4) stops having to be balanced across two engines. Tests: the switch's cases, and the composition root
+choosing Rust by default and managed when asked. The protocol lab keeps its explicit `--engine`.
+
+### Hardware evening: seams 3 and 4, the 403 retry and v2 on the engine (2026-12-16)
+
+The owner ran the backlog against a PS5 and a PS4 on the home network, x64, the app on each engine with the
+pairing trace on. What it showed:
+
+- **Inputs and figures on a Rust LAN stream:** every input works; the overlay's end-to-end figure reads 10-20 ms
+  (the ABI 9 fix; it read ~1 ms before), and "console aims for" reads a plausible bitrate.
+- **The just-paired retry works on the engine.** A connect straight after a PIN pairing, and again straight after
+  an account pairing, was refused (`403`, `80108bff`); the retry 3 s later streamed. On the managed engine the
+  PS4's first connect after pairing was simply accepted. The retry's line reached the screen as a detail nobody
+  noticed, and it also fires after a refusal at the stream's `SESSION_REPLY`, which it shouldn't.
+- **Account pairing on the engine:** the PS5 paired through the account and streamed on the LAN. The PS4 paired
+  and streamed too, but **probably by code, not through the account**: the account's console list is asked for
+  PS5s only (`platform=PS5`), so the add flow had no account entry to offer for it, and its stored record has no
+  account link. The PS4's account route stays `[X]`, and so does how the account lists a PS4.
+- **The console ending the stream from its controller** ends cleanly ("Server shutting down"), but the dialog then
+  talks about rest mode and offers Wake & play to an awake console. Rest from Ripcord works and the list follows it.
+- **A console at its sign-in screen still can't be connected to**, on either family: the PS5 gives sign-in
+  verdict `0x01` and no `SESSION_ID` (20 s, three tries, ~70 s in all); the PS4 doesn't answer `/sess/ctrl`,
+  then refuses (`80108b10`). Both stream once someone signs in on the console.
+- **v2 on the engine, first time on hardware.** On a v2 pairing whose first session had run v1, both engines'
+  v2 `/sess/init` was refused (`80108b26`). After a fresh PIN pairing with v2 first, the engine's v2 `/sess/init`
+  (the console's `RP-Hmac` verified), init2 and `/sess/ctrl` (envelope opened) were all **accepted**; then no
+  RPCS session id came in 5 s, the stream opened anyway, and the console's `SESSION_REPLY` failed its signature
+  check, where the managed attempt stopped before. So the first-session key holds only for a pairing's first
+  session `[X]`, and the v2 wall is the same one on both engines.
+- **The arm probe from 9295 did not help** (corrected below).
+- **Not tested:** the account route from a phone hotspot. A console paired by code had no account link, so its
+  card tried its home address; removing it to re-add through the account found no way in from the add page. That
+  evening's design, `docs/console-flow.md`, is the answer, on its own branch.
+
+### The arm probe from 9295, and why it wasn't the answer (2026-12-16)
+
+> **Corrected the same night, on hardware.** The finding below, that the console answers a probe from 9295,
+> held for the vendor's captures and not for us: live, neither console answered a probe from 9295 or any other
+> port, and both accepted the control connect in under 25 ms without one. So the source port is not the
+> explanation, the ~2 s saving did not happen, and sending from 9295 stays only because it matches the vendor
+> and costs nothing. The next step is not waiting for the reply (`ROADMAP.md`).
+
+Every LAN connect and PIN pairing waited about 2.2 s for an arm-probe reply (`SRC3`/`SRC2` to UDP 9295) that
+never came; whether one existed was `[X]`. A survey of every capture in the collection (113 probes, the vendor
+client's and Ripcord's own; the scripts and tables are in the captures folder) settled it:
+
+- **The vendor sends the probe from UDP 9295**, and the console answered 38 of its 39, **to 9295**, mostly in
+  1-3 ms. The vendor connects TCP about 500 ms after the reply.
+- **Ripcord's clients sent it from an ephemeral port**, and the console answered 4 of 42, each the first probe
+  of its capture. Unanswered, the client waited out the window, and the console then accepted the connect, so
+  the wait was pure delay. Where it was answered, a connect 200 ms after the reply was accepted.
+
+So the probe now goes from 9295: in the engine's connect (the arm socket asks for the control port; refused, it
+asks again for any port rather than skipping the probe) and PIN pairing, and in the managed
+`HalyardControlSearch`. A loopback test (`arm_broadcast` off, the FFI's `no_arm_broadcast`) keeps an ephemeral
+port beside its scripted console. The 200 ms settle after a reply stays. If the console answers as it answers
+the vendor, a LAN connect is about 2 s shorter. The finding is in `ps5-local-discovery.md` and the research log.
+
+Tests: the engine's session asks for 9295, falls back to any port and still probes, and keeps an ephemeral port
+on loopback; the managed probe goes from the port it is given, a reply ends the wait, and a taken port falls back.
+Engine workspace, clippy and fmt, and the protocol, presentation and native suites pass. **Not on hardware**; the
+C ports still send from an ephemeral port (on the roadmap).
+
+### v2 on the native session, and a rolled token that stays rolled (2026-12-16)
+
+The engine has run the v2 control plane, opt-in, since its v2 work; the dotnet client's native session never
+asked for it. Now:
+
+- **The opt-in.** `NativeStreamingSession` sets the engine's `control_v2` under the same `RIPCORD_V2_HANDSHAKE`
+  the managed session reads (`HalyardSessionFactory.V2HandshakeOptIn`, now public), on the LAN route to a PS5
+  only: an account-route pairing never selects v2. The engine runs v2 when the pairing selects it (a rolled
+  token, or `RP-SupportGcm` at pairing).
+- **The token in.** The pairing's `RolledToken`, when it holds one, goes in as `rolled_token`.
+- **The token kept.** Once the stream is up, the token the session rolled to (`v2_next_token`) is saved with the
+  pairing through the credential store, which can now save: `PairedConsoleCredentialStore.SaveAsync` replaces
+  only the credential of a console still stored. A console that refused the token (`v2_token_desync`, the
+  session fell back to v1) keeps the pairing as it was, and the trace says that pairing again recovers it.
+- **Nothing puts the old one back.** The console list's own writes (the last-played stamp, a rename, the
+  cloud-id repair, an address move) wrote back a whole record copied when the list was shown, which would have
+  restored the old credential. They now go through the new `IPairedConsoleStore.Update(id, change)`, which
+  changes one field on the record as stored, and leaves a forgotten console forgotten.
+
+For the tests, the engine's FFI gains two test-support exports, `ripcord_loopback_console_start_v2` and
+`ripcord_loopback_console_v2_verify_key`. `NativeSessionTests` covers a first v2 session keeping the token the
+console took in `/sess/init2`, a later one presenting the kept token and rolling on, a refused token falling
+back to v1 and keeping nothing, and no v2 without the opt-in; `PairedConsoleStoreTests` covers `Update` and
+the write-back. Protocol, presentation and native suites, the FFI crate's tests and the app build pass. **Not
+on hardware**: v2 has still never streamed against a console.
+
+### SRCH is sent three times a window, and the flaky discovery tests are steady (2026-12-16)
+
+The native seam and parity tests failed now and then on one machine: 1 to 4 runs in 12-40, each a probe that
+came back empty. Traced:
+
+- The engine's scripted discovery console is not at fault. Driven from Python over loopback it answered 4,500 of
+  4,500 probes, with all cores busy too, and after a miss in the suite it counted a probe sent by hand.
+- Nor is the managed client on its own: in one warm process, 2,180 probes (up to 32 at once) and 300 runs of the
+  failing tests passed. Misses came at a cold start, in the first tests of a run.
+- At a miss the console had counted **no** probe, even 3 s later, and the probe's bytes matched. The datagram was
+  sent and never delivered. Defender's network inspection and Hyper-V's container networking were running;
+  which of them, if either, is unproven.
+
+A lost SRCH is a lost datagram, and the client sent one per window, so a single loss read as a console that
+isn't there: offline in the console list, nothing to wake in the wake flow. `HalyardSearchClient` now sends SRCH
+at the start of a window and a third and two thirds of the way through (`SendsPerWindow`). A probe stops at its
+first answer; a scan keeps on, since other consoles may still answer. Consoles answer every SRCH they hear.
+
+`SearchClientRepeatTests` pin it with a loopback console that loses the first SRCH on purpose. The tests that
+counted one SRCH per scan now accept one to three. Afterwards: 40 runs of the seam and parity tests, no failures;
+the protocol, presentation and native suites pass. The 1.0 item "the console list shows a reachable console as
+away or offline" gains this as a candidate cause, unconfirmed. The Apple clients still send once; that is on the
+roadmap.
+
+### A connect moments after pairing tries once more if the console refuses (2026-12-16)
+
+A console can refuse a connect for a few seconds after a pairing (`/sess/init` 403), and a connect a few seconds
+later streams; until now the refusal was final and the person retried by hand. Now:
+
+- `PairedConsole.PairedUtc` records when a console was paired (the add-console flow stamps it; older records
+  have none and are never "just paired").
+- `SessionHandshakeResult.RefusedByConsole` says the console itself refused: a 401 or 403 at `/sess/init` on
+  the managed engine, any of the engine's refusals on the Rust one.
+- On the LAN route, a console paired in the last two minutes gets `FreshPairingSession`: a refused connect is let
+  go, and after 3 s a fresh session tries once more, inside the same attempt, so the session controller still sees
+  one attempt. Anything but a refusal, and any console paired earlier, is untouched.
+
+Tested through the session source with scripted sessions: a refusal then a success, two refusals (one retry
+only), an old or unrecorded pairing (no retry), and a non-refusal failure (no retry). Not yet on hardware: the next
+PIN pairing followed straight away by a connect is the check.
+
+### Seam 4, the account route on the engine, built (2026-12-16)
+
+Under `RIPCORD_ENGINE=rust` the account route now reaches the console through the engine, in both of its uses.
+The cloud half stays in .NET (`HalyardAccountPairing`: the signaling, the OFFER/ACCEPT exchange, the seed's
+delivery and recovery), so the split is the Mac's: .NET talks to the account service, the engine talks to the
+console.
+
+- **Account pairing.** `NativeAccountRegistration` is a rendezvous client that only registers, like the Mac's
+  `DatagramAccountTransport`. It binds its control leg when it opens, so the OFFER advertises its real port with
+  no bind-and-release window, and the orchestrator's registration factory gets an `IHalyardRegistration` over it:
+  `ripcord_client_rendezvous_begin`, then `ripcord_client_rendezvous_register` under the recovered seed.
+- **Account sessions.** `NativeStreamingSession.ForAccount` binds the control leg on the session thread (its
+  reflexive address from the engine's own STUN, against the same three servers `PRIVACY.md` names), hands a
+  `NativeRendezvousLink` to the cloud half, and runs the jobs it posts (open the association, register on it)
+  until the cloud half lets it proceed. It then connects over that association, and answers `poll_media` by
+  starting the cloud half's negotiation of the A/V leg and polling it. The cloud session and the push channel
+  stay alive until the stream ends, then are released with a bounded wait.
+- **`ProtocolLab account-pair` and `account-connect` take `--engine native`,** building the same two objects
+  the app does with the engine's factories, so each runs once per engine against a console.
+- **The orchestrator** gains `RendezvousAsync`, the same rendezvous for an association the caller owns; the A/V
+  leg's negotiation moved into a method both paths share, so the managed route is unchanged.
+
+Tested against the engine's scripted 9303 console on loopback: a registration the console reads under the seed;
+and a whole account session that registers, runs `/sess/init` and `/sess/ctrl`, signs in, asks for the A/V leg
+on a second leg of its own, and ends "no media" when the cloud half has none (the scripted console offers no A/V
+leg). Also a cloud half that gives up, a cancel during the rendezvous, and the link refusing work afterwards.
+Native tests 60/60 (five runs), protocol 1,102 (6 skipped), presentation 561, the app builds. **None of it has met
+a console.** Not in it: PS4's account route stays `[X]` on both engines, and v2 sessions.
+
 ### Seam 3's gaps closed: power to the engine, the console's target, a frame's age (ABI 9, 2026-12-16)
 
 The three things the native session left out after its hardware run, closed without hardware:

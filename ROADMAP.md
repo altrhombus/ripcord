@@ -119,7 +119,9 @@ purchased signing certificate.
       console showed as "away" and a freshly re-paired one as "offline", while the same session's capture has
       its mDNS responses, the SRC3 probe and a successful LAN connect. Re-pairing also left two entries instead
       of updating one. Connectivity is fine; the status display is wrong. Bisect the scan and console-list
-      status path. Not related to v2.
+      status path. Not related to v2. One candidate, unconfirmed: a single lost SRCH, which the reachability probe
+      read as silence. Since 2026-12-16 the dotnet client sends SRCH three times per window; see whether this
+      still happens.
 
 ### Stated as a limit, not fixed for 1.0
 
@@ -228,10 +230,12 @@ purchased signing certificate.
       (`RIPCORD_V2_HANDSHAKE`, frozen) got through `/sess/rgst`, `init`, `init2`, `ctrl`, RPCS and senkusha on
       2026-10-22, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't verify. Its
       packet path also had three defects the engine's layout type rules out: A/V opened at the v1 offsets, and
-      a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Next: pair by
-      PIN (the dotnet client's `ProtocolLab register` sends the v2 `RP-Hmac`; an account-route pairing never
-      selects v2), run the engine harness's `console --v2` against it, capture it, and see whether the console
-      acks 20 and the signature verifies.
+      a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Since
+      2026-12-16 the dotnet client's native session asks for it under the same `RIPCORD_V2_HANDSHAKE` (LAN, PS5),
+      passes the pairing's rolled token, and keeps the token it rolls to once the stream is up; the console list's
+      own writes no longer put an older credential back. Next: pair by PIN on the Rust engine (it records
+      `RP-SupportGcm`), connect with `RIPCORD_ENGINE=rust` and `RIPCORD_V2_HANDSHAKE=1`, capture it, and see
+      whether the console acks 20 and the signature verifies; then connect again on the kept token.
 - [ ] **Do the senkusha probes succeed, or fall back silently?** `MtuConfirmed` answers the MTU half in two
       minutes; the echo half needs a new signal, since the RTT always has a fallback behind it.
 - [ ] **Capture `BANDWIDTH_COMMAND`**, the one senkusha piece never seen (absent from two LAN captures). Try
@@ -275,7 +279,12 @@ purchased signing certificate.
 
 - [ ] **Windows ARM64 per-packet figure** (x64 is done). `engine/README.md` has the three commands.
 - [ ] **The probes and rate control against a console,** and the rendezvous route on the engine.
-- [ ] **The arm probe is never answered**, so every LAN connect waits ~2.2 s for it `[X]`. Does a reply exist?
+- [ ] **Every LAN connect waits ~2.2 s for an arm-probe reply that doesn't come.** Sending from 9295 (since
+      2026-12-16) did not change that on hardware: neither console answered a probe from any port, and both
+      accepted TCP 9295 in <25 ms without one (`ps5-local-discovery.md`, "The arm probe's source port and
+      timing"). Next: connect after the 200 ms settle without waiting for the reply, keeping the full wait only
+      as a retry after a refused connect, in the engine, the managed client and the C core. And find what earns
+      the vendor its reply `[X]`, and whether a resting console needs the probe.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.
@@ -287,13 +296,17 @@ purchased signing certificate.
       `IStreamingSession`, `NativeStreamingSession`) streamed on x64 hardware on 2026-12-16, a PS5 and a PS4
       (see the journal); left for it: every input, the ARM64 machine, and a hardware look at ABI 9's two
       figures (the overlay's end-to-end time and the console's target, both built since). Left out of it: v2
-      sessions. Then seam 4, the account route.
+      sessions. **Seam 4** (the account route: its pairing's association and its sessions, with the cloud half
+      still in .NET) was built on 2026-12-16 and has not met a console; it needs a hardware checklist of its
+      own: account pairing on each family, an account connect on the LAN and from another network, and a
+      reconnect. After that, the Phase 4 exit.
 - [ ] **The end-of-stream dialog offers "Wake & play" when the console is awake,** as after another controller
       takes the console over. Offer it only when the console went to rest, or word it for both.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
-- [ ] **A connect seconds after a PIN pairing can be refused** (`/sess/init` `403`, `80108bff`), and a 403 isn't
-      retried; a manual retry a few seconds later streamed. Retry it once, shortly after a pairing.
+- [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a
+      console that isn't there. The dotnet client repeats it three times per window since 2026-12-16
+      (`HalyardSearchClient.SendsPerWindow`); do the same there.
 - [ ] **A powered-off console's failure misleads.** It says "This console is on your network", retries for about
       a minute, and ends by pointing at the firewall or another device streaming. When the console never
       answered discovery, say it looks off or unreachable, and fail sooner.

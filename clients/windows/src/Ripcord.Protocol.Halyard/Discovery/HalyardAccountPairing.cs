@@ -93,6 +93,22 @@ public sealed record HalyardAccountConnection(
     public static HalyardAccountConnection Failed(string reason) => new(null, null, reason);
 }
 
+/// <summary>
+/// A rendezvous whose association the caller opened (<see cref="HalyardAccountPairing.RendezvousAsync"/>): the
+/// negotiated context, the cloud session to keep joined for the stream's life, and the A/V leg's negotiation; or
+/// the reason there is none.
+/// </summary>
+public sealed record HalyardAccountRendezvous(
+    HalyardAccountTransportContext? Context,
+    string? FailureReason,
+    IAsyncDisposable? SessionLifetime = null,
+    Func<int, (string Address, int Port)?, CancellationToken, Task<HalyardMediaEndpoint?>>? NegotiateMedia = null)
+{
+    public bool Succeeded => Context is not null;
+
+    public static HalyardAccountRendezvous Failed(string reason) => new(null, reason);
+}
+
 /// <summary>Tunables for account pairing.</summary>
 public sealed class HalyardAccountPairingOptions
 {
@@ -282,53 +298,109 @@ public sealed class HalyardAccountPairing(
                     Log("registered on the session's association");
                 }
 
-                async Task<HalyardMediaEndpoint?> NegotiateMediaAsync(
-                    int localPort, (string Address, int Port)? mediaReflexive, CancellationToken mediaToken)
+                Log("control association ready for the session");
+                return new HalyardAccountConnection(
+                    channel, outcome.Context, null, outcome.SessionLifetime, MediaNegotiation(request, outcome));
+            },
+            fail: HalyardAccountConnection.Failed,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// The A/V leg's negotiation, for whoever runs the session: awaits the console's second OFFER and answers it
+    /// for <c>localPort</c>. Awaited long after the rendezvous returns, while the session starts its stream.
+    /// </summary>
+    private Func<int, (string Address, int Port)?, CancellationToken, Task<HalyardMediaEndpoint?>> MediaNegotiation(
+        HalyardAccountPairingRequest request, RendezvousOutcome outcome)
+    {
+        async Task<HalyardMediaEndpoint?> NegotiateMediaAsync(
+            int localPort, (string Address, int Port)? mediaReflexive, CancellationToken mediaToken)
+        {
+            HalyardSignalingMessage? mediaOffer =
+                await outcome.NextOffer(mediaToken).ConfigureAwait(false);
+            if (mediaOffer is null)
+            {
+                Log("the console never offered a media connection");
+                return null;
+            }
+
+            // No fallback for the media leg: which port the console would serve A/V on at its known host is
+            // not something to guess, so an offer with no usable candidate is reported as no media path.
+            HalyardSignalingCandidate? path = HalyardConsoleCandidates.Choose(mediaOffer.Candidates);
+            if (path is null || request.LocalEndpoint is not { } local)
+            {
+                return null;
+            }
+
+            // Answered exactly as the control leg was: our own OFFER, then an ACCEPT naming the
+            // console's stream id. Our sid and reqId count on from the control connection's, as the
+            // captured client's do for its second stream. The sid is the half that matters: the
+            // console takes our id for this leg from the OFFER, not the ACCEPT, and offering stream 1
+            // again made its second connection collide with its first (preluded, then never served).
+            // All three candidates again: the A/V leg is a connection of its own on a port of its
+            // own. Offering only the local one left the media prelude unanswered off-network.
+            await _signaling.SendOfferAsync(
+                outcome.SessionId, request.AccountId, request.ConsoleDuid,
+                OurCandidates((local.Address, localPort), mediaReflexive),
+                mediaToken, request.LocalHashedId,
+                reqId: OurOfferReqId + 2, sid: OurStreamId + 1).ConfigureAwait(false);
+
+            await _signaling.SendAcceptAsync(
+                outcome.SessionId, request.AccountId, request.ConsoleDuid,
+                reqId: OurAcceptReqId + 2, sid: OurStreamId + 1, peerSid: mediaOffer.Sid,
+                new HalyardCandidate(path.Type, path.Address, path.Port),
+                local.Address, localPort, mediaToken).ConfigureAwait(false);
+
+            Log($"media connection negotiated (peerSid={mediaOffer.Sid}, console {path.Address}:{path.Port})");
+            return new HalyardMediaEndpoint(path.Address, path.Port, mediaOffer.LocalHashedId ?? []);
+        }
+
+        return NegotiateMediaAsync;
+    }
+
+    /// <summary>
+    /// The account route's rendezvous for a connect whose association is not the managed one: the Rust engine's,
+    /// under <c>RIPCORD_ENGINE=rust</c> (seam 4). The same sequence as <see cref="ConnectAsync"/>, but
+    /// <paramref name="openAssociation"/> opens the association itself and owns it, so what comes back is the
+    /// negotiated context, the cloud session's lifetime (the caller owns it, and must keep it for the stream's
+    /// life) and the A/V leg's negotiation.
+    /// </summary>
+    public Task<HalyardAccountRendezvous> RendezvousAsync(
+        HalyardAccountPairingRequest request,
+        HalyardPushChannel pushChannel,
+        HalyardPushServerInfo pushServer,
+        string accessToken,
+        Func<HalyardAccountTransportContext, CancellationToken, Task> openAssociation,
+        Func<HalyardAccountTransportContext, byte[], CancellationToken, Task<string?>>? registerFirst,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(openAssociation);
+
+        return RunAsync(
+            request, pushChannel, pushServer, accessToken,
+            requireSeed: registerFirst is not null, keepSessionOpen: true,
+            openAssociation,
+            finish: async (outcome, ct) =>
+            {
+                if (registerFirst is not null)
                 {
-                    HalyardSignalingMessage? mediaOffer =
-                        await outcome.NextOffer(mediaToken).ConfigureAwait(false);
-                    if (mediaOffer is null)
+                    string? failure = await registerFirst(outcome.Context, outcome.Seed, ct).ConfigureAwait(false);
+                    if (failure is not null)
                     {
-                        Log("the console never offered a media connection");
-                        return null;
+                        Log($"registration on the session's association failed: {failure}");
+                        await outcome.SessionLifetime.DisposeAsync().ConfigureAwait(false);
+                        return HalyardAccountRendezvous.Failed(failure);
                     }
 
-                    // No fallback for the media leg: which port the console would serve A/V on at its known host is
-                    // not something to guess, so an offer with no usable candidate is reported as no media path.
-                    HalyardSignalingCandidate? path = HalyardConsoleCandidates.Choose(mediaOffer.Candidates);
-                    if (path is null || request.LocalEndpoint is not { } local)
-                    {
-                        return null;
-                    }
-
-                    // Answered exactly as the control leg was: our own OFFER, then an ACCEPT naming the
-                    // console's stream id. Our sid and reqId count on from the control connection's, as the
-                    // captured client's do for its second stream. The sid is the half that matters: the
-                    // console takes our id for this leg from the OFFER, not the ACCEPT, and offering stream 1
-                    // again made its second connection collide with its first (preluded, then never served).
-                    // All three candidates again: the A/V leg is a connection of its own on a port of its
-                    // own. Offering only the local one left the media prelude unanswered off-network.
-                    await _signaling.SendOfferAsync(
-                        outcome.SessionId, request.AccountId, request.ConsoleDuid,
-                        OurCandidates((local.Address, localPort), mediaReflexive),
-                        mediaToken, request.LocalHashedId,
-                        reqId: OurOfferReqId + 2, sid: OurStreamId + 1).ConfigureAwait(false);
-
-                    await _signaling.SendAcceptAsync(
-                        outcome.SessionId, request.AccountId, request.ConsoleDuid,
-                        reqId: OurAcceptReqId + 2, sid: OurStreamId + 1, peerSid: mediaOffer.Sid,
-                        new HalyardCandidate(path.Type, path.Address, path.Port),
-                        local.Address, localPort, mediaToken).ConfigureAwait(false);
-
-                    Log($"media connection negotiated (peerSid={mediaOffer.Sid}, console {path.Address}:{path.Port})");
-                    return new HalyardMediaEndpoint(path.Address, path.Port, mediaOffer.LocalHashedId ?? []);
+                    Log("registered on the session's association");
                 }
 
                 Log("control association ready for the session");
-                return new HalyardAccountConnection(
-                    channel, outcome.Context, null, outcome.SessionLifetime, NegotiateMediaAsync);
+                return new HalyardAccountRendezvous(
+                    outcome.Context, null, outcome.SessionLifetime, MediaNegotiation(request, outcome));
             },
-            fail: HalyardAccountConnection.Failed,
+            fail: HalyardAccountRendezvous.Failed,
             cancellationToken);
     }
 

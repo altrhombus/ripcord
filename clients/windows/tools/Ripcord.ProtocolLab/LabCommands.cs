@@ -244,7 +244,13 @@ internal static class LabCommands
                 {
                     Console.WriteLine($"    {frame}");
                 }
-            });
+            },
+
+            // --engine native: the engine's association and registration, as the app's under RIPCORD_ENGINE=rust.
+            // The hello addressing is the managed transport's own setting and does not apply.
+            engineAssociation: LabEngine.Native
+                ? platform => NativeAccountRegistration.Open(platform, line => Console.WriteLine($"  · {line}"))
+                : null);
 
         AccountPairingAvailability availability = pairing.CheckAvailability(family);
         Console.WriteLine($"account pairing: available={availability.Available}  family={family.Key}  ({availability.Detail})");
@@ -414,7 +420,13 @@ internal static class LabCommands
                 {
                     Console.WriteLine($"    {frame}");
                 }
-            });
+            },
+
+            // --engine native: the engine's account session, as the app's under RIPCORD_ENGINE=rust.
+            engineSession: LabEngine.Native
+                ? (id, address, drive, stun, pin) => NativeStreamingSession.ForAccount(
+                    id, address, HalyardPairingCredentialStore.ForCurrentUser(), drive, stun, pin, Console.WriteLine)
+                : null);
 
         WarnSecretsFollow();
         Console.WriteLine($"connecting to {consoleIp} (duid {duid}) over the account route...");

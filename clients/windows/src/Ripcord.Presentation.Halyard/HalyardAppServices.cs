@@ -93,9 +93,9 @@ public static class HalyardAppServices
 
         IPairedConsoleStore resolvedConsoles = consoles ?? new PairedConsoleStore(resolvedPaths);
 
-        // The protocol engine for the seams that have moved (docs/engine-plan.md, Phase 4): decided here, once,
-        // from RIPCORD_ENGINE, and only consulted for a seam the caller did not supply. Seam 1 is discovery and
-        // the LAN wake, seam 2 PIN pairing; everything else is managed either way.
+        // The protocol engine (docs/engine-plan.md, Phase 4): decided here, once, from RIPCORD_ENGINE, and only
+        // consulted for a seam the caller did not supply. Rust unless RIPCORD_ENGINE=managed or the engine can't
+        // load, for all four seams; mDNS and the cloud wake are managed either way.
         bool rust = HalyardEngineSwitch.UseRust(
             Environment.GetEnvironmentVariable(HalyardEngineSwitch.Variable),
             () => NativeEngine.IsAvailable(out string? reason) ? null : reason,
@@ -121,7 +121,9 @@ public static class HalyardAppServices
                     // what it had been waiting for.
                     ? new HalyardAccountConsolePairing(
                         forPairing,
-                        options: new HalyardAccountPairingOptions { Log = sharedTrace })
+                        options: new HalyardAccountPairingOptions { Log = sharedTrace },
+                        // Seam 4: the account route's association and registration on the Rust engine.
+                        engineAssociation: rust ? platform => NativeAccountRegistration.Open(platform, sharedTrace) : null)
                     : new UnavailableAccountPairing()),
             // The connect sequence reports its stages here as well as to the surface. The surface shows the
             // latest line; a connect that sits in one stage for minutes needs the one that came before it.
@@ -173,6 +175,11 @@ public static class HalyardAppServices
             ? (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace)
             : null;
 
+        // Seam 4: account-route sessions on the engine too; the cloud half stays here, in .NET.
+        EngineAccountSessionFactory? account = rust
+            ? (id, address, drive, stun, pin) => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace)
+            : null;
+
         return new HalyardStreamingSessionSource(
             factory,
             progress => gateway() is { } live
@@ -184,7 +191,8 @@ public static class HalyardAppServices
                         // The rendezvous takes tens of seconds and says useful things while it does; without
                         // this the surface shows one unchanging line and reads as a hang.
                         Log = Tee(progress is null ? null : progress.Report, trace),
-                    })
+                    },
+                    engineSession: account)
                 : null,
             () => gateway() is not null,
             cryptoSource,

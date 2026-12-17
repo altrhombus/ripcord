@@ -10,6 +10,7 @@ using Ripcord.Core.Sessions;
 using Ripcord.Presentation.Halyard.Pairing;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Discovery;
+using Ripcord.Protocol.Halyard.Native;
 using Ripcord.Protocol.Halyard.Session;
 using Ripcord.Protocol.Halyard.Transport;
 
@@ -56,6 +57,17 @@ public sealed record HalyardAccountSessionResult(
 /// record it needs is already in the credential store.
 /// </para>
 /// </summary>
+/// <summary>
+/// Builds the account route's session on the Rust engine (seam 4): the console's id and stored address, the cloud
+/// half to run once the engine has bound its control leg, the resolved STUN servers, and the passcode prompt.
+/// </summary>
+public delegate IStreamingSession EngineAccountSessionFactory(
+    string consoleId,
+    IPAddress address,
+    Func<NativeRendezvousLink, CancellationToken, Task> drive,
+    IReadOnlyList<IPEndPoint> stunServers,
+    Func<bool, CancellationToken, Task<string?>>? loginPin);
+
 public sealed class HalyardAccountConsoleSession
 {
     private readonly HalyardAccountGateway _gateway;
@@ -64,6 +76,7 @@ public sealed class HalyardAccountConsoleSession
     private readonly Func<IWebSocketChannel> _socketFactory;
     private readonly HalyardAccountPairingOptions _options;
     private readonly Action<HalyardPushChannel>? _observeChannel;
+    private readonly EngineAccountSessionFactory? _engineSession;
 
     /// <param name="socketFactory">
     /// Makes the push WebSocket for one attempt. Single-use: a channel that has been run and torn down cannot
@@ -80,8 +93,10 @@ public sealed class HalyardAccountConsoleSession
         IHalyardRegistrationCipherResolver? cipherResolver = null,
         Func<IWebSocketChannel>? socketFactory = null,
         HalyardAccountPairingOptions? options = null,
-        Action<HalyardPushChannel>? observeChannel = null)
+        Action<HalyardPushChannel>? observeChannel = null,
+        EngineAccountSessionFactory? engineSession = null)
     {
+        _engineSession = engineSession;
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _cipherResolver = cipherResolver ?? new HalyardRegistrationCipherResolver();
@@ -116,6 +131,12 @@ public sealed class HalyardAccountConsoleSession
         {
             return HalyardAccountSessionResult.Failed(
                 "Sign in to your PlayStation Network account to connect over the account route.");
+        }
+
+        if (_engineSession is not null)
+        {
+            return await OpenOnEngineAsync(consoleHost, consoleDuid, platform, loginPinProvider, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         HalyardDatagramRegistrationTransport? transport = null;
@@ -359,6 +380,135 @@ public sealed class HalyardAccountConsoleSession
             await DisposeQuietlyAsync(pushChannel).ConfigureAwait(false);
             return HalyardAccountSessionResult.Failed($"Couldn't reach PlayStation Network: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Seam 4, under <c>RIPCORD_ENGINE=rust</c>: the session is the engine's, and this supplies its cloud half.
+    ///
+    /// <para>
+    /// The order differs from the managed path because the engine binds the control leg itself: the session is
+    /// returned at once, and when it connects it binds the leg (with its own STUN) and runs <c>drive</c>, which
+    /// is the same rendezvous as below with the association opened and registered on through the link. The cloud
+    /// session and the push channel are handed to the session to keep until the stream ends.
+    /// </para>
+    /// </summary>
+    private async Task<HalyardAccountSessionResult> OpenOnEngineAsync(
+        string consoleHost,
+        string consoleDuid,
+        HalyardConsolePlatform platform,
+        Func<bool, CancellationToken, Task<string?>>? loginPinProvider,
+        CancellationToken cancellationToken)
+    {
+        if (!IPAddress.TryParse(consoleHost, out IPAddress? address) || address.AddressFamily != AddressFamily.InterNetwork)
+        {
+            return HalyardAccountSessionResult.Failed($"'{consoleHost}' is not an IPv4 address this console was paired at.");
+        }
+
+        // Only the seed's recovery needs the constants here: the engine carries its own for the registration.
+        HalyardRegistrationCipherResolution resolved = _cipherResolver.Resolve(platform);
+        if (resolved.ContextKey.Length != 16)
+        {
+            return HalyardAccountSessionResult.Failed(
+                $"The account route needs the registration constants, which are unavailable: {resolved.Source}");
+        }
+
+        IReadOnlyList<IPEndPoint> stun = await StunReflexiveAddress.ResolveServersAsync(cancellationToken).ConfigureAwait(false);
+        _options.Log?.Invoke($"the Rust engine will run the account route ({stun.Count} STUN server(s) resolved)");
+
+        string accountId = _gateway.Account!.AccountId;
+        byte[] contextKey = resolved.ContextKey.ToArray();
+
+        async Task DriveAsync(NativeRendezvousLink link, CancellationToken token)
+        {
+            HalyardPushChannel? pushChannel = null;
+            try
+            {
+                _options.Log?.Invoke("requesting an access token");
+                string accessToken = await _gateway.AccessTokenAsync(token).ConfigureAwait(false);
+                _options.Log?.Invoke("access token acquired; resolving the push server");
+                HalyardPushServerInfo pushServer = await _gateway.Cloud.GetPushServerAsync(token).ConfigureAwait(false);
+
+                RendezvousLeg leg = link.ControlLeg;
+                _options.Log?.Invoke(leg.Reflexive is { } r
+                    ? $"our reflexive address is {r.Address}:{r.Port} (for local port {leg.LocalPort}), "
+                      + leg.EndpointIndependent switch
+                      {
+                          true => "and the NAT maps consistently, so a distant console can reach it",
+                          false => "but the NAT maps per destination (symmetric) — a console on another "
+                                   + "network will NOT be able to reach this address",
+                          null => "NAT behaviour undetermined (only one server answered)",
+                      }
+                    : "no reflexive address discovered; offering the local candidate only");
+
+                string localAddress = HalyardDatagramRegistrationTransport.LocalAddressFor(address);
+                var rendezvous = new HalyardAccountPairing(
+                    new HalyardCloudSignalingClient(_gateway.Cloud),
+                    _ => throw new InvalidOperationException("A connect registers through the link, never this factory."),
+                    contextKey,
+                    _options);
+
+                // NOT disposed here on success: the cloud session must stay joined for as long as the stream runs.
+                pushChannel = new HalyardPushChannel(_socketFactory());
+                _observeChannel?.Invoke(pushChannel);
+
+                HalyardAccountRendezvous result = await rendezvous
+                    .RendezvousAsync(
+                        new HalyardAccountPairingRequest(
+                            ConsoleId: consoleHost,
+                            ConsoleHost: consoleHost,
+                            ConsoleDuid: consoleDuid,
+                            AccountId: accountId,
+                            ClientDeviceId: ReadOnlyMemory<byte>.Empty,
+                            Platform: platform,
+                            LocalHashedId: HalyardLocalHashedId.For(_gateway.ClientDeviceId),
+                            LocalEndpoint: (localAddress, leg.LocalPort),
+                            ReflexiveEndpoint: leg.Reflexive),
+                        pushChannel,
+                        pushServer,
+                        accessToken,
+                        (context, ct) =>
+                        {
+                            IPEndPoint consoleEndpoint = ConsoleEndpoint(context);
+                            _options.Log?.Invoke($"reaching the console at {consoleEndpoint}; our local port {leg.LocalPort}");
+                            return link.BeginAsync(consoleEndpoint, context.LocalHashedId, context.ConsoleHashedId, ct);
+                        },
+                        (_, seed, ct) => link.RegisterAsync(seed, accountId, ct),
+                        token)
+                    .ConfigureAwait(false);
+
+                if (!result.Succeeded || result.NegotiateMedia is not { } negotiate)
+                {
+                    await DisposeQuietlyAsync(result.SessionLifetime).ConfigureAwait(false);
+                    await DisposeQuietlyAsync(pushChannel).ConfigureAwait(false);
+                    link.Abandon(result.FailureReason ?? "the account route did not open a control association");
+                    return;
+                }
+
+                link.Proceed(
+                    (media, ct) => negotiate(media.LocalPort, media.Reflexive, ct),
+                    new AccountSessionResources(result.SessionLifetime, transport: null, pushChannel));
+            }
+            catch (HalyardCloudException ex)
+            {
+                await DisposeQuietlyAsync(pushChannel).ConfigureAwait(false);
+                link.Abandon($"PlayStation Network refused the request: {ex.Message}");
+            }
+            catch (HttpRequestException ex)
+            {
+                await DisposeQuietlyAsync(pushChannel).ConfigureAwait(false);
+                link.Abandon($"Couldn't reach PlayStation Network: {ex.Message}");
+            }
+            catch
+            {
+                await DisposeQuietlyAsync(pushChannel).ConfigureAwait(false);
+                throw;
+            }
+        }
+
+        IStreamingSession session = _engineSession!(consoleHost, address, DriveAsync, stun, loginPinProvider);
+
+        // The engine's association and the cloud session both belong to the session now.
+        return new HalyardAccountSessionResult(session, Association: null, null);
     }
 
     /// <summary>

@@ -13,6 +13,12 @@ namespace Ripcord.Protocol.Halyard.Discovery;
 ///
 /// <para>Sending the probe is what arms the console, so a lost reply is non-fatal; callers proceed to the TCP
 /// connect after a short settle regardless.</para>
+///
+/// <para><b>Sent from UDP 9295</b>, as the vendor does. The console answers the vendor's probes in
+/// milliseconds, but on 2026-12-16 it answered none of ours, from 9295 or any other port, and an awake console
+/// accepted the connect without a reply; what earns one is [X] (docs/protocol/ps5-local-discovery.md, "The
+/// arm probe's source port and timing"). From an ephemeral port when 9295 is taken, by another client or a
+/// second session.</para>
 /// </summary>
 public static class HalyardControlSearch
 {
@@ -27,7 +33,15 @@ public static class HalyardControlSearch
     /// console's reply, then settle. <paramref name="ps5"/> selects SRC3/RES3 (PS5) vs SRC2/RES2 (PS4).
     /// Best-effort: never throws for a missing reply; only network-setup faults surface.
     /// </summary>
-    public static async Task ProbeAsync(string host, bool ps5, CancellationToken cancellationToken)
+    public static Task ProbeAsync(string host, bool ps5, CancellationToken cancellationToken)
+        => ProbeAsync(host, ps5, Port, Port, broadcast: true, cancellationToken);
+
+    /// <summary>
+    /// The probe to <paramref name="consolePort"/>, sent from <paramref name="localPort"/> (an ephemeral port if
+    /// that one is taken or 0), and to the broadcast address only when <paramref name="broadcast"/>: a test's.
+    /// </summary>
+    internal static async Task ProbeAsync(
+        string host, bool ps5, int consolePort, int localPort, bool broadcast, CancellationToken cancellationToken)
     {
         byte[] probe = Encoding.ASCII.GetBytes(ps5 ? "SRC3" : "SRC2");
         byte[] expect = Encoding.ASCII.GetBytes(ps5 ? "RES3" : "RES2");
@@ -41,14 +55,25 @@ public static class HalyardControlSearch
         }
 
         using var udp = new UdpClient(AddressFamily.InterNetwork) { EnableBroadcast = true };
-        udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
-
-        await udp.SendAsync(probe, new IPEndPoint(consoleAddr, Port), cancellationToken).ConfigureAwait(false);
         try
         {
-            await udp.SendAsync(probe, new IPEndPoint(IPAddress.Broadcast, Port), cancellationToken).ConfigureAwait(false);
+            udp.Client.Bind(new IPEndPoint(IPAddress.Any, localPort));
         }
-        catch (SocketException) { /* broadcast may be blocked; the unicast probe is enough */ }
+        catch (SocketException) when (localPort != 0)
+        {
+            udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
+        }
+
+        // The unicast copy also opens the flow a stateful firewall matches the console's reply against.
+        await udp.SendAsync(probe, new IPEndPoint(consoleAddr, consolePort), cancellationToken).ConfigureAwait(false);
+        if (broadcast)
+        {
+            try
+            {
+                await udp.SendAsync(probe, new IPEndPoint(IPAddress.Broadcast, consolePort), cancellationToken).ConfigureAwait(false);
+            }
+            catch (SocketException) { /* broadcast may be blocked; the unicast probe is enough */ }
+        }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(ReplyTimeoutMs);

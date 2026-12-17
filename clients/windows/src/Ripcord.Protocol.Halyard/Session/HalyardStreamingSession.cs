@@ -329,7 +329,10 @@ public sealed class HalyardStreamingSession : IStreamingSession
             SessResponse initResponse = await SendInitAsync(registrationKey, token).ConfigureAwait(false);
             if (!initResponse.IsSuccess)
             {
-                return Fail($"/sess/init rejected ({Describe(initResponse)}).", RefusalKind(initResponse));
+                return Fail($"/sess/init rejected ({Describe(initResponse)}).", RefusalKind(initResponse)) with
+                {
+                    RefusedByConsole = RefusalKind(initResponse) == SessionFailureKind.Permanent,
+                };
             }
 
             // v1 control-plane key establishment: KDF over (RP-Nonce || companion). Without either there is no

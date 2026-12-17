@@ -9,6 +9,7 @@ using Ripcord.Presentation.Halyard.Consoles;
 using Ripcord.Presentation.Pairing;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Discovery;
+using Ripcord.Protocol.Halyard.Native;
 using Ripcord.Protocol.Halyard.Transport;
 
 namespace Ripcord.Presentation.Halyard.Pairing;
@@ -37,6 +38,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     private readonly Func<IWebSocketChannel> _socketFactory;
     private readonly HalyardAccountPairingOptions _options;
     private readonly Action<HalyardPushChannel>? _observeChannel;
+    private readonly Func<HalyardConsolePlatform, NativeAccountRegistration>? _engineAssociation;
 
     /// <param name="socketFactory">
     /// Makes the push WebSocket for one attempt. Defaults to the real client; a test or harness substitutes a
@@ -52,13 +54,20 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     /// via <see cref="HalyardPushChannel.FrameReceived"/>; nothing in the app subscribes, and the harness does.
     /// </para>
     /// </param>
+    /// <param name="engineAssociation">
+    /// Seam 4, under <c>RIPCORD_ENGINE=rust</c>: opens the Rust engine's registration client, whose bound control
+    /// leg the OFFER advertises and which then opens the association and registers. Null keeps the managed 9303
+    /// transport. The cloud half is the same either way.
+    /// </param>
     public HalyardAccountConsolePairing(
         HalyardAccountGateway gateway,
         IHalyardRegistrationCipherResolver? cipherResolver = null,
         Func<IWebSocketChannel>? socketFactory = null,
         HalyardAccountPairingOptions? options = null,
-        Action<HalyardPushChannel>? observeChannel = null)
+        Action<HalyardPushChannel>? observeChannel = null,
+        Func<HalyardConsolePlatform, NativeAccountRegistration>? engineAssociation = null)
     {
+        _engineAssociation = engineAssociation;
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _cipherResolver = cipherResolver ?? new HalyardRegistrationCipherResolver();
         _socketFactory = socketFactory ?? (() => new ClientWebSocketChannel());
@@ -219,7 +228,21 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             // that opens a transport. Picked by binding and releasing, so there is a small window in which
             // something else could take it; the alternative is holding a socket open across a seam that does
             // not want one, and a port collision here fails loudly at the prelude rather than silently.
-            int localPort = FreeUdpPort();
+            //
+            // On the engine there is no window: its client binds the leg now and the OFFER advertises that port.
+            // Disposed with this call, after the registration that used it.
+            NativeAccountRegistration? engine;
+            try
+            {
+                engine = _engineAssociation?.Invoke(platform);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return new ConsoleRegistrationResult(false, ex.Message, null);
+            }
+
+            await using IAsyncDisposable? ownedEngine = engine;
+            int localPort = engine?.LocalPort ?? FreeUdpPort();
             string localAddress = HalyardDatagramRegistrationTransport.LocalAddressFor(
                 IPAddress.Parse(request.Host));
 
@@ -229,7 +252,9 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 // The account route registers over UDP 9303, not the PIN route's TCP 9295 — a console reached
                 // this way answers the latter with a 403. The transport can only be built here,
                 // once the console's OFFER has said where it is and what it calls itself.
-                context => new HalyardRegistrationClient(
+                context => engine is not null
+                    ? engine.For(ConsoleEndpoint(context), context.LocalHashedId, context.ConsoleHashedId)
+                    : new HalyardRegistrationClient(
                     resolved.Cipher,
                     new HalyardDatagramRegistrationTransport(
                         ConsoleEndpoint(context),

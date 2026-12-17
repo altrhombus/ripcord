@@ -204,7 +204,226 @@ public sealed class NativeSessionTests
         Assert.Equal(1u << 1, state.buttons);
     }
 
+    // ---- the account route (seam 4) ----
+
+    /// <summary>
+    /// The account route against the engine's scripted 9303 console: the cloud half opens the association and
+    /// registers through the link, the session connects over it (/sess/init, /sess/ctrl, sign-in), and the engine
+    /// asks for the A/V leg. The scripted console offers none, so the cloud half answers "no media" and the session
+    /// ends saying so, releasing what the cloud half kept alive.
+    /// </summary>
+    [Fact]
+    public async Task TheAccountRouteRegistersConnectsAndAsksForTheAvLeg()
+    {
+        using var console = new ScriptedAccountConsole();
+        string? registered = "not asked";
+        RendezvousLeg? control = null, media = null;
+        var kept = new Kept();
+
+        await using NativeStreamingSession session = AccountSession(console, async (link, token) =>
+        {
+            control = link.ControlLeg;
+            await link.BeginAsync(console.Endpoint, console.ClientHashedId, console.ConsoleHashedId, token);
+            registered = await link.RegisterAsync(ScriptedAccountConsole.Seed, "1234567890123456", token);
+            link.Proceed(
+                (leg, _) =>
+                {
+                    media = leg;
+                    return Task.FromResult<Ripcord.Protocol.Halyard.Discovery.HalyardMediaEndpoint?>(null);
+                },
+                kept);
+        });
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("The console didn't send a stream.", result.FailureReason);
+        Assert.Equal(SessionFailureKind.Retryable, result.Kind);
+        Assert.Null(registered);
+        Assert.NotEqual(0, control?.LocalPort);
+        Assert.NotNull(media);
+        Assert.NotEqual(control?.LocalPort, media?.LocalPort);
+        Assert.Equal(["/sess/rgst", "/sess/init", "/sess/ctrl"], console.Read().Paths);
+        await Until(() => kept.Released);
+        Assert.Equal(SessionState.Closed, session.State);
+    }
+
+    [Fact]
+    public async Task ACloudHalfThatGivesUpEndsTheSessionInItsWords()
+    {
+        using var console = new ScriptedAccountConsole();
+        await using NativeStreamingSession session = AccountSession(console, (link, _) =>
+        {
+            link.Abandon("the console never joined the session");
+            return Task.CompletedTask;
+        });
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(SessionFailureKind.Retryable, result.Kind);
+        Assert.Contains("the console never joined the session", result.FailureReason);
+        Assert.Empty(console.Read().Paths);
+    }
+
+    [Fact]
+    public async Task CancellingDuringTheRendezvousStopsTheCloudHalf()
+    {
+        using var console = new ScriptedAccountConsole();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool stopped = false;
+        await using NativeStreamingSession session = AccountSession(console, async (_, token) =>
+        {
+            started.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            finally
+            {
+                stopped = true;
+            }
+        });
+
+        using var cancel = new CancellationTokenSource();
+        Task<SessionHandshakeResult> connecting = session.ConnectAsync(Config, cancel.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancel.CancelAsync();
+        SessionHandshakeResult result = await connecting.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Connecting was cancelled.", result.FailureReason);
+        await Until(() => stopped);
+    }
+
+    [Fact]
+    public async Task TheLinkRefusesWorkOnceTheSessionHasMovedOn()
+    {
+        using var console = new ScriptedAccountConsole();
+        NativeRendezvousLink? kept = null;
+        await using NativeStreamingSession session = AccountSession(console, (link, _) =>
+        {
+            kept = link;
+            link.Abandon("stop");
+            return Task.CompletedTask;
+        });
+
+        await session.ConnectAsync(Config, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => kept!.BeginAsync(console.Endpoint, console.ClientHashedId, console.ConsoleHashedId, CancellationToken.None));
+        Assert.NotNull(await kept!.RegisterAsync(ScriptedAccountConsole.Seed, "1234567890123456", CancellationToken.None)
+            .ContinueWith(t => t.IsFaulted ? "refused" : t.Result));
+    }
+
+    private static NativeStreamingSession AccountSession(
+        ScriptedAccountConsole console, Func<NativeRendezvousLink, CancellationToken, Task> drive)
+        => new(
+            ConsoleId,
+            IPAddress.Loopback,
+            new Credentials(new HalyardPairingRecord(
+                System.Text.Encoding.ASCII.GetBytes("1a2b3c4d"), new byte[16], KeyType: 2, Platform: HalyardConsolePlatform.Ps5)),
+            loginPin: null,
+            trace: null,
+            loopback: null,
+            new NativeStreamingSession.AccountRoute(
+                drive, [], TimeSpan.FromSeconds(10), IPAddress.Loopback, StageTimeoutMs: 3000, SigninWindowMs: 300));
+
+    /// <summary>What a cloud half keeps alive for the stream, recording that the session let it go.</summary>
+    private sealed class Kept : IAsyncDisposable
+    {
+        public volatile bool Released;
+
+        public ValueTask DisposeAsync()
+        {
+            Released = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
     // ---- helpers ----
+
+    // ---- the v2 control plane ----
+
+    private static HalyardPairingRecord PairedV2(byte[]? rolledToken = null)
+        => Paired() with { SupportsGcm = true, RolledToken = rolledToken ?? [] };
+
+    [Fact]
+    public async Task AFirstV2SessionStreamsAndKeepsTheTokenItRolledTo()
+    {
+        using var console = new LoopbackConsole(token: null, refuseToken: false);
+        var credentials = new Credentials(PairedV2());
+        var trace = new List<string>();
+        await using var session = console.Session(credentials, controlV2: true, trace);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.Contains(trace, l => l.Contains("ran the v2 control plane"));
+
+        // The token kept is the one the console took in /sess/init2, and the rest of the pairing is as it was.
+        HalyardPairingRecord kept = Assert.Single(credentials.Saved);
+        Assert.Equal(console.VerifyKey, kept.RolledToken);
+        Assert.Equal(PairedV2() with { RolledToken = kept.RolledToken }, kept, PairingComparer.Instance);
+    }
+
+    [Fact]
+    public async Task ALaterV2SessionPresentsTheKeptTokenAndRollsOn()
+    {
+        byte[] token = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray();
+        using var console = new LoopbackConsole(token, refuseToken: false);
+        var credentials = new Credentials(PairedV2(token));
+        await using var session = console.Session(credentials, controlV2: true);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        HalyardPairingRecord kept = Assert.Single(credentials.Saved);
+        Assert.Equal(console.VerifyKey, kept.RolledToken);
+        Assert.NotEqual(token, kept.RolledToken);
+    }
+
+    [Fact]
+    public async Task ATokenTheConsoleRefusesFallsBackToV1AndKeepsNothing()
+    {
+        byte[] token = Enumerable.Repeat((byte)0x5a, 16).ToArray();
+        using var console = new LoopbackConsole(token, refuseToken: true);
+        var credentials = new Credentials(PairedV2(token));
+        var trace = new List<string>();
+        await using var session = console.Session(credentials, controlV2: true, trace);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.Contains(trace, l => l.Contains("fell back to v1"));
+        Assert.Empty(credentials.Saved);
+    }
+
+    [Fact]
+    public async Task WithoutTheOptInAV2PairingStreamsAsV1AndKeepsNothing()
+    {
+        using var console = new LoopbackConsole(passcode: null);
+        var credentials = new Credentials(PairedV2());
+        var trace = new List<string>();
+        await using var session = console.Session(credentials, controlV2: false, trace);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.DoesNotContain(trace, l => l.Contains("v2 control plane"));
+        Assert.Empty(credentials.Saved);
+    }
+
+    /// <summary>Pairing records compared by what they hold; the record's byte arrays compare by reference.</summary>
+    private sealed class PairingComparer : IEqualityComparer<HalyardPairingRecord>
+    {
+        public static readonly PairingComparer Instance = new();
+
+        public bool Equals(HalyardPairingRecord? x, HalyardPairingRecord? y)
+            => x is not null && y is not null && x.Serialize().AsSpan().SequenceEqual(y.Serialize());
+
+        public int GetHashCode(HalyardPairingRecord obj) => 0;
+    }
 
     private static HalyardPairingRecord Paired()
         => new(Enumerable.Repeat((byte)0xab, 8).ToArray(), LoopbackConsole.Companion, KeyType: 2, Platform: HalyardConsolePlatform.Ps5);
@@ -237,7 +456,16 @@ public sealed class NativeSessionTests
     /// <summary>A credential store holding at most the one console's record.</summary>
     private sealed class Credentials(HalyardPairingRecord? record = null) : IConsoleCredentialStore
     {
-        public Task SaveAsync(string consoleId, byte[] registrationKey, CancellationToken cancellationToken) => Task.CompletedTask;
+        /// <summary>What a session wrote back, in order.</summary>
+        public List<HalyardPairingRecord> Saved { get; } = [];
+
+        public Task SaveAsync(string consoleId, byte[] registrationKey, CancellationToken cancellationToken)
+        {
+            Assert.Equal(ConsoleId, consoleId);
+            Assert.True(HalyardPairingRecord.TryDeserialize(registrationKey, out HalyardPairingRecord? saved));
+            Saved.Add(saved!);
+            return Task.CompletedTask;
+        }
 
         public Task<byte[]?> LoadAsync(string consoleId, CancellationToken cancellationToken)
             => Task.FromResult(consoleId == ConsoleId ? record?.Serialize() : null);
@@ -264,6 +492,32 @@ public sealed class NativeSessionTests
             _ports = new NativeStreamingSession.LoopbackPorts(control, senkusha, stream);
         }
 
+        /// <summary>A v2 console sharing <paramref name="token"/> (null: the bundled registration key).</summary>
+        public LoopbackConsole(byte[]? token, bool refuseToken)
+        {
+            ushort control, senkusha, stream;
+            fixed (byte* t = token)
+            {
+                _console = NativeMethods.ripcord_loopback_console_start_v2(t, refuseToken, &control, &senkusha, &stream);
+            }
+
+            Assert.True(_console is not null, "the v2 loopback console started");
+            _ports = new NativeStreamingSession.LoopbackPorts(control, senkusha, stream);
+        }
+
+        /// <summary>The next token the client sent in /sess/init2, or null before one arrived.</summary>
+        public byte[]? VerifyKey
+        {
+            get
+            {
+                byte[] key = new byte[16];
+                fixed (byte* k = key)
+                {
+                    return NativeMethods.ripcord_loopback_console_v2_verify_key(_console, k) ? key : null;
+                }
+            }
+        }
+
         public static byte[] Companion
         {
             get
@@ -282,6 +536,11 @@ public sealed class NativeSessionTests
 
         public NativeStreamingSession Session(HalyardPairingRecord pairing, Func<bool, CancellationToken, Task<string?>> loginPin)
             => new(ConsoleId, IPAddress.Loopback, new Credentials(pairing), loginPin, trace: null, _ports);
+
+        public NativeStreamingSession Session(Credentials credentials, bool controlV2, List<string>? trace = null)
+            => new(ConsoleId, IPAddress.Loopback, credentials, loginPin: null,
+                   trace: trace is null ? null : line => { lock (trace) { trace.Add(line); } },
+                   _ports, account: null, controlV2: controlV2);
 
         public void Dispose() => NativeMethods.ripcord_loopback_console_stop(_console);
     }

@@ -15,7 +15,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Native.Tests;
 
 /// <summary>
-/// The switch where it is read: <see cref="HalyardAppServices.Create"/> builds seams 1 to 3 on the Rust engine under
+/// The switch where it is read: <see cref="HalyardAppServices.Create"/> builds seams 1 to 4 on the Rust engine under
 /// <c>RIPCORD_ENGINE=rust</c> and on the managed one otherwise, and a seam the caller supplies wins either way.
 /// Builds the real graph over a throwaway data folder; nothing in it touches the network at construction.
 /// </summary>
@@ -44,32 +44,32 @@ public sealed class CompositionRootTests : IDisposable
     }
 
     [Fact]
-    public void TheRustEngineIsChosenOnlyWhenAskedFor()
+    public void TheRustEngineIsTheDefault_AndManagedIsChosenOnlyWhenAskedFor()
     {
-        RipcordAppServices rust = Create("rust");
+        RipcordAppServices rust = Create(null);
         Assert.IsType<NativeConsoleScanner>(rust.Scanner);
         Assert.IsType<NativeReachabilityProbe>(rust.ReachabilityProbe);
         Assert.IsType<NativeConsoleWakeCoordinator>(rust.WakeCoordinator);
         Assert.IsType<NativeConsoleRegistrar>(rust.Registrar);
 
-        RipcordAppServices managed = Create(null);
+        RipcordAppServices managed = Create("managed");
         Assert.IsType<HalyardConsoleScanner>(managed.Scanner);
         Assert.IsType<HalyardReachabilityProbe>(managed.ReachabilityProbe);
         Assert.IsType<HalyardConsoleWakeCoordinator>(managed.WakeCoordinator);
         Assert.IsType<HalyardConsoleRegistrar>(managed.Registrar);
     }
 
-    /// <summary>Seam 3: the LAN route opens the Rust engine's session only when asked for. Opening one sends nothing.</summary>
+    /// <summary>Seam 3: the LAN route opens the Rust engine's session by default, the managed one when asked. Opening one sends nothing.</summary>
     [Fact]
-    public async Task TheLanRouteOpensTheRustSessionOnlyWhenAskedFor()
+    public async Task TheLanRouteOpensTheRustSessionByDefault()
     {
         PairedConsole console = ScriptedLan.Paired("Ps5") with { Host = "192.0.2.10" };
 
-        await using IStreamingSession rust = await Create("rust").Sessions
+        await using IStreamingSession rust = await Create(null).Sessions
             .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
         Assert.IsType<NativeStreamingSession>(rust);
 
-        await using IStreamingSession managed = await Create(null).Sessions
+        await using IStreamingSession managed = await Create("managed").Sessions
             .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
         Assert.IsType<HalyardStreamingSession>(managed);
     }

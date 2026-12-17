@@ -54,6 +54,14 @@ public sealed record PairedConsole(string Id, string Name, string Host, string P
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SystemVersion { get; init; }
 
+    /// <summary>
+    /// When this console was paired. A console can refuse a connect for a few seconds after a pairing (its
+    /// <c>/sess/init</c> answers 403), so a connect soon after this retries a refusal once. Absent for a console
+    /// paired before this was recorded, which is simply never "just paired".
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PairedUtc { get; init; }
+
     /// <summary>When a stream was last started to this console, for the "played 2 hours ago" line.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? LastConnectedUtc { get; init; }

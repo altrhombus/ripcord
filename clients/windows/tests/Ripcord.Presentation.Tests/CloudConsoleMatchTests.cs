@@ -240,6 +240,8 @@ public class CloudConsoleMatchTests
 
         public List<PairedConsole> Upsert(PairedConsole console) => throw new IOException("disk full");
 
+        public List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change) => throw new IOException("disk full");
+
         public List<PairedConsole> Remove(string id) => throw new IOException("disk full");
 
         public string EncodeBlob(byte[] pairingRecord) => string.Empty;

@@ -1043,6 +1043,75 @@ pub unsafe extern "C" fn ripcord_loopback_console_start(
     })
 }
 
+/// As [`ripcord_loopback_console_start`], playing a v2 console: it shares `token` (16 bytes; null for the
+/// bundled registration key, a first session's), and with `refuse_token` refuses the v2 `/sess/init` as a
+/// console out of step does (`0x80108d6c`), so the client falls back to v1. No passcode.
+///
+/// # Safety
+/// The out pointers valid for writes; `token` null or valid for 16 bytes.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_console_start_v2(
+    token: *const u8,
+    refuse_token: bool,
+    out_control_port: *mut u16,
+    out_senkusha_port: *mut u16,
+    out_stream_port: *mut u16,
+) -> *mut RipcordLoopbackConsole {
+    guard(std::ptr::null_mut(), || {
+        if out_control_port.is_null() || out_senkusha_port.is_null() || out_stream_port.is_null() {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: null or 16 bytes per the contract.
+        let token = (!token.is_null()).then(|| {
+            let mut t = [0u8; 16];
+            t.copy_from_slice(unsafe { std::slice::from_raw_parts(token, 16) });
+            t
+        });
+        let inner = ripcord_net::testing::LoopbackConsole::start(|c| {
+            c.v2 = true;
+            c.v2_refuse_token = refuse_token;
+            if let Some(t) = token {
+                c.v2_token = t;
+            }
+        });
+        let (control, senkusha, stream) = inner.ports;
+        // SAFETY: non-null, checked above.
+        unsafe {
+            out_control_port.write(control);
+            out_senkusha_port.write(senkusha);
+            out_stream_port.write(stream);
+        }
+        Box::into_raw(Box::new(RipcordLoopbackConsole { inner }))
+    })
+}
+
+/// The key the v2 loopback console took from `/sess/init2` (the client's next token), written to `out`;
+/// false before one arrived.
+///
+/// # Safety
+/// `console` from a `ripcord_loopback_console_start*`; `out` valid for 16 bytes.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_console_v2_verify_key(
+    console: *const RipcordLoopbackConsole,
+    out: *mut u8,
+) -> bool {
+    guard(false, || {
+        // SAFETY: valid per the contract.
+        let Some(c) = (unsafe { console.as_ref() }) else { return false };
+        // SAFETY: valid for 16 bytes per the contract.
+        let Some(out) = (unsafe { bytes_mut(out, 16) }) else { return false };
+        match c.inner.state.lock().ok().and_then(|s| s.v2_verify_key) {
+            Some(key) => {
+                out.copy_from_slice(&key);
+                true
+            }
+            None => false,
+        }
+    })
+}
+
 /// The companion the loopback console's pairing uses: a client config needs it to derive the same keys.
 ///
 /// # Safety
