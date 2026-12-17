@@ -254,11 +254,34 @@ Batched, with the PS5 signed in on its console unless the item says otherwise:
 
 Trace with `RIPCORD_TRACE_PAIRING=1`. The trace records which of our candidates the console chose.
 
+**Run 2026-12-17**, on the Rust engine with no variable set, from a phone hotspot whose NAT mapped consistently:
+
+- **H1 passed.** A PS5 paired by code at home, linked by name, streamed through the account. H3 and change 6 aren't
+  needed.
+- **H2 and H4 passed, slowly.** Pairing from away took about 9 s, and the console woke from rest for it (joining in
+  14 s). The PS5's own sign-in passcode was asked for after the wake, as expected. Each time, the first connect
+  afterwards went unjoined: the console ignored the command, we waited 30 s for the join and 30 s more for a seed,
+  and the retry joined in under a second. The same happened reconnecting after the hotspot dropped.
+- **H5 half passed.** The away record's home address answered at home and the LAN connect streamed, but the card
+  never learned its host id: that is learned only when a console goes silent.
+- **H6: no.** A PS4 paired by code has no account route, and the app tried its old address three times, 20 s each.
+- Also seen: an empty information bar on the add page's code route, and every account-route line written twice
+  to the trace.
+
+The fixes, the same day: an unjoined rendezvous fails at once (the seed wait is skipped, so the retry comes 30 s
+sooner); an account connect says its milestones in plain words at every diagnostics setting
+(`ConnectProgressCopy`); a console that answers without a host id learns it from discovery, by name and family,
+at the address that answered; the last address from elsewhere is tried once and fails plainly
+(`LastAddressSession`); the empty bar stays closed; and the trace gets each line once. Not on hardware yet.
+Shortening the 30 s join wait itself is open: a console woken from rest took 14 s to join, so a shorter wait, or
+sending the command again at about 10 s, needs a run of its own `[X]`.
+
 ## What needs hardware
 
-- Whether a code-paired console, linked by name, streams through the account `[X]`.
-- Pairing through the account from a hotspot, never yet tried.
+- Whether the first connect after a session or a pairing is reliably ignored, and whether sending the connect
+  command again, rather than opening a new session, brings the console in `[X]`.
 - How the account lists a PS4 (ours asks for `platform=PS5` only), and whether a PS4 can be suggested and
   linked at all `[X]`.
-- Pairing through the account from another network: what the console needs to reach this PC (step 4).
+- Pairing through the account from a network whose NAT maps per destination (step 4). One that maps
+  consistently worked (2026-12-17).
 - What a console at its sign-in screen sends, from a capture of the vendor client against one.

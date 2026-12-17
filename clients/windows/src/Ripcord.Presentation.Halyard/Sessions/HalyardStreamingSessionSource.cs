@@ -114,6 +114,17 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
             StreamingRoute.Account, "Connecting through your account — this console isn't on your network."));
     }
 
+    /// <summary>
+    /// Why a connect to a console's last address, from elsewhere, failed. Each names what a person can act on, and
+    /// carries a phrase <c>FailureCopy</c> already shows as it is.
+    /// </summary>
+    internal static string LastAddressFailure(PairedConsole console)
+        => string.IsNullOrEmpty(console.CloudDeviceId)
+            ? "Couldn't reach this console at its last known address. It was paired without an account, so it "
+              + "can only be reached on its own network."
+            : "Couldn't reach this console at its last known address. This build cannot connect through an "
+              + "account, so it can only be reached on its own network.";
+
     private static bool DefaultIsOnThisNetwork(string host)
         => IPAddress.TryParse(host, out IPAddress? address)
            && HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(address);
@@ -140,9 +151,14 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 ?? _factory.Create(console.Id, address, loginPinProvider: loginPin);
 
             // A console paired moments ago can refuse for a few seconds; such a connect tries once more.
-            return FreshPairingSession.IsFresh(console.PairedUtc, _now())
+            IStreamingSession session = FreshPairingSession.IsFresh(console.PairedUtc, _now())
                 ? new FreshPairingSession(Open(), Open, progress)
                 : Open();
+
+            // From a network the console isn't on, its last address is a last resort: one try, said plainly.
+            return _isOnThisNetwork(console.Host)
+                ? session
+                : new LastAddressSession(session, LastAddressFailure(console));
         }
 
         HalyardAccountConsoleSession? account = _accountSession(progress)

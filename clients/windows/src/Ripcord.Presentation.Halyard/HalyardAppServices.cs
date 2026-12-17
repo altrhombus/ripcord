@@ -193,42 +193,16 @@ public static class HalyardAppServices
                     options: new HalyardAccountPairingOptions
                     {
                         // The rendezvous takes tens of seconds and says useful things while it does; without
-                        // this the surface shows one unchanging line and reads as a hang.
-                        Log = Tee(progress is null ? null : progress.Report, trace),
+                        // this the surface shows one unchanging line and reads as a hang. One sink, not both:
+                        // the page writes every progress line to the trace itself (as "connect: ..."), so sending
+                        // these to the trace as well wrote each one twice. With no page listening, the trace.
+                        Log = progress is null ? trace : progress.Report,
                     },
                     engineSession: account)
                 : null,
             () => gateway() is not null,
             cryptoSource,
             localSession: local);
-    }
-
-    /// <summary>
-    /// Send each line to both sinks, or to whichever one exists.
-    ///
-    /// <para>
-    /// The surface and the trace want the same lines for different lifetimes: the surface shows the current
-    /// one, the file keeps all of them. Returning null when neither exists matters — the options field reads
-    /// null as "no log" and skips the formatting entirely.
-    /// </para>
-    /// </summary>
-    private static Action<string>? Tee(Action<string>? first, Action<string>? second)
-    {
-        if (first is null)
-        {
-            return second;
-        }
-
-        if (second is null)
-        {
-            return first;
-        }
-
-        return line =>
-        {
-            first(line);
-            second(line);
-        };
     }
 
     /// <summary>

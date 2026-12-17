@@ -158,6 +158,11 @@ public sealed class ConsoleReachabilityMonitor
             card.Reachability = awake is null
                 ? await ClassifySilenceAsync(card, rediscovered, remote, cancellationToken).ConfigureAwait(false)
                 : Classify(awake);
+
+            if (awake is not null)
+            {
+                await LearnHostIdAsync(card, rediscovered, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -371,10 +376,7 @@ public sealed class ConsoleReachabilityMonitor
 
         DiscoveredConsole? match = hostId is not null
             ? found.FirstOrDefault(c => string.Equals(c.Id, hostId, StringComparison.OrdinalIgnoreCase))
-            : found.Where(c =>
-                    string.Equals(c.DisplayName, reportedName, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(ConsoleFamily.ForPlatform(c.Platform).Key, card.Console.Platform, StringComparison.OrdinalIgnoreCase))
-                .ToList() is [var only] ? only : null;
+            : ByName(found, reportedName!, card.Console.Platform);
 
         if (match is null)
         {
@@ -404,6 +406,65 @@ public sealed class ConsoleReachabilityMonitor
 
         return match.IsAwake ? ConsoleReachability.Online : ConsoleReachability.Resting;
     }
+
+    /// <summary>
+    /// Learn the host id of a console paired from another network, now that it answers where it was recorded.
+    ///
+    /// <para>
+    /// Such a record holds the console's home address from its pairing (docs/console-flow.md, step 4), so at home
+    /// it answers there and <see cref="RelocateAsync"/>, which runs only on silence, never ran: on hardware
+    /// (2026-12-17) the card connected on the LAN and still had no host id, which would leave a later move to be
+    /// followed by name alone. Discovery here costs one broadcast per refresh, and only until the id is learned.
+    /// Taken only from exactly one console of that name and family, at the address that just answered.
+    /// </para>
+    /// </summary>
+    private async Task LearnHostIdAsync(
+        ConsoleCardViewModel card,
+        Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>> rediscovered,
+        CancellationToken cancellationToken)
+    {
+        PairedConsole console = card.Console;
+        if (_rediscover is null || console.HostId is { Length: > 0 } || console.ReportedName is not { Length: > 0 } name)
+        {
+            return;
+        }
+
+        IReadOnlyCollection<DiscoveredConsole> found;
+        try
+        {
+            found = await rediscovered.Value.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return; // the next refresh asks again
+        }
+
+        if (cancellationToken.IsCancellationRequested
+            || ByName(found, name, console.Platform) is not { } match
+            || match.Id is not { Length: > 0 }
+            || !string.Equals(match.IpAddress.ToString(), console.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        PairedConsole learned = console with { HostId = match.Id };
+        card.Update(learned);
+        try
+        {
+            _addressChanged?.Invoke(learned);
+        }
+        catch (IOException)
+        {
+            // Best-effort, as a relocation is: the next refresh learns it again.
+        }
+    }
+
+    /// <summary>The one discovered console of this name and family, or null when there are none or several.</summary>
+    private static DiscoveredConsole? ByName(IReadOnlyCollection<DiscoveredConsole> found, string name, string platform)
+        => found.Where(c =>
+                string.Equals(c.DisplayName, name, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(ConsoleFamily.ForPlatform(c.Platform).Key, platform, StringComparison.OrdinalIgnoreCase))
+            .ToList() is [var only] ? only : null;
 
     private static ConsoleReachability Classify(bool? awake) => awake switch
     {

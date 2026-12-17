@@ -10,6 +10,33 @@ different purpose.
 
 ## Session log
 
+### Step 4 on hardware, and what it found (2026-12-17)
+
+The step 4 hardware session (`docs/console-flow.md`), from a phone hotspot, on the Rust engine with no variable
+set. A PS5 paired by code and linked by name streamed through the account (H1), so change 6 isn't needed. Add from
+away paired and streamed (H2), from rest mode too (H4), and the away record worked at home (H5). Two things were
+slow and one was missing:
+
+- **The first connect after a session or a pairing went unjoined**, three times out of three: the console ignored
+  the command, the rendezvous waited 30 s for the join and then 30 s for a seed it couldn't get, and the
+  controller's retry joined in under a second. The rendezvous now fails as soon as the join wait runs out
+  (`HalyardAccountPairing.NeverJoinedReason`), so the retry comes 30 s sooner.
+- **An account connect showed one line throughout**, because the route's progress is shown only at the Full
+  diagnostics setting. `ConnectProgressCopy` says its milestones in plain words at every setting.
+- **The away-paired card never learned its host id**, because it answered at its home address and learning ran
+  only on silence. The reachability monitor now learns it when a console answers, from exactly one discovered
+  console of its name and family at that address.
+- **A PS4 paired by code** has no account route; the app tried its old address three times, 20 s each
+  (H6). The last address from another network is now tried once (`LastAddressSession`) and fails plainly.
+- The add page's code route showed an empty information bar, and the trace had every account-route line twice.
+  Both are fixed.
+
+Tests: the fail-fast rendezvous, the progress lines and what stays off screen, learning a host id on an answer
+(and not from a console elsewhere, and no broadcast once known), and the last-address session (once, plainly,
+keeping a refusal, still streaming when it can). Presentation 621, protocol 1,126 (6 skipped), native 68; the
+app builds. **The fixes are not on hardware.** The 30 s join wait itself is unchanged: a console woken from rest
+took 14 s to join, so shortening it needs its own run.
+
 ### Step 4, change 5: Link to your account (2026-12-16)
 
 A card the account isn't linked to, because matching by name couldn't settle it, now has **Link to your

@@ -214,11 +214,15 @@ purchased signing certificate.
             for PS5s only `[X]`).
       - [ ] **Step 3, what's left:** an added row on the add page should focus its console's card on the list,
             not only return to it.
-      - [ ] **Step 4:** pairing from away is built (changes 1–4, journal 2026-12-16) and waits for hardware (H1–H6
-            in `console-flow.md`), as is Link to your account (change 5). Still to build: pairing again in place
-            (change 6, only if H1 says a code pairing can't stream through the account).
-      - [ ] **Hardware:** a code-paired console linked by name streams through the account `[X]`; pairing through
-            the account from a phone hotspot; why a PS4 paired through the account isn't in the account's list.
+      - [ ] **Step 4:** built (changes 1–5) and run on hardware (journal 2026-12-17): H1, H2 and H4 passed, so
+            change 6 isn't needed. The fixes from that run (fail fast when the console never joins, plain progress
+            on an account connect, learning a host id on an answer, one try at a last address) wait for a
+            hardware check, and the Link dialog has never been opened.
+      - [ ] **The first account connect after a session or a pairing goes unjoined** and costs a 30 s wait before
+            the retry. Whether sending the command again at about 10 s brings the console in, without breaking
+            a wake from rest (14 s to join), needs a run `[X]`.
+      - [ ] **Hardware:** pairing through the account from a network that maps per destination; why a PS4 paired
+            through the account isn't in the account's list.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
 
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read

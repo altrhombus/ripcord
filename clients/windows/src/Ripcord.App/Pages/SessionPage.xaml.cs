@@ -539,13 +539,17 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             // here is the protocol narrating itself: PreludeEstablished, DataReceived, registered. It is the
             // difference between a connect that explains itself and one that looks like it is leaking, so it
             // follows the diagnostics setting the user already has rather than a second switch meaning the
-            // same thing.
-            if (_settings.DiagnosticsRungOnConnect != DiagnosticsRung.Full)
+            // same thing. Below Full, the milestones worth a player's time are said in plain words
+            // (ConnectProgressCopy): an account connect is long enough to need them.
+            string? shown = _settings.DiagnosticsRungOnConnect == DiagnosticsRung.Full
+                ? line
+                : ConnectProgressCopy.ForPlayer(line);
+            if (shown is null)
             {
                 return;
             }
 
-            ShowStatus(_viewModel.State.StatusHeadline, line, terminal: false);
+            ShowStatus(_viewModel.State.StatusHeadline, shown, terminal: false);
         });
 
         // The controller owns everything from here: handshake, media/input routing, stall detection, reconnect.

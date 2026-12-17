@@ -132,6 +132,71 @@ public class ConsoleReachabilityMonitorTests
     }
 
     [Fact]
+    public async Task AConsolePairedFromAway_LearnsItsHostIdWhenItAnswersAtItsHomeAddress()
+    {
+        // Hardware, 2026-12-17: the away record held the console's home address, so at home it answered there,
+        // the relocation that learns a host id never ran, and the card stayed without one.
+        PairedConsole? saved = null;
+        int broadcasts = 0;
+        var card = new ConsoleCardViewModel(PairedFromAway("10.0.0.5"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", true, true),
+            rediscover: _ =>
+            {
+                broadcasts++;
+                return Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>([Discovered("host-abc", "10.0.0.5")]);
+            },
+            addressChanged: learned => saved = learned);
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.Online, card.Reachability);
+        Assert.Equal("host-abc", card.Console.HostId);
+        Assert.Equal("host-abc", saved?.HostId);
+        Assert.Equal("10.0.0.5", saved?.Host);
+
+        // Once learned, an answer costs no broadcast.
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        Assert.Equal(1, broadcasts);
+    }
+
+    [Fact]
+    public async Task AnAnsweringConsole_TakesNoHostIdFromAConsoleOfItsNameElsewhere()
+    {
+        // The name match is only trusted at the address that just answered.
+        PairedConsole? saved = null;
+        var card = new ConsoleCardViewModel(PairedFromAway("10.0.0.5"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", true),
+            rediscover: _ => Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>([Discovered("host-abc", "10.0.0.9")]),
+            addressChanged: learned => saved = learned);
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.Online, card.Reachability);
+        Assert.Null(card.Console.HostId);
+        Assert.Null(saved);
+    }
+
+    [Fact]
+    public async Task AConsoleWithAHostId_CostsNoBroadcastWhenItAnswers()
+    {
+        int broadcasts = 0;
+        var card = new ConsoleCardViewModel(WithHostId("10.0.0.5", "host-abc"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", true),
+            rediscover: _ =>
+            {
+                broadcasts++;
+                return Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>([]);
+            });
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(0, broadcasts);
+    }
+
+    [Fact]
     public async Task TwoConsolesOfThatName_TeachItNothing()
     {
         PairedConsole? saved = null;

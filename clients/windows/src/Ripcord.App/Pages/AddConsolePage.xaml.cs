@@ -291,7 +291,10 @@ public sealed partial class AddConsolePage : Page, IStepBack
         // Success when the button below it will work, informational when it is explaining why it will not. The
         // text itself is composed portably — this page only chooses the tone, which is the layer's rule about
         // what may cross the boundary (a StatusTone, never a Brush).
-        AccountPairingNote.Visibility = Vis(s.AccountPairingOffered);
+        // Shown only with something to say. On the code route with nothing wrong the note is empty by design
+        // (AddConsoleFlow), and opening it on AccountPairingOffered alone drew an empty blue bar (2026-12-17).
+        bool accountNoteShown = s.AccountPairingOffered && s.AccountPairingNote.Length > 0;
+        AccountPairingNote.Visibility = Vis(accountNoteShown);
         AccountPairingNote.Message = s.AccountPairingNote;
         // The note's own tone, not whether the route is available. Those agreed while the note only ever
         // said one of two things; they stop agreeing when the route is available WITH a condition, and a
@@ -302,7 +305,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
             StatusTone.Caution => InfoBarSeverity.Warning,
             _ => InfoBarSeverity.Informational,
         };
-        AccountPairingNote.IsOpen = s.AccountPairingOffered;
+        AccountPairingNote.IsOpen = accountNoteShown;
 
         LinkStatus.Severity = InfoBarSeverity.Error;
         if (s.LinkError is not null && LinkStatus.Message != s.LinkError)

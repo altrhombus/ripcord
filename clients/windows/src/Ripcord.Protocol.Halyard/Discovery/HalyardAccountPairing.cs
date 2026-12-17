@@ -785,10 +785,9 @@ public sealed class HalyardAccountPairing(
             // reaches a member. It is NOT the moment to offer: on this route the console initiates the
             // signaling (its OFFER arrives unprompted, with its own reqId) and we are the responder. Offering
             // first, tried live, got a TERMINATE and no control association at all.
-            // Three states, not two: joined, waited-and-it-never-came, and never-waited. The join wait only
-            // runs on the route that needs it, so null keeps a failure message from claiming the console
-            // never turned up when nothing looked.
-            bool? consoleJoined = null;
+            // False both when nothing waited and when the wait ran out, because the second returns at once:
+            // a failure message below can only claim a join it saw.
+            bool consoleJoined = false;
 
             if (!request.LocalHashedId.IsEmpty)
             {
@@ -800,9 +799,15 @@ public sealed class HalyardAccountPairing(
                 }
                 catch (TimeoutException)
                 {
-                    consoleJoined = false;
                     Log("the console never joined the session");
                     await LogMembershipAsync("after the join wait").ConfigureAwait(false);
+
+                    // **Stop here, not after the seed wait too.** A console that never joined can't publish a
+                    // seed or an OFFER, so waiting for either only added 30 s to a failure already known. On
+                    // hardware (2026-12-17, a PS5 from a hotspot) the first connect after a session or a pairing
+                    // had just ended went unjoined three times out of three, and the retry, with a new session,
+                    // joined in under a second each time. Failing fast is what makes that retry quick.
+                    return fail(NeverJoinedReason);
                 }
             }
 
@@ -827,31 +832,13 @@ public sealed class HalyardAccountPairing(
 
                     await LogMembershipAsync("after the seed wait").ConfigureAwait(false);
 
-                    // Ordered by how far upstream the fault is: a console that never joined cannot have
-                    // published anything, so blaming the seed there would hide the cause.
-                    //
-                    // A console signed out of the account service is one such cause, and an invisible one.
-                    // Five runs (2026-09-24) against a console signed out of PSN after the account's security
-                    // options changed: it answered LAN discovery under its own name throughout, the console
-                    // list still reported remote play enabled and both standby wake modes, and every command
-                    // was accepted with a commandId in ~150 ms. Signing in on the console fixed it from rest
-                    // mode, first attempt, no restart.
-                    //
-                    // Nothing in the console list reports it — the fields are name, language,
-                    // wakeupEnabledPowerModes, enabledFeatures, updatedDateTime, duid, platform, with no
-                    // presence or online flag — so a client cannot check for it and can only name it among
-                    // the things to look at.
+                    // Ordered by how far upstream the fault is. A console that never joined has already failed
+                    // above (NeverJoinedReason).
                     return fail(
-                        consoleJoined == false && seen == 0
-                            ? "The console never joined the session, so it never got as far as publishing a "
-                              + "registration seed. It has to be awake or able to be woken over the internet "
-                              + "from rest mode, reachable by the account service, and signed in to "
-                              + "PlayStation Network — a console that is signed out still answers on your "
-                              + "network and still looks available here."
-                        : unreadable > 0
+                        unreadable > 0
                             ? $"The console published a registration seed ({unreadable} of {seen} customData1 "
                               + "frames) but none of them could be decrypted with this session's key material."
-                        : consoleJoined == true
+                        : consoleJoined
                             ? "The console joined the session but did not publish the registration seed "
                               + "(customData1) in time."
                         : "The console did not publish the registration seed (customData1) in time.");
@@ -1054,6 +1041,31 @@ public sealed class HalyardAccountPairing(
     /// captured client uses 1 and 2 for its first connection and counts up when it negotiates a second stream
     /// for the media port; the media leg here does the same (stream id + 1, request ids + 2).
     /// </summary>
+    /// <summary>
+    /// Why a rendezvous ends when the console never joins the session.
+    ///
+    /// <para>
+    /// A console signed out of the account service is one such cause, and an invisible one. Five runs (2026-09-24)
+    /// against a console signed out of PSN after the account's security options changed: it answered LAN discovery
+    /// under its own name throughout, the console list still reported remote play enabled and both standby wake
+    /// modes, and every command was accepted with a commandId in ~150 ms. Signing in on the console fixed it from
+    /// rest mode, first attempt, no restart. Nothing in the console list reports it (the fields are name,
+    /// language, wakeupEnabledPowerModes, enabledFeatures, updatedDateTime, duid, platform, with no presence or
+    /// online flag), so a client cannot check for it and can only name it among the things to look at.
+    /// </para>
+    ///
+    /// <para>
+    /// The other cause seen is timing: a console asked again moments after a session or a pairing ended can
+    /// ignore the command, and the next attempt joins at once (2026-12-17). The session controller's retry covers
+    /// that one.
+    /// </para>
+    /// </summary>
+    internal const string NeverJoinedReason =
+        "The console never joined the session, so it never got as far as publishing a registration seed. It has "
+        + "to be awake or able to be woken over the internet from rest mode, reachable by the account service, and "
+        + "signed in to PlayStation Network — a console that is signed out still answers on your network and "
+        + "still looks available here.";
+
     private const int OurStreamId = 1;
 
     private const int OurOfferReqId = 1;
