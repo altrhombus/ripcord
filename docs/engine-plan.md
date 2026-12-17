@@ -340,10 +340,11 @@ both waiting on hardware together. Seam 3 was built (2026-12-16) while seams 1 a
 | 3 | `IStreamingSessionSource`, LAN route | `HalyardStreamingSession`, Takion, stream crypto | `SessionController`, `AdaptiveBandwidthController`, media, input |
 | 4 | `IAccountConsolePairing` and the account route (`AccountRouteSession`, `HalyardAccountConsoleSession`) | the 9303 transport, rendezvous, account registration | `Ripcord.Cloud.Halyard`, which drives the engine's rendezvous calls the way `RipcordKit/Cloud` does |
 
-The switch is a developer setting (`RIPCORD_ENGINE=rust`; unset, or anything else, is managed), never a
-user-facing control, because the standing rule is that no user-visible control is inert. It is read once,
-in `HalyardAppServices.Create`. Asked for and unavailable, the app falls back to managed and the pairing
-trace (`RIPCORD_TRACE_PAIRING=1`) says why; the trace records the choice either way. `ProtocolLab` has the same
+The switch is a developer setting, never a user-facing control, because the standing rule is that no
+user-visible control is inert. **Since 2026-12-16 the Rust engine is the default** for all four seams: unset,
+`rust` or an unknown value is Rust, and `RIPCORD_ENGINE=managed` asks for the managed engine. (Before then it was
+the reverse.) It is read once, in `HalyardAppServices.Create`. When the Rust engine can't load, the app falls back
+to managed and the pairing trace (`RIPCORD_TRACE_PAIRING=1`) says why; the trace records the choice either way. `ProtocolLab` has the same
 switch (`--engine managed|native`, since 2026-12-01), so a command run once each way compares the two engines.
 It covers each seam as the seam lands (`discover` for seam 1) and `replay`, through the engine's demuxer. Unlike
 the app it never falls back: native on a command without a native implementation, or with no engine to load,
@@ -359,7 +360,9 @@ App's direct references to those projects were stale, and both went on 2026-09-3
 - The 1.0 hardware checklist passes on the native engine, on x64 and ARM64.
 - The recorded LAN figures hold: 1080p60 at 0.4% loss and about 23 Mb/s, with demux to present at or
   under 18 ms.
-- One release ships with native as the default and managed as the fallback.
+- One release ships with native as the default and managed as the fallback. (The default flipped on
+  2026-12-16, ahead of the checklist, so that the checklist and the ARM64 runs test what players get, and new
+  work stops having to be balanced across two engines.)
 
 **Then:** the managed engine leaves the App's graph, and the `Ripcord.Protocol.Halyard*` projects are
 reduced to what `ProtocolLab` and the vector generator need.

@@ -10,6 +10,17 @@ different purpose.
 
 ## Session log
 
+### The Rust engine is the default (2026-12-16)
+
+Owner's call, the morning after the hardware evening that ran nearly everything on the Rust engine:
+`RIPCORD_ENGINE` unset now means Rust for all four seams, and `RIPCORD_ENGINE=managed` opts back into the managed
+engine, which remains the fallback for one release, and the app falls back to it when the Rust engine can't
+load, as before. An unknown value means the default and the trace says so. The engine plan's exit list still
+stands (the 1.0 checklist on x64 and ARM64, the LAN figures, one release with managed as fallback); flipping
+first means those runs test what players get, and new work (pairing from another network, docs/console-flow.md
+step 4) stops having to be balanced across two engines. Tests: the switch's cases, and the composition root
+choosing Rust by default and managed when asked. The protocol lab keeps its explicit `--engine`.
+
 ### Hardware evening: seams 3 and 4, the 403 retry and v2 on the engine (2026-12-16)
 
 The owner ran the backlog against a PS5 and a PS4 on the home network, x64, the app on each engine with the
