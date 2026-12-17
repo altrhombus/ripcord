@@ -194,10 +194,12 @@ the second reuses it.
 
 ### The changes, in order
 
-1. **Engine: a reflexive address for the registration leg.** `NativeAccountRegistration.Open` takes the STUN
-   servers, as the session's account route does, and reports the leg's reflexive address and whether the NAT
-   maps consistently. Sequencing lands in the engine (`engine-plan.md`). The managed registration keeps its
-   local-only OFFER; the dotnet client's account pairing already runs on the engine under `RIPCORD_ENGINE=rust`.
+1. **Engine: a reflexive address for the registration leg** (built 2026-12-16). The engine already asked STUN
+   whenever it bound a control leg and was given servers; the pairing wrapper never gave it any. Now
+   `NativeAccountRegistration.Open` passes the resolved servers and reports the leg's reflexive address and
+   whether the NAT maps consistently, and the pairing OFFER carries it. It asks only when the console isn't on
+   this network, so pairing at home sends nothing new. The managed registration keeps its local-only OFFER;
+   the dotnet client's account pairing runs on the engine under `RIPCORD_ENGINE=rust`.
 2. **Pairing without a host.** `AccountPairingRequest.Host` becomes optional. Without one, our local address
    is the default route's, the OFFER carries the reflexive candidate, and the association is aimed only at
    what the console's OFFER names (`HalyardConsoleCandidates`), as an internet connect's is.

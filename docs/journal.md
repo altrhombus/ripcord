@@ -10,6 +10,21 @@ different purpose.
 
 ## Session log
 
+### Step 4, change 1: the pairing leg learns where the NAT puts it (2026-12-16)
+
+The first of the six changes in [`console-flow.md`](console-flow.md) ("Step 4, worked out"). It needed no Rust:
+the engine already asks STUN when it binds a control leg and has servers, as internet connects rely on, and
+`NativeAccountRegistration` simply never passed any. Now it takes the resolved servers and reports the leg's
+reflexive address and whether the NAT maps consistently (`Reflexive`, `EndpointIndependent`).
+`HalyardAccountConsolePairing` asks for them only when the console's address isn't on one of this PC's networks,
+puts the reflexive candidate in the pairing OFFER (`OurCandidates`, as a connect does), and traces what it found,
+including a NAT that maps per destination.
+
+Nothing reaches this path yet without a console address: change 2 makes the host optional and change 4 lets Add
+pair from away. Tests: a loopback STUN server (RFC 5389 Binding, XOR-MAPPED-ADDRESS) answering the engine's leg,
+two of them agreeing gives a consistent mapping, and no servers asks nobody. Native 66, presentation 597,
+protocol 1,118 (6 skipped); the app and the lab build. **Not on hardware.**
+
 ### The add page is one list, and Remove has Undo (2026-12-16)
 
 Step 3 of [`console-flow.md`](console-flow.md).
