@@ -1,9 +1,9 @@
 namespace Ripcord.Presentation.Halyard;
 
 /// <summary>
-/// Which protocol engine the seams moved so far run on: <c>RIPCORD_ENGINE=rust</c> for the Rust engine, anything
-/// else (or nothing) for the managed one, which stays the default until each seam has met hardware
-/// (docs/engine-plan.md, Phase 4).
+/// Which protocol engine the seams run on: the Rust engine by default (since 2026-12-16), and the managed one for
+/// <c>RIPCORD_ENGINE=managed</c>, or when the Rust engine can't load. The managed engine is the fallback for one
+/// release and then leaves the app (docs/engine-plan.md, Phase 4).
 ///
 /// <para>
 /// A developer setting, never a user-facing control. Read once, by <see cref="HalyardAppServices.Create"/>, and
@@ -23,8 +23,9 @@ public static class HalyardEngineSwitch
     public const string Variable = "RIPCORD_ENGINE";
 
     /// <summary>
-    /// True when <paramref name="setting"/> asks for the Rust engine and it is here. <c>rust</c> is the documented
-    /// value; <c>native</c>, the plan's first name for it, is read the same way.
+    /// True unless <paramref name="setting"/> asks for the managed engine or the Rust engine isn't here. Unset,
+    /// empty, <c>rust</c> and <c>native</c> (the plan's first name for it) all mean Rust; a value it doesn't know
+    /// means the default too, and the trace says so.
     /// </summary>
     /// <param name="nativeProblem">Why the Rust engine cannot run, or null when it can. Asked only when wanted.</param>
     /// <param name="trace">Told which engine was chosen and, when the Rust engine was asked for and is missing, why not.</param>
@@ -33,23 +34,23 @@ public static class HalyardEngineSwitch
         ArgumentNullException.ThrowIfNull(nativeProblem);
 
         string value = setting?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (value is not ("rust" or "native"))
+        if (value == "managed")
         {
-            if (value is not ("" or "managed"))
-            {
-                trace?.Invoke($"engine: {Variable}={setting} is not a known engine; using the managed engine");
-            }
-
-            trace?.Invoke("engine: managed for discovery, wake, pairing and sessions");
+            trace?.Invoke("engine: managed for discovery, wake, pairing and sessions, as asked");
             return false;
         }
 
-        // Asked for and missing is a fall-back, not a failed start: the managed engine is complete, and an app
-        // that will not open over a developer setting helps nobody. The trace says so for whoever asked.
+        if (value is not ("" or "rust" or "native"))
+        {
+            trace?.Invoke($"engine: {Variable}={setting} is not a known engine; using the default, the Rust engine");
+        }
+
+        // Missing is a fall-back, not a failed start: the managed engine is complete for one more release, and an
+        // app that will not open because a library didn't load helps nobody. The trace says why.
         if (nativeProblem() is { } problem)
         {
-            trace?.Invoke($"engine: {Variable}={setting}, but {problem}; using the managed engine");
-            System.Diagnostics.Debug.WriteLine($"Ripcord: {Variable}={setting} ignored: {problem}");
+            trace?.Invoke($"engine: the Rust engine can't run ({problem}); using the managed engine");
+            System.Diagnostics.Debug.WriteLine($"Ripcord: the Rust engine can't run: {problem}");
             return false;
         }
 

@@ -44,32 +44,32 @@ public sealed class CompositionRootTests : IDisposable
     }
 
     [Fact]
-    public void TheRustEngineIsChosenOnlyWhenAskedFor()
+    public void TheRustEngineIsTheDefault_AndManagedIsChosenOnlyWhenAskedFor()
     {
-        RipcordAppServices rust = Create("rust");
+        RipcordAppServices rust = Create(null);
         Assert.IsType<NativeConsoleScanner>(rust.Scanner);
         Assert.IsType<NativeReachabilityProbe>(rust.ReachabilityProbe);
         Assert.IsType<NativeConsoleWakeCoordinator>(rust.WakeCoordinator);
         Assert.IsType<NativeConsoleRegistrar>(rust.Registrar);
 
-        RipcordAppServices managed = Create(null);
+        RipcordAppServices managed = Create("managed");
         Assert.IsType<HalyardConsoleScanner>(managed.Scanner);
         Assert.IsType<HalyardReachabilityProbe>(managed.ReachabilityProbe);
         Assert.IsType<HalyardConsoleWakeCoordinator>(managed.WakeCoordinator);
         Assert.IsType<HalyardConsoleRegistrar>(managed.Registrar);
     }
 
-    /// <summary>Seam 3: the LAN route opens the Rust engine's session only when asked for. Opening one sends nothing.</summary>
+    /// <summary>Seam 3: the LAN route opens the Rust engine's session by default, the managed one when asked. Opening one sends nothing.</summary>
     [Fact]
-    public async Task TheLanRouteOpensTheRustSessionOnlyWhenAskedFor()
+    public async Task TheLanRouteOpensTheRustSessionByDefault()
     {
         PairedConsole console = ScriptedLan.Paired("Ps5") with { Host = "192.0.2.10" };
 
-        await using IStreamingSession rust = await Create("rust").Sessions
+        await using IStreamingSession rust = await Create(null).Sessions
             .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
         Assert.IsType<NativeStreamingSession>(rust);
 
-        await using IStreamingSession managed = await Create(null).Sessions
+        await using IStreamingSession managed = await Create("managed").Sessions
             .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
         Assert.IsType<HalyardStreamingSession>(managed);
     }

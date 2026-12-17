@@ -165,6 +165,17 @@ Tests: the monitor's linking, ambiguity, remote play off, home-only and on-netwo
 following each answer and ignoring a late one; the end check's schedule, its stop on rest, a failing probe and a
 cancel. The presentation suite and the protocol and native suites pass, and the app builds. **Not on hardware.**
 
+### The Rust engine is the default (2026-12-16)
+
+Owner's call, the morning after the hardware evening that ran nearly everything on the Rust engine:
+`RIPCORD_ENGINE` unset now means Rust for all four seams, and `RIPCORD_ENGINE=managed` opts back into the managed
+engine, which remains the fallback for one release, and the app falls back to it when the Rust engine can't
+load, as before. An unknown value means the default and the trace says so. The engine plan's exit list still
+stands (the 1.0 checklist on x64 and ARM64, the LAN figures, one release with managed as fallback); flipping
+first means those runs test what players get, and new work (pairing from another network, docs/console-flow.md
+step 4) stops having to be balanced across two engines. Tests: the switch's cases, and the composition root
+choosing Rust by default and managed when asked. The protocol lab keeps its explicit `--engine`.
+
 ### Hardware evening: seams 3 and 4, the 403 retry and v2 on the engine (2026-12-16)
 
 The owner ran the backlog against a PS5 and a PS4 on the home network, x64, the app on each engine with the
@@ -176,8 +187,10 @@ pairing trace on. What it showed:
   an account pairing, was refused (`403`, `80108bff`); the retry 3 s later streamed. On the managed engine the
   PS4's first connect after pairing was simply accepted. The retry's line reached the screen as a detail nobody
   noticed, and it also fires after a refusal at the stream's `SESSION_REPLY`, which it shouldn't.
-- **Account pairing, both consoles, on the engine:** PS5 and PS4 paired through the account and streamed on the
-  LAN. The PS4's account route had been `[X]` on both engines.
+- **Account pairing on the engine:** the PS5 paired through the account and streamed on the LAN. The PS4 paired
+  and streamed too, but **probably by code, not through the account**: the account's console list is asked for
+  PS5s only (`platform=PS5`), so the add flow had no account entry to offer for it, and its stored record has no
+  account link. The PS4's account route stays `[X]`, and so does how the account lists a PS4.
 - **The console ending the stream from its controller** ends cleanly ("Server shutting down"), but the dialog then
   talks about rest mode and offers Wake & play to an awake console. Rest from Ripcord works and the list follows it.
 - **A console at its sign-in screen still can't be connected to**, on either family: the PS5 gives sign-in
