@@ -7,9 +7,9 @@
  *
  * and checks the core's GMAC (rc_gmac_with_key), stream key schedule
  * (stream_key_schedule_derive_direction) and per-packet nonce/tag derivation (stream_packet_crypto)
- * against it. Every answer in the file was computed by the .NET implementation (AesGcmCore.Mac /
- * HalyardStreamKeySchedule / HalyardPacketCrypto); every answer here is computed by the C one - the
- * same cross-language check tests/vector_runner.c makes for the control-plane crypto, used for the
+ * against it. Every answer in the file was computed by the Rust engine, the reference; every answer
+ * here is computed by the C one - the same cross-language check tests/vector_runner.c makes for the
+ * control-plane crypto, used for the
  * stream plane because a memorized NIST GCM test vector risks being subtly wrong in a way this
  * cross-check does not. The control sealer and the loss report are checked here by hand, with no
  * vector file.

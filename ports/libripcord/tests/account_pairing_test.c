@@ -8,7 +8,7 @@
  * and checks three layers against it: seed recovery from customData1 (halyard_account_seed.h), the
  * account route's material wrap and key (halyard_registration.h), and a whole /sess/rgst exchange,
  * request bytes and reply, (halyard_account_regist.h). Every answer in that file was computed by the
- * .NET implementation from synthetic inputs; every answer here is computed by the C one.
+ * Rust engine, the reference, from synthetic inputs; every answer here is computed by the C one.
  *
  * Then it runs halyard_account_regist_run against a fake console that does the console's half with this
  * core's own inverse functions - gather, account unwrap, the seed key - and answers with an encrypted

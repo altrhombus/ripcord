@@ -191,21 +191,26 @@ code exists to generate it. That code is the engine's `protocol-lab vectors` (`e
 and the C core, the engine and the Apple clients check against what it writes. The .NET generator
 (`ProtocolLab vectors`) draws the same inputs through the .NET derivations, and CI requires its files to be
 byte-identical to the engine's, line endings aside. That diff is the .NET cross-check for every derivation
-the vectors cover, without a second set of readers.
+the vectors cover, without a second set of readers. **It goes when the managed engine retires** (decided
+2026-12-16, "Retiring the managed engine" below); the C core's readers stay.
 
 The rule:
 
-- **Derivations keep two implementations.** Key schedules, KDFs, field ciphers, registration wraps,
-  message codecs: anything where a byte-exact answer is computed from constants. The Rust engine is the
-  reference for these; the .NET code is the second implementation, and a new derivation is written in
-  both, with vectors, so it is never checked only against itself.
+- **Derivations are defined by the engine and checked by everything that ships them.** Key schedules, KDFs,
+  field ciphers, registration wraps, message codecs: anything where a byte-exact answer is computed from
+  constants. The Rust engine is the reference and writes the known-answer vectors; every other
+  implementation that ships a derivation (the C core, the Apple clients' key agreement) checks itself
+  against them, and the engine checks itself against our own captures wherever a capture holds the answer.
+  (Amended 2026-12-16. Until then a new derivation was also written in .NET; that requirement ends with the
+  managed engine, and a derivation no other shipping implementation has is checked against captures, the
+  console, or itself, and the vectors say which.)
 - **Sequencing does not.** Connect ordering, retry budgets, the rendezvous choreography, pump timing.
   The engines are ports of each other there and share their mistakes; what catches errors is a console.
   New sequencing lands in the Rust engine only, tested against the scripted console, the gitignored
   captures where they exist (self-skipping, like the `Live*VectorTests`), and hardware.
-- **The v2 control plane is finished in Rust.** It exists only in .NET today, opt-in, and has not
-  streamed. Its derivations there pass vectors from our own captures, so they stay as the second
-  implementation; its sequencing is frozen in .NET and completed in the engine.
+- **The v2 control plane is finished in Rust.** Its sequencing is frozen in .NET and completed in the
+  engine. Its .NET derivations pass vectors from our own captures; those capture tests move to the engine
+  before the .NET code goes (amended 2026-12-16, "Retiring the managed engine").
 
 **During the transition, the C core is a free second implementation of everything**, sequencing included.
 Differential testing uses that: the same scripted-console scenario and the same fuzz input run through
@@ -365,7 +370,66 @@ App's direct references to those projects were stale, and both went on 2026-09-3
   work stops having to be balanced across two engines.)
 
 **Then:** the managed engine leaves the App's graph, and the `Ripcord.Protocol.Halyard*` projects are
-reduced to what `ProtocolLab` and the vector generator need.
+reduced to what the Rust path still needs. **Amended 2026-12-16:** there is no release with managed as the
+fallback, and the .NET derivations are not kept as a test-only twin; see "Retiring the managed engine".
+
+### Retiring the managed engine (decided 2026-12-16)
+
+**The decision.** The managed engine is no longer maintained, so it is not a fallback: a fallback nobody works
+on would run a different app (no pairing from another network, the v2 control plane frozen) and draw bug
+reports about code nobody is changing. When the Rust engine can't load, the app says so plainly. The managed
+code stays in git history, and the last commit that has it gets a tag. The ARM64 run replaces the
+one-release-fallback step as the gate.
+
+**What stays in .NET either way.** The PSN cloud tier (`Ripcord.Cloud.Halyard`: OAuth, the console list, the
+cloud wake, the rendezvous signaling), mDNS, and whatever the Rust path calls into below the app. The cleanup
+removes what the Rust path does not reach; it does not remove projects wholesale.
+
+**The inventory (2026-12-16, a type-reference trace, not a build).** The three managed protocol projects hold
+about 15,100 lines. Rooted in everything else, with the managed seams (`HalyardConsoleScanner`,
+`HalyardReachabilityProbe`, `HalyardConsoleWakeCoordinator`, `HalyardConsoleRegistrar`, the engine switch) and
+the managed branches' entry points cut:
+
+| Area | Still reached | Unreached |
+|---|---:|---:|
+| `Common/Control` | 1,242 | 575 |
+| `Common/Crypto` | 1,661 | 1,590 |
+| `Common/Discovery` | 595 | 0 |
+| `Common/Input` | 0 | 346 |
+| `Common/Streaming` (FEC, demux) | 0 | 990 |
+| `Takion` (with Senkusha) | 0 | 2,572 |
+| `Protocol.Halyard/Discovery` | 1,406 | 272 |
+| `Protocol.Halyard/Session` | 334 | 2,501 |
+| `Protocol.Halyard/Transport` | 686 | 369 |
+| **Total** | **5,924** | **9,215** |
+
+- **Unreached:** the managed session and its factory, Takion and Senkusha, the stream demuxer and FEC, input
+  packing, the `/sess` control-message codec, the packet and stream crypto, the v1 and v2 session crypto, RPCS,
+  the session token, the PIN registration client and pairing service, and the session control channels.
+- **Still reached:** the registration crypto and the pairing record (the format stored credentials are kept
+  in), the control field crypto and KDF, the control association used by account pairing, LAN discovery and
+  the search and wake clients, `HalyardConsoleCandidates`, the datagram registration transport (for
+  `DefaultRouteAddress`), the device identity and the interop constants. This is an upper bound: two hosts,
+  `HalyardAccountConsoleSession` and `HalyardAccountConsolePairing`, hold an engine branch and a managed
+  branch in one file, and the trace counts both. Removing the managed branches will shrink it.
+
+**What has to happen before anything is deleted:**
+
+1. **Move the capture-grounded tests to the engine.** This is the real loss to avoid. The .NET suite checks
+   derivations against our own captures through about a dozen fixtures (control crypto, registration crypto,
+   stream packets and keys, the account key path and transport, FEC frames, the no-PIN correlation sweep, and
+   the v2 key schedule and envelopes); the engine reads one (`v2_control_key_vectors.json`), and the C core
+   none. A second implementation only agrees with the first; a capture is what the console did. Each fixture
+   gets an engine test (self-skipping, through `testing::captures`) before the .NET test that reads it goes.
+2. **Decide `v2-control.kat`.** The C core checks every record kind in the other eight vector files. Nothing
+   but .NET reads this one, so once .NET goes, the parts of the v2 control plane no capture covers (the
+   envelope sealing, RPCS framing, the HMACs) are checked only against themselves. Step 1 narrows that; the
+   rest is accepted, recorded here when it is.
+3. **The ARM64 run** of the seams on the Rust default.
+4. **Then, on its own branch:** remove the engine switch and the managed branches in the app layer, with a
+   plain error when the engine can't load; delete what the trace calls unreached, and the tests that cover
+   only it; drop the .NET vectors step from CI and `--engine managed` from `ProtocolLab`; tag the last commit
+   with the managed engine; rerun the trace on the result.
 
 ### Phase 5 and on — iOS and iPadOS, Linux, Android
 
@@ -436,7 +500,8 @@ the first of Linux or Android starts, not before.
 - **Two engines during the transition.** For a while, the Mac's in-flight protocol work lands in C and is
   then ported. The rule in Phase 3 keeps that window short.
 - **Windows regressions in a client that already works.** This is why Phase 4 holds 1.0 until it is done,
-  moves one seam at a time, keeps both engines switchable and has `ProtocolLab` A/B runs.
+  moves one seam at a time, keeps both engines switchable and has `ProtocolLab` A/B runs. (Until the managed
+  engine retires: after that, the ARM64 run and hardware are the check.)
 - **Sequencing loses its second implementation** once the C core is no longer maintained in step. That
   is accepted deliberately: the second implementation was never independent. The scripted console and
   hardware runs replace it and have to keep up with new work.
@@ -462,7 +527,7 @@ own captures and spec before it is written anywhere.
 | When Windows moves | **Before 1.0** (amended 2026-11-30; was "after 1.0"), straight onto the Rust engine, one seam at a time |
 | When the Mac moves | **At Phase 2's exit**, by relinking. It keeps building on `libripcord` until then |
 | The reference implementation | **The Rust engine** (amended 2026-11-30; was the .NET code). It generates the vectors once `ripcord-kat` takes that over |
-| What keeps two implementations | **Derivations**: the engine and a .NET second implementation, with vectors; **sequencing**, the v2 control plane's included, lives in the Rust engine only |
+| What keeps two implementations | **Derivations**: the engine defines them and writes the vectors; every other shipping implementation checks against them, and the engine against our captures (amended 2026-12-16; was "and a .NET second implementation"). **Sequencing**, the v2 control plane's included, lives in the Rust engine only |
 | Symmetric crypto | **RustCrypto** |
 | Key agreement | **The OS's where it has one**: CryptoKit on Apple, CNG on Windows; RustCrypto on Linux and Android. Each backend passes the known-answer vectors on its own platform in CI |
 | mDNS | **Each platform's native service** |

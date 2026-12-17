@@ -10,6 +10,23 @@ different purpose.
 
 ## Session log
 
+### The managed engine retires, and the inventory for it (2026-12-16)
+
+Owner's decisions, the day the Rust engine became the default: the managed engine is no longer maintained, so
+it will not be a fallback, and the .NET second implementation of the derivations goes with it. The engine
+defines the derivations and writes the vectors; the C core and the Apple clients' key agreement check against
+them; the engine checks itself against our captures. Git history keeps the managed engine, and its last commit
+will be tagged. `engine-plan.md` ("Retiring the managed engine") and `architecture.md` record it.
+
+The inventory, a type-reference trace from everything outside the three managed protocol projects with the
+managed seams and branches cut: about 9,200 of their 15,100 lines are unreached on the Rust path (Takion, the
+managed session, demux and FEC, input packing, the packet, stream and session crypto, RPCS, the PIN
+registration client); about 5,900 still are, an upper bound while two hosts carry both branches. Two gaps to
+close first: the .NET suite holds nearly all our capture-grounded derivation tests (about a dozen fixtures;
+the engine reads one), and `v2-control.kat` has no reader but .NET. Moving those tests to the engine and the
+ARM64 run come before any deletion. Also fixed: four C test headers still said the vectors were computed by
+.NET, untrue since 2026-11-30. Nothing was deleted or rebuilt; docs and comments only.
+
 ### The Rust engine is the default (2026-12-16)
 
 Owner's call, the morning after the hardware evening that ran nearly everything on the Rust engine:
