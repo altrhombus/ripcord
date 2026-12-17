@@ -8,9 +8,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The arm probe (<c>SRC3</c>/<c>SRC2</c>), against a loopback "console" that answers it. The source port is the
-/// point: the console answers a probe from 9295, to 9295 (docs/protocol/ps5-local-discovery.md), so the probe
-/// goes from the port it is asked to, and a reply ends the wait at once rather than after the whole window.
+/// The arm probe (<c>SRC3</c>/<c>SRC2</c>), against a loopback "console" that answers it: the probe goes from
+/// the port it is asked to (9295 in the app, as the vendor's does; docs/protocol/ps5-local-discovery.md), and a
+/// reply ends the wait at once rather than after the whole window.
 /// </summary>
 public class ControlSearchTests
 {

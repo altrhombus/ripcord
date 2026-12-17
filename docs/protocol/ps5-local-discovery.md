@@ -229,7 +229,7 @@ match. Only **three** wire values differ, and each is a straightforward console-
 |---|---|---|
 | Discovery + wake UDP port (`SRCH`/`WAKEUP`) | **987** | **9302** |
 | `device-discovery-protocol-version` (SRCH + WAKEUP) | **`00020020`** | **`00030010`** |
-| Control-listener-arming probe (UDP 9295, **from** UDP 9295) | **`SRC2`** → reply **`RES2`** | **`SRC3`** → reply **`RES3`** `[V]`; answered only reliably when sent from source port 9295 (below) |
+| Control-listener-arming probe (UDP 9295, **from** UDP 9295) | **`SRC2`** → reply **`RES2`** | **`SRC3`** → reply **`RES3`** `[V]` (to the vendor's probes); what earns a reply is `[X]`, see below |
 | `/sess/*` URL family segment | **`/sie/ps4/rp/sess/…`** | `/sie/ps5/rp/sess/…` |
 | `RP-Version` header on `/sess/rgst` | **`10.0`** | `1.0` |
 
@@ -254,9 +254,15 @@ A survey of every capture in the collection (113 arm probes; no addresses kept):
   its 2 s reply window and a 200 ms settle before connecting, which the console then accepted (resets seen in a
   few runs are not explained by the probe). Where the console did answer, a connect 200 ms after the reply was
   accepted (`cap26`, `cap30`, two v2-validation captures) `[V]`.
-- Whether the console answers an ephemeral port at all depends on something not identified; that it answers
-  port 9295 is what the vendor relies on. Ripcord sends from 9295 since 2026-12-16 (an ephemeral port when 9295
-  is taken), keeping the unicast copy so a stateful firewall matches the reply to an outbound flow.
+- **The source port is not the explanation** `[V]`. The same evening, live against both consoles (a PS5 and
+  a PS4, awake), neither answered `SRC3`/`SRC2` sent from UDP 9295 or from an ephemeral port, unicast,
+  broadcast, or both. So what earns the vendor its reply is still `[X]`; it may be something before the probe,
+  or the probe's sender, not its port. Ripcord sends from 9295 anyway (an ephemeral port when 9295 is taken),
+  as the vendor does, keeping the unicast copy so a stateful firewall matches any reply to an outbound flow.
+- **An awake console accepts the control connect without a reply** `[V]`: both consoles accepted TCP 9295 in
+  under 25 ms with no probe at all, and as fast 0, 100 and 300 ms after one. So for an awake console the 2 s
+  wait for `RES3`/`RES2` buys nothing; whether a resting or long-idle console needs the probe, and how long
+  after it, is `[X]`.
 
 Everything else is byte-for-byte the same shape: the `SRCH` (CRLF-terminated) and `WAKEUP` (LF-terminated)
 line formats, the full WAKEUP field set (`client-type:vr` / `auth-type:R` / `model:w` / `app-type:r` /

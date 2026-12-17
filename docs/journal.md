@@ -10,7 +10,42 @@ different purpose.
 
 ## Session log
 
-### The arm probe is answered when it comes from 9295 (2026-12-16)
+### Hardware evening: seams 3 and 4, the 403 retry and v2 on the engine (2026-12-16)
+
+The owner ran the backlog against a PS5 and a PS4 on the home network, x64, the app on each engine with the
+pairing trace on. What it showed:
+
+- **Inputs and figures on a Rust LAN stream:** every input works; the overlay's end-to-end figure reads 10-20 ms
+  (the ABI 9 fix; it read ~1 ms before), and "console aims for" reads a plausible bitrate.
+- **The just-paired retry works on the engine.** A connect straight after a PIN pairing, and again straight after
+  an account pairing, was refused (`403`, `80108bff`); the retry 3 s later streamed. On the managed engine the
+  PS4's first connect after pairing was simply accepted. The retry's line reached the screen as a detail nobody
+  noticed, and it also fires after a refusal at the stream's `SESSION_REPLY`, which it shouldn't.
+- **Account pairing, both consoles, on the engine:** PS5 and PS4 paired through the account and streamed on the
+  LAN. The PS4's account route had been `[X]` on both engines.
+- **The console ending the stream from its controller** ends cleanly ("Server shutting down"), but the dialog then
+  talks about rest mode and offers Wake & play to an awake console. Rest from Ripcord works and the list follows it.
+- **A console at its sign-in screen still can't be connected to**, on either family: the PS5 gives sign-in
+  verdict `0x01` and no `SESSION_ID` (20 s, three tries, ~70 s in all); the PS4 doesn't answer `/sess/ctrl`,
+  then refuses (`80108b10`). Both stream once someone signs in on the console.
+- **v2 on the engine, first time on hardware.** On a v2 pairing whose first session had run v1, both engines'
+  v2 `/sess/init` was refused (`80108b26`). After a fresh PIN pairing with v2 first, the engine's v2 `/sess/init`
+  (the console's `RP-Hmac` verified), init2 and `/sess/ctrl` (envelope opened) were all **accepted**; then no
+  RPCS session id came in 5 s, the stream opened anyway, and the console's `SESSION_REPLY` failed its signature
+  check, where the managed attempt stopped before. So the first-session key holds only for a pairing's first
+  session `[X]`, and the v2 wall is the same one on both engines.
+- **The arm probe from 9295 did not help** (corrected below).
+- **Not tested:** the account route from a phone hotspot. A console paired by code had no account link, so its
+  card tried its home address; removing it to re-add through the account found no way in from the add page. That
+  evening's design, `docs/console-flow.md`, is the answer, on its own branch.
+
+### The arm probe from 9295, and why it wasn't the answer (2026-12-16)
+
+> **Corrected the same night, on hardware.** The finding below, that the console answers a probe from 9295,
+> held for the vendor's captures and not for us: live, neither console answered a probe from 9295 or any other
+> port, and both accepted the control connect in under 25 ms without one. So the source port is not the
+> explanation, the ~2 s saving did not happen, and sending from 9295 stays only because it matches the vendor
+> and costs nothing. The next step is not waiting for the reply (`ROADMAP.md`).
 
 Every LAN connect and PIN pairing waited about 2.2 s for an arm-probe reply (`SRC3`/`SRC2` to UDP 9295) that
 never came; whether one existed was `[X]`. A survey of every capture in the collection (113 probes, the vendor

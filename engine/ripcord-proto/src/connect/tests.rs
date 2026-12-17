@@ -230,8 +230,8 @@ fn drain(s: &mut Session) -> Vec<Io> {
     std::iter::from_fn(|| s.poll_io()).collect()
 }
 
-/// The arm probe goes from the control port, as the vendor's does: the console answers a probe from 9295, to
-/// 9295, and seldom one from elsewhere (`docs/protocol/ps5-local-discovery.md`).
+/// The arm probe goes from the control port, as the vendor's does (`docs/protocol/ps5-local-discovery.md`;
+/// whether that earns the console's reply is `[X]`).
 #[test]
 fn the_arm_probe_is_sent_from_the_control_port() {
     let mut s = Session::new(config(), Box::new(RustCryptoEcdh), counting());

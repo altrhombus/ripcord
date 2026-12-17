@@ -14,10 +14,11 @@ namespace Ripcord.Protocol.Halyard.Discovery;
 /// <para>Sending the probe is what arms the console, so a lost reply is non-fatal; callers proceed to the TCP
 /// connect after a short settle regardless.</para>
 ///
-/// <para><b>Sent from UDP 9295</b>, as the vendor does: the console answers a probe from 9295, to 9295, in
-/// milliseconds, and seldom answers one from any other port, which left every connect waiting out the whole
-/// reply window (docs/protocol/ps5-local-discovery.md, "The arm probe's source port and timing"). From an
-/// ephemeral port when 9295 is taken, by another client or a second session.</para>
+/// <para><b>Sent from UDP 9295</b>, as the vendor does. The console answers the vendor's probes in
+/// milliseconds, but on 2026-12-16 it answered none of ours, from 9295 or any other port, and an awake console
+/// accepted the connect without a reply; what earns one is [X] (docs/protocol/ps5-local-discovery.md, "The
+/// arm probe's source port and timing"). From an ephemeral port when 9295 is taken, by another client or a
+/// second session.</para>
 /// </summary>
 public static class HalyardControlSearch
 {
