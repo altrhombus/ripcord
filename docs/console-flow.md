@@ -161,6 +161,93 @@ Everything here works with a pad, as the rest of the app does.
    network only until step 4.
 4. **Link in place**, then a hardware pass: the hotspot evening again (`ROADMAP.md`).
 
+## Step 4, worked out (2026-12-16)
+
+Step 4 has two halves: **pairing through the account from another network**, which makes a suggestion's Add
+work anywhere, and **Link in place**, which fixes a card without removing it. The first is most of the work, and
+the second reuses it.
+
+### What already exists
+
+- **Pairing through the account is a rendezvous, the same one as an internet connect.** The cloud session, the
+  pairing command with its two ephemerals, the console's OFFER, our OFFER and ACCEPT, then the 9303 association,
+  with `/sess/rgst` on it (`ps5-cloud-session-api.md`, `ps5-session-transport.md`). Nothing in it needs the
+  console's address except where we aim the association, and the console's OFFER supplies that.
+- **The vendor client pairs from away.** Our `cap64` is its account pairing with the client on a phone hotspot
+  and the console on another network, and it is where the 9303 transport was derived from. The client opened
+  the association, punching out through its NAT, which is the role we already take.
+- **Internet play works peer to peer.** The Mac on a phone hotspot streamed from the console at home through
+  both NATs with no relay (journal, 2026-09-25). An internet connect offers our STUN-reflexive address beside
+  the local one (`OurCandidates`); the engine gathers it on each of its legs.
+
+### What's missing
+
+1. **The pairing OFFER carries only our local address.** `HalyardAccountConsolePairing` never asks STUN, so a
+   console on another network is told an address it can't reach. The engine's registration client
+   (`NativeAccountRegistration`) binds its leg but gathers no reflexive address for it, unlike its session legs.
+2. **Pairing needs the console's address up front.** `AccountPairingRequest.Host` picks our local address
+   (`LocalAddressFor`) and is the association's fallback target. Away, there is no address to give.
+3. **Add looks on this network first and stops there.** `AccountConsoleAdder` returns *NotOnThisNetwork* when the
+   scan misses.
+4. **The stored record assumes a scan.** `NewPairing.Record` takes its id and host from the discovery reply. An
+   away pairing has neither: no host id, and no address of the console's own.
+
+### The changes, in order
+
+1. **Engine: a reflexive address for the registration leg.** `NativeAccountRegistration.Open` takes the STUN
+   servers, as the session's account route does, and reports the leg's reflexive address and whether the NAT
+   maps consistently. Sequencing lands in the engine (`engine-plan.md`). The managed registration keeps its
+   local-only OFFER; the dotnet client's account pairing already runs on the engine under `RIPCORD_ENGINE=rust`.
+2. **Pairing without a host.** `AccountPairingRequest.Host` becomes optional. Without one, our local address
+   is the default route's, the OFFER carries the reflexive candidate, and the association is aimed only at
+   what the console's OFFER names (`HalyardConsoleCandidates`), as an internet connect's is.
+3. **The record from an away pairing.** Its host is the console's **LOCAL** candidate from its own OFFER, the
+   address it has at home, so the card can try it there later. Its id is the account's id for the console,
+   and its host id is filled in when discovery first sees it by name. The pairing result has to carry the
+   console's offered candidates out for this.
+4. **Add from anywhere.** `AccountConsoleAdder` still scans first, because pairing on this network is quicker
+   and needs no STUN. If the scan misses, it pairs from away. The suggestion says *Adding… this can take a
+   minute*, since the console may have to wake and the exchange runs over the internet. If STUN reports a NAT
+   that maps per destination, Add says this network may not let the console reach this PC, and still tries.
+   The vendor's relay (`ps5-wan-relay.md`) is out of scope here.
+5. **Link, the data half.** A card whose console the account lists, but which couldn't be linked by name
+   (two consoles of one name, or a renamed console), offers **Link to your account**. It lists the account's
+   unlinked consoles of the same family; picking one sets the account link. Nothing is paired.
+6. **Link, the pairing half: pair again in place.** The same account pairing as an away Add, aimed at the
+   card's console. On success the card keeps its id, nickname, settings and history, and takes the new
+   credential and the account link (`Upsert` of the same id). This is what a card offers as **Link** when it
+   is *Away* and the account route can't use its code pairing, which hardware item H1 decides.
+
+Each change has tests the same way steps 1–3 do. Changes 2–4 can be driven end to end with the engine's
+loopback console and a scripted signaling channel, with the console's OFFER naming only a non-local candidate.
+
+### Risks
+
+- **The console may refuse a second registration from the same PC**, or a new one may retire the old
+  credential `[X]`. Pairing in place replaces the credential only after the new one is in hand, so a refusal
+  leaves the card as it was.
+- **80108b26** (journal, the hardware evening): a pairing whose first session was v1 is refused the v2
+  control plane. Pairing again may be the repair, or may meet the same refusal `[X]`.
+- **Phone hotspots often map per destination.** The Mac's run streamed through one, so not all do; a symmetric
+  one would need the relay.
+- **A console at its sign-in screen** fails pairing as it fails a connect. The hardware runs below start with
+  the console signed in.
+
+### The hardware session for step 4
+
+Batched, with the PS5 signed in on its console unless the item says otherwise:
+
+| | Where | What | Expect |
+|---|---|---|---|
+| H1 | Hotspot | Connect a code-paired PS5 that is linked by name | Streams: Link's pairing half isn't needed for it |
+| H2 | Hotspot | Remove the PS5 (Undo stays available), then Add its suggestion | Pairs from away, card focused, Play streams |
+| H3 | Hotspot | Link in place on a code-paired PS5 (only if H1 failed) | Same card, now streams |
+| H4 | Hotspot | H2 with the PS5 in rest mode | Wakes, pairs, streams |
+| H5 | Home | Discovery sees the away-paired PS5 | The card fills in its host id; LAN connect works |
+| H6 | Hotspot | The PS4 over the internet, from the earlier list | Records whether it can (no console list for PS4) |
+
+Trace with `RIPCORD_TRACE_PAIRING=1`. The trace records which of our candidates the console chose.
+
 ## What needs hardware
 
 - Whether a code-paired console, linked by name, streams through the account `[X]`.
