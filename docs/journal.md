@@ -21,8 +21,10 @@ pairing trace on. What it showed:
   an account pairing, was refused (`403`, `80108bff`); the retry 3 s later streamed. On the managed engine the
   PS4's first connect after pairing was simply accepted. The retry's line reached the screen as a detail nobody
   noticed, and it also fires after a refusal at the stream's `SESSION_REPLY`, which it shouldn't.
-- **Account pairing, both consoles, on the engine:** PS5 and PS4 paired through the account and streamed on the
-  LAN. The PS4's account route had been `[X]` on both engines.
+- **Account pairing on the engine:** the PS5 paired through the account and streamed on the LAN. The PS4 paired
+  and streamed too, but **probably by code, not through the account**: the account's console list is asked for
+  PS5s only (`platform=PS5`), so the add flow had no account entry to offer for it, and its stored record has no
+  account link. The PS4's account route stays `[X]`, and so does how the account lists a PS4.
 - **The console ending the stream from its controller** ends cleanly ("Server shutting down"), but the dialog then
   talks about rest mode and offers Wake & play to an awake console. Rest from Ripcord works and the list follows it.
 - **A console at its sign-in screen still can't be connected to**, on either family: the PS5 gives sign-in
