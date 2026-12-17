@@ -15,8 +15,9 @@ public sealed record AccountPairingAvailability(bool Available, string Detail);
 /// should be told to talk to.
 /// </summary>
 /// <param name="Host">
-/// The console's address on this network. The registration exchange itself is still a direct one — the account
-/// route removes the code, not the need to reach the console.
+/// The console's address on this network, or null for a console that didn't answer here. The registration
+/// exchange is still a direct one, but the console's own OFFER says where to reach it: with no host, pairing aims
+/// only at what the console offers, as an internet connect does (docs/console-flow.md, step 4).
 /// </param>
 /// <param name="AccountId">The signed-in account's id.</param>
 /// <param name="CloudDeviceId">
@@ -25,7 +26,7 @@ public sealed record AccountPairingAvailability(bool Available, string Detail);
 /// names it.
 /// </param>
 public sealed record AccountPairingRequest(
-    string Host,
+    string? Host,
     string AccountId,
     string CloudDeviceId,
     ConsoleFamily Family);

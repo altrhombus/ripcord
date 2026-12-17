@@ -59,6 +59,24 @@ public class ConsoleCandidatesTests
     }
 
     [Fact]
+    public void Resolve_PairingFromAway_WithNoKnownHost_AimsAtWhatTheConsoleOffered()
+    {
+        // docs/console-flow.md, step 4: a console that didn't answer here has no host; its OFFER is the only
+        // source of an address, and its LOCAL candidate is on a network this PC isn't on.
+        var offered = new[] { C("STATIC", "203.0.113.9", 61000), C("LOCAL", "192.168.1.20", 9303) };
+        var resolved = HalyardConsoleCandidates.Resolve(offered, "", 9303, Elsewhere)!.Value;
+        Assert.Equal(new IPEndPoint(IPAddress.Parse("203.0.113.9"), 61000), resolved.Endpoint);
+        Assert.Same(offered[0], resolved.Named);
+    }
+
+    [Fact]
+    public void TheDefaultRouteAddress_IsAnIPv4Address()
+        => Assert.True(IPAddress.TryParse(
+               Ripcord.Protocol.Halyard.Transport.HalyardDatagramRegistrationTransport.DefaultRouteAddress(),
+               out IPAddress? address)
+           && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+
+    [Fact]
     public void Resolve_WithNoCandidateAndNoKnownAddress_IsAbsentRatherThanAThrow()
         => Assert.Null(HalyardConsoleCandidates.Resolve([C("LOCAL", "console.local")], "", 9303, HomeNetwork));
 }

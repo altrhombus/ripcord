@@ -237,8 +237,17 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             // A console on another network needs to be told where our NAT puts us, so the engine asks STUN about
             // its leg then (docs/console-flow.md, step 4). On this network it asks nobody: the local candidate is
             // all a console here uses, and pairing at home sends nothing it didn't before.
-            bool consoleElsewhere = !IPAddress.TryParse(request.Host, out IPAddress? consoleAddress)
+            IPAddress? consoleAddress = IPAddress.TryParse(request.Host, out IPAddress? parsed) ? parsed : null;
+            bool consoleElsewhere = consoleAddress is null
                 || !HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(consoleAddress);
+
+            // Without an address there is nothing to aim at but the console's own OFFER, and a console on
+            // another network can only answer us at our reflexive address, which only the engine's leg learns.
+            if (consoleAddress is null && _engineAssociation is null)
+            {
+                return new ConsoleRegistrationResult(false,
+                    "Pairing with a console on another network needs the Rust engine.", null);
+            }
             IReadOnlyList<IPEndPoint> stunServers = consoleElsewhere && _engineAssociation is not null
                 ? await StunReflexiveAddress.ResolveServersAsync(cancellationToken).ConfigureAwait(false)
                 : [];
@@ -266,8 +275,9 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                     : "pairing with a console on another network, and no reflexive address was found; "
                       + "offering the local candidate only");
             }
-            string localAddress = HalyardDatagramRegistrationTransport.LocalAddressFor(
-                IPAddress.Parse(request.Host));
+            string localAddress = consoleAddress is not null
+                ? HalyardDatagramRegistrationTransport.LocalAddressFor(consoleAddress)
+                : HalyardDatagramRegistrationTransport.DefaultRouteAddress();
 
             var pairing = new HalyardAccountPairing(
                 new HalyardCloudSignalingClient(_gateway.Cloud),
@@ -301,8 +311,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             HalyardRegistrationResult result = await pairing
                 .PairAsync(
                     new HalyardAccountPairingRequest(
-                        ConsoleId: request.Host,
-                        ConsoleHost: request.Host,
+                        // Away there is no host: the console's id in the account names it instead, and the
+                        // association is aimed only at the candidates its OFFER gives (ConsoleEndpoint).
+                        ConsoleId: request.Host ?? request.CloudDeviceId,
+                        ConsoleHost: request.Host ?? string.Empty,
                         ConsoleDuid: request.CloudDeviceId,
                         AccountId: request.AccountId,
 

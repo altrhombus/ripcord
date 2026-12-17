@@ -10,6 +10,16 @@ different purpose.
 
 ## Session log
 
+### Step 4, change 2: pairing without the console's address (2026-12-16)
+
+`AccountPairingRequest.Host` is optional. With no host, our LOCAL candidate is the default route's address
+(`DefaultRouteAddress`, a UDP connect toward an RFC 5737 address, which sends nothing), the console is named by
+its account id in the registration request, and the association goes only where the console's OFFER points.
+Without the engine a hostless pairing is refused at once, since the managed leg can't learn a reflexive
+address. Nothing passes a null host yet; change 4 does. Tests: the candidate choice for a console offered from
+another network with no known host, and the default-route address. Protocol 1,120 (6 skipped), presentation 597,
+native 66; the lab builds. **Not on hardware.**
+
 ### Step 4, change 1: the pairing leg learns where the NAT puts it (2026-12-16)
 
 The first of the six changes in [`console-flow.md`](console-flow.md) ("Step 4, worked out"). It needed no Rust:

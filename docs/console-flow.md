@@ -200,9 +200,10 @@ the second reuses it.
    whether the NAT maps consistently, and the pairing OFFER carries it. It asks only when the console isn't on
    this network, so pairing at home sends nothing new. The managed registration keeps its local-only OFFER;
    the dotnet client's account pairing runs on the engine under `RIPCORD_ENGINE=rust`.
-2. **Pairing without a host.** `AccountPairingRequest.Host` becomes optional. Without one, our local address
-   is the default route's, the OFFER carries the reflexive candidate, and the association is aimed only at
-   what the console's OFFER names (`HalyardConsoleCandidates`), as an internet connect's is.
+2. **Pairing without a host** (built 2026-12-16). `AccountPairingRequest.Host` is optional. Without one, our
+   local address is the default route's, the OFFER carries the reflexive candidate, and the association is
+   aimed only at what the console's OFFER names (`HalyardConsoleCandidates`), as an internet connect's is. On
+   the managed engine, which learns no reflexive address, a hostless pairing is refused with a reason.
 3. **The record from an away pairing.** Its host is the console's **LOCAL** candidate from its own OFFER, the
    address it has at home, so the card can try it there later. Its id is the account's id for the console,
    and its host id is filled in when discovery first sees it by name. The pairing result has to carry the
