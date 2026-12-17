@@ -10,6 +10,20 @@ different purpose.
 
 ## Session log
 
+### Step 4, change 3: what an away pairing remembers (2026-12-16)
+
+A console paired through the account from another network was never seen by discovery, so the record can't
+come from a discovery reply. `NewPairing.FromAccount` builds it from the account's entry: the account's id is
+the record's id and its account link, the account's name is its reported name, and its host is the console's
+LOCAL candidate from its own OFFER, its address at home, which the pairing result now carries out
+(`ConsoleRegistrationResult.ConsoleLocalAddress`). The reachability monitor, which follows a moved console by its
+host id, now also learns a host id it lacks: the first time discovery sees exactly one console of the reported
+name and family, it takes that console's id and address and saves them. Two of one name teach it nothing.
+
+Nothing creates such a record yet; change 4 does. Tests: the record's fields; the monitor learning the id and
+address, and refusing an ambiguous name; the LOCAL candidate picked from an OFFER. Presentation 600, protocol 1,121
+(6 skipped), native 66; the app builds. **Not on hardware.**
+
 ### Step 4, change 2: pairing without the console's address (2026-12-16)
 
 `AccountPairingRequest.Host` is optional. With no host, our LOCAL candidate is the default route's address

@@ -204,10 +204,12 @@ the second reuses it.
    local address is the default route's, the OFFER carries the reflexive candidate, and the association is
    aimed only at what the console's OFFER names (`HalyardConsoleCandidates`), as an internet connect's is. On
    the managed engine, which learns no reflexive address, a hostless pairing is refused with a reason.
-3. **The record from an away pairing.** Its host is the console's **LOCAL** candidate from its own OFFER, the
-   address it has at home, so the card can try it there later. Its id is the account's id for the console,
-   and its host id is filled in when discovery first sees it by name. The pairing result has to carry the
-   console's offered candidates out for this.
+3. **The record from an away pairing** (built 2026-12-16). Its host is the console's **LOCAL** candidate from its
+   own OFFER, the address it has at home, so the card can try it there later; the pairing result carries it
+   out (`ConsoleLocalAddress`). Its id is the account's id for the console (`NewPairing.FromAccount`), and its
+   host id is learned the first time discovery sees exactly one console of its reported name and family.
+   A console that offered no LOCAL candidate is stored with an empty host until then `[X]`: whether consoles
+   always offer one is unconfirmed.
 4. **Add from anywhere.** `AccountConsoleAdder` still scans first, because pairing on this network is quicker
    and needs no STUN. If the scan misses, it pairs from away. The suggestion says *Adding… this can take a
    minute*, since the console may have to wake and the exchange runs over the internet. If STUN reports a NAT

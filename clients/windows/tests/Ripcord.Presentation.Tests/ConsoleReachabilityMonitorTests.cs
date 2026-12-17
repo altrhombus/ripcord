@@ -103,6 +103,51 @@ public class ConsoleReachabilityMonitorTests
         Assert.Equal(ActionGlyph.Play, card.State.ActionGlyph);
     }
 
+    // ---- a console paired from another network: no host id until discovery sees it ----------------
+
+    private static PairedConsole PairedFromAway(string? homeAddress = "") =>
+        new(Id: "duid-lr", Name: "PlayStation 5", Host: homeAddress ?? "", Platform: "Ps5", CredentialBlob: "")
+        {
+            ReportedName = "PS5-8A2F",
+            CloudDeviceId = "duid-lr",
+        };
+
+    [Fact]
+    public async Task AConsolePairedFromAway_LearnsItsHostIdTheFirstTimeDiscoverySeesItByName()
+    {
+        PairedConsole? saved = null;
+        var card = new ConsoleCardViewModel(PairedFromAway("10.0.0.5"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            rediscover: _ => Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>(
+                [Discovered("host-abc", "10.0.0.7")]),
+            addressChanged: moved => saved = moved);
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.Online, card.Reachability);
+        Assert.Equal("host-abc", saved?.HostId);
+        Assert.Equal("10.0.0.7", saved?.Host);
+        Assert.Equal("duid-lr", saved?.Id);
+    }
+
+    [Fact]
+    public async Task TwoConsolesOfThatName_TeachItNothing()
+    {
+        PairedConsole? saved = null;
+        var card = new ConsoleCardViewModel(PairedFromAway("10.0.0.5"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            rediscover: _ => Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>(
+                [Discovered("host-abc", "10.0.0.7"), Discovered("host-def", "10.0.0.8")]),
+            addressChanged: moved => saved = moved);
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Null(saved);
+        Assert.Null(card.Console.HostId);
+    }
+
     [Fact]
     public async Task AConsoleThatMoved_IsFoundByHostIdAndFollowed()
     {

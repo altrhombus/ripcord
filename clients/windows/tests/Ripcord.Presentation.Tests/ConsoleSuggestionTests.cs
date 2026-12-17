@@ -65,6 +65,22 @@ public class ConsoleSuggestionTests
     public void AConsoleOfAFamilyRipcordDoesNotKnow_IsNotSuggested(string? platform)
         => Assert.Empty(ConsoleSuggestions.For([], [Listed("duid-x", "Other", platform)], []));
 
+    [Fact]
+    public void AConsolePairedFromAway_IsRecordedByItsAccountId_AtTheAddressItGaveForHome()
+    {
+        PairedConsole record = NewPairing.FromAccount(
+            Listed("duid-lr", "Living room"), "192.168.1.20", ConsoleFamily.Ps5, "blob", Now);
+
+        Assert.Equal("duid-lr", record.Id);
+        Assert.Equal("duid-lr", record.CloudDeviceId);
+        Assert.Equal("192.168.1.20", record.Host);
+        Assert.Equal("Living room", record.ReportedName);
+        Assert.Null(record.HostId);
+        Assert.Equal(ConsoleFamily.Ps5.Key, record.Platform);
+        Assert.Equal(Now, record.PairedUtc);
+        Assert.Equal(string.Empty, NewPairing.FromAccount(Listed("d", "x"), null, ConsoleFamily.Ps5, "b", Now).Host);
+    }
+
     // ---- adding one with a press -------------------------------------------------------------------
 
     private sealed class Scanner(params DiscoveredConsole[] found) : IConsoleScanner

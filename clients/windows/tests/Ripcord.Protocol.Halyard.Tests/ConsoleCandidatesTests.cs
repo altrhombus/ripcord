@@ -70,6 +70,16 @@ public class ConsoleCandidatesTests
     }
 
     [Fact]
+    public void ThePairedConsolesHomeAddress_IsItsLocalCandidate()
+    {
+        var offered = new[] { C("STATIC", "203.0.113.9", 61000), C("LOCAL", "console.local"), C("LOCAL", "192.168.1.20") };
+        Assert.Equal("192.168.1.20",
+            Ripcord.Presentation.Halyard.Pairing.HalyardAccountConsolePairing.LocalCandidate(offered));
+        Assert.Null(Ripcord.Presentation.Halyard.Pairing.HalyardAccountConsolePairing.LocalCandidate([C("STATIC", "203.0.113.9")]));
+        Assert.Null(Ripcord.Presentation.Halyard.Pairing.HalyardAccountConsolePairing.LocalCandidate(null));
+    }
+
+    [Fact]
     public void TheDefaultRouteAddress_IsAnIPv4Address()
         => Assert.True(IPAddress.TryParse(
                Ripcord.Protocol.Halyard.Transport.HalyardDatagramRegistrationTransport.DefaultRouteAddress(),

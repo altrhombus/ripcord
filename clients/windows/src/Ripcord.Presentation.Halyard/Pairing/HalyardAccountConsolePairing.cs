@@ -167,6 +167,13 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
            ?? throw new InvalidOperationException(
                "The console offered no candidate address we can use, and there is no known address to fall back to.");
 
+    /// <summary>The console's LOCAL candidate address, strictly IPv4, or null when it offered none.</summary>
+    public static string? LocalCandidate(IReadOnlyList<HalyardSignalingCandidate>? offered)
+        => offered?.FirstOrDefault(c =>
+                string.Equals(c.Type, "LOCAL", StringComparison.Ordinal)
+                && HalyardConsoleCandidates.Choose([c], _ => true) is not null)
+            ?.Address;
+
     public AccountPairingAvailability CheckAvailability(ConsoleFamily family)
     {
         ArgumentNullException.ThrowIfNull(family);
@@ -264,6 +271,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
 
             await using IAsyncDisposable? ownedEngine = engine;
             int localPort = engine?.LocalPort ?? FreeUdpPort();
+
+            // What the console said about itself in its OFFER, kept for the record: its LOCAL candidate is the one
+            // address a console paired from another network gives us (docs/console-flow.md, step 4).
+            IReadOnlyList<HalyardSignalingCandidate>? offered = null;
             (string Address, int Port)? reflexive = engine?.Reflexive;
             if (consoleElsewhere)
             {
@@ -285,7 +296,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 // The account route registers over UDP 9303, not the PIN route's TCP 9295 — a console reached
                 // this way answers the latter with a 403. The transport can only be built here,
                 // once the console's OFFER has said where it is and what it calls itself.
-                context => engine is not null
+                context =>
+                {
+                    offered = context.ConsoleOffer.Candidates;
+                    return engine is not null
                     ? engine.For(ConsoleEndpoint(context), context.LocalHashedId, context.ConsoleHashedId)
                     : new HalyardRegistrationClient(
                     resolved.Cipher,
@@ -298,7 +312,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                             Log = _options.Log,
                             HelloAddressing = _options.HelloAddressing,
                         },
-                        endpoint => new HalyardUdpDatagramTransport(endpoint, localPort))),
+                        endpoint => new HalyardUdpDatagramTransport(endpoint, localPort)));
+                },
                 resolved.ContextKey,
                 _options);
 
@@ -334,7 +349,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 .ConfigureAwait(false);
 
             return result.Succeeded && result.Record is not null
-                ? new ConsoleRegistrationResult(true, null, result.Record.Serialize())
+                ? new ConsoleRegistrationResult(true, null, result.Record.Serialize(), LocalCandidate(offered))
                 : new ConsoleRegistrationResult(false, result.FailureReason ?? "Account pairing failed.", null);
         }
         catch (HalyardCloudException ex)

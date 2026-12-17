@@ -21,10 +21,16 @@ public sealed record ConsoleRegistration(
 /// does not, so there is exactly one place that decides how a credential is protected at rest.
 /// </param>
 /// <param name="ConsoleId">The console's own stable id, when it reported one. Null for a hand-typed address.</param>
+/// <param name="ConsoleLocalAddress">
+/// The console's address on its own network, as its OFFER gave it (its LOCAL candidate), when pairing went
+/// through the account. The one address a console paired from another network gives us: where to look for it
+/// at home (docs/console-flow.md, step 4).
+/// </param>
 public sealed record ConsoleRegistrationResult(
     bool Succeeded,
     string? FailureReason,
-    byte[]? CredentialRecord);
+    byte[]? CredentialRecord,
+    string? ConsoleLocalAddress = null);
 
 /// <summary>
 /// Performs the pairing exchange with a console.

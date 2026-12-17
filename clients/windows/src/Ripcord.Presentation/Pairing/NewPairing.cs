@@ -43,4 +43,34 @@ public static class NewPairing
             PairedUtc = now,
         };
     }
+
+    /// <summary>
+    /// The record for a console paired through the account without discovery having seen it: from another
+    /// network (docs/console-flow.md, step 4). Its id is the account's id for it, its host the address it gave
+    /// for itself at home (empty when it gave none), and its host id is learned the first time discovery sees it
+    /// by name (<see cref="Consoles.ConsoleReachabilityMonitor"/>).
+    /// </summary>
+    /// <param name="consoleLocalAddress">The console's LOCAL candidate from its OFFER, when it offered one.</param>
+    public static PairedConsole FromAccount(
+        Accounts.CloudConsole listed,
+        string? consoleLocalAddress,
+        ConsoleFamily family,
+        string encodedCredential,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(listed);
+        ArgumentNullException.ThrowIfNull(family);
+
+        return new PairedConsole(
+            Id: listed.Id,
+            Name: family.LongName,
+            Host: consoleLocalAddress ?? string.Empty,
+            Platform: family.Key,
+            CredentialBlob: encodedCredential)
+        {
+            ReportedName = listed.Name,
+            CloudDeviceId = listed.Id,
+            PairedUtc = now,
+        };
+    }
 }

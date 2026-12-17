@@ -345,7 +345,11 @@ public sealed class ConsoleReachabilityMonitor
         Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>> rediscovered,
         CancellationToken cancellationToken)
     {
-        if (_rediscover is null || card.Console.HostId is not { Length: > 0 } hostId)
+        // A console paired from another network has no host id yet, only the name it reports (docs/console-flow.md,
+        // step 4): the first time discovery sees exactly one console of that name and family, that is it.
+        string? hostId = card.Console.HostId is { Length: > 0 } known ? known : null;
+        string? reportedName = hostId is null && card.Console.ReportedName is { Length: > 0 } name ? name : null;
+        if (_rediscover is null || (hostId is null && reportedName is null))
         {
             return null;
         }
@@ -365,8 +369,12 @@ public sealed class ConsoleReachabilityMonitor
             return null;
         }
 
-        DiscoveredConsole? match = found.FirstOrDefault(
-            c => string.Equals(c.Id, hostId, StringComparison.OrdinalIgnoreCase));
+        DiscoveredConsole? match = hostId is not null
+            ? found.FirstOrDefault(c => string.Equals(c.Id, hostId, StringComparison.OrdinalIgnoreCase))
+            : found.Where(c =>
+                    string.Equals(c.DisplayName, reportedName, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(ConsoleFamily.ForPlatform(c.Platform).Key, card.Console.Platform, StringComparison.OrdinalIgnoreCase))
+                .ToList() is [var only] ? only : null;
 
         if (match is null)
         {
@@ -374,9 +382,14 @@ public sealed class ConsoleReachabilityMonitor
         }
 
         string address = match.IpAddress.ToString();
-        if (!string.Equals(address, card.Console.Host, StringComparison.OrdinalIgnoreCase))
+        bool learnedId = hostId is null && match.Id is { Length: > 0 };
+        if (learnedId || !string.Equals(address, card.Console.Host, StringComparison.OrdinalIgnoreCase))
         {
-            PairedConsole moved = card.Console with { Host = address };
+            PairedConsole moved = card.Console with
+            {
+                Host = address,
+                HostId = learnedId ? match.Id : card.Console.HostId,
+            };
             card.Update(moved);
             // Saved best-effort: the store refuses to write while its file can't be read (rather than writing
             // over every pairing), and the next probe finds the move again.
