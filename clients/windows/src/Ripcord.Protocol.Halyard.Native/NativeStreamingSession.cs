@@ -36,8 +36,11 @@ namespace Ripcord.Protocol.Halyard.Native;
 /// </para>
 ///
 /// <para>
-/// <b>What it does not do yet.</b> The v2 control plane (sessions open v1, as managed does without
-/// <c>RIPCORD_V2_HANDSHAKE</c>).
+/// <b>The v2 control plane</b> is opt-in, as on the managed session: with <c>RIPCORD_V2_HANDSHAKE</c> set, a LAN
+/// session to a PS5 asks the engine for it (<c>control_v2</c>), and the engine runs it when the pairing selects it
+/// (a rolled token, or the console's <c>RP-SupportGcm</c> at pairing). Once such a session is accepted (the stream
+/// is up), the token it rolled to is saved as the pairing's <see cref="HalyardPairingRecord.RolledToken"/> for the
+/// next. It has never streamed (docs/protocol/ps5-v2-control-plane.md).
 /// </para>
 /// </summary>
 public sealed class NativeStreamingSession : IStreamingSession
@@ -51,6 +54,12 @@ public sealed class NativeStreamingSession : IStreamingSession
     private readonly string _consoleId;
     private readonly IPAddress _address;
     private readonly IConsoleCredentialStore _credentials;
+
+    /// <summary>The length of a v2 rolled token (the engine's <c>rolled_token</c>).</summary>
+    private const int RolledTokenLength = 16;
+
+    /// <summary>Whether to ask the engine for the v2 control plane: <c>RIPCORD_V2_HANDSHAKE</c>, or a test's choice.</summary>
+    private readonly bool _v2OptIn;
     private readonly Func<bool, CancellationToken, Task<string?>>? _loginPin;
     private readonly Action<string>? _trace;
     private readonly LoopbackPorts? _loopback;
@@ -130,7 +139,8 @@ public sealed class NativeStreamingSession : IStreamingSession
         Func<bool, CancellationToken, Task<string?>>? loginPin,
         Action<string>? trace,
         LoopbackPorts? loopback,
-        AccountRoute? account = null)
+        AccountRoute? account = null,
+        bool? controlV2 = null)
     {
         if (account is not null)
         {
@@ -146,6 +156,7 @@ public sealed class NativeStreamingSession : IStreamingSession
         _loginPin = loginPin;
         _trace = trace;
         _loopback = loopback;
+        _v2OptIn = controlV2 ?? HalyardSessionFactory.V2HandshakeOptIn;
     }
 
     /// <summary>The loopback console's ports, in place of 9295-9297, and no arm broadcast.</summary>
@@ -288,6 +299,42 @@ public sealed class NativeStreamingSession : IStreamingSession
         return new SessionHandshakeResult(false, reason, kind);
     }
 
+    /// <summary>
+    /// After an accepted v2 session: the token it rolled to becomes the pairing's, so the next session presents
+    /// what the console now expects. Saved on the session thread, before the stream is handed over. A save that
+    /// fails is traced and the stream goes on; the next session then presents the older token, which the console
+    /// may refuse (the engine falls back to v1, <c>v2_token_desync</c>).
+    /// </summary>
+    private unsafe void KeepRolledToken(HalyardPairingRecord pairing, RipcordClientResult result)
+    {
+        if (result.control_v2)
+        {
+            Trace("engine: the session ran the v2 control plane");
+        }
+
+        if (result.v2_token_desync)
+        {
+            Trace("engine: the console refused the pairing's v2 token and the session fell back to v1; pairing the console again recovers it");
+        }
+
+        if (!result.has_v2_next_token)
+        {
+            return;
+        }
+
+        byte[] next = new ReadOnlySpan<byte>(result.v2_next_token, RolledTokenLength).ToArray();
+        try
+        {
+            _credentials.SaveAsync(_consoleId, (pairing with { RolledToken = next }).Serialize(), CancellationToken.None)
+                .GetAwaiter().GetResult();
+            Trace("engine: kept the v2 session's rolled token with the pairing");
+        }
+        catch (Exception ex)
+        {
+            Trace($"engine: could not keep the v2 session's rolled token: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
     private async Task<HalyardPairingRecord?> LoadPairingAsync(CancellationToken cancellationToken)
     {
         byte[]? blob = await _credentials.LoadAsync(_consoleId, cancellationToken).ConfigureAwait(false);
@@ -330,6 +377,7 @@ public sealed class NativeStreamingSession : IStreamingSession
             if (stage is RipcordClientStage.StreamReady or RipcordClientStage.Streaming)
             {
                 streamed = true;
+                KeepRolledToken(request.Pairing, result);
                 _declaredMtu = LinkMetrics.MtuToDeclare(request.InterfaceMtu);
                 _declaredRttMs = result.echo_rtt_us >= 0 ? result.echo_rtt_us / 1000.0 : null;
                 _mtuConfirmed = result.mtu_confirmed;
@@ -424,7 +472,19 @@ public sealed class NativeStreamingSession : IStreamingSession
                 report_connection_quality = session.ReportConnectionQuality,
                 interface_mtu = (uint)Math.Max(request.InterfaceMtu ?? 0, 0),
                 console_supports_gcm = pairing.SupportsGcm,
+
+                // The LAN route only: an account-route pairing never selects v2 (ps5-v2-control-plane.md).
+                control_v2 = _v2OptIn && _account is null && pairing.Platform != HalyardConsolePlatform.Ps4,
+                has_rolled_token = pairing.RolledToken.Length == RolledTokenLength,
             };
+
+            if (config.has_rolled_token)
+            {
+                for (int i = 0; i < RolledTokenLength; i++)
+                {
+                    config.rolled_token[i] = pairing.RolledToken[i];
+                }
+            }
 
             for (int i = 0; i < 4; i++)
             {

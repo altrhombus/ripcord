@@ -10,6 +10,32 @@ different purpose.
 
 ## Session log
 
+### v2 on the native session, and a rolled token that stays rolled (2026-12-16)
+
+The engine has run the v2 control plane, opt-in, since its v2 work; the dotnet client's native session never
+asked for it. Now:
+
+- **The opt-in.** `NativeStreamingSession` sets the engine's `control_v2` under the same `RIPCORD_V2_HANDSHAKE`
+  the managed session reads (`HalyardSessionFactory.V2HandshakeOptIn`, now public), on the LAN route to a PS5
+  only: an account-route pairing never selects v2. The engine runs v2 when the pairing selects it (a rolled
+  token, or `RP-SupportGcm` at pairing).
+- **The token in.** The pairing's `RolledToken`, when it holds one, goes in as `rolled_token`.
+- **The token kept.** Once the stream is up, the token the session rolled to (`v2_next_token`) is saved with the
+  pairing through the credential store, which can now save: `PairedConsoleCredentialStore.SaveAsync` replaces
+  only the credential of a console still stored. A console that refused the token (`v2_token_desync`, the
+  session fell back to v1) keeps the pairing as it was, and the trace says that pairing again recovers it.
+- **Nothing puts the old one back.** The console list's own writes (the last-played stamp, a rename, the
+  cloud-id repair, an address move) wrote back a whole record copied when the list was shown, which would have
+  restored the old credential. They now go through the new `IPairedConsoleStore.Update(id, change)`, which
+  changes one field on the record as stored, and leaves a forgotten console forgotten.
+
+For the tests, the engine's FFI gains two test-support exports, `ripcord_loopback_console_start_v2` and
+`ripcord_loopback_console_v2_verify_key`. `NativeSessionTests` covers a first v2 session keeping the token the
+console took in `/sess/init2`, a later one presenting the kept token and rolling on, a refused token falling
+back to v1 and keeping nothing, and no v2 without the opt-in; `PairedConsoleStoreTests` covers `Update` and
+the write-back. Protocol, presentation and native suites, the FFI crate's tests and the app build pass. **Not
+on hardware**: v2 has still never streamed against a console.
+
 ### SRCH is sent three times a window, and the flaky discovery tests are steady (2026-12-16)
 
 The native seam and parity tests failed now and then on one machine: 1 to 4 runs in 12-40, each a probe that

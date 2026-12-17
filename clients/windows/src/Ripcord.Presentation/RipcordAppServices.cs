@@ -160,7 +160,7 @@ public sealed class RipcordAppServices
             ReachabilityProbe,
             remotelyAvailable: RemotelyAvailableConsolesAsync,
             rediscover: RediscoverAsync,
-            addressChanged: moved => Consoles.Upsert(moved));
+            addressChanged: moved => Consoles.Update(moved.Id, stored => stored with { Host = moved.Host }));
 
     /// <summary>
     /// A broadcast sweep of this network, for following a console whose DHCP lease has moved it. The window is

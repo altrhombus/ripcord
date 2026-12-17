@@ -92,6 +92,35 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
         }
     }
 
+    /// <inheritdoc />
+    public List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        lock (WriteGate)
+        {
+            List<PairedConsole> list = LoadForUpdate();
+            if (ApplyUpdate(list, id, change))
+            {
+                SaveUnlocked(list);
+            }
+
+            return list;
+        }
+    }
+
+    /// <summary>Replaces the console with <paramref name="id"/> by its change, in place; false when it isn't there.</summary>
+    internal static bool ApplyUpdate(List<PairedConsole> list, string id, Func<PairedConsole, PairedConsole> change)
+    {
+        int index = list.FindIndex(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return false;
+        }
+
+        list[index] = change(list[index]);
+        return true;
+    }
+
     /// <summary>Forget a console by its <see cref="PairedConsole.Id"/>.</summary>
     public List<PairedConsole> Remove(string id)
     {

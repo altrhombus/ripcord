@@ -234,6 +234,92 @@ public class PairedConsoleStoreTests : IDisposable
         Assert.Equal("dpapi:AQID", loaded[0].CredentialBlob);
     }
 
+    // ---- Update: one field, from the record as stored now ---------------------------------------------
+
+    [Fact]
+    public void Update_ChangesOneFieldAndKeepsWhatChangedSince()
+    {
+        // The card's copy dates from when the list was shown; since then a session rolled the credential forward.
+        var store = NewStore();
+        PairedConsole shown = Console("host-id", "10.0.0.7", store.EncodeBlob([1, 1, 1]));
+        store.Upsert(shown);
+        store.Upsert(shown with { CredentialBlob = store.EncodeBlob([2, 2, 2]) });
+
+        store.Update(shown.Id, stored => stored with { Nickname = "Den" });
+
+        PairedConsole loaded = Assert.Single(NewStore().Load());
+        Assert.Equal("Den", loaded.Nickname);
+        Assert.Equal([2, 2, 2], store.DecodeBlob(loaded.CredentialBlob));
+    }
+
+    [Fact]
+    public void Update_AConsoleNoLongerStored_IsNotAddedBack()
+    {
+        var store = NewStore();
+        store.Upsert(Console("kept", "10.0.0.7"));
+
+        List<PairedConsole> after = store.Update("forgotten", stored => stored with { Nickname = "Back?" });
+
+        Assert.Equal("kept", Assert.Single(after).Id);
+        Assert.Equal("kept", Assert.Single(NewStore().Load()).Id);
+    }
+
+    [Fact]
+    public void Update_KeepsTheConsolesPlace()
+    {
+        var store = NewStore();
+        store.Upsert(Console("a", "10.0.0.1"));
+        store.Upsert(Console("b", "10.0.0.2"));
+        store.Upsert(Console("c", "10.0.0.3"));
+
+        store.Update("b", stored => stored with { Host = "10.0.0.9" });
+
+        Assert.Equal(["a", "b", "c"], NewStore().Load().Select(c => c.Id));
+        Assert.Equal("10.0.0.9", NewStore().Load()[1].Host);
+    }
+
+    [Fact]
+    public void InMemoryStore_UpdateBehavesTheSame()
+    {
+        var store = new InMemoryPairedConsoleStore();
+        store.Upsert(Console("a", "10.0.0.1", "one"));
+        store.Upsert(Console("a", "10.0.0.1", "two"));
+
+        store.Update("a", stored => stored with { Nickname = "Den" });
+        store.Update("gone", stored => stored with { Nickname = "Back?" });
+
+        PairedConsole only = Assert.Single(store.Load());
+        Assert.Equal(("Den", "two"), (only.Nickname, only.CredentialBlob));
+    }
+
+    // ---- the session's credential write-back ------------------------------------------------------------
+
+    [Fact]
+    public async Task CredentialStore_SaveReplacesOnlyTheCredential()
+    {
+        var store = NewStore();
+        store.Upsert(Console("host-id", "10.0.0.7", store.EncodeBlob([1])) with { Nickname = "Den", LastConnectedUtc = DateTimeOffset.UnixEpoch });
+        var credentials = new PairedConsoleCredentialStore(store);
+
+        // Keyed as LoadAsync keys it: the id, or the host.
+        await credentials.SaveAsync("10.0.0.7", [9, 9], CancellationToken.None);
+
+        PairedConsole loaded = Assert.Single(NewStore().Load());
+        Assert.Equal(("Den", DateTimeOffset.UnixEpoch), (loaded.Nickname, loaded.LastConnectedUtc));
+        Assert.Equal([9, 9], await credentials.LoadAsync("host-id", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CredentialStore_SaveForAConsoleNotStored_AddsNothing()
+    {
+        var store = NewStore();
+        var credentials = new PairedConsoleCredentialStore(store);
+
+        await credentials.SaveAsync("forgotten", [9], CancellationToken.None);
+
+        Assert.Empty(NewStore().Load());
+    }
+
     [Fact]
     public void InMemoryStore_Upsert_KeepsItsPlaceToo()
     {

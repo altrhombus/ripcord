@@ -343,6 +343,88 @@ public sealed class NativeSessionTests
 
     // ---- helpers ----
 
+    // ---- the v2 control plane ----
+
+    private static HalyardPairingRecord PairedV2(byte[]? rolledToken = null)
+        => Paired() with { SupportsGcm = true, RolledToken = rolledToken ?? [] };
+
+    [Fact]
+    public async Task AFirstV2SessionStreamsAndKeepsTheTokenItRolledTo()
+    {
+        using var console = new LoopbackConsole(token: null, refuseToken: false);
+        var credentials = new Credentials(PairedV2());
+        var trace = new List<string>();
+        await using var session = console.Session(credentials, controlV2: true, trace);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.Contains(trace, l => l.Contains("ran the v2 control plane"));
+
+        // The token kept is the one the console took in /sess/init2, and the rest of the pairing is as it was.
+        HalyardPairingRecord kept = Assert.Single(credentials.Saved);
+        Assert.Equal(console.VerifyKey, kept.RolledToken);
+        Assert.Equal(PairedV2() with { RolledToken = kept.RolledToken }, kept, PairingComparer.Instance);
+    }
+
+    [Fact]
+    public async Task ALaterV2SessionPresentsTheKeptTokenAndRollsOn()
+    {
+        byte[] token = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray();
+        using var console = new LoopbackConsole(token, refuseToken: false);
+        var credentials = new Credentials(PairedV2(token));
+        await using var session = console.Session(credentials, controlV2: true);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        HalyardPairingRecord kept = Assert.Single(credentials.Saved);
+        Assert.Equal(console.VerifyKey, kept.RolledToken);
+        Assert.NotEqual(token, kept.RolledToken);
+    }
+
+    [Fact]
+    public async Task ATokenTheConsoleRefusesFallsBackToV1AndKeepsNothing()
+    {
+        byte[] token = Enumerable.Repeat((byte)0x5a, 16).ToArray();
+        using var console = new LoopbackConsole(token, refuseToken: true);
+        var credentials = new Credentials(PairedV2(token));
+        var trace = new List<string>();
+        await using var session = console.Session(credentials, controlV2: true, trace);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.Contains(trace, l => l.Contains("fell back to v1"));
+        Assert.Empty(credentials.Saved);
+    }
+
+    [Fact]
+    public async Task WithoutTheOptInAV2PairingStreamsAsV1AndKeepsNothing()
+    {
+        using var console = new LoopbackConsole(passcode: null);
+        var credentials = new Credentials(PairedV2());
+        var trace = new List<string>();
+        await using var session = console.Session(credentials, controlV2: false, trace);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.DoesNotContain(trace, l => l.Contains("v2 control plane"));
+        Assert.Empty(credentials.Saved);
+    }
+
+    /// <summary>Pairing records compared by what they hold; the record's byte arrays compare by reference.</summary>
+    private sealed class PairingComparer : IEqualityComparer<HalyardPairingRecord>
+    {
+        public static readonly PairingComparer Instance = new();
+
+        public bool Equals(HalyardPairingRecord? x, HalyardPairingRecord? y)
+            => x is not null && y is not null && x.Serialize().AsSpan().SequenceEqual(y.Serialize());
+
+        public int GetHashCode(HalyardPairingRecord obj) => 0;
+    }
+
     private static HalyardPairingRecord Paired()
         => new(Enumerable.Repeat((byte)0xab, 8).ToArray(), LoopbackConsole.Companion, KeyType: 2, Platform: HalyardConsolePlatform.Ps5);
 
@@ -374,7 +456,16 @@ public sealed class NativeSessionTests
     /// <summary>A credential store holding at most the one console's record.</summary>
     private sealed class Credentials(HalyardPairingRecord? record = null) : IConsoleCredentialStore
     {
-        public Task SaveAsync(string consoleId, byte[] registrationKey, CancellationToken cancellationToken) => Task.CompletedTask;
+        /// <summary>What a session wrote back, in order.</summary>
+        public List<HalyardPairingRecord> Saved { get; } = [];
+
+        public Task SaveAsync(string consoleId, byte[] registrationKey, CancellationToken cancellationToken)
+        {
+            Assert.Equal(ConsoleId, consoleId);
+            Assert.True(HalyardPairingRecord.TryDeserialize(registrationKey, out HalyardPairingRecord? saved));
+            Saved.Add(saved!);
+            return Task.CompletedTask;
+        }
 
         public Task<byte[]?> LoadAsync(string consoleId, CancellationToken cancellationToken)
             => Task.FromResult(consoleId == ConsoleId ? record?.Serialize() : null);
@@ -401,6 +492,32 @@ public sealed class NativeSessionTests
             _ports = new NativeStreamingSession.LoopbackPorts(control, senkusha, stream);
         }
 
+        /// <summary>A v2 console sharing <paramref name="token"/> (null: the bundled registration key).</summary>
+        public LoopbackConsole(byte[]? token, bool refuseToken)
+        {
+            ushort control, senkusha, stream;
+            fixed (byte* t = token)
+            {
+                _console = NativeMethods.ripcord_loopback_console_start_v2(t, refuseToken, &control, &senkusha, &stream);
+            }
+
+            Assert.True(_console is not null, "the v2 loopback console started");
+            _ports = new NativeStreamingSession.LoopbackPorts(control, senkusha, stream);
+        }
+
+        /// <summary>The next token the client sent in /sess/init2, or null before one arrived.</summary>
+        public byte[]? VerifyKey
+        {
+            get
+            {
+                byte[] key = new byte[16];
+                fixed (byte* k = key)
+                {
+                    return NativeMethods.ripcord_loopback_console_v2_verify_key(_console, k) ? key : null;
+                }
+            }
+        }
+
         public static byte[] Companion
         {
             get
@@ -419,6 +536,11 @@ public sealed class NativeSessionTests
 
         public NativeStreamingSession Session(HalyardPairingRecord pairing, Func<bool, CancellationToken, Task<string?>> loginPin)
             => new(ConsoleId, IPAddress.Loopback, new Credentials(pairing), loginPin, trace: null, _ports);
+
+        public NativeStreamingSession Session(Credentials credentials, bool controlV2, List<string>? trace = null)
+            => new(ConsoleId, IPAddress.Loopback, credentials, loginPin: null,
+                   trace: trace is null ? null : line => { lock (trace) { trace.Add(line); } },
+                   _ports, account: null, controlV2: controlV2);
 
         public void Dispose() => NativeMethods.ripcord_loopback_console_stop(_console);
     }

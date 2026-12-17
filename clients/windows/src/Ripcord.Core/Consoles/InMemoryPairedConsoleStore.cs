@@ -54,6 +54,18 @@ public sealed class InMemoryPairedConsoleStore : IPairedConsoleStore
         return list;
     }
 
+    public List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        var list = Load();
+        if (PairedConsoleStore.ApplyUpdate(list, id, change))
+        {
+            Save(list);
+        }
+
+        return list;
+    }
+
     public List<PairedConsole> Remove(string id)
     {
         var list = Load();

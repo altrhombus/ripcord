@@ -379,8 +379,11 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         // Remember when, so the card can say "played 2 hours ago" next time. Stamped on the attempt rather
         // than on a successful stream: this is a recency hint for ordering the user's attention, not a record
         // of sessions, and a failed connect is still the console they were last reaching for.
-        var stamped = item.Console with { LastConnectedUtc = DateTimeOffset.UtcNow };
-        _store.Upsert(stamped);
+        // Stamped through Update, not Upsert: the card's copy dates from when the list was shown, and written
+        // whole it would put back a credential a session has rolled forward since.
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var stamped = item.Console with { LastConnectedUtc = now };
+        _store.Update(item.Console.Id, stored => stored with { LastConnectedUtc = now });
         item.Update(stamped);
 
         PrepareConnectAnimation(item);
@@ -746,8 +749,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
             }
 
             string entered = box.Text.Trim();
-            var updated = item.Console with { Nickname = entered.Length == 0 ? null : entered };
-            _store.Upsert(updated);
+            string? nickname = entered.Length == 0 ? null : entered;
+            var updated = item.Console with { Nickname = nickname };
+            _store.Update(item.Console.Id, stored => stored with { Nickname = nickname });
             item.Update(updated);
         }
         catch (Exception ex)

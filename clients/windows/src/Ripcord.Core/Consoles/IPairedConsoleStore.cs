@@ -35,6 +35,15 @@ public interface IPairedConsoleStore
     /// </summary>
     List<PairedConsole> Upsert(PairedConsole console);
 
+    /// <summary>
+    /// Change one stored console in place: <paramref name="change"/> is given the record as stored now and returns
+    /// its replacement, all under the store's write gate. For a change to one field (a nickname, a last-played
+    /// stamp, a new address) made from a copy held since the list was shown: written whole with
+    /// <see cref="Upsert"/>, that copy would put back anything changed since, such as the credential a session
+    /// rolled forward. A console no longer stored is left absent rather than added back. Returns the resulting set.
+    /// </summary>
+    List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change);
+
     /// <summary>Forget a console by its <see cref="PairedConsole.Id"/>. Returns the resulting set.</summary>
     List<PairedConsole> Remove(string id);
 

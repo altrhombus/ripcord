@@ -98,7 +98,7 @@ public sealed class HalyardSessionFactory
     /// The opt-in for the v2 control plane (<c>RIPCORD_V2_HANDSHAKE</c>, any non-empty value). Off by default,
     /// and without it every connect uses the v1 control plane.
     /// </summary>
-    internal static bool V2HandshakeOptIn =>
+    public static bool V2HandshakeOptIn =>
         Environment.GetEnvironmentVariable("RIPCORD_V2_HANDSHAKE") is { Length: > 0 };
 
     /// <summary>Convenience overload: build the parameters for a console reached at <paramref name="address"/>,

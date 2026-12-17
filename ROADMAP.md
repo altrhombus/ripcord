@@ -230,10 +230,12 @@ purchased signing certificate.
       (`RIPCORD_V2_HANDSHAKE`, frozen) got through `/sess/rgst`, `init`, `init2`, `ctrl`, RPCS and senkusha on
       2026-10-22, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't verify. Its
       packet path also had three defects the engine's layout type rules out: A/V opened at the v1 offsets, and
-      a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Next: pair by
-      PIN (the dotnet client's `ProtocolLab register` sends the v2 `RP-Hmac`; an account-route pairing never
-      selects v2), run the engine harness's `console --v2` against it, capture it, and see whether the console
-      acks 20 and the signature verifies.
+      a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Since
+      2026-12-16 the dotnet client's native session asks for it under the same `RIPCORD_V2_HANDSHAKE` (LAN, PS5),
+      passes the pairing's rolled token, and keeps the token it rolls to once the stream is up; the console list's
+      own writes no longer put an older credential back. Next: pair by PIN on the Rust engine (it records
+      `RP-SupportGcm`), connect with `RIPCORD_ENGINE=rust` and `RIPCORD_V2_HANDSHAKE=1`, capture it, and see
+      whether the console acks 20 and the signature verifies; then connect again on the kept token.
 - [ ] **Do the senkusha probes succeed, or fall back silently?** `MtuConfirmed` answers the MTU half in two
       minutes; the echo half needs a new signal, since the RTT always has a fallback behind it.
 - [ ] **Capture `BANDWIDTH_COMMAND`**, the one senkusha piece never seen (absent from two LAN captures). Try
