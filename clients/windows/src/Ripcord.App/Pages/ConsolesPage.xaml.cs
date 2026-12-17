@@ -653,6 +653,15 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         flyout.Items.Add(rename);
         flyout.Items.Add(details);
         flyout.Items.Add(shortcut);
+
+        // Only on a card the account isn't linked to: the case matching by name couldn't settle (two consoles of
+        // one name, or one renamed since). Linked cards have nothing to choose.
+        if (ConsoleLinking.CanLink(item.Console))
+        {
+            var link = new MenuFlyoutItem { Text = ConsoleCardCopy.MenuLink, Icon = new FontIcon { Glyph = "\uE71B" } };
+            link.Click += async (_, _) => await LinkAsync(item);
+            flyout.Items.Add(link);
+        }
         // IsTabStop=false, or directional focus stops on it: a separator is decoration and activating it does
         // nothing, so a pad user gets a dead step between Details and Remove.
         flyout.Items.Add(new MenuFlyoutSeparator { IsTabStop = false });
@@ -922,6 +931,83 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         catch (Exception ex)
         {
             await ShowErrorAsync(ConsoleCardCopy.RenameFailed, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Link to your account (docs/console-flow.md, step 4, change 5): pick which of the account's consoles this
+    /// card is. The data half of Link only; nothing is paired again. A refresh afterwards lets the card read
+    /// Away when it is, and drops the suggestion the account entry was showing.
+    /// </summary>
+    private async Task LinkAsync(ConsoleCardViewModel item)
+    {
+        ConsoleLinkChoices offer;
+        try
+        {
+            offer = await _services.LinkChoicesAsync(item.Console, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ex.Message);
+            return;
+        }
+
+        var panel = new StackPanel { Spacing = 12, MinWidth = 320 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = offer.Problem ?? ConsoleCardCopy.LinkExplanation,
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 280 };
+        foreach (CloudConsole choice in offer.Choices)
+        {
+            list.Items.Add(new ListViewItem { Content = choice.Name, Tag = choice });
+        }
+
+        if (offer.Choices.Count > 0)
+        {
+            panel.Children.Add(list);
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = ConsoleCardCopy.LinkTitle,
+            Content = panel,
+            CloseButtonText = offer.Choices.Count > 0 ? ConsoleCardCopy.Cancel : ConsoleCardCopy.Ok,
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        if (offer.Choices.Count > 0)
+        {
+            dialog.PrimaryButtonText = ConsoleCardCopy.LinkSave;
+            dialog.IsPrimaryButtonEnabled = false;
+            list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null;
+        }
+
+        try
+        {
+            if (await ModalHost.ShowAsync(dialog) != ContentDialogResult.Primary
+                || list.SelectedItem is not ListViewItem { Tag: CloudConsole chosen })
+            {
+                return;
+            }
+
+            if (_services.LinkConsole(item.Console, chosen) is null)
+            {
+                await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ConsoleCardCopy.LinkTaken);
+                return;
+            }
+
+            Refresh();
+            ShortcutBar.Message = ConsoleLinking.Linked(chosen);
+            ShortcutBar.Severity = InfoBarSeverity.Success;
+            ShortcutBar.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ex.Message);
         }
     }
 

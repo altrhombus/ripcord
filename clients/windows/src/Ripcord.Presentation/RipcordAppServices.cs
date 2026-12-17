@@ -284,6 +284,35 @@ public sealed class RipcordAppServices
     public SuggestedConsoleViewModel CreateSuggestion(CloudConsole console, string? where = null)
         => new(console, ConsoleAdder, Settings, Dispatcher, where);
 
+    /// <summary>
+    /// What a card's Link to your account can offer (<see cref="ConsoleLinking"/>): the account's consoles it could
+    /// be, or one sentence saying why there are none (signed out, the account couldn't be asked, or nothing left).
+    /// </summary>
+    public async Task<ConsoleLinkChoices> LinkChoicesAsync(PairedConsole console, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+        if (!Account.CanSignIn || !Account.HasStoredSession)
+        {
+            return new ConsoleLinkChoices([], Strings.Console_LinkSignIn);
+        }
+
+        IReadOnlyList<CloudConsole> listed;
+        try
+        {
+            listed = await AccountConsolesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new ConsoleLinkChoices([], Strings.Console_LinkCouldNotAsk);
+        }
+
+        return ConsoleLinking.Choices(console, listed, Consoles.Load());
+    }
+
+    /// <summary>Link a card's console to the account's entry it was matched with by hand. Null when taken.</summary>
+    public PairedConsole? LinkConsole(PairedConsole console, CloudConsole chosen)
+        => ConsoleLinking.Link(Consoles, console, chosen);
+
     /// <summary>Remove a console now, with the way to put it back (<see cref="ConsoleRemoval"/>).</summary>
     public ConsoleRemoval RemoveConsole(PairedConsole console)
         => ConsoleRemoval.Remove(console, Consoles, Settings);

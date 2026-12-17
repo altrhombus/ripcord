@@ -32,6 +32,19 @@ public static class ConsoleCardCopy
     /// <summary>Write a desktop shortcut that launches straight into this console.</summary>
     public static string MenuShortcut => Strings.Console_MenuShortcut;
 
+    /// <summary>Link an unlinked card to the account's entry for its console (<see cref="ConsoleLinking"/>).</summary>
+    public static string MenuLink => Strings.Console_MenuLink;
+
+    public static string LinkTitle => Strings.Console_LinkTitle;
+
+    public static string LinkExplanation => Strings.Console_LinkExplanation;
+
+    public static string LinkSave => Strings.Console_LinkSave;
+
+    public static string LinkTaken => Strings.Console_LinkTaken;
+
+    public static string LinkFailed => Strings.Console_LinkFailed;
+
     public static string ShortcutMade => Strings.Console_ShortcutMade;
 
     public static string ShortcutFailed => Strings.Console_ShortcutFailed;

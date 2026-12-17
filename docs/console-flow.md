@@ -215,9 +215,10 @@ the second reuses it.
    specific says what to check; one from behind a NAT that maps per destination says this network may not let
    the console reach this PC. It always tries. The vendor's relay (`ps5-wan-relay.md`) is out of scope here.
    **Ready for H2, H4 and H5** on the Rust engine (`RIPCORD_ENGINE=rust` until #18 merges).
-5. **Link, the data half.** A card whose console the account lists, but which couldn't be linked by name
-   (two consoles of one name, or a renamed console), offers **Link to your account**. It lists the account's
-   unlinked consoles of the same family; picking one sets the account link. Nothing is paired.
+5. **Link, the data half** (built 2026-12-16). A card with no account link, because matching by name couldn't
+   settle it (two consoles of one name, or a renamed console), has **Link to your account…** in its menu. It
+   lists the account's consoles of the same family that no other card holds (`ConsoleLinking`); picking one
+   sets the link and refreshes the list. Nothing is paired. An entry another card took meanwhile is refused.
 6. **Link, the pairing half: pair again in place.** The same account pairing as an away Add, aimed at the
    card's console. On success the card keeps its id, nickname, settings and history, and takes the new
    credential and the account link (`Upsert` of the same id). This is what a card offers as **Link** when it

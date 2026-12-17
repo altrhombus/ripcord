@@ -214,7 +214,7 @@ purchased signing certificate.
       - [ ] **Step 3, what's left:** an added row on the add page should focus its console's card on the list,
             not only return to it.
       - [ ] **Step 4:** pairing from away is built (changes 1–4, journal 2026-12-16) and waits for hardware (H1–H6
-            in `console-flow.md`). Still to build: Link to your account (change 5) and pairing again in place
+            in `console-flow.md`), as is Link to your account (change 5). Still to build: pairing again in place
             (change 6, only if H1 says a code pairing can't stream through the account).
       - [ ] **Hardware:** a code-paired console linked by name streams through the account `[X]`; pairing through
             the account from a phone hotspot; why a PS4 paired through the account isn't in the account's list.

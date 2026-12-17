@@ -10,6 +10,19 @@ different purpose.
 
 ## Session log
 
+### Step 4, change 5: Link to your account (2026-12-16)
+
+A card the account isn't linked to, because matching by name couldn't settle it, now has **Link to your
+account…** in its menu. The dialog lists the account's consoles of the card's family that no other card holds,
+or says why there are none (signed out, the account couldn't be asked, nothing left); picking one sets the
+card's account link and nothing else, and the list refreshes so the card can read Away and the matching
+suggestion goes. An entry another card took meanwhile is refused (`ConsoleLinking.Link`). Nothing is paired:
+whether a code pairing streams through the account once linked is H1.
+
+Tests: who offers Link, the choices by family and holder, the empty case, linking keeping the rest of the record,
+and refusing a held entry. Presentation 606, protocol 1,121 (6 skipped), native 66; the app builds. The dialog
+was not opened.
+
 ### Step 4, change 4: Add from anywhere (2026-12-16)
 
 `AccountConsoleAdder` scans first, as before, and when the console isn't on this network it now pairs from away

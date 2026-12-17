@@ -808,6 +808,46 @@ think the claim above it is conditional.</comment>
     <value>Use my account instead — no code needed</value>
     <comment>Quiet link on the pairing step, offering the other route without weighting it.</comment>
   </data>
+  <data name="Console_MenuLink" xml:space="preserve">
+    <value>Link to your account…</value>
+    <comment>A console card's menu item: link it to the account's entry for it, when matching by name couldn't.</comment>
+  </data>
+  <data name="Console_LinkTitle" xml:space="preserve">
+    <value>Link to your account</value>
+    <comment>Title of the dialog that links a console to the account's entry for it.</comment>
+  </data>
+  <data name="Console_LinkExplanation" xml:space="preserve">
+    <value>Which of your account's consoles is this? Linking it lets Ripcord see and wake it when you're away from home. It doesn't pair it again.</value>
+    <comment>What linking a console does.</comment>
+  </data>
+  <data name="Console_LinkSave" xml:space="preserve">
+    <value>Link</value>
+    <comment>The link dialog's confirm button.</comment>
+  </data>
+  <data name="Console_LinkNone" xml:space="preserve">
+    <value>Your account doesn't list a console like this one that isn't linked already.</value>
+    <comment>Why the link dialog has nothing to pick.</comment>
+  </data>
+  <data name="Console_LinkSignIn" xml:space="preserve">
+    <value>Sign in to your account in Settings to link this console.</value>
+    <comment>Why the link dialog has nothing to pick: nobody is signed in.</comment>
+  </data>
+  <data name="Console_LinkCouldNotAsk" xml:space="preserve">
+    <value>Couldn't get your account's consoles. Try again in a moment.</value>
+    <comment>Why the link dialog has nothing to pick: asking the account failed.</comment>
+  </data>
+  <data name="Console_LinkTaken" xml:space="preserve">
+    <value>Another console here is already linked to that one.</value>
+    <comment>Linking failed because another stored console holds that account entry.</comment>
+  </data>
+  <data name="Console_LinkFailed" xml:space="preserve">
+    <value>Couldn't link this console</value>
+    <comment>Title of the error when linking a console fails.</comment>
+  </data>
+  <data name="Console_Linked" xml:space="preserve">
+    <value>Linked to {0} on your account.</value>
+    <comment>Confirmation after linking a console. {0} is the account's name for it.</comment>
+  </data>
   <data name="Console_MenuShortcut" xml:space="preserve">
     <value>Create a shortcut</value>
     <comment>Card overflow menu: write a desktop shortcut that launches straight into this console.</comment>
