@@ -135,6 +135,32 @@ public sealed record RipcordSettings
     public bool GameInputNoticeClosed { get; set; }
 
     /// <summary>
+    /// Consoles on the account the player said "Not now" to, by the account's id for them, space-separated, so
+    /// the console list stops suggesting them (docs/console-flow.md). Read and written through
+    /// <see cref="DismissedSuggestionIds"/> and <see cref="WithDismissedSuggestion"/>.
+    ///
+    /// <para>
+    /// A string, not a list, because this record's equality is the compiler's and compares a list by reference:
+    /// two settings with the same dismissals would be unequal, and a settings round-trip would never be equal to
+    /// what was saved. The ids are hex and never contain a space.
+    /// </para>
+    /// </summary>
+    public string DismissedSuggestions { get; set; } = string.Empty;
+
+    /// <summary>The ids in <see cref="DismissedSuggestions"/>.</summary>
+    public IReadOnlyList<string> DismissedSuggestionIds()
+        => DismissedSuggestions.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>These settings with one more dismissed id, or unchanged if it is there already (case ignored).</summary>
+    public RipcordSettings WithDismissedSuggestion(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        return DismissedSuggestionIds().Contains(id.Trim(), StringComparer.OrdinalIgnoreCase)
+            ? this
+            : this with { DismissedSuggestions = string.Join(' ', [.. DismissedSuggestionIds(), id.Trim()]) };
+    }
+
+    /// <summary>
     /// Keyboard bindings and gamepad button remap. Persisted so a remap for exotic hardware survives a restart,
     /// which is the entire point of having one — the alternative was a code change per device.
     /// </summary>

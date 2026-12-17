@@ -215,11 +215,72 @@ public sealed class RipcordAppServices
     /// The consoles the signed-in account lists. Empty when nobody is signed in, which makes the monitor behave
     /// exactly as it did before there was an account tier. The monitor reads <c>RemotePlayEnabled</c> itself:
     /// a console with the feature switched off is listed and can't be streamed from.
+    ///
+    /// <para>
+    /// <b>Shared for a short while.</b> The console list asks for suggestions as it opens, and the reachability
+    /// monitor asks again if a console is silent; one list answers both. Held for
+    /// <see cref="AccountListFreshFor"/>, and a failed ask is not held, so the next one tries again. No lock: two
+    /// callers racing past an empty cache make two calls, which is the cost of being wrong here.
+    /// </para>
     /// </summary>
-    private async Task<IReadOnlyList<CloudConsole>> AccountConsolesAsync(CancellationToken cancellationToken)
-        => !Account.CanSignIn || !Account.HasStoredSession
-            ? []
-            : await Account.ListConsolesAsync(cancellationToken).ConfigureAwait(false);
+    private Task<IReadOnlyList<CloudConsole>> AccountConsolesAsync(CancellationToken cancellationToken)
+    {
+        if (!Account.CanSignIn || !Account.HasStoredSession)
+        {
+            return Task.FromResult<IReadOnlyList<CloudConsole>>([]);
+        }
+
+        AccountListCache? cached = Volatile.Read(ref _accountList);
+        if (cached is not null
+            && DateTimeOffset.UtcNow - cached.Asked < AccountListFreshFor
+            && !cached.List.IsFaulted
+            && !cached.List.IsCanceled)
+        {
+            return cached.List;
+        }
+
+        // Not tied to this caller's token: a list shared with the next caller must not be cancelled by the first
+        // one leaving. The account session's own timeouts bound it.
+        Task<IReadOnlyList<CloudConsole>> asked = Account.ListConsolesAsync(CancellationToken.None);
+        Volatile.Write(ref _accountList, new AccountListCache(DateTimeOffset.UtcNow, asked));
+        return asked.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>How long one ask of the account's console list answers the next.</summary>
+    public static readonly TimeSpan AccountListFreshFor = TimeSpan.FromSeconds(30);
+
+    private sealed record AccountListCache(DateTimeOffset Asked, Task<IReadOnlyList<CloudConsole>> List);
+
+    private AccountListCache? _accountList;
+
+    /// <summary>
+    /// The consoles on the account to suggest on the console list: not added, of a family Ripcord knows, not
+    /// dismissed (<see cref="ConsoleSuggestions"/>). Empty when nobody is signed in, and when asking fails: a
+    /// suggestion is never worth an error.
+    /// </summary>
+    public async Task<IReadOnlyList<CloudConsole>> SuggestedConsolesAsync(
+        IReadOnlyList<PairedConsole> paired, CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyList<CloudConsole> listed = await AccountConsolesAsync(cancellationToken).ConfigureAwait(false);
+            return ConsoleSuggestions.For(paired, listed, [.. Settings.Current.DismissedSuggestionIds()]);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>One-press Add through the account, shared by every suggestion.</summary>
+    private AccountConsoleAdder ConsoleAdder
+        => _consoleAdder ??= new AccountConsoleAdder(Scanner, AccountPairing, Account, Consoles);
+
+    private AccountConsoleAdder? _consoleAdder;
+
+    /// <summary>A suggested console's view-model, per surface like a card's.</summary>
+    public SuggestedConsoleViewModel CreateSuggestion(CloudConsole console)
+        => new(console, ConsoleAdder, Settings, Dispatcher);
 
     public ConsoleCardViewModel CreateConsoleCard(PairedConsole console)
         => new(console, Dispatcher);

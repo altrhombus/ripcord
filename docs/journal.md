@@ -10,6 +10,39 @@ different purpose.
 
 ## Session log
 
+### Your consoles appear without asking: suggestions and one-press Add (2026-12-16)
+
+Step 2 of [`console-flow.md`](console-flow.md). Signed in, a console on the account that Ripcord doesn't have yet
+is now offered on the console list:
+
+- **Where it shows:** a ghost tile in the grid (the add tile's dashed look, just ahead of it), at every count:
+  a suggestion counts as a tile, so one console and one suggestion is a grid of two rather than the hero. With
+  nothing paired, *Found on your account* with an accent *Add {name}* ahead of the generic add. "Not now" is on
+  the tile's context menu and beside the button; it is kept in settings.
+- **Add** (`AccountConsoleAdder`) finds the console on this network by the name it reports and its family,
+  pairs it through the account, and stores it as the add flow does (`NewPairing`, now shared), with its account
+  link. The page rebuilds and the new card takes focus, so the next press plays. Not on this network, it says
+  so on the suggestion rather than trying: pairing from another network needs the console to reach this PC,
+  which is step 4.
+- **Which consoles** (`ConsoleSuggestions`): not linked to a stored console and not reporting a stored console's
+  name, of a family Ripcord knows, not dismissed. Only PS5s for now: the account's list is asked for
+  `platform=PS5`, which also explains the PS4 missing from it on the hardware evening.
+- **Settings → Account** shows *Added* or *Add* beside each console on the account, the same Add.
+- The account's list is now shared for 30 s between the console list and the reachability monitor, so opening
+  the list costs one call, not two.
+- Dismissals are a space-separated string in settings, not a list: the settings record's equality would
+  compare a list by reference.
+
+Tests: which consoles are suggested (linked, matched by name, dismissed, unknown family); Add finding and
+pairing on this network and storing the whole record, not on this network, another family by the same name,
+signed out, unavailable, a failed pairing; the suggestion handing the new console on, saying why it couldn't,
+and remembering Not now. Presentation 586, protocol 1,118 (6 skipped), native 64; the app builds.
+
+**On hardware (owner, same evening):** with the PS5 removed and the PS4 paired, the PS5 appeared as a
+suggestion tile, and Add paired it through the account on this network. The first connect after it didn't
+complete; the console was at its sign-in screen, the known locked-console failure, not yet told apart from a
+fault in the new record.
+
 ### One console, wherever it is: the design and its groundwork (2026-12-16)
 
 The hardware evening ended on a phone hotspot with no way to play: the card had no account link, the add page

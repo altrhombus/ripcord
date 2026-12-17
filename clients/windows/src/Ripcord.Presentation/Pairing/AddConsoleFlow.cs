@@ -978,25 +978,9 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     }
 
     private PairedConsole BuildRecord(byte[] credentialRecord)
-    {
-        // The console's own host-id is a better identity than its current address, which a DHCP lease can move
-        // out from under us. Falls back to the address for a console typed in by hand.
-        string? hostId = _selected?.Console.Id;
-
-        return new PairedConsole(
-            Id: string.IsNullOrEmpty(hostId) ? _host : hostId,
-            Name: _family.LongName,
-            Host: _host,
-            Platform: _family.Key,
-            CredentialBlob: _store.EncodeBlob(credentialRecord))
-        {
-            HostId = hostId,
-            ReportedName = _selected?.Console.DisplayName,
-            SystemVersion = _selected?.Console.SystemVersion,
-            CloudDeviceId = ResolveCloudDeviceId(),
-            PairedUtc = DateTimeOffset.UtcNow,
-        };
-    }
+        => NewPairing.Record(
+            _selected?.Console, _host, _family, _store.EncodeBlob(credentialRecord), ResolveCloudDeviceId(),
+            DateTimeOffset.UtcNow);
 
     /// <summary>
     /// A delay that ends quietly when cancelled, so it can be raced with <c>Task.WhenAny</c> without leaving a

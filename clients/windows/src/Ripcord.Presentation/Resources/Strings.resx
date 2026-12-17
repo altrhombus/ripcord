@@ -495,6 +495,42 @@ name.</comment>
     <value>Finishing pairing with your console…</value>
     <comment>Shown while Ripcord retries a connect that a just-paired console refused.</comment>
   </data>
+  <data name="Suggestion_Add" xml:space="preserve">
+    <value>Add</value>
+    <comment>The action on a suggested console: pair it through the account.</comment>
+  </data>
+  <data name="Suggestion_Adding" xml:space="preserve">
+    <value>Adding…</value>
+    <comment>The action on a suggested console while it pairs.</comment>
+  </data>
+  <data name="Suggestion_AddNamed" xml:space="preserve">
+    <value>Add {0}</value>
+    <comment>A button that adds a suggested console. {0} is the console's name.</comment>
+  </data>
+  <data name="Suggestion_OnYourAccount" xml:space="preserve">
+    <value>On your account</value>
+    <comment>Where a suggested console was found: the signed-in PlayStation Network account.</comment>
+  </data>
+  <data name="Suggestion_NotNow" xml:space="preserve">
+    <value>Not now</value>
+    <comment>Stops suggesting a console on the account.</comment>
+  </data>
+  <data name="Suggestion_FoundOnAccount" xml:space="preserve">
+    <value>Found on your account</value>
+    <comment>Heading above consoles on the account that can be added with one press, on the empty console list.</comment>
+  </data>
+  <data name="Suggestion_NotOnThisNetwork" xml:space="preserve">
+    <value>It isn't on this network right now. Add it when this PC is on the same network as the console.</value>
+    <comment>Why adding a suggested console didn't start: it didn't answer on this network.</comment>
+  </data>
+  <data name="Suggestion_SignIn" xml:space="preserve">
+    <value>Sign in again in Settings to add it.</value>
+    <comment>Why adding a suggested console didn't start: nobody is signed in any more.</comment>
+  </data>
+  <data name="Settings_ConsoleAdded" xml:space="preserve">
+    <value>Added</value>
+    <comment>Beside a console on the account that Ripcord already has.</comment>
+  </data>
   <data name="Console_RestMode" xml:space="preserve">
     <value>Rest mode</value>
     <comment>Status label on a console card - the console is asleep but wakeable.</comment>

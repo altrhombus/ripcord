@@ -114,6 +114,7 @@ public class SettingsStoreTests : IDisposable
             FullScreenOnConnect = false,
             ShowDiagnosticsOverlay = true,
             SetupVersion = 1,
+            DismissedSuggestions = "duid-a duid-b",
         };
 
         store.Save(updated);

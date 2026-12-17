@@ -14,7 +14,9 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Ripcord.Core.Consoles;
 using Ripcord.Core.Launch;
 using Ripcord.Presentation;
+using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
+using Ripcord.Presentation.Resources;
 using Ripcord_App.Input;
 using Ripcord_App.Accents;
 using Ripcord_App.Controls;
@@ -57,6 +59,16 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     /// </summary>
     private readonly ObservableCollection<object> _items = [];
 
+    // Consoles on the account not added yet (docs/console-flow.md). One collection, shown as tiles in the grid
+    // beside the player's own consoles, or as rows on the empty list.
+    private readonly ObservableCollection<SuggestedConsoleViewModel> _suggestions = [];
+
+    // Cancels a suggestion lookup when the list is rebuilt or the page goes away.
+    private CancellationTokenSource? _suggestCts;
+
+    // A console just added from a suggestion, to take focus when its card is realised, so the next press plays.
+    private string? _focusConsoleId;
+
     // Cancels the in-flight status probes when the list is rebuilt or the page goes away, so a probe cannot
     // resolve onto a row that has since been replaced.
     private CancellationTokenSource? _probeCts;
@@ -85,6 +97,8 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         InitializeComponent();
 
         ConsoleGrid.ItemsSource = _items;
+        EmptySuggestionList.ItemsSource = _suggestions;
+        EmptySuggestionsHeading.Text = Strings.Suggestion_FoundOnAccount;
 
         // A press ends wherever the pointer ends it, handled or not: see EndPress.
         AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => EndPress()), handledEventsToo: true);
@@ -102,7 +116,11 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
         Loaded += (_, _) => Refresh();
         Loaded += (_, _) => _ = ShowGameInputNoticeAsync();
-        Unloaded += (_, _) => CancelProbes();
+        Unloaded += (_, _) =>
+        {
+            CancelProbes();
+            _suggestCts?.Cancel();
+        };
     }
 
     /// <summary>Open the GameInput notice when it is missing and the notice hasn't been closed before.</summary>
@@ -164,6 +182,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         List<ConsoleCardViewModel> consoles = _store.Load().Select(_services.CreateConsoleCard).ToList();
 
         _items.Clear();
+        _suggestions.Clear();
 
         foreach (ConsoleCardViewModel item in consoles)
         {
@@ -187,6 +206,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         // The subtitle instructs someone to pick from several. With one console there is nothing to pick.
         SubtitleText.Visibility = Vis(consoles.Count > 1);
 
+        PlaceSuggestions();
+        _ = LoadSuggestionsAsync([.. consoles.Select(c => c.Console)]);
+
         TryLaunchDirectly(consoles);
 
         // Kept in step with whatever is paired. Fire-and-forget because nothing on this page waits on it and
@@ -205,6 +227,108 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     }
 
     private static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Ask which consoles on the account aren't added yet, and offer them. Never an error: no account, a failed
+    /// ask or nothing to suggest all mean the page simply has no suggestions.
+    /// </summary>
+    private async Task LoadSuggestionsAsync(IReadOnlyList<PairedConsole> paired)
+    {
+        _suggestCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _suggestCts = cts;
+
+        IReadOnlyList<CloudConsole> listed;
+        try
+        {
+            listed = await _services.SuggestedConsolesAsync(paired, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        // Back on the UI thread (no ConfigureAwait here). A rebuild while asking makes this answer stale.
+        if (!ReferenceEquals(_suggestCts, cts) || cts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        foreach (CloudConsole console in listed)
+        {
+            SuggestedConsoleViewModel suggestion = _services.CreateSuggestion(console);
+            suggestion.Added += OnSuggestionAdded;
+            suggestion.Dismissed += () => RemoveSuggestion(suggestion);
+            _suggestions.Add(suggestion);
+        }
+
+        PlaceSuggestions();
+    }
+
+    /// <summary>
+    /// Put the suggestions on the page: rows on the empty list, or tiles in the grid ahead of the add tile. A
+    /// suggestion turns the one-console hero into a grid (<see cref="GridTileCount"/>), and dismissing the last one
+    /// turns it back.
+    /// </summary>
+    private void PlaceSuggestions()
+    {
+        foreach (SuggestedConsoleViewModel tile in _items.OfType<SuggestedConsoleViewModel>().ToList())
+        {
+            _items.Remove(tile);
+        }
+
+        int paired = _items.OfType<ConsoleCardViewModel>().Count();
+        bool any = _suggestions.Count > 0;
+
+        EmptySuggestions.Visibility = Vis(paired == 0 && any);
+
+        // One accent per screen: with a console of theirs to add, the generic add steps back to a plain button.
+        EmptyStateAddButton.Style = paired == 0 && any
+            ? null
+            : (Style)Application.Current.Resources["AccentButtonStyle"];
+
+        if (paired == 0)
+        {
+            return;
+        }
+
+        CardLayout layout = ApplyCardLayout(GridTileCount());
+
+        // The hero and the grid differ in where "add a console" lives: the tile in a grid, the link under a hero.
+        bool hasAddTile = _items.Contains(AddConsolePlaceholder.Instance);
+        if (layout.ShowAddTile && !hasAddTile)
+        {
+            _items.Add(AddConsolePlaceholder.Instance);
+        }
+        else if (!layout.ShowAddTile && hasAddTile)
+        {
+            _items.Remove(AddConsolePlaceholder.Instance);
+        }
+
+        HeroAddLink.Visibility = Vis(!layout.ShowAddTile);
+
+        int at = _items.IndexOf(AddConsolePlaceholder.Instance) is var add and >= 0 ? add : _items.Count;
+        foreach (SuggestedConsoleViewModel suggestion in _suggestions)
+        {
+            _items.Insert(at++, suggestion);
+        }
+    }
+
+    private void RemoveSuggestion(SuggestedConsoleViewModel suggestion)
+    {
+        _suggestions.Remove(suggestion);
+        PlaceSuggestions();
+    }
+
+    /// <summary>
+    /// A suggestion became a console: rebuild the list so it is a card like the others, and give that card focus,
+    /// so the next press plays it.
+    /// </summary>
+    private void OnSuggestionAdded(PairedConsole paired)
+    {
+        _focusConsoleId = paired.Id;
+        Refresh();
+    }
 
     // Consumed once. Coming back from a stream runs Refresh again, and a launch argument that fired every
     // time would trap the player in a loop they cannot leave without killing the process.
@@ -259,7 +383,18 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     // ---- responsive columns ----------------------------------------------------------------------
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
-        => ApplyCardLayout(_items.OfType<ConsoleCardViewModel>().Count());
+        => ApplyCardLayout(GridTileCount());
+
+    /// <summary>
+    /// The tiles the layout is chosen for: the player's consoles, and the suggestions beside them. A suggestion
+    /// counts, so one console and one suggestion is a grid of two, not a hero with a footnote: with something
+    /// else to add, the page is a choice again.
+    /// </summary>
+    private int GridTileCount()
+    {
+        int paired = _items.OfType<ConsoleCardViewModel>().Count();
+        return paired == 0 ? 0 : paired + _suggestions.Count;
+    }
 
     // Windows' text size, read once: the page is built fresh on each visit, and the rest of the app reads it at
     // start-up too (see App.ScaleSettingsWrapToTextSize).
@@ -370,6 +505,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
                 break;
             case ConsoleCardViewModel item:
                 Connect(item);
+                break;
+            case SuggestedConsoleViewModel suggestion:
+                suggestion.Add();
                 break;
         }
     }
@@ -664,11 +802,28 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         // The first moment the wrapping panel is guaranteed to exist. See SizePanel.
         SizePanel();
 
+        if (args.Item is SuggestedConsoleViewModel suggestion)
+        {
+            // A suggestion's one secondary action, where a card keeps its own: the context menu.
+            var notNow = new MenuFlyoutItem { Text = suggestion.State.NotNowLabel };
+            notNow.Click += (_, _) => suggestion.NotNow();
+            container.ContextFlyout = new MenuFlyout { Items = { notNow } };
+            return;
+        }
+
         if (args.Item is not ConsoleCardViewModel item)
         {
             // The add tile has no per-console actions.
             container.ContextFlyout = null;
             return;
+        }
+
+        // Just added from a suggestion: this card takes focus, so the next press plays it.
+        if (_focusConsoleId is { } focusId && string.Equals(item.Console.Id, focusId, StringComparison.OrdinalIgnoreCase))
+        {
+            _focusConsoleId = null;
+            _heroFocusTaken = true;
+            _ = container.Focus(FocusState.Programmatic);
         }
 
         // The hover wash fades rather than switches, as Windows' own controls' hover does. Off with motion off.

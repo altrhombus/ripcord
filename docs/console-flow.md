@@ -48,14 +48,24 @@ When the player is signed in, a console on the account that isn't added yet appe
 **suggestion**: the ghost tile's look (`design.md`, Home), with the console's name, where it is, and **Add**.
 
 - **Add pairs it through the account, on the card.** No wizard. Progress shows on the card; when it's done
-  the card turns solid with **Play** focused. The celebration (`design.md`, Pairing) plays on the card.
+  the card turns solid with **Play** focused. The celebration (`design.md`, Pairing) plays on the card (not
+  built yet).
+- **For now, Add needs the console on this network.** It finds the console by the name it reports, then pairs.
+  Pairing through the account still registers directly with the console, and from another network the console
+  has to reach this PC first, which the pairing exchange doesn't arrange yet (step 4). Away from it, the
+  suggestion says so plainly instead of trying.
 - **An unpaired console on this network** appears the same way, but its **Add** opens the add page at the link
   step, because it may need a code.
 - **A suggestion can be dismissed** ("Not now"), and stays dismissed for that console until the player
   adds it from the add page. Suggestions never outnumber the player's own consoles in prominence: they sit
   after them, where the ghost tile sits today.
-- **With one paired console and a suggestion,** the hero card stays the hero; the suggestion sits below it with
-  the secondary actions.
+- **With one paired console and a suggestion,** the page is a grid of two, not a hero: with something else to
+  add, it is a choice again. The suggestion is the same ghost tile at every count (owner's call, 2026-12-16, over
+  a quiet line under the hero); "Not now" on the last one puts the hero back.
+- **With nothing paired,** the empty list leads with *Found on your account* and an accent *Add {name}* for each;
+  the generic *Add a console* steps back to a plain button beside them.
+- **Only PS5s, for now.** The account's console list is asked for PS5s (`platform=PS5`), so a PS4 is never
+  suggested; how the account lists a PS4 is `[X]`.
 
 Decided by the owner, 2026-12-16: suggestions appear on the main list, not only on the add page.
 
@@ -141,7 +151,8 @@ Everything here works with a pad, as the rest of the app does.
    - cards that know they're away, or home-only, before a click;
    - the end-of-stream dialog's offer from the console's real state;
    - the just-paired retry's wording, and the retry only for a refusal before the control session opens.
-2. **Suggestions and one-press Add**, on the console list and in Settings.
+2. **Suggestions and one-press Add**, on the console list and in Settings (built 2026-12-16; on this network
+   only).
 3. **The add page as one list**, and **Undo** on remove.
 4. **Link in place**, then a hardware pass: the hotspot evening again (`ROADMAP.md`).
 
@@ -149,6 +160,7 @@ Everything here works with a pad, as the rest of the app does.
 
 - Whether a code-paired console, linked by name, streams through the account `[X]`.
 - Pairing through the account from a hotspot, never yet tried.
-- Why one console paired through the account still isn't in the account's console list, and whether that list
-  is the only source of the link.
+- How the account lists a PS4 (ours asks for `platform=PS5` only), and whether a PS4 can be suggested and
+  linked at all `[X]`.
+- Pairing through the account from another network: what the console needs to reach this PC (step 4).
 - What a console at its sign-in screen sends, from a capture of the vendor client against one.
