@@ -198,7 +198,7 @@ the second reuses it.
    `NativeAccountRegistration.Open` passes the resolved servers and reports the leg's reflexive address and
    whether the NAT maps consistently, and the pairing OFFER carries it. It asks only when the console isn't on
    this network, so pairing at home sends nothing new. The managed registration keeps its local-only OFFER;
-   the dotnet client's account pairing runs on the engine under `RIPCORD_ENGINE=rust`.
+   the dotnet client's account pairing runs on the engine, the default since 2026-12-16.
 2. **Pairing without a host** (built 2026-12-16). `AccountPairingRequest.Host` is optional. Without one, our
    local address is the default route's, the OFFER carries the reflexive candidate, and the association is
    aimed only at what the console's OFFER names (`HalyardConsoleCandidates`), as an internet connect's is. On
@@ -214,7 +214,7 @@ the second reuses it.
    console isn't here, so this goes through the account and can take a minute. A failure with nothing more
    specific says what to check; one from behind a NAT that maps per destination says this network may not let
    the console reach this PC. It always tries. The vendor's relay (`ps5-wan-relay.md`) is out of scope here.
-   **Ready for H2, H4 and H5** on the Rust engine (`RIPCORD_ENGINE=rust` until #18 merges).
+   **Ready for H2, H4 and H5** on the Rust engine, the default (no variable needed).
 5. **Link, the data half** (built 2026-12-16). A card with no account link, because matching by name couldn't
    settle it (two consoles of one name, or a renamed console), has **Link to your account…** in its menu. It
    lists the account's consoles of the same family that no other card holds (`ConsoleLinking`); picking one

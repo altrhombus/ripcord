@@ -18,8 +18,9 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
 3. **Flip the reference.** The constants bundle moves under `engine/`, `Client-Type` gets one home in it,
    `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
    finished in Rust.
-4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
-   the LAN wake, and seam 2, PIN pairing, are built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
+4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware; the Rust engine is the
+   default since 2026-12-16 (`RIPCORD_ENGINE=managed` opts out). Seam 1, discovery and
+   the LAN wake, and seam 2, PIN pairing, were built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
    on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is built behind
    the same switch and waits for its hardware run.
 
@@ -302,7 +303,7 @@ purchased signing certificate.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.
-- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE=rust`, now ahead of 1.0 (see "On
+- [ ] **Windows onto the engine,** one seam at a time, the default since 2026-12-16, now ahead of 1.0 (see "On
       hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
       the SRCH probe and the LAN wake) and **seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) passed on x64
       hardware on 2026-12-16, matching managed (see the journal). Left for both: the run on the ARM64 Surface
