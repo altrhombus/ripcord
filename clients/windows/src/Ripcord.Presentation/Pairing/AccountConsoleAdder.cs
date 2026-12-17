@@ -12,9 +12,6 @@ public enum AccountAddResult
     /// <summary>Paired and stored; <see cref="AccountAddOutcome.Console"/> is the new record.</summary>
     Added,
 
-    /// <summary>The console didn't answer on this network, so nothing was tried.</summary>
-    NotOnThisNetwork,
-
     /// <summary>Nobody is signed in any more.</summary>
     NotSignedIn,
 
@@ -30,14 +27,14 @@ public enum AccountAddResult
 public sealed record AccountAddOutcome(AccountAddResult Result, PairedConsole? Console, string Message, string Technical);
 
 /// <summary>
-/// Adds a console the account lists, with one press and no code: finds it on this network, pairs it through the
-/// account, and stores it (docs/console-flow.md, "Your consoles appear without asking").
+/// Adds a console the account lists, with one press and no code: pairs it through the account and stores it
+/// (docs/console-flow.md, "Your consoles appear without asking").
 ///
 /// <para>
-/// <b>On this network only, for now.</b> Pairing through the account still registers directly with the console,
-/// and from another network the console would have to reach this PC first, which the pairing exchange doesn't
-/// arrange yet: that is step 4 of the plan, and needs hardware. So the console is looked for on this network
-/// first, by the name it reports and its family, and a console that isn't here is said plainly rather than tried.
+/// <b>Here first, then from anywhere.</b> It looks for the console on this network first, by the name it reports
+/// and its family, because pairing there is quicker and asks nothing of STUN. A console that isn't here is paired
+/// from away (step 4): the console's own OFFER says where to reach it, and the record is built from the account's
+/// entry (<see cref="NewPairing.FromAccount"/>).
 /// </para>
 ///
 /// <para>
@@ -79,7 +76,12 @@ public sealed class AccountConsoleAdder
         _pairingTimeout = pairingTimeout ?? new AddConsoleFlowOptions().AccountPairingTimeout;
     }
 
-    public async Task<AccountAddOutcome> AddAsync(CloudConsole console, CancellationToken cancellationToken)
+    /// <param name="progress">
+    /// Told a sentence worth showing while it works: that the console isn't here, so this goes through the
+    /// account and can take a minute. Called from any thread.
+    /// </param>
+    public async Task<AccountAddOutcome> AddAsync(
+        CloudConsole console, CancellationToken cancellationToken, Action<string>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(console);
 
@@ -101,13 +103,14 @@ public sealed class AccountConsoleAdder
             return new AccountAddOutcome(AccountAddResult.NotSignedIn, null, Strings.Suggestion_SignIn, string.Empty);
         }
 
-        if (await FindAsync(console, family, cancellationToken).ConfigureAwait(false) is not { } found)
+        DiscoveredConsole? found = await FindAsync(console, family, cancellationToken).ConfigureAwait(false);
+        bool away = found is null;
+        if (away)
         {
-            return new AccountAddOutcome(
-                AccountAddResult.NotOnThisNetwork, null, Strings.Suggestion_NotOnThisNetwork, string.Empty);
+            progress?.Invoke(Strings.Suggestion_AddingFromAway);
         }
 
-        string host = found.IpAddress.ToString();
+        string? host = found?.IpAddress.ToString();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(_pairingTimeout);
 
@@ -127,13 +130,20 @@ public sealed class AccountConsoleAdder
         if (!result.Succeeded || result.CredentialRecord is null)
         {
             PlainFailure failure = FailureCopy.ForPairing(result.FailureReason);
-            return new AccountAddOutcome(AccountAddResult.Failed, null, failure.Message, failure.Technical);
+
+            // From away, "pairing didn't work" with nothing else leaves the player nowhere: say what to check.
+            string message = away && failure.Message == Strings.Pairing_Failed
+                ? Strings.Suggestion_AwayFailed
+                : failure.Message;
+            return new AccountAddOutcome(AccountAddResult.Failed, null, message, failure.Technical);
         }
 
         // Stored at once, as the add flow does: the console has registered this PC, so the record is true now,
         // and losing it to a closed window would leave the console paired with nothing to show for it.
-        PairedConsole paired = NewPairing.Record(
-            found, host, family, _store.EncodeBlob(result.CredentialRecord), console.Id, _now());
+        string blob = _store.EncodeBlob(result.CredentialRecord);
+        PairedConsole paired = found is not null
+            ? NewPairing.Record(found, host!, family, blob, console.Id, _now())
+            : NewPairing.FromAccount(console, result.ConsoleLocalAddress, family, blob, _now());
         _store.Upsert(paired);
         return new AccountAddOutcome(AccountAddResult.Added, paired, string.Empty, string.Empty);
     }

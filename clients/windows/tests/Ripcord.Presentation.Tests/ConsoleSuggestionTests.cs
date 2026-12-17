@@ -160,18 +160,37 @@ public class ConsoleSuggestionTests
     }
 
     [Fact]
-    public async Task AConsoleNotOnThisNetwork_IsSaidPlainly_AndNotTried()
+    public async Task AConsoleNotOnThisNetwork_IsPairedFromAway_AndRecordedFromTheAccount()
     {
-        // Pairing from another network isn't arranged yet (docs/console-flow.md, step 4).
-        var pairing = new Pairing();
+        // docs/console-flow.md, step 4: no host, so the console's OFFER says where to reach it.
+        var pairing = new Pairing { Result = new ConsoleRegistrationResult(true, null, [1, 2, 3, 4], "192.168.1.20") };
         var store = new InMemoryPairedConsoleStore();
+        var said = new List<string>();
         AccountConsoleAdder adder = Adder(new Scanner(OnTheNetwork("Den", "10.0.0.8")), pairing, SignedIn(), store);
+
+        AccountAddOutcome outcome = await adder.AddAsync(
+            Listed("duid-lr", "Living room"), CancellationToken.None, said.Add);
+
+        Assert.Equal(AccountAddResult.Added, outcome.Result);
+        Assert.Equal(new AccountPairingRequest(null, "acct-1", "duid-lr", ConsoleFamily.Ps5), pairing.Asked);
+        Assert.Equal([Strings.Suggestion_AddingFromAway], said);
+        PairedConsole stored = Assert.Single(store.Load());
+        Assert.Equal("duid-lr", stored.Id);
+        Assert.Equal("192.168.1.20", stored.Host);
+        Assert.Null(stored.HostId);
+    }
+
+    [Fact]
+    public async Task APairingFromAwayThatFails_SaysWhatToCheck_AndStoresNothing()
+    {
+        var store = new InMemoryPairedConsoleStore();
+        AccountConsoleAdder adder = Adder(
+            new Scanner(), new Pairing { Result = new ConsoleRegistrationResult(false, null, null) }, SignedIn(), store);
 
         AccountAddOutcome outcome = await adder.AddAsync(Listed("duid-lr", "Living room"), CancellationToken.None);
 
-        Assert.Equal(AccountAddResult.NotOnThisNetwork, outcome.Result);
-        Assert.Equal(Strings.Suggestion_NotOnThisNetwork, outcome.Message);
-        Assert.Null(pairing.Asked);
+        Assert.Equal(AccountAddResult.Failed, outcome.Result);
+        Assert.Equal(Strings.Suggestion_AwayFailed, outcome.Message);
         Assert.Empty(store.Load());
     }
 
@@ -185,8 +204,9 @@ public class ConsoleSuggestionTests
 
         AccountAddOutcome outcome = await adder.AddAsync(Listed("duid-lr", "Living room"), CancellationToken.None);
 
-        Assert.Equal(AccountAddResult.NotOnThisNetwork, outcome.Result);
-        Assert.Null(pairing.Asked);
+        // Not this console on this network, so it is paired from away rather than at the other one's address.
+        Assert.Equal(AccountAddResult.Added, outcome.Result);
+        Assert.Null(pairing.Asked?.Host);
     }
 
     [Fact]
@@ -256,7 +276,11 @@ public class ConsoleSuggestionTests
     {
         var suggestion = new SuggestedConsoleViewModel(
             Listed("duid-lr", "Living room"),
-            Adder(new Scanner(), new Pairing(), SignedIn(), new InMemoryPairedConsoleStore()),
+            Adder(
+                new Scanner(),
+                new Pairing { Result = new ConsoleRegistrationResult(false, null, null) },
+                SignedIn(),
+                new InMemoryPairedConsoleStore()),
             new InMemorySettingsStore(),
             new ImmediateUiDispatcher());
         var added = false;
@@ -266,7 +290,7 @@ public class ConsoleSuggestionTests
 
         Assert.False(added);
         Assert.True(suggestion.State.HasNote);
-        Assert.Equal(Strings.Suggestion_NotOnThisNetwork, suggestion.State.Note);
+        Assert.Equal(Strings.Suggestion_AwayFailed, suggestion.State.Note);
         Assert.True(suggestion.State.CanAdd);
     }
 

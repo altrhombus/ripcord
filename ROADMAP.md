@@ -213,9 +213,9 @@ purchased signing certificate.
             for PS5s only `[X]`).
       - [ ] **Step 3, what's left:** an added row on the add page should focus its console's card on the list,
             not only return to it.
-      - [ ] **Link in place, and pairing from away:** a card pairs again through the account, keeping its id,
-            name and history; and pairing through the account works from another network, which needs the
-            console to reach this PC (a suggestion's Add says "not on this network" until then).
+      - [ ] **Step 4:** pairing from away is built (changes 1–4, journal 2026-12-16) and waits for hardware (H1–H6
+            in `console-flow.md`). Still to build: Link to your account (change 5) and pairing again in place
+            (change 6, only if H1 says a code pairing can't stream through the account).
       - [ ] **Hardware:** a code-paired console linked by name streams through the account `[X]`; pairing through
             the account from a phone hotspot; why a PS4 paired through the account isn't in the account's list.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.

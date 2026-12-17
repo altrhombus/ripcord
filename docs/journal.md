@@ -10,6 +10,19 @@ different purpose.
 
 ## Session log
 
+### Step 4, change 4: Add from anywhere (2026-12-16)
+
+`AccountConsoleAdder` scans first, as before, and when the console isn't on this network it now pairs from away
+(a hostless `AccountPairingRequest`, change 2) and stores the record from the account (`NewPairing.FromAccount`,
+change 3). While it runs, the suggestion says the console isn't here, so this goes through the account and can
+take a minute. A generic failure from away says what to check; the Halyard seam turns a failure behind a NAT
+that maps per destination into a sentence saying so. `NotOnThisNetwork` is gone from the results, and its string
+with it. The add page's account rows use the same adder, so they work from away too.
+
+Tests: Add from away asking with no host, reporting progress, and storing the account record at the console's
+home address; a failure from away saying what to check; the suggestion showing it. Presentation 601, protocol
+1,121 (6 skipped), native 66; the app and the lab build. **Not on hardware: this is what H2 tests.**
+
 ### Step 4, change 3: what an away pairing remembers (2026-12-16)
 
 A console paired through the account from another network was never seen by discovery, so the record can't

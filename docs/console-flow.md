@@ -50,10 +50,9 @@ When the player is signed in, a console on the account that isn't added yet appe
 - **Add pairs it through the account, on the card.** No wizard. Progress shows on the card; when it's done
   the card turns solid with **Play** focused. The celebration (`design.md`, Pairing) plays on the card (not
   built yet).
-- **For now, Add needs the console on this network.** It finds the console by the name it reports, then pairs.
-  Pairing through the account still registers directly with the console, and from another network the console
-  has to reach this PC first, which the pairing exchange doesn't arrange yet (step 4). Away from it, the
-  suggestion says so plainly instead of trying.
+- **Add works from anywhere** (since step 4, change 4). It looks for the console on this network first, by the
+  name it reports, and pairs there; if it isn't here, it pairs from away, and the suggestion says that can
+  take a minute.
 - **An unpaired console on this network** appears the same way, but its **Add** opens the add page at the link
   step, because it may need a code.
 - **A suggestion can be dismissed** ("Not now"), and stays dismissed for that console until the player
@@ -210,11 +209,12 @@ the second reuses it.
    host id is learned the first time discovery sees exactly one console of its reported name and family.
    A console that offered no LOCAL candidate is stored with an empty host until then `[X]`: whether consoles
    always offer one is unconfirmed.
-4. **Add from anywhere.** `AccountConsoleAdder` still scans first, because pairing on this network is quicker
-   and needs no STUN. If the scan misses, it pairs from away. The suggestion says *Adding… this can take a
-   minute*, since the console may have to wake and the exchange runs over the internet. If STUN reports a NAT
-   that maps per destination, Add says this network may not let the console reach this PC, and still tries.
-   The vendor's relay (`ps5-wan-relay.md`) is out of scope here.
+4. **Add from anywhere** (built 2026-12-16). `AccountConsoleAdder` still scans first, because pairing on this
+   network is quicker and needs no STUN. If the scan misses, it pairs from away, and the suggestion says the
+   console isn't here, so this goes through the account and can take a minute. A failure with nothing more
+   specific says what to check; one from behind a NAT that maps per destination says this network may not let
+   the console reach this PC. It always tries. The vendor's relay (`ps5-wan-relay.md`) is out of scope here.
+   **Ready for H2, H4 and H5** on the Rust engine (`RIPCORD_ENGINE=rust` until #18 merges).
 5. **Link, the data half.** A card whose console the account lists, but which couldn't be linked by name
    (two consoles of one name, or a renamed console), offers **Link to your account**. It lists the account's
    unlinked consoles of the same family; picking one sets the account link. Nothing is paired.

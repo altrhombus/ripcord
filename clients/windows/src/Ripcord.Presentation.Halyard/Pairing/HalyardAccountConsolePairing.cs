@@ -8,6 +8,7 @@ using Ripcord.Core.Net.WebSockets;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Halyard.Consoles;
 using Ripcord.Presentation.Pairing;
+using Ripcord.Presentation.Resources;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Discovery;
 using Ripcord.Protocol.Halyard.Native;
@@ -276,6 +277,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             // address a console paired from another network gives us (docs/console-flow.md, step 4).
             IReadOnlyList<HalyardSignalingCandidate>? offered = null;
             (string Address, int Port)? reflexive = engine?.Reflexive;
+            bool natMapsPerDestination = consoleElsewhere && engine?.EndpointIndependent == false;
             if (consoleElsewhere)
             {
                 _options.Log?.Invoke(reflexive is { } seen
@@ -350,7 +352,12 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
 
             return result.Succeeded && result.Record is not null
                 ? new ConsoleRegistrationResult(true, null, result.Record.Serialize(), LocalCandidate(offered))
-                : new ConsoleRegistrationResult(false, result.FailureReason ?? "Account pairing failed.", null);
+                : new ConsoleRegistrationResult(false,
+                    // From another network behind a NAT that maps per destination, the likeliest reason by far.
+                    natMapsPerDestination
+                        ? Strings.Pairing_AwayNatPerDestination
+                        : result.FailureReason ?? "Account pairing failed.",
+                    null);
         }
         catch (HalyardCloudException ex)
         {
