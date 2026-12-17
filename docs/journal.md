@@ -41,6 +41,11 @@ it needs its own run.
 session went unjoined again, failed at the join wait and streamed on the retry, about 60 s in all where it had
 taken about 90; the PS4 failed after one 20 s try with the plain sentence; the trace had each line once.
 
+**Back home, the host id still wasn't stored**: the monitor learned it, but the app's save copied only the
+address (`RipcordAppServices.CreateReachabilityMonitor`), which also dropped what change 3's relocation learned.
+It now saves both, with a test through the composition root (Presentation 622). After a relaunch at home the PS5's
+record had its host id, so H5 passes.
+
 ### Step 4, change 5: Link to your account (2026-12-16)
 
 A card the account isn't linked to, because matching by name couldn't settle it, now has **Link to your

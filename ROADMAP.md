@@ -216,8 +216,8 @@ purchased signing certificate.
             not only return to it.
       - [ ] **Step 4:** built (changes 1–5) and run on hardware (journal 2026-12-17): H1, H2 and H4 passed, so
             change 6 isn't needed. The fixes from that run (fail fast when the console never joins, plain progress
-            on an account connect, one try at a last address) were rechecked from the hotspot; learning a host
-            id on an answer is still to be seen at home, and the Link dialog has never been opened.
+            on an account connect, one try at a last address, learning and saving a host id) are rechecked on
+            hardware. The Link dialog has never been opened.
       - [ ] **The first account connect after a session or a pairing goes unjoined** and costs a 30 s wait before
             the retry. Whether sending the command again at about 10 s brings the console in, without breaking
             a wake from rest (14 s to join), needs a run `[X]`.

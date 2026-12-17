@@ -168,7 +168,10 @@ public sealed class RipcordAppServices
             ReachabilityProbe,
             accountConsoles: AccountConsolesAsync,
             rediscover: RediscoverAsync,
-            addressChanged: moved => Consoles.Update(moved.Id, stored => stored with { Host = moved.Host }),
+            // The address and the host id: the monitor learns an id too (a console paired from away), and saving
+            // only the address dropped it, so the card knew it until the app closed (hardware, 2026-12-17).
+            addressChanged: moved => Consoles.Update(
+                moved.Id, stored => stored with { Host = moved.Host, HostId = moved.HostId ?? stored.HostId }),
             linked: linked => Consoles.Update(
                 linked.Id, stored => stored with { CloudDeviceId = linked.CloudDeviceId }),
             isOnThisNetwork: IsOnThisNetwork);

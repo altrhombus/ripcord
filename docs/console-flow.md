@@ -274,7 +274,8 @@ sooner); an account connect says its milestones in plain words at every diagnost
 at the address that answered; the last address from elsewhere is tried once and fails plainly
 (`LastAddressSession`); the empty bar stays closed; and the trace gets each line once. Rechecked from the hotspot
 that day: the progress lines show, an unjoined reconnect streams on its retry about 30 s sooner, and the PS4 fails
-after one try, plainly. The host id learned on an answer is still to be seen at home.
+after one try, plainly. Back home the host id wasn't stored, because the save kept only the address; with that
+fixed, the PS5's record has its host id (H5).
 Shortening the 30 s join wait itself is open: a console woken from rest took 14 s to join, so a shorter wait, or
 sending the command again at about 10 s, needs a run of its own `[X]`.
 
