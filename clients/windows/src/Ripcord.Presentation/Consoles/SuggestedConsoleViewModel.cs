@@ -41,13 +41,20 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
 {
     private readonly AccountConsoleAdder _adder;
     private readonly ISettingsStore _settings;
+    private readonly string _where;
     private bool _adding;
     private string _note = string.Empty;
 
+    /// <param name="where">
+    /// Where to say it is: "On your account" on the console list (the default), "On your account, away from
+    /// here" on the add page, beside consoles that answered on this network.
+    /// </param>
     public SuggestedConsoleViewModel(
-        CloudConsole console, AccountConsoleAdder adder, ISettingsStore settings, IUiDispatcher dispatcher)
+        CloudConsole console, AccountConsoleAdder adder, ISettingsStore settings, IUiDispatcher dispatcher,
+        string? where = null)
         : base(dispatcher)
     {
+        _where = where ?? Strings.Suggestion_OnYourAccount;
         Console = console ?? throw new ArgumentNullException(nameof(console));
         _adder = adder ?? throw new ArgumentNullException(nameof(adder));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -126,7 +133,7 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
             DisplayName: Console.Name,
             FamilyShortName: family.ShortName,
             Accent: family.Accent,
-            Where: Strings.Suggestion_OnYourAccount,
+            Where: _where,
             ActionLabel: action,
             AddNamed: string.Format(Strings.Suggestion_AddNamed, Console.Name),
             IsAdding: _adding,
@@ -134,6 +141,6 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
             Note: _note,
             HasNote: _note.Length > 0,
             NotNowLabel: Strings.Suggestion_NotNow,
-            AutomationName: $"{Console.Name}, {family.ShortName}, {Strings.Suggestion_OnYourAccount}. {action}");
+            AutomationName: $"{Console.Name}, {family.ShortName}, {_where}. {action}");
     }
 }

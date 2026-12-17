@@ -52,18 +52,7 @@ public static class ConsoleCardCopy
 
     public static string RenameFailed => Strings.Console_RenameFailed;
 
-    public static string RemoveTitle => Strings.Console_RemoveTitle;
-
-    public static string RemoveConfirm => Strings.Console_RemoveConfirm;
-
     public static string RemoveFailed => Strings.Console_RemoveFailed;
-
-    /// <summary>
-    /// The destructive confirmation's body. Names the console, because "this console" in a dialog that can be
-    /// raised from any card in a grid is not enough to be sure which one is about to be forgotten.
-    /// </summary>
-    public static string RemovePrompt(string displayName)
-        => string.Format(Strings.Console_RemovePrompt, displayName);
 
     /// <summary>
     /// The card menu's accessible name. Named for the console, for the same reason as the remove prompt: a menu

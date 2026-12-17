@@ -207,12 +207,12 @@ purchased signing certificate.
 ### Sign-in and the cloud tier
 
 - [ ] **One console, wherever it is** ([`docs/console-flow.md`](docs/console-flow.md), agreed 2026-12-16). Steps
-      1 and 2 are built (journal, 2026-12-16). Next:
+      1 to 3 are built (journal, 2026-12-16). Next:
       - [ ] **Suggestions, what's left:** an unpaired console on this network as a suggestion too (Add opens the
             add page at its link step); the celebration on the card; and a PS4 on the account (the list is asked
             for PS5s only `[X]`).
-      - [ ] **The add page as one list** (network and account together, no family question), and **Undo** in
-            place of Remove's confirmation.
+      - [ ] **Step 3, what's left:** an added row on the add page should focus its console's card on the list,
+            not only return to it.
       - [ ] **Link in place, and pairing from away:** a card pairs again through the account, keeping its id,
             name and history; and pairing through the account works from another network, which needs the
             console to reach this PC (a suggestion's Add says "not on this network" until then).

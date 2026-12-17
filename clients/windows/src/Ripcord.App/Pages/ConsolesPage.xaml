@@ -537,6 +537,18 @@
                 IsClosable="True"
                 IsOpen="False"
                 Severity="Informational" />
+
+            <!--
+                A console just removed, and Undo (docs/console-flow.md, "Removing is undoable"). Remove asks
+                nothing first; this is how it's taken back. At the top, so Up from the grid reaches Undo with a pad,
+                and it stays while focus is on it.
+            -->
+            <InfoBar
+                x:Name="RemovedBar"
+                Closed="OnRemovedBarClosed"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Informational" />
         </StackPanel>
 
         <!--

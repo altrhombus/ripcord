@@ -93,17 +93,6 @@ public class ConsoleCardCopyTests
     }
 
     [Fact]
-    public void TheRemovePromptNamesTheConsoleItIsAboutToForget()
-    {
-        // The dialog can be raised from any card in a grid, so "this console" is not enough to be sure which
-        // pairing is about to be discarded - and it is not undoable.
-        string prompt = ConsoleCardCopy.RemovePrompt("Living Room PS5");
-
-        Assert.Contains("Living Room PS5", prompt, StringComparison.Ordinal);
-        Assert.DoesNotContain("{0}", prompt, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void EveryPieceOfCopyResolvesToSomething()
     {
         // A missing .resx entry returns null from the generated accessor rather than throwing, so a typo
@@ -113,8 +102,8 @@ public class ConsoleCardCopyTests
             ConsoleCardCopy.MenuRename, ConsoleCardCopy.MenuDetails, ConsoleCardCopy.MenuRemove,
             ConsoleCardCopy.DetailsClose, ConsoleCardCopy.RenameTitle, ConsoleCardCopy.RenameExplanation,
             ConsoleCardCopy.RenameHint, ConsoleCardCopy.RenameSave, ConsoleCardCopy.Cancel,
-            ConsoleCardCopy.Ok, ConsoleCardCopy.RenameFailed, ConsoleCardCopy.RemoveTitle,
-            ConsoleCardCopy.RemoveConfirm, ConsoleCardCopy.RemoveFailed,
+            ConsoleCardCopy.Ok, ConsoleCardCopy.RenameFailed, ConsoleCardCopy.RemoveFailed,
+            ConsoleRemoval.UndoLabel,
         ];
 
         Assert.All(all, piece => Assert.False(string.IsNullOrWhiteSpace(piece)));

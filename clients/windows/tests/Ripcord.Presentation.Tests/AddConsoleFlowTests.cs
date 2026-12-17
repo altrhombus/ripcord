@@ -5,6 +5,7 @@ using Ripcord.Core.Discovery;
 using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Pairing;
+using Ripcord.Presentation.Resources;
 using Ripcord.Presentation.Threading;
 using Xunit;
 
@@ -217,7 +218,8 @@ public class AddConsoleFlowTests
             AddConsoleFlowOptions? options = null,
             Func<TimeSpan, CancellationToken, Task>? delay = null,
             IAccountSession? account = null,
-            bool withAccountPairing = true)
+            bool withAccountPairing = true,
+            bool withAccountRows = false)
         {
             Flow = new AddConsoleFlow(
                 Scanner,
@@ -227,7 +229,15 @@ public class AddConsoleFlowTests
                 options,
                 delay ?? ((_, _) => Task.CompletedTask),
                 account,
-                withAccountPairing ? AccountPairing : null);
+                withAccountPairing ? AccountPairing : null,
+                withAccountRows && account is not null
+                    ? c => new SuggestedConsoleViewModel(
+                        c,
+                        new AccountConsoleAdder(Scanner, AccountPairing, account, Store),
+                        new Ripcord.Core.Settings.InMemorySettingsStore(),
+                        new ImmediateUiDispatcher(),
+                        Strings.Suggestion_AwayOnAccount)
+                    : null);
             Flow.Completed += Completions.Add;
         }
 
@@ -347,16 +357,52 @@ public class AddConsoleFlowTests
     }
 
     [Fact]
-    public async Task AnEmptyScanIsWhereTheFamilyQuestionBelongs()
+    public async Task AnEmptyScanStaysOnTheList_WithTheAddressBoxOpen()
     {
-        // Nothing answered, so nothing has said what we are looking for - and an address typed by hand cannot
-        // be paired without knowing its family. This is the one place the question is genuinely unanswerable.
+        // The list may still hold the account's consoles, and the family is asked after an address is typed,
+        // not in front of it (docs/console-flow.md, "The family question goes").
         var h = new Harness();
 
         await h.Flow.StartAsync();
 
+        Assert.Equal(AddConsoleStep.Find, h.Flow.State.Step);
+        Assert.True(h.Flow.State.ManualEntryOpen);
+        Assert.Null(h.Flow.State.FamilyNote);
+        Assert.Equal(Strings.Pairing_NothingOnNetwork, h.Flow.State.FindSubheading);
+        Assert.Equal(Strings.Pairing_FindChecks, h.Flow.State.FindChecks);
+    }
+
+    [Fact]
+    public async Task ATypedAddressAsksTheFamily_ThenGoesStraightToLink()
+    {
+        var h = new Harness();
+        await h.Flow.StartAsync();
+
+        h.Flow.UseTypedAddress("10.0.0.9");
+
         Assert.Equal(AddConsoleStep.Family, h.Flow.State.Step);
-        Assert.NotNull(h.Flow.State.FamilyNote);
+        Assert.Equal(Strings.Pairing_FamilyForAddress, h.Flow.State.FamilyNote);
+        Assert.True(h.Flow.State.HasPreviousStep);
+
+        await h.Flow.SelectFamilyAsync(ConsoleFamily.Ps4);
+
+        Assert.Equal(AddConsoleStep.Link, h.Flow.State.Step);
+        Assert.Equal(ConsoleFamily.Ps4, h.Flow.State.Family);
+        Assert.Equal(1, h.Scanner.ScanCount);
+    }
+
+    [Fact]
+    public async Task BackFromTheFamilyQuestion_ReturnsToTheAddress()
+    {
+        var h = new Harness();
+        await h.Flow.StartAsync();
+        h.Flow.UseTypedAddress("10.0.0.9");
+
+        Assert.True(await h.Flow.BackAsync());
+
+        Assert.Equal(AddConsoleStep.Find, h.Flow.State.Step);
+        Assert.True(h.Flow.State.ManualEntryOpen);
+        Assert.Null(h.Flow.State.FamilyNote);
     }
 
     [Fact]
@@ -393,10 +439,11 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task UnsupportedFamily_ShowsTheCaveatAndGoesNoFurther()
     {
-        // Reached the way a player now reaches it: a scan found nothing, so the family is asked. Picking one
+        // Reached the way a player now reaches it: an address typed after a scan found nothing. Picking a family
         // the app cannot stream must say so and stay put.
         var h = new Harness();
         await h.Flow.StartAsync();
+        h.Flow.UseTypedAddress("10.0.0.9");
         Assert.Equal(AddConsoleStep.Family, h.Flow.State.Step);
 
         await h.Flow.SelectFamilyAsync(ConsoleFamily.Xbox);
@@ -1840,19 +1887,114 @@ public class AddConsoleFlowTests
         Assert.Empty(h.Store.Load());
     }
 
+    // ---- one list: the network and the account together (docs/console-flow.md) -----------------
+
+    private static FakeAccountSession SignedIn(params CloudConsole[] consoles) => new()
+    {
+        Current = new AccountIdentity("1234567890123456", "player", "GB"),
+        Consoles = consoles,
+    };
+
+    private static CloudConsole OnAccount(string id, string name) =>
+        new(id, name, RemotePlayEnabled: true, CanWakeRemotely: true, Platform: "PS5");
+
+    [Fact]
+    public async Task AConsoleOnTheAccountThatDidNotAnswer_IsARowOfTheSameList()
+    {
+        var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);
+        h.Scanner.Yields(Console("10.0.0.7", name: "Den"));
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.OnAccount.Count == 1));
+        Assert.Equal("Living room", h.Flow.OnAccount[0].State.DisplayName);
+        Assert.Equal(Strings.Suggestion_AwayOnAccount, h.Flow.OnAccount[0].State.Where);
+        Assert.False(h.Flow.Discovered.Single().OnAccount);
+        Assert.StartsWith(Strings.Discovered_OnThisNetwork, h.Flow.Discovered.Single().Details);
+    }
+
+    [Fact]
+    public async Task AConsoleInBothPlaces_IsListedOnce_AndSaysSo()
+    {
+        var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);
+        h.Scanner.Yields(Console("10.0.0.7", name: "Living room"));
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.Discovered.Single().OnAccount));
+        Assert.Empty(h.Flow.OnAccount);
+        Assert.StartsWith(Strings.Discovered_HereAndOnAccount, h.Flow.Discovered.Single().Details);
+    }
+
+    [Fact]
+    public async Task AnAddedConsole_SaysSo_AndLeadsToItsCard_NotToASecondPairing()
+    {
+        var h = new Harness();
+        var stored = new PairedConsole("host-id", "PlayStation 5", "10.0.0.20", "Ps5", "");
+        h.Store.Upsert(stored);
+        h.Scanner.Yields(Console("10.0.0.7", id: "host-id"));
+
+        await h.Flow.StartAsync();
+        DiscoveredConsoleCard row = h.Flow.Discovered.Single();
+
+        Assert.True(row.IsAdded);
+        Assert.Equal(Strings.Discovered_Added, row.StatusLabel);
+
+        h.Flow.SelectDiscovered(row);
+
+        AddConsoleCompletion done = Assert.Single(h.Completions);
+        Assert.Equal("host-id", done.Console.Id);
+        Assert.False(done.ConnectNow);
+        Assert.NotEqual(AddConsoleStep.Link, h.Flow.State.Step);
+    }
+
+    [Fact]
+    public async Task NothingFound_SignedOut_LeadsWithSigningIn()
+    {
+        var h = new Harness(account: new FakeAccountSession(), withAccountRows: true);
+
+        await h.Flow.StartAsync();
+
+        Assert.True(h.Flow.State.FindSignInLeads);
+        Assert.Equal(Strings.Pairing_SignInEverywhere, h.Flow.State.FindSignInText);
+        Assert.Equal(Strings.Pairing_FindChecks, h.Flow.State.FindChecks);
+    }
+
+    [Fact]
+    public async Task NothingFound_SignedIn_AndTheAccountListsNothing_SaysBoth()
+    {
+        var h = new Harness(account: SignedIn(), withAccountRows: true);
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.State.FindSubheading == Strings.Pairing_NothingAnywhere));
+        Assert.False(h.Flow.State.FindSignInLeads);
+        Assert.Contains(Strings.Pairing_AccountListsNoConsole, h.Flow.State.FindChecks);
+    }
+
+    [Fact]
+    public async Task NothingFound_ButTheAccountHasOne_OffersIt_WithoutTheChecks()
+    {
+        var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.OnAccount.Count == 1));
+        Assert.Equal(Strings.Pairing_NothingHereButAccount, h.Flow.State.FindSubheading);
+        Assert.Empty(h.Flow.State.FindChecks);
+    }
+
     // ---- back ----------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Back_FromFind_ReturnsToFamilyAndStopsScanning()
+    public async Task Back_FromFind_Leaves_EvenAfterAFamilyWasChosen()
     {
+        // Find is the first step: the family question is no longer in front of it.
         var h = new Harness();
         await h.Flow.SelectFamilyAsync(ConsoleFamily.Ps5);
 
-        Assert.True(h.Flow.State.HasPreviousStep);
-        Assert.True(await h.Flow.BackAsync());
-
-        Assert.Equal(AddConsoleStep.Family, h.Flow.State.Step);
-        Assert.False(h.Flow.State.IsScanning);
+        Assert.False(h.Flow.State.HasPreviousStep);
+        Assert.False(await h.Flow.BackAsync());
     }
 
     [Fact]

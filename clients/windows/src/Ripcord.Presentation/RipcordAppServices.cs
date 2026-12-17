@@ -5,6 +5,7 @@ using Ripcord.Core.Settings;
 using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Pairing;
+using Ripcord.Presentation.Resources;
 using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Settings;
 using Ripcord.Presentation.Setup;
@@ -144,7 +145,8 @@ public sealed class RipcordAppServices
         => new(
             Scanner, Registrar, Consoles, Dispatcher,
             options: new AddConsoleFlowOptions { PartOfSetup = partOfSetup },
-            account: Account, accountPairing: AccountPairing);
+            account: Account, accountPairing: AccountPairing,
+            suggest: c => CreateSuggestion(c, Strings.Suggestion_AwayOnAccount));
 
     /// <summary>The first-run setup, at <paramref name="scope"/>. See <see cref="SetupFlow.ScopeFor"/> for which one.</summary>
     public SetupFlow CreateSetupFlow(SetupScope scope)
@@ -279,8 +281,12 @@ public sealed class RipcordAppServices
     private AccountConsoleAdder? _consoleAdder;
 
     /// <summary>A suggested console's view-model, per surface like a card's.</summary>
-    public SuggestedConsoleViewModel CreateSuggestion(CloudConsole console)
-        => new(console, ConsoleAdder, Settings, Dispatcher);
+    public SuggestedConsoleViewModel CreateSuggestion(CloudConsole console, string? where = null)
+        => new(console, ConsoleAdder, Settings, Dispatcher, where);
+
+    /// <summary>Remove a console now, with the way to put it back (<see cref="ConsoleRemoval"/>).</summary>
+    public ConsoleRemoval RemoveConsole(PairedConsole console)
+        => ConsoleRemoval.Remove(console, Consoles, Settings);
 
     public ConsoleCardViewModel CreateConsoleCard(PairedConsole console)
         => new(console, Dispatcher);

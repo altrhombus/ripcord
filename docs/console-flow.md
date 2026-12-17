@@ -79,6 +79,9 @@ Today the page asks for the console family, scans this network, and lists what a
 - **The family question goes.** Discovery and the account both report it. Only typing an address by hand still
   needs it, and asks there.
 - **Consoles already added** show as added, with a way to the card, never a second pairing by accident.
+- **Consoles on the account that didn't answer here** are rows of the same list, *"On your account, away from
+  here"*, and add with one press, as a suggestion does. A dismissed suggestion is listed here all the same:
+  this is where the player came to add a console.
 - **Nothing found, signed out:** the page leads with *"Sign in to see your consoles wherever they are"*. Below
   it: enter an address, and three short checks (Remote Play is on, the console is on, this PC is on the same
   network).
@@ -153,7 +156,9 @@ Everything here works with a pad, as the rest of the app does.
    - the just-paired retry's wording, and the retry only for a refusal before the control session opens.
 2. **Suggestions and one-press Add**, on the console list and in Settings (built 2026-12-16; on this network
    only).
-3. **The add page as one list**, and **Undo** on remove.
+3. **The add page as one list**, and **Undo** on remove (built 2026-12-16). Still to do here: an added row
+   lands on the console list but doesn't yet focus that console's card, and the account's rows add on this
+   network only until step 4.
 4. **Link in place**, then a hardware pass: the hotspot evening again (`ROADMAP.md`).
 
 ## What needs hardware

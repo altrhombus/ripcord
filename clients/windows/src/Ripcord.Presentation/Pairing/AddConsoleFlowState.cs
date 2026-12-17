@@ -155,7 +155,21 @@ public sealed record AddConsoleFlowState(
     /// </summary>
     bool HasPreviousStep,
     string SuggestedName,
-    string DoneSubtext)
+    string DoneSubtext,
+
+    /// <summary>
+    /// Nothing answered and nobody is signed in: the find step leads with signing in, which would show the
+    /// player's consoles wherever they are (docs/console-flow.md, "The add page is one list").
+    /// </summary>
+    bool FindSignInLeads = false,
+
+    /// <summary>What that lead says. Empty unless <see cref="FindSignInLeads"/>.</summary>
+    string FindSignInText = "",
+
+    /// <summary>
+    /// The short checks for a scan that found nothing and an account that offers nothing either, or empty.
+    /// </summary>
+    string FindChecks = "")
 {
     /// <summary>True while a step change should not be interrupted — the pairing exchange.</summary>
     public bool IsPairing => Step == AddConsoleStep.Pairing;

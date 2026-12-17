@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -66,8 +67,17 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     // Cancels a suggestion lookup when the list is rebuilt or the page goes away.
     private CancellationTokenSource? _suggestCts;
 
-    // A console just added from a suggestion, to take focus when its card is realised, so the next press plays.
+    // A console just added from a suggestion, or put back by Undo, to take focus when its card is realised.
     private string? _focusConsoleId;
+
+    // Withdraws the offer of Undo after a removal.
+    private DispatcherQueueTimer? _removedTimer;
+
+    /// <summary>
+    /// How long Undo stays on offer: long enough to read the line and reach the button with a pad. Held open
+    /// while focus is on it.
+    /// </summary>
+    private static readonly TimeSpan UndoOfferedFor = TimeSpan.FromSeconds(12);
 
     // Cancels the in-flight status probes when the list is rebuilt or the page goes away, so a probe cannot
     // resolve onto a row that has since been replaced.
@@ -628,7 +638,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         details.Click += async (_, _) => await ShowDetailsAsync(item);
 
         var remove = new MenuFlyoutItem { Text = ConsoleCardCopy.MenuRemove, Icon = new FontIcon { Glyph = "\uE74D" } };
-        remove.Click += async (_, _) => await RemoveAsync(item);
+        remove.Click += (_, _) => Remove(item);
 
         // The artefact somebody adds to Steam, to a handheld launcher, or pins to their taskbar. It is the
         // half of "launch at a console" that works without package identity - a jump list needs it and the
@@ -967,32 +977,84 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         panel.Children.Add(row);
     }
 
-    private async Task RemoveAsync(ConsoleCardViewModel item)
+    /// <summary>
+    /// Remove the console now, and offer Undo (docs/console-flow.md, "Removing is undoable"). No "Are you
+    /// sure?": the player meant it, and a confirmation doesn't stop the mistake that matters. Undo puts back the
+    /// whole record, credential and all, so nothing is lost by pressing it by mistake either.
+    /// </summary>
+    private void Remove(ConsoleCardViewModel item)
     {
+        ConsoleRemoval removal;
         try
         {
-            // Removing a pairing is destructive and not undoable — it discards the credential, so getting the
-            // console back means re-entering a link code on the console itself. So it asks first.
-            var confirm = new ContentDialog
-            {
-                XamlRoot = XamlRoot,
-                Title = ConsoleCardCopy.RemoveTitle,
-                Content = ConsoleCardCopy.RemovePrompt(item.State.DisplayName),
-                PrimaryButtonText = ConsoleCardCopy.RemoveConfirm,
-                CloseButtonText = ConsoleCardCopy.Cancel,
-                DefaultButton = ContentDialogButton.Close,
-            };
-
-            if (await ModalHost.ShowAsync(confirm) == ContentDialogResult.Primary)
-            {
-                _store.Remove(item.Console.Id);
-                Refresh();
-            }
+            removal = _services.RemoveConsole(item.Console);
         }
         catch (Exception ex)
         {
-            await ShowErrorAsync(ConsoleCardCopy.RemoveFailed, ex.Message);
+            _ = ShowErrorAsync(ConsoleCardCopy.RemoveFailed, ex.Message);
+            return;
         }
+
+        Refresh();
+
+        var undo = new Button { Content = ConsoleRemoval.UndoLabel };
+        undo.Click += (_, _) => UndoRemove(removal);
+        RemovedBar.Message = removal.Message;
+        RemovedBar.ActionButton = undo;
+        RemovedBar.IsOpen = true;
+
+        if (_removedTimer is null)
+        {
+            _removedTimer = DispatcherQueue.CreateTimer();
+            _removedTimer.Interval = UndoOfferedFor;
+            _removedTimer.Tick += OnUndoOfferExpired;
+        }
+
+        _removedTimer.Stop();
+        _removedTimer.Start();
+    }
+
+    private void UndoRemove(ConsoleRemoval removal)
+    {
+        if (removal.Undo())
+        {
+            // Back where it was, with focus on it, so the press after Undo plays it.
+            _focusConsoleId = removal.Console.Id;
+            Refresh();
+        }
+
+        RemovedBar.IsOpen = false;
+    }
+
+    /// <summary>Withdraw Undo, unless focus is on the bar: somebody reaching for the button keeps it.</summary>
+    private void OnUndoOfferExpired(DispatcherQueueTimer timer, object args)
+    {
+        if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused
+            && IsInside(focused, RemovedBar))
+        {
+            return;
+        }
+
+        timer.Stop();
+        RemovedBar.IsOpen = false;
+    }
+
+    private void OnRemovedBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        _removedTimer?.Stop();
+    }
+
+    private static bool IsInside(DependencyObject element, DependencyObject ancestor)
+    {
+        for (DependencyObject? at = element; at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            if (ReferenceEquals(at, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async Task ShowErrorAsync(string title, string message)

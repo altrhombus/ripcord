@@ -160,6 +160,20 @@ public sealed record RipcordSettings
             : this with { DismissedSuggestions = string.Join(' ', [.. DismissedSuggestionIds(), id.Trim()]) };
     }
 
+    /// <summary>These settings without that dismissed id, or unchanged if it isn't there (case ignored).</summary>
+    public RipcordSettings WithoutDismissedSuggestion(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        IReadOnlyList<string> ids = DismissedSuggestionIds();
+        return ids.Contains(id.Trim(), StringComparer.OrdinalIgnoreCase)
+            ? this with
+            {
+                DismissedSuggestions = string.Join(
+                    ' ', ids.Where(d => !string.Equals(d, id.Trim(), StringComparison.OrdinalIgnoreCase))),
+            }
+            : this;
+    }
+
     /// <summary>
     /// Keyboard bindings and gamepad button remap. Persisted so a remap for exotic hardware survives a restart,
     /// which is the entire point of having one — the alternative was a code change per device.

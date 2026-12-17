@@ -77,6 +77,76 @@
                 </Grid>
             </Button>
         </DataTemplate>
+
+        <!--
+            A console on the account that didn't answer here, as a row of the same list (docs/console-flow.md,
+            "The add page is one list"). It looks like the rows above it because to the player it is the same
+            thing, a console of theirs; only where it is differs, and the row says so. The whole row is Add, one
+            press, as a suggestion on the console list is.
+        -->
+        <DataTemplate x:Key="AccountConsoleTemplate" x:DataType="vm:SuggestedConsoleViewModel">
+            <Button
+                Margin="0,0,0,8"
+                Padding="16,12"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                AutomationProperties.Name="{x:Bind State.AutomationName, Mode=OneWay}"
+                Click="{x:Bind Add}"
+                IsEnabled="{x:Bind State.CanAdd, Mode=OneWay}">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <controls:FamilyMark
+                        Width="11"
+                        Height="19"
+                        VerticalAlignment="Center"
+                        Accent="{x:Bind State.Accent, Mode=OneWay, Converter={StaticResource AccentBrush}}" />
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind State.DisplayName, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextTrimming="CharacterEllipsis">
+                            <Run Text="{x:Bind State.Where, Mode=OneWay}" /><Run Text=" · " /><Run Text="{x:Bind State.FamilyShortName, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind State.Note, Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind State.HasNote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+
+                    <StackPanel
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <FontIcon
+                            FontSize="{ThemeResource RipcordIconSizeAction}"
+                            Glyph="&#xE710;"
+                            Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <ProgressRing
+                            Width="16"
+                            Height="16"
+                            IsActive="True"
+                            Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind State.ActionLabel, Mode=OneWay}" />
+                    </StackPanel>
+                </Grid>
+            </Button>
+        </DataTemplate>
     </Page.Resources>
 
     <!--
@@ -231,6 +301,21 @@
 
                         <ProgressBar x:Name="ScanProgress" IsIndeterminate="True" />
 
+                        <!--  Nothing answered and nobody is signed in: signing in would show the player's consoles wherever they are.  -->
+                        <StackPanel
+                            x:Name="FindSignInPanel"
+                            Spacing="8"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                x:Name="FindSignInText"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Name="FindSignInButton"
+                                Click="OnSignInClick"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
+
                         <!--
                             Not a tab stop itself: a plain ItemsControl is one by default, draws no focus visual, and
                             sits exactly where its results are, so Up from "Search again" would focus the list instead
@@ -247,6 +332,24 @@
                                 </TransitionCollection>
                             </ItemsControl.ItemContainerTransitions>
                         </ItemsControl>
+
+                        <!--  The account's consoles that didn't answer here: the rest of the same list.  -->
+                        <ItemsControl
+                            x:Name="AccountList"
+                            IsTabStop="False"
+                            ItemTemplate="{StaticResource AccountConsoleTemplate}">
+                            <ItemsControl.ItemContainerTransitions>
+                                <TransitionCollection>
+                                    <AddDeleteThemeTransition />
+                                </TransitionCollection>
+                            </ItemsControl.ItemContainerTransitions>
+                        </ItemsControl>
+
+                        <TextBlock
+                            x:Name="FindChecksText"
+                            Style="{StaticResource RipcordSubtleCaptionStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button

@@ -99,6 +99,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
         _flow.Completed += OnFlowCompleted;
 
         DiscoveredList.ItemsSource = _flow.Discovered;
+        AccountList.ItemsSource = _flow.OnAccount;
 
         // The discovery list inserts sorted, so a console answering late can land ABOVE the focused row and
         // slide the caret onto a neighbour. See FocusAnchor — this is the page that motivated it.
@@ -243,6 +244,12 @@ public sealed partial class AddConsolePage : Page, IStepBack
         // what says a scan is running.
         RescanButton.IsEnabled = true;
         ManualEntryPanel.Visibility = Vis(s.ManualEntryOpen);
+
+        FindSignInPanel.Visibility = Vis(s.FindSignInLeads);
+        FindSignInText.Text = s.FindSignInText;
+        FindSignInButton.Content = s.SignInActionLabel;
+        FindChecksText.Text = s.FindChecks;
+        FindChecksText.Visibility = Vis(s.FindChecks.Length > 0);
         ManualEntryButton.Visibility = Vis(!s.ManualEntryOpen);
 
         LinkHeading.Text = s.LinkHeading;

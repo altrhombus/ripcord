@@ -10,6 +10,34 @@ different purpose.
 
 ## Session log
 
+### The add page is one list, and Remove has Undo (2026-12-16)
+
+Step 3 of [`console-flow.md`](console-flow.md).
+
+- **One list.** The add page's results now say where each console is: *On this network*, *On this network and
+  your account*, or, for a console on the account that didn't answer here, *On your account, away from here*.
+  Those last ones are rows of the same list, below the network's, and add with one press through the same
+  `AccountConsoleAdder` as a suggestion (so, until step 4, only once the console is on this network). A console
+  is listed once: answering here moves it out of the account rows, and a network row is re-read when the
+  account answers after the scan.
+- **Added consoles** say *Added*; picking one ends the flow at the console list rather than pairing it again.
+- **The family question** is asked only after an address is typed, and Back from it returns to the address.
+  An empty scan stays on the list with the address box open. Find is always the first step, so Back from it
+  leaves.
+- **When nothing answers:** signed out, the page leads with *Sign in to see your consoles wherever they are*;
+  signed in with an account that lists nothing, it says so and adds how a console gets onto the account; both
+  show three short checks (Remote Play on, console on or resting, same network) and the firewall line. With
+  consoles on the account, it says *These are on your account* and lists them, without the checks.
+- **Remove** asks nothing. The console goes at once and *"{name} removed."* offers **Undo** for 12 s, held open
+  while focus is on it. Undo puts back the whole record, credential included, and focuses its card; it never
+  overwrites a console added again since. Removing a console on the account forgets an earlier *Not now*, so it
+  comes back as a suggestion, and the line says so.
+
+Tests: the empty scan, the typed address asking the family and Back from it, Back from Find leaving; the
+account row, a console in both places listed once, an added console leading to its card, the three
+nothing-found cases; Undo restoring the whole record, once, never over a newer one, and forgetting Not now.
+Presentation 597, protocol 1,118 (6 skipped), native 64; the app builds. **Not seen on screen yet.**
+
 ### Your consoles appear without asking: suggestions and one-press Add (2026-12-16)
 
 Step 2 of [`console-flow.md`](console-flow.md). Signed in, a console on the account that Ripcord doesn't have yet
