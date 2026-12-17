@@ -279,7 +279,10 @@ purchased signing certificate.
 
 - [ ] **Windows ARM64 per-packet figure** (x64 is done). `engine/README.md` has the three commands.
 - [ ] **The probes and rate control against a console,** and the rendezvous route on the engine.
-- [ ] **The arm probe is never answered**, so every LAN connect waits ~2.2 s for it `[X]`. Does a reply exist?
+- [ ] **The arm probe from the C core's hosts** still goes from an ephemeral port, which the console seldom
+      answers, so their LAN connects wait out the 2 s window. The engine and the dotnet client send it from 9295
+      since 2026-12-16 (`ps5-local-discovery.md`, "The arm probe's source port and timing"); do the same in the
+      C ports' socket code. Confirm on hardware that the engine's connect now arms in milliseconds.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.

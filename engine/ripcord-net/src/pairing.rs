@@ -77,8 +77,18 @@ pub struct PinOutcome {
 
 /// Opens the console's TCP listener, which it does not hold open continuously. Best-effort: sending the
 /// probe is what arms it, so a lost reply is not fatal.
+///
+/// Sent from `port` (9295), as the vendor does: the console answers a probe from 9295, to 9295, and seldom
+/// one from any other port (`docs/protocol/ps5-local-discovery.md`, "The arm probe's source port and
+/// timing"). An ephemeral port when that one is taken, and for a loopback test (`broadcast` off), whose
+/// scripted console holds the port number itself.
 pub(crate) fn arm(console: [u8; 4], port: u16, is_ps5: bool, broadcast: bool) -> bool {
-    let Ok(s) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else { return false };
+    let from = if broadcast { port } else { 0 };
+    let Ok(s) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, from))
+        .or_else(|_| UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)))
+    else {
+        return false;
+    };
     let _ = s.set_broadcast(broadcast);
     let probe = discovery::arm_probe(is_ps5);
     let _ = s.send_to(probe, SocketAddrV4::new(Ipv4Addr::from(console), port));

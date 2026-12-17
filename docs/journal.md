@@ -10,6 +10,29 @@ different purpose.
 
 ## Session log
 
+### The arm probe is answered when it comes from 9295 (2026-12-16)
+
+Every LAN connect and PIN pairing waited about 2.2 s for an arm-probe reply (`SRC3`/`SRC2` to UDP 9295) that
+never came; whether one existed was `[X]`. A survey of every capture in the collection (113 probes, the vendor
+client's and Ripcord's own; the scripts and tables are in the captures folder) settled it:
+
+- **The vendor sends the probe from UDP 9295**, and the console answered 38 of its 39, **to 9295**, mostly in
+  1-3 ms. The vendor connects TCP about 500 ms after the reply.
+- **Ripcord's clients sent it from an ephemeral port**, and the console answered 4 of 42, each the first probe
+  of its capture. Unanswered, the client waited out the window, and the console then accepted the connect, so
+  the wait was pure delay. Where it was answered, a connect 200 ms after the reply was accepted.
+
+So the probe now goes from 9295: in the engine's connect (the arm socket asks for the control port; refused, it
+asks again for any port rather than skipping the probe) and PIN pairing, and in the managed
+`HalyardControlSearch`. A loopback test (`arm_broadcast` off, the FFI's `no_arm_broadcast`) keeps an ephemeral
+port beside its scripted console. The 200 ms settle after a reply stays. If the console answers as it answers
+the vendor, a LAN connect is about 2 s shorter. The finding is in `ps5-local-discovery.md` and the research log.
+
+Tests: the engine's session asks for 9295, falls back to any port and still probes, and keeps an ephemeral port
+on loopback; the managed probe goes from the port it is given, a reply ends the wait, and a taken port falls back.
+Engine workspace, clippy and fmt, and the protocol, presentation and native suites pass. **Not on hardware**; the
+C ports still send from an ephemeral port (on the roadmap).
+
 ### v2 on the native session, and a rolled token that stays rolled (2026-12-16)
 
 The engine has run the v2 control plane, opt-in, since its v2 work; the dotnet client's native session never
