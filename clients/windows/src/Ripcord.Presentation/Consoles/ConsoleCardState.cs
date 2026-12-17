@@ -26,6 +26,12 @@ public enum ConsoleReachability
     /// </para>
     /// </summary>
     Away,
+    /// <summary>
+    /// Did not answer, this PC is not on the network its address belongs to, and the account can't reach it:
+    /// a console that can only be played at home (docs/console-flow.md). Not a fault, and not
+    /// <see cref="Offline"/>, which would claim to know it is switched off.
+    /// </summary>
+    HomeOnly,
 
     /// <summary>
     /// We asked the console to rest as we disconnected and it has not settled yet. Transitional: a bounded

@@ -63,6 +63,12 @@ public sealed class RipcordAppServices
 
     public required IConsoleReachabilityProbe ReachabilityProbe { get; init; }
 
+    /// <summary>
+    /// Whether a console's stored address is on a network this PC is on, from the routing table. Null when the
+    /// front end can't say, and then a silent console is simply offline rather than home-only.
+    /// </summary>
+    public Func<string, bool>? IsOnThisNetwork { get; init; }
+
     public required IConsoleWakeCoordinator WakeCoordinator { get; init; }
 
     /// <summary>
@@ -158,9 +164,12 @@ public sealed class RipcordAppServices
     public ConsoleReachabilityMonitor CreateReachabilityMonitor()
         => new(
             ReachabilityProbe,
-            remotelyAvailable: RemotelyAvailableConsolesAsync,
+            accountConsoles: AccountConsolesAsync,
             rediscover: RediscoverAsync,
-            addressChanged: moved => Consoles.Update(moved.Id, stored => stored with { Host = moved.Host }));
+            addressChanged: moved => Consoles.Update(moved.Id, stored => stored with { Host = moved.Host }),
+            linked: linked => Consoles.Update(
+                linked.Id, stored => stored with { CloudDeviceId = linked.CloudDeviceId }),
+            isOnThisNetwork: IsOnThisNetwork);
 
     /// <summary>
     /// A broadcast sweep of this network, for following a console whose DHCP lease has moved it. The window is
@@ -203,24 +212,14 @@ public sealed class RipcordAppServices
     }
 
     /// <summary>
-    /// The cloud ids the account service says are set up for remote play. Empty when nobody is signed in,
-    /// which makes the monitor behave exactly as it did before there was an account tier.
+    /// The consoles the signed-in account lists. Empty when nobody is signed in, which makes the monitor behave
+    /// exactly as it did before there was an account tier. The monitor reads <c>RemotePlayEnabled</c> itself:
+    /// a console with the feature switched off is listed and can't be streamed from.
     /// </summary>
-    private async Task<IReadOnlyCollection<string>> RemotelyAvailableConsolesAsync(
-        CancellationToken cancellationToken)
-    {
-        if (!Account.CanSignIn || !Account.HasStoredSession)
-        {
-            return [];
-        }
-
-        IReadOnlyList<CloudConsole> consoles = await Account
-            .ListConsolesAsync(cancellationToken).ConfigureAwait(false);
-
-        // RemotePlayEnabled, not merely listed: a console with the feature switched off is in the account's
-        // list and cannot be streamed from, and showing it as reachable would promise something that fails.
-        return [.. consoles.Where(c => c.RemotePlayEnabled).Select(c => c.Id)];
-    }
+    private async Task<IReadOnlyList<CloudConsole>> AccountConsolesAsync(CancellationToken cancellationToken)
+        => !Account.CanSignIn || !Account.HasStoredSession
+            ? []
+            : await Account.ListConsolesAsync(cancellationToken).ConfigureAwait(false);
 
     public ConsoleCardViewModel CreateConsoleCard(PairedConsole console)
         => new(console, Dispatcher);

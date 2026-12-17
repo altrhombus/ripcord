@@ -404,7 +404,11 @@ public sealed class NativeStreamingSession : IStreamingSession
                 Trace($"engine: connect ended at {result.stage}, {result.end_reason}");
                 _handshake!.TrySetResult(new SessionHandshakeResult(false, reason, kind)
                 {
-                    RefusedByConsole = result.end_reason == RipcordClientEnd.Refused,
+                    // Refused before the control session opened: /sess/init's 401/403, the managed session's
+                    // meaning. A refusal later (the stream's SESSION_REPLY) is not a pairing the console is still
+                    // taking in, and retrying it only meets a busy console.
+                    RefusedByConsole = result.end_reason == RipcordClientEnd.Refused
+                                       && result.stage == RipcordClientStage.Idle,
                 });
             }
         }

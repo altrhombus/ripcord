@@ -206,6 +206,18 @@ purchased signing certificate.
 
 ### Sign-in and the cloud tier
 
+- [ ] **One console, wherever it is** ([`docs/console-flow.md`](docs/console-flow.md), agreed 2026-12-16). Step 1,
+      the groundwork, is built (journal, 2026-12-16). Next:
+      - [ ] **Suggestions and one-press Add:** consoles on the account, or on this network, that aren't added
+            appear after the player's own, as the ghost tile looks; Add pairs through the account on the card.
+            The same Add on Settings → Account's list.
+      - [ ] **The add page as one list** (network and account together, no family question), and **Undo** in
+            place of Remove's confirmation.
+      - [ ] **Link in place:** a card pairs again through the account, keeping its id, name and history.
+      - [ ] **Hardware:** a code-paired console linked by name streams through the account `[X]`; pairing through
+            the account from a phone hotspot; why a PS4 paired through the account isn't in the account's list.
+      - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
+
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read
       from other threads without a fence. Neither has bitten; both are worth tidying.
 
@@ -300,8 +312,6 @@ purchased signing certificate.
       still in .NET) was built on 2026-12-16 and has not met a console; it needs a hardware checklist of its
       own: account pairing on each family, an account connect on the LAN and from another network, and a
       reconnect. After that, the Phase 4 exit.
-- [ ] **The end-of-stream dialog offers "Wake & play" when the console is awake,** as after another controller
-      takes the console over. Offer it only when the console went to rest, or word it for both.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a

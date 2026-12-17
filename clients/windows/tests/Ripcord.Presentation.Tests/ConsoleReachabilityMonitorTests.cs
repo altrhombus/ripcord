@@ -3,6 +3,7 @@ using Ripcord.Core.Discovery;
 using System.Net;
 using Ripcord.Core.Consoles;
 using Ripcord.Presentation.Consoles;
+using AccountConsole = Ripcord.Presentation.Accounts.CloudConsole;
 using Ripcord.Presentation.Threading;
 using Xunit;
 
@@ -24,6 +25,11 @@ public class ConsoleReachabilityMonitorTests
 
     private static PairedConsole CloudConsole(string host, string cloudId) =>
         Console(host) with { CloudDeviceId = cloudId };
+
+    /// <summary>The account's console list: each id remote-play enabled, under a name nobody's console reports.</summary>
+    private static Task<IReadOnlyList<AccountConsole>> Listed(params string[] ids) =>
+        Task.FromResult<IReadOnlyList<AccountConsole>>(
+            [.. ids.Select(id => new AccountConsole(id, "listed-" + id, RemotePlayEnabled: true, CanWakeRemotely: true))]);
 
     // ---- a console whose DHCP lease moved it -------------------------------------------------------
     //
@@ -187,10 +193,10 @@ public class ConsoleReachabilityMonitorTests
 
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
-            remotelyAvailable: _ =>
+            accountConsoles: _ =>
             {
                 askedAccount = true;
-                return Task.FromResult<IReadOnlyCollection<string>>(["duid-1"]);
+                return Listed("duid-1");
             },
             rediscover: _ => Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>(
                 [Discovered("host-abc", "10.0.0.99")]));
@@ -235,7 +241,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
-            remotelyAvailable: _ => Task.FromResult<IReadOnlyCollection<string>>(["duid-1"]));
+            accountConsoles: _ => Listed("duid-1"));
 
         await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
 
@@ -251,7 +257,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
-            remotelyAvailable: _ => Task.FromResult<IReadOnlyCollection<string>>(["duid-other"]));
+            accountConsoles: _ => Listed("duid-other"));
 
         await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
 
@@ -259,25 +265,96 @@ public class ConsoleReachabilityMonitorTests
         Assert.False(card.State.IsReachable);
     }
 
+    // ---- linking a console to the account, and home-only (docs/console-flow.md) -------------------
+
+    private static PairedConsole Reporting(string host, string reportedName) =>
+        Console(host) with { ReportedName = reportedName };
+
     [Fact]
-    public async Task AConsolePairedByCode_IsNotEvenAskedAbout()
+    public async Task ACodePairedConsoleTheAccountListsByName_IsLinkedSavedAndAway()
     {
-        // No cloud id means the account service has no name for it, so there is nothing to ask -- and asking
-        // would spend a REST call to learn nothing.
-        var asked = false;
-        var card = Card("10.0.0.5");
+        // The hotspot evening: a console paired by code had no link, so it tried its home address and failed.
+        // Silent, it is matched to the account's list by the name it reports, and the link is kept.
+        PairedConsole? saved = null;
+        var card = new ConsoleCardViewModel(Reporting("10.0.0.5", "Living room"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
-            remotelyAvailable: _ =>
-            {
-                asked = true;
-                return Task.FromResult<IReadOnlyCollection<string>>([]);
-            });
+            accountConsoles: _ => Task.FromResult<IReadOnlyList<AccountConsole>>(
+                [new AccountConsole("duid-9", "Living room", RemotePlayEnabled: true, CanWakeRemotely: true)]),
+            linked: c => saved = c);
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.Away, card.Reachability);
+        Assert.Equal("duid-9", card.Console.CloudDeviceId);
+        Assert.Equal("duid-9", saved?.CloudDeviceId);
+    }
+
+    [Fact]
+    public async Task TwoListedConsolesWithItsName_LinkNothing()
+    {
+        // An ambiguous name is not a guess worth making: a wrong link would send this console's connect to
+        // someone else's.
+        PairedConsole? saved = null;
+        var card = new ConsoleCardViewModel(Reporting("10.0.0.5", "PS5"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            accountConsoles: _ => Task.FromResult<IReadOnlyList<AccountConsole>>(
+            [
+                new AccountConsole("duid-1", "PS5", RemotePlayEnabled: true, CanWakeRemotely: true),
+                new AccountConsole("duid-2", "PS5", RemotePlayEnabled: true, CanWakeRemotely: true),
+            ]),
+            linked: c => saved = c);
 
         await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
-        Assert.False(asked);
+        Assert.Null(card.Console.CloudDeviceId);
+        Assert.Null(saved);
+    }
+
+    [Fact]
+    public async Task AListedConsoleWithRemotePlayOff_IsNotAway()
+    {
+        var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            accountConsoles: _ => Task.FromResult<IReadOnlyList<AccountConsole>>(
+                [new AccountConsole("duid-1", "listed", RemotePlayEnabled: false, CanWakeRemotely: true)]));
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.Offline, card.Reachability);
+    }
+
+    [Fact]
+    public async Task AwayFromItsNetwork_AConsoleNothingReaches_IsHomeOnly()
+    {
+        // Not "Offline": this PC isn't on the console's network, so its silence says nothing about its power.
+        var card = Card("10.0.0.5");
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            accountConsoles: _ => Listed(),
+            isOnThisNetwork: _ => false);
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.HomeOnly, card.Reachability);
+        Assert.False(card.State.IsReachable);
+        Assert.Equal(StatusTone.Neutral, card.State.StatusTone);
+    }
+
+    [Fact]
+    public async Task OnItsNetwork_SilenceIsStillOffline()
+    {
+        var card = Card("10.0.0.5");
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            isOnThisNetwork: _ => true);
+
+        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.Offline, card.Reachability);
     }
 
     [Fact]
@@ -288,10 +365,10 @@ public class ConsoleReachabilityMonitorTests
         var asked = 0;
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", true).Answers("10.0.0.6", false),
-            remotelyAvailable: _ =>
+            accountConsoles: _ =>
             {
                 asked++;
-                return Task.FromResult<IReadOnlyCollection<string>>([]);
+                return Listed();
             });
 
         await monitor.RefreshAsync(
@@ -308,10 +385,10 @@ public class ConsoleReachabilityMonitorTests
         var asked = 0;
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null).Answers("10.0.0.6", (bool?)null),
-            remotelyAvailable: _ =>
+            accountConsoles: _ =>
             {
                 Interlocked.Increment(ref asked);
-                return Task.FromResult<IReadOnlyCollection<string>>(["duid-1", "duid-2"]);
+                return Listed("duid-1", "duid-2");
             });
 
         var first = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
@@ -332,7 +409,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
-            remotelyAvailable: _ => Task.FromException<IReadOnlyCollection<string>>(
+            accountConsoles: _ => Task.FromException<IReadOnlyList<AccountConsole>>(
                 new InvalidOperationException("the account service is unreachable")));
 
         await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);

@@ -1,3 +1,4 @@
+using System.Net;
 using Ripcord.Protocol.Halyard.Discovery;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Session;
@@ -17,6 +18,7 @@ using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Settings;
 using Ripcord.Presentation.Threading;
 using Ripcord.Protocol.Halyard.Native;
+using Ripcord.Protocol.Halyard.Transport;
 
 namespace Ripcord.Presentation.Halyard;
 
@@ -146,6 +148,8 @@ public static class HalyardAppServices
             Registrar = registrar ?? (rust ? new NativeConsoleRegistrar() : new HalyardConsoleRegistrar()),
             ReachabilityProbe = reachabilityProbe
                 ?? (rust ? new NativeReachabilityProbe() : new HalyardReachabilityProbe()),
+            IsOnThisNetwork = host => IPAddress.TryParse(host, out IPAddress? address)
+                                      && HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(address),
             // The local wake only. A console that is not on this network is woken by the account route's own
             // connect command, which is the command the console has to answer anyway. A separate remote wake going
             // first creates a session of its own and sends the console a connect command for it; the console

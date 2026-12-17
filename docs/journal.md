@@ -10,6 +10,35 @@ different purpose.
 
 ## Session log
 
+### One console, wherever it is: the design and its groundwork (2026-12-16)
+
+The hardware evening ended on a phone hotspot with no way to play: the card had no account link, the add page
+found nothing and offered no other way in, and Settings listed the console with nothing to press. The owner and
+I wrote down what the flow should be, [`console-flow.md`](console-flow.md): people think in consoles, not
+pairing routes, so Ripcord shows what it already knows, never fails a connect it could have predicted, and never
+makes the player remove a console to fix it. The owner chose suggestions on the main list, and Undo over a
+confirmation. Its first step, the groundwork, is built:
+
+- **A silent console is linked to the account when it matters.** The reachability monitor now gets the
+  account's whole console list (still one call per refresh, only when something is silent). A console with no
+  link is matched by the name it reports (`CloudConsoleMatch`, unambiguous only) and the link is saved, so a
+  console paired by code shows as **Away** and connects through the account. The repair used to run only when
+  Settings → Account loaded.
+- **Home network only.** A silent console whose address is on none of this PC's networks, and that the account
+  can't reach, is no longer "Offline", which claimed to know it was off. It says *Home network only*, neutral, and
+  can't-reach, as offline does.
+- **The ended screen asks the console.** When a console ends the stream, Ripcord asks it, at once and a few times
+  over twelve seconds (`ConsoleEndCheck`), whether it is awake: still on → *Connect again*; in rest mode →
+  *Wake & play*; silent → *Try again*. Back still leads. The console's reason stays small, because it is the same
+  for a controller ending it and a console going to rest.
+- **The just-paired retry** says *Finishing pairing with your console…*, and on the engine it follows only a
+  refusal before the control session opens (the managed session's meaning already), not a refusal at the
+  stream's `SESSION_REPLY`.
+
+Tests: the monitor's linking, ambiguity, remote play off, home-only and on-network cases; the ended screen
+following each answer and ignoring a late one; the end check's schedule, its stop on rest, a failing probe and a
+cancel. The presentation suite and the protocol and native suites pass, and the app builds. **Not on hardware.**
+
 ### Hardware evening: seams 3 and 4, the 403 retry and v2 on the engine (2026-12-16)
 
 The owner ran the backlog against a PS5 and a PS4 on the home network, x64, the app on each engine with the

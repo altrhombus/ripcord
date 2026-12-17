@@ -467,6 +467,34 @@ name.</comment>
     <value>Going to sleep…</value>
     <comment>Status label on a console card.</comment>
   </data>
+  <data name="Console_HomeOnly" xml:space="preserve">
+    <value>Home network only</value>
+    <comment>Status label on a console card when this PC is away from the console's network and the console can't be reached through the account.</comment>
+  </data>
+  <data name="Session_ConsoleEndedChecking" xml:space="preserve">
+    <value>Checking on your console…</value>
+    <comment>Detail under "The console ended the stream" while Ripcord asks the console whether it is awake.</comment>
+  </data>
+  <data name="Session_ConsoleEndedAwake" xml:space="preserve">
+    <value>It's still on, so you can pick up where you left off.</value>
+    <comment>Detail under "The console ended the stream" when the console is still awake (for example the player ended it from the console's controller).</comment>
+  </data>
+  <data name="Session_ConsoleEndedResting" xml:space="preserve">
+    <value>It's in rest mode now.</value>
+    <comment>Detail under "The console ended the stream" when the console has gone into rest mode.</comment>
+  </data>
+  <data name="Session_ConsoleEndedSilent" xml:space="preserve">
+    <value>It isn't answering. It may have been turned off, or left this network.</value>
+    <comment>Detail under "The console ended the stream" when the console no longer answers.</comment>
+  </data>
+  <data name="Session_ConnectAgain" xml:space="preserve">
+    <value>Connect again</value>
+    <comment>Button on the ended-stream screen when the console is still awake.</comment>
+  </data>
+  <data name="Session_FinishingPairing" xml:space="preserve">
+    <value>Finishing pairing with your console…</value>
+    <comment>Shown while Ripcord retries a connect that a just-paired console refused.</comment>
+  </data>
   <data name="Console_RestMode" xml:space="preserve">
     <value>Rest mode</value>
     <comment>Status label on a console card - the console is asleep but wakeable.</comment>
@@ -526,10 +554,6 @@ name.</comment>
   <data name="Connect_HevcCheckFailed" xml:space="preserve">
     <value>Ripcord couldn't check for HEVC in time, so this stream uses H.264, without HDR.</value>
     <comment>Connect sequence: appended to the connecting line when checking for the HEVC codec chosen in Settings failed or took too long. HEVC, H.264 and HDR are standard names - do not translate.</comment>
-  </data>
-  <data name="Session_ConsoleEndedDetail" xml:space="preserve">
-    <value>It may have gone into rest mode or been turned off, or another device may have started playing on it.</value>
-    <comment>Status overlay detail under 'The console ended the stream'. Lists the likely reasons without claiming which: the console's own reason is shown small beneath, for a bug report.</comment>
   </data>
   <data name="Session_StopTrying" xml:space="preserve">
     <value>Stop trying</value>

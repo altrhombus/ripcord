@@ -768,6 +768,17 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                 case SessionLifecycle.Ended:
                     LeaveImmersiveMode();
                     _startModeApplied = false;
+
+                    // The console ended it: ask whether it is still awake, so the screen offers what will work
+                    // (Connect again, Wake & play, Try again). Ends with the attempt, on a retry or on leaving.
+                    if (status.Lifecycle == SessionLifecycle.Ended
+                        && _console is { } ended
+                        && _connectCts is { } attempt)
+                    {
+                        _ = ConsoleEndCheck.WatchAsync(
+                            _services.ReachabilityProbe, ended, _viewModel.ReportConsoleAfterEnd, attempt.Token);
+                    }
+
                     break;
             }
 

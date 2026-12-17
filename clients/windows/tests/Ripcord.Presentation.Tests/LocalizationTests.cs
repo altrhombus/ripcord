@@ -65,9 +65,12 @@ public class LocalizationTests
 
         // The app's code-behind reads this catalogue too, for the few strings no view-model owns (showcase review,
         // R7), so its uses count and its keys must exist.
+        // So does the PlayStation backend, for what it says during a connect (the just-paired retry's line).
         string appRoot = Path.Combine(PresentationRoot().Parent!.FullName, "Ripcord.App");
+        string backendRoot = Path.Combine(PresentationRoot().Parent!.FullName, "Ripcord.Presentation.Halyard");
         IEnumerable<string> files = Directory.EnumerateFiles(PresentationRoot().FullName, "*.cs", SearchOption.AllDirectories)
-            .Concat(Directory.EnumerateFiles(appRoot, "*.cs", SearchOption.AllDirectories));
+            .Concat(Directory.EnumerateFiles(appRoot, "*.cs", SearchOption.AllDirectories))
+            .Concat(Directory.EnumerateFiles(backendRoot, "*.cs", SearchOption.AllDirectories));
 
         foreach (string file in files)
         {

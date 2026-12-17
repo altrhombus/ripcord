@@ -134,7 +134,7 @@ public class HalyardStreamingSessionSourceTests
         Assert.True(result.Succeeded);
         Assert.Equal(2, opened.Count);
         Assert.True(opened[0].Disposed, "the refused session is let go before the next");
-        Assert.Contains(lines, l => l.Contains("trying once more"));
+        Assert.Contains(lines, l => l.Contains("Finishing pairing"));
 
         // From here it is the second session the controller talks to.
         session.RequestKeyFrame();

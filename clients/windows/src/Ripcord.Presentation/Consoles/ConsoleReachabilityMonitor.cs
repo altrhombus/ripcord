@@ -1,5 +1,6 @@
 using Ripcord.Core.Discovery;
 using Ripcord.Core.Consoles;
+using Ripcord.Presentation.Accounts;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
@@ -44,7 +45,9 @@ public sealed class ConsoleReachabilityMonitor
     private readonly IConsoleReachabilityProbe _probe;
     private readonly Func<CancellationToken, Task<IReadOnlyCollection<DiscoveredConsole>>>? _rediscover;
     private readonly Action<PairedConsole>? _addressChanged;
-    private readonly Func<CancellationToken, Task<IReadOnlyCollection<string>>>? _remotelyAvailable;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<CloudConsole>>>? _accountConsoles;
+    private readonly Action<PairedConsole>? _linked;
+    private readonly Func<string, bool>? _isOnThisNetwork;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly TimeSpan _restSettleInterval;
     private readonly int _restSettleMaxChecks;
@@ -54,16 +57,25 @@ public sealed class ConsoleReachabilityMonitor
     /// Injected for the same reason <c>SessionController</c> injects one: the rest watch's whole contract is
     /// "six checks, ten seconds apart, then give up", and a test of that must not take a real minute.
     /// </param>
-    /// <param name="remotelyAvailable">
-    /// The cloud ids of consoles the account service says are available for remote play, asked at most once
-    /// per refresh and only when some console failed to answer locally. Null when this build has no account
-    /// tier, in which case a console that does not answer is simply offline.
+    /// <param name="accountConsoles">
+    /// The consoles the signed-in account lists, asked at most once per refresh and only when some console
+    /// failed to answer locally. Empty when nobody is signed in; null when this build has no account tier, in
+    /// which case a console that does not answer is simply offline.
     ///
     /// <para>
-    /// A function rather than the account seam itself, because what this needs is one set of ids: taking the
-    /// seam would let the monitor make one REST call per card, and the whole point is that it is one call for
-    /// the list.
+    /// A function rather than the account seam itself, because what this needs is one list: taking the seam
+    /// would let the monitor make one REST call per card, and the whole point is that it is one call for the
+    /// list.
     /// </para>
+    /// </param>
+    /// <param name="linked">
+    /// Persists a console this refresh linked to its account entry (docs/console-flow.md, "Cards know how far
+    /// they can reach"). Best-effort, as <paramref name="addressChanged"/> is.
+    /// </param>
+    /// <param name="isOnThisNetwork">
+    /// Whether a console's stored address is on a network this PC is on. A silent console that can't be on
+    /// this network, and that the account can't reach, is <see cref="ConsoleReachability.HomeOnly"/> rather than
+    /// offline. Null keeps every silent console offline.
     /// </param>
     public ConsoleReachabilityMonitor(
         IConsoleReachabilityProbe probe,
@@ -71,12 +83,16 @@ public sealed class ConsoleReachabilityMonitor
         TimeSpan? restSettleInterval = null,
         int? restSettleMaxChecks = null,
         int? silenceRetries = null,
-        Func<CancellationToken, Task<IReadOnlyCollection<string>>>? remotelyAvailable = null,
+        Func<CancellationToken, Task<IReadOnlyList<CloudConsole>>>? accountConsoles = null,
         Func<CancellationToken, Task<IReadOnlyCollection<DiscoveredConsole>>>? rediscover = null,
-        Action<PairedConsole>? addressChanged = null)
+        Action<PairedConsole>? addressChanged = null,
+        Action<PairedConsole>? linked = null,
+        Func<string, bool>? isOnThisNetwork = null)
     {
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
-        _remotelyAvailable = remotelyAvailable;
+        _accountConsoles = accountConsoles;
+        _linked = linked;
+        _isOnThisNetwork = isOnThisNetwork;
         _rediscover = rediscover;
         _addressChanged = addressChanged;
         _delay = delay ?? Task.Delay;
@@ -112,10 +128,10 @@ public sealed class ConsoleReachabilityMonitor
                 : _rediscover(cancellationToken),
             LazyThreadSafetyMode.ExecutionAndPublication);
 
-        var remote = new Lazy<Task<IReadOnlyCollection<string>>>(
-            () => _remotelyAvailable is null
-                ? Task.FromResult<IReadOnlyCollection<string>>([])
-                : _remotelyAvailable(cancellationToken),
+        var remote = new Lazy<Task<IReadOnlyList<CloudConsole>>>(
+            () => _accountConsoles is null
+                ? Task.FromResult<IReadOnlyList<CloudConsole>>([])
+                : _accountConsoles(cancellationToken),
             LazyThreadSafetyMode.ExecutionAndPublication);
 
         return Task.WhenAll(cards.Select(card =>
@@ -128,7 +144,7 @@ public sealed class ConsoleReachabilityMonitor
     private async Task ProbeOnceAsync(
         ConsoleCardViewModel card,
         Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>> rediscovered,
-        Lazy<Task<IReadOnlyCollection<string>>> remote,
+        Lazy<Task<IReadOnlyList<CloudConsole>>> remote,
         CancellationToken cancellationToken)
     {
         try
@@ -222,15 +238,15 @@ public sealed class ConsoleReachabilityMonitor
     /// party that can see it from here.
     ///
     /// <para>
-    /// A console with no cloud id was paired by code and the account service has no name for it, so there is
-    /// nothing to ask and silence really is offline. Any failure asking is treated the same way: a status dot
-    /// is not worth surfacing an error over, and offline is what the user would have seen anyway.
+    /// A console with no cloud id is matched to the account's list here (<see cref="AccountEntry"/>), so a
+    /// console paired by code can be away too. Any failure asking the account counts as an empty list: a status
+    /// dot is not worth surfacing an error over.
     /// </para>
     /// </summary>
     private async Task<ConsoleReachability> ClassifySilenceAsync(
         ConsoleCardViewModel card,
         Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>> rediscovered,
-        Lazy<Task<IReadOnlyCollection<string>>> remote,
+        Lazy<Task<IReadOnlyList<CloudConsole>>> remote,
         CancellationToken cancellationToken)
     {
         // Before anything else: it may simply have moved. A console is normally a DHCP client, so the address
@@ -242,23 +258,70 @@ public sealed class ConsoleReachabilityMonitor
             return moved;
         }
 
-        if (string.IsNullOrEmpty(card.Console.CloudDeviceId))
+        IReadOnlyList<CloudConsole> listed;
+        try
+        {
+            listed = await remote.Value.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            listed = [];
+        }
+
+        if (cancellationToken.IsCancellationRequested)
         {
             return ConsoleReachability.Offline;
         }
 
+        CloudConsole? entry = AccountEntry(card, listed);
+        if (entry is { RemotePlayEnabled: true })
+        {
+            return ConsoleReachability.Away;
+        }
+
+        // Nothing reaches it from here. Whether that is "off" or "elsewhere" is the routing table's to say: a
+        // console whose address is on none of this PC's networks can't have answered, whatever its power state.
+        return _isOnThisNetwork is { } onThisNetwork && !onThisNetwork(card.Console.Host)
+            ? ConsoleReachability.HomeOnly
+            : ConsoleReachability.Offline;
+    }
+
+    /// <summary>
+    /// The account's entry for a card's console: by the link it has, or else by making one.
+    ///
+    /// <para>
+    /// <b>Linked here because this is when it matters.</b> A console paired by code has no link until something
+    /// matches it to the account's list, and that repair used to run only when Settings → Account loaded. This
+    /// runs whenever a console is silent, which is exactly when the player is away and the link is the
+    /// difference between "Away" and a doomed twenty-second connect (docs/console-flow.md). The match is
+    /// <see cref="CloudConsoleMatch"/>'s, so an ambiguous name links nothing.
+    /// </para>
+    /// </summary>
+    private CloudConsole? AccountEntry(ConsoleCardViewModel card, IReadOnlyList<CloudConsole> listed)
+    {
+        if (card.Console.CloudDeviceId is { Length: > 0 } id)
+        {
+            return listed.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (CloudConsoleMatch.Resolve(listed, card.Console.ReportedName ?? card.Console.Name) is not { } found)
+        {
+            return null;
+        }
+
+        PairedConsole linked = card.Console with { CloudDeviceId = found.Id };
+        card.Update(linked);
         try
         {
-            IReadOnlyCollection<string> available = await remote.Value.ConfigureAwait(false);
-            return !cancellationToken.IsCancellationRequested
-                   && available.Contains(card.Console.CloudDeviceId, StringComparer.OrdinalIgnoreCase)
-                ? ConsoleReachability.Away
-                : ConsoleReachability.Offline;
+            _linked?.Invoke(linked);
         }
-        catch (Exception)
+        catch (IOException)
         {
-            return ConsoleReachability.Offline;
+            // As a moved address: the store refuses to write while its file can't be read, and the next
+            // silent refresh links it again.
         }
+
+        return found;
     }
 
     /// <summary>
