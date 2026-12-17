@@ -272,7 +272,9 @@ The fixes, the same day: an unjoined rendezvous fails at once (the seed wait is 
 sooner); an account connect says its milestones in plain words at every diagnostics setting
 (`ConnectProgressCopy`); a console that answers without a host id learns it from discovery, by name and family,
 at the address that answered; the last address from elsewhere is tried once and fails plainly
-(`LastAddressSession`); the empty bar stays closed; and the trace gets each line once. Not on hardware yet.
+(`LastAddressSession`); the empty bar stays closed; and the trace gets each line once. Rechecked from the hotspot
+that day: the progress lines show, an unjoined reconnect streams on its retry about 30 s sooner, and the PS4 fails
+after one try, plainly. The host id learned on an answer is still to be seen at home.
 Shortening the 30 s join wait itself is open: a console woken from rest took 14 s to join, so a shorter wait, or
 sending the command again at about 10 s, needs a run of its own `[X]`.
 

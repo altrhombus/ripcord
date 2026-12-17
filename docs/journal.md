@@ -34,8 +34,12 @@ slow and one was missing:
 Tests: the fail-fast rendezvous, the progress lines and what stays off screen, learning a host id on an answer
 (and not from a console elsewhere, and no broadcast once known), and the last-address session (once, plainly,
 keeping a refusal, still streaming when it can). Presentation 621, protocol 1,126 (6 skipped), native 68; the
-app builds. **The fixes are not on hardware.** The 30 s join wait itself is unchanged: a console woken from rest
-took 14 s to join, so shortening it needs its own run.
+app builds. The 30 s join wait itself is unchanged: a console woken from rest took 14 s to join, so shortening
+it needs its own run.
+
+**Rechecked from the hotspot the same day:** the plain progress lines showed; a reconnect straight after a
+session went unjoined again, failed at the join wait and streamed on the retry, about 60 s in all where it had
+taken about 90; the PS4 failed after one 20 s try with the plain sentence; the trace had each line once.
 
 ### Step 4, change 5: Link to your account (2026-12-16)
 
