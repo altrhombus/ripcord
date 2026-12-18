@@ -174,6 +174,24 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     /// </summary>
     private IReadOnlyList<CloudConsole> _cloudConsoles = [];
 
+    /// <summary>The account has answered this flow's console-list question at least once.</summary>
+    private bool _cloudAnswered;
+
+    /// <summary>
+    /// The player's consoles, read as the scan starts, so a row for one of them says "Added" and leads to its
+    /// card instead of to a second pairing.
+    /// </summary>
+    private IReadOnlyList<PairedConsole> _stored = [];
+
+    /// <summary>
+    /// A typed address waiting for the family question, the one place that question is still asked: nothing on
+    /// the network or the account has said what is at that address.
+    /// </summary>
+    private string? _pendingHost;
+
+    /// <summary>Builds a row for a console on the account that didn't answer here. Null: no such rows.</summary>
+    private readonly Func<CloudConsole, SuggestedConsoleViewModel>? _suggest;
+
     private static string ScanningMessage => Strings.Pairing_ScanningHint;
 
     private static string NoAccountPairingMessage => Strings.Pairing_NoAccountPairing;
@@ -202,9 +220,11 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         AddConsoleFlowOptions? options = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
         IAccountSession? account = null,
-        IAccountConsolePairing? accountPairing = null)
+        IAccountConsolePairing? accountPairing = null,
+        Func<CloudConsole, SuggestedConsoleViewModel>? suggest = null)
         : base(dispatcher)
     {
+        _suggest = suggest;
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         _registrar = registrar ?? throw new ArgumentNullException(nameof(registrar));
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -221,6 +241,15 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     /// gamepad, and the user may be moving through it while more results land.
     /// </summary>
     public ObservableCollection<DiscoveredConsoleCard> Discovered { get; } = [];
+
+    /// <summary>
+    /// Consoles on the account that didn't answer on this network and aren't added, shown under
+    /// <see cref="Discovered"/> as the same list (docs/console-flow.md, "The add page is one list"). Each adds with
+    /// one press, as a suggestion on the console list does. Kept apart from <see cref="Discovered"/> because a row
+    /// here has no address and pairs another way; a console that answers here moves out of this list, so each
+    /// console is listed once.
+    /// </summary>
+    public ObservableCollection<SuggestedConsoleViewModel> OnAccount { get; } = [];
 
     /// <summary>
     /// Raised once, on the dispatcher, when the flow ends with a saved console. Navigation stays with the front
@@ -242,6 +271,21 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     public Task StartAsync() => EnterFindAsync();
 
     /// <summary>
+    /// Begin at a console the console list already found on this network: its link step at once, as if it had
+    /// been picked from this page's own list (docs/console-flow.md, step 1). It is in the list too, so Back
+    /// leads to it; the scan stops as a pick stops it, and Search again looks for the rest.
+    /// </summary>
+    public Task StartAtAsync(DiscoveredConsole console)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+
+        Task scan = EnterFindAsync();
+        Mutate(() => Accept(console));
+        SelectDiscovered(DiscoveredConsoleCard.From(console, IsOnAccount(console), StoredAs(console)));
+        return scan;
+    }
+
+    /// <summary>
     /// Choose a family. An unsupported one surfaces its caveat and goes no further; a supported one starts the
     /// scan. A family with a caveat that <em>is</em> usable shows the caveat and proceeds — being honest about
     /// rough edges is not the same as refusing.
@@ -261,6 +305,21 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
 
         if (!family.IsSelectable)
         {
+            return Task.CompletedTask;
+        }
+
+        // Asked for a typed address: that answer was all it was waiting for.
+        if (_pendingHost is { } pending)
+        {
+            AccountPairingAvailability capability = ResolveAccountPairingCapability(family);
+            Mutate(() =>
+            {
+                _pendingHost = null;
+                _selected = null;
+                _host = pending;
+                _accountPairingCapability = capability;
+                EnterLink();
+            });
             return Task.CompletedTask;
         }
 
@@ -333,6 +392,20 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
 
         CancelScan();
 
+        // Nothing has said what is at a typed address, so this is where the family is asked: after the
+        // address, and only on this path (docs/console-flow.md, "The family question goes").
+        if (_chosenFamily is null)
+        {
+            Mutate(() =>
+            {
+                _pendingHost = typed;
+                _step = AddConsoleStep.Family;
+                _familyNote = Strings.Pairing_FamilyForAddress;
+                _isScanning = false;
+            });
+            return;
+        }
+
         // Resolved here rather than inside the closure: Mutate posts, so anything read in there is read later,
         // and this one reads files. Same rule the scan's freshness check follows.
         AccountPairingAvailability capability = ResolveAccountPairingCapability(_family);
@@ -355,6 +428,14 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         ArgumentNullException.ThrowIfNull(card);
 
         CancelScan();
+
+        // Already one of the player's consoles: to its card, never a second pairing by accident. Linking it again
+        // in place is a card's job (docs/console-flow.md, step 4).
+        if (card.Added is { } added)
+        {
+            Completed?.Invoke(new AddConsoleCompletion(added, ConnectNow: false));
+            return;
+        }
 
         // The card's own family, not _family: the console reports what it actually is, and that assignment
         // happens inside the closure below — asking about the family the user guessed would answer for the
@@ -633,21 +714,20 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         switch (_step)
         {
             case AddConsoleStep.Find:
+                // Find is the first step, whatever the scan found: the family question comes after a typed
+                // address now, never before the list, so there is nothing behind this one to go back to.
                 CancelScan();
+                await DisposeAsync().ConfigureAwait(false);
+                return false;
 
-                // Back to the family question only if that is where we came from. Find is the FIRST step now,
-                // so for everybody whose scan found something there is nothing behind it and Back means
-                // leaving - anything else would invent a step to go back to.
-                if (_chosenFamily is null && !_scanFoundNothing)
-                {
-                    await DisposeAsync().ConfigureAwait(false);
-                    return false;
-                }
-
+            case AddConsoleStep.Family when _pendingHost is not null:
+                // Asked about a typed address: back to the address, to fix it.
                 Mutate(() =>
                 {
-                    _step = AddConsoleStep.Family;
-                    _isScanning = false;
+                    _pendingHost = null;
+                    _familyNote = null;
+                    _step = AddConsoleStep.Find;
+                    _manualEntryOpen = true;
                 });
                 return true;
 
@@ -735,14 +815,28 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     {
         CancelScan();
 
+        // Read here, on the caller's thread and outside any closure, as the other file reads in this flow are.
+        IReadOnlyList<PairedConsole> stored;
+        try
+        {
+            stored = _store.Load();
+        }
+        catch (Exception)
+        {
+            stored = [];
+        }
+
         var cts = new CancellationTokenSource();
         _scanCts = cts;
 
         Mutate(() =>
         {
+            _stored = stored;
             Discovered.Clear();
             _isScanning = true;
+            _scanFoundNothing = false;
             _findSubheading = ScanningMessage;
+            SyncAccountRows();
         });
 
         var completion = new TaskCompletionSource();
@@ -856,11 +950,87 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         //
         // Only when they actually picked one. Ordering by the assumed default would sort a mixed list on a
         // preference nobody expressed, which is worse than arrival order because it looks deliberate.
-        DiscoveredConsoleCard card = DiscoveredConsoleCard.From(console);
+        DiscoveredConsoleCard card = DiscoveredConsoleCard.From(console, IsOnAccount(console), StoredAs(console));
         int insertAt = _chosenFamily is { } chosen && card.Family == chosen
             ? Discovered.Count(d => d.Family == chosen)
             : Discovered.Count;
         Discovered.Insert(insertAt, card);
+
+        // It answered here, so it leaves the account rows below: each console once.
+        SyncAccountRows();
+    }
+
+    /// <summary>The account lists a console of this name (an ambiguous name counts as no).</summary>
+    private bool IsOnAccount(DiscoveredConsole console)
+        => CloudConsoleMatch.Resolve(_cloudConsoles, console.DisplayName) is not null;
+
+    /// <summary>The stored console this one already is: by the id it reports, or by its address.</summary>
+    private PairedConsole? StoredAs(DiscoveredConsole console)
+    {
+        string address = console.IpAddress.ToString();
+        return _stored.FirstOrDefault(p =>
+            (console.Id is { Length: > 0 } id
+             && (string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(p.HostId, id, StringComparison.OrdinalIgnoreCase)))
+            || string.Equals(p.Host, address, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Re-read each row against the account, which answers after the network often enough. Called inside a
+    /// Mutate. A row is replaced only when what it says changes, so focus moves as little as it can.
+    /// </summary>
+    private void RefreshDiscoveredRows()
+    {
+        for (int i = 0; i < Discovered.Count; i++)
+        {
+            DiscoveredConsoleCard row = Discovered[i];
+            bool onAccount = IsOnAccount(row.Console);
+            if (row.OnAccount != onAccount)
+            {
+                Discovered[i] = DiscoveredConsoleCard.From(row.Console, onAccount, row.Added);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Bring <see cref="OnAccount"/> up to date: the account's consoles that aren't added, of a family Ripcord
+    /// knows, and that didn't answer here. A dismissed suggestion is listed all the same: this page is where the
+    /// player came to add a console. Called inside a Mutate; rows already shown keep their view-model, so one
+    /// that is mid-Add keeps saying so.
+    /// </summary>
+    private void SyncAccountRows()
+    {
+        if (_suggest is null)
+        {
+            return;
+        }
+
+        List<CloudConsole> wanted = ConsoleSuggestions.For(_stored, _cloudConsoles, [])
+            .Where(c => !Discovered.Any(d => string.Equals(
+                d.Console.DisplayName, c.Name, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        foreach (SuggestedConsoleViewModel row in OnAccount.ToList())
+        {
+            if (!wanted.Any(c => string.Equals(c.Id, row.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                OnAccount.Remove(row);
+            }
+        }
+
+        foreach (CloudConsole console in wanted)
+        {
+            if (OnAccount.Any(r => string.Equals(r.Console.Id, console.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            SuggestedConsoleViewModel row = _suggest(console);
+
+            // Added through the account: the flow is done, and the page goes to the new card.
+            row.Added += paired => Completed?.Invoke(new AddConsoleCompletion(paired, ConnectNow: false));
+            OnAccount.Add(row);
+        }
     }
 
     /// <summary>Called inside a Mutate, so it only sets fields.</summary>
@@ -868,19 +1038,11 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     {
         if (Discovered.Count == 0)
         {
+            // Nothing answered. The page stays on the list, which may still hold the account's consoles, and
+            // what it says comes from Compose, which knows whether the account has answered and how. The
+            // address box opens; the family is asked after an address is typed, not before (UseTypedAddress).
             _findSubheading = Strings.Pairing_NothingAnswered;
             _scanFoundNothing = true;
-
-            // Nothing answered, so nothing has told us what we are looking for - and a hand-typed address
-            // cannot be paired without knowing its family. THIS is where the question belongs: it is asked
-            // only when it is genuinely unanswerable, rather than in front of everybody on the way in.
-            if (_chosenFamily is null)
-            {
-                _step = AddConsoleStep.Family;
-                _familyNote = Strings.Pairing_FamilyNeededForAddress;
-                return;
-            }
-
             _manualEntryOpen = true;
             return;
         }
@@ -940,7 +1102,13 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
             // user is on the link step has to recompose the state.
             if (ReferenceEquals(_cloudCts, own))
             {
-                Mutate(() => _cloudConsoles = consoles);
+                Mutate(() =>
+                {
+                    _cloudConsoles = consoles;
+                    _cloudAnswered = true;
+                    RefreshDiscoveredRows();
+                    SyncAccountRows();
+                });
             }
         }
         catch (Exception)
@@ -978,25 +1146,9 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     }
 
     private PairedConsole BuildRecord(byte[] credentialRecord)
-    {
-        // The console's own host-id is a better identity than its current address, which a DHCP lease can move
-        // out from under us. Falls back to the address for a console typed in by hand.
-        string? hostId = _selected?.Console.Id;
-
-        return new PairedConsole(
-            Id: string.IsNullOrEmpty(hostId) ? _host : hostId,
-            Name: _family.LongName,
-            Host: _host,
-            Platform: _family.Key,
-            CredentialBlob: _store.EncodeBlob(credentialRecord))
-        {
-            HostId = hostId,
-            ReportedName = _selected?.Console.DisplayName,
-            SystemVersion = _selected?.Console.SystemVersion,
-            CloudDeviceId = ResolveCloudDeviceId(),
-            PairedUtc = DateTimeOffset.UtcNow,
-        };
-    }
+        => NewPairing.Record(
+            _selected?.Console, _host, _family, _store.EncodeBlob(credentialRecord), ResolveCloudDeviceId(),
+            DateTimeOffset.UtcNow);
 
     /// <summary>
     /// A delay that ends quietly when cancelled, so it can be raced with <c>Task.WhenAny</c> without leaving a
@@ -1084,6 +1236,27 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         // inverse and deriving the two separately is how they come to disagree.
         bool signInLeads = couldSignIn && Route == PairingRoute.Code && !_codeRouteRevealed;
 
+        // Nothing answered here. What to say depends on the account: it has consoles to offer below, it answered
+        // with none, or nobody is signed in to ask. Composed here rather than when the scan ended, because the
+        // account often answers after the network does.
+        bool foundNothing = _scanFoundNothing && !_isScanning && Discovered.Count == 0;
+        bool accountOffers = OnAccount.Count > 0;
+        bool accountListsNone = AccountIdIsAutomatic && _cloudAnswered && !accountOffers;
+        bool findSignInLeads = foundNothing && !accountOffers
+            && _account is { CanSignIn: true } && !AccountIdIsAutomatic;
+        string findSubheading = !foundNothing
+            ? _findSubheading
+            : accountOffers
+                ? Strings.Pairing_NothingHereButAccount
+                : accountListsNone
+                    ? Strings.Pairing_NothingAnywhere
+                    : Strings.Pairing_NothingOnNetwork;
+        string findChecks = !foundNothing || accountOffers
+            ? string.Empty
+            : accountListsNone
+                ? Strings.Pairing_FindChecks + "\n\n" + Strings.Pairing_AccountListsNoConsole
+                : Strings.Pairing_FindChecks;
+
         return new AddConsoleFlowState(
             Step: _step,
 
@@ -1110,7 +1283,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
             FindHeading: _chosenFamily is { } chosen
                 ? string.Format(Strings.Pairing_LookingFor, chosen.ShortName)
                 : Strings.Pairing_LookingForAny,
-            FindSubheading: _findSubheading,
+            FindSubheading: findSubheading,
             IsScanning: _isScanning,
             ManualEntryOpen: _manualEntryOpen,
             LinkHeading: string.Format(Strings.Pairing_LinkHeading, name),
@@ -1230,13 +1403,16 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
             // On Done the console is already paired and going back would mean re-pairing it.
             CanGoBack: _step is not (AddConsoleStep.Pairing or AddConsoleStep.Done),
 
-            // The same answer BackAsync gives: Link goes back to the results, and Find goes back to the family
-            // question only when that is where it came from.
+            // The same answer BackAsync gives: Link goes back to the results, the family question asked about a
+            // typed address goes back to the address, and Find is first.
             HasPreviousStep: _step == AddConsoleStep.Link
-                || (_step == AddConsoleStep.Find && (_chosenFamily is not null || _scanFoundNothing)),
+                || (_step == AddConsoleStep.Family && _pendingHost is not null),
             SuggestedName: _paired?.DisplayName ?? string.Empty,
             DoneSubtext: _paired is null
                 ? string.Empty
-                : string.Format(Strings.Pairing_DoneSubtext, _paired.DisplayName));
+                : string.Format(Strings.Pairing_DoneSubtext, _paired.DisplayName),
+            FindSignInLeads: findSignInLeads,
+            FindSignInText: findSignInLeads ? Strings.Pairing_SignInEverywhere : string.Empty,
+            FindChecks: findChecks);
     }
 }

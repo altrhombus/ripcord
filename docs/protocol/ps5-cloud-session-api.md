@@ -157,6 +157,12 @@ GET https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/clien
       "deviceProperties": [], "version": "7", "updatedDateTime": "..." }, ... ] }
 ```
 
+**Asked for PS5s only, even for a PS4 (checked 2026-12-17).** Across our captures the vendor client asks this
+list with `platform=PS5` and nothing else (70 requests), and that includes cap65, its session with a PS4: it
+asked for PS5s, then woke the PS4 through the PS4-only `remoteConsole/wakeUp?platform=PS4`. So the client does
+not learn of a PS4 from this list; it knows it from its own pairing. Whether `platform=PS4` would answer is `[X]`
+and unasked: no capture sends it.
+
 Per-console fields worth noting:
 - `name` — the console's display name (same value the LAN `SRCH` response returns as `host-name`,
   see `ps5-local-discovery.md`).
@@ -415,6 +421,21 @@ specific cause worth knowing before chasing it.
 > `GET asm/v1/apps/me/baseUrls/userProfile` lookup. It is **PS4-only**: the format string in the vendor
 > control library hard-codes `platform=PS4`, and no PS5 capture of ours contains the call. For PS5 the
 > `commands` POST above is the wake. Recorded so the endpoint is not mistaken for a missing PS5 step.
+### A console ignores a connect shortly after a session (observed 2026-12-17) `[X]`
+
+Timing every connect command against the console's `members:created` (`PROSPERO`), in our own captures of the
+vendor client and in Ripcord's own runs. The vendor client's commands were all joined, within about 1.5 s when the
+console was awake and about 15 s from rest mode, and it never sent one twice for a connect; its quickest reconnect
+in our captures came about 39 s after it left the last session. Ripcord's commands were ignored every time they
+came 2 to 24 s after a session the console had joined (a stream or an account pairing), and joined every time at
+38 s or more; a retry 4 s after an *ignored* command joined at once. So for somewhere between 24 and 38 s after a
+session ends, the console does not answer a new connect command, though the command is accepted (`202`). The
+push tier's `serverPresenceTimeout` of 30 s fits the window but is unconfirmed as its cause. **A counterexample
+the same day:** a command 15 s after a stream ended was joined in 0.3 s, so the window is not unconditional;
+what decides it is open. A pairing and the
+stream that follows it should therefore share one session: on this route every session registers on its own
+association before `/sess/init`, which is what the captured client does.
+
 ## Candidate exchange / signaling — `remotePlaySessions/<id>/sessionMessage`
 
 This is the ICE-style candidate negotiation, carried **in cleartext over HTTPS** (not raw STUN) -

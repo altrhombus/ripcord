@@ -136,6 +136,37 @@ public sealed class HalyardAccountPairingTests
     }
 
     [SkippableFact]
+    public async Task PairAsync_WhenTheConsoleNeverJoins_FailsWithoutWaitingForTheSeedToo()
+    {
+        // From a hotspot (2026-12-17): every slow connect spent 30 s waiting for a join and then 30 s more for a
+        // seed that an absent console can't publish, before the retry that joined at once. The seed timeout here
+        // is far longer than the test's own deadline, so only a rendezvous that stops at the join passes.
+        byte[] contextKey = BundledContextKeyOrSkip();
+
+        var pairing = new HalyardAccountPairing(
+            new SilentSignaling(),
+            _ => new CapturingRegistration(),
+            contextKey,
+            new HalyardAccountPairingOptions
+            {
+                OfferTimeout = TimeSpan.FromMilliseconds(150),
+                SeedTimeout = TimeSpan.FromMinutes(5),
+            });
+
+        var request = new HalyardAccountPairingRequest(
+            "c", "h", "d", "a", RandomNumberGenerator.GetBytes(16),
+            LocalHashedId: RandomNumberGenerator.GetBytes(20));
+
+        await using var channel = new HalyardPushChannel(new ScriptedSocket());
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        HalyardRegistrationResult result = await pairing.PairAsync(request, channel, Server, "token", cts.Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HalyardAccountPairing.NeverJoinedReason, result.FailureReason);
+    }
+
+    [SkippableFact]
     public async Task PairAsync_MessagesTheConsoleOnlyOnceTheSessionServiceListsIt()
     {
         // From a hotspot, with the console woken from rest, our OFFER and our ack for the console's OFFER both

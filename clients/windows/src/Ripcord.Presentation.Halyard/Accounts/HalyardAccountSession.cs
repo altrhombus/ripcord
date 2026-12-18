@@ -59,7 +59,8 @@ public sealed class HalyardAccountSession(HalyardAccountGateway gateway) : IAcco
             Id: c.Duid,
             Name: c.Device.Name,
             RemotePlayEnabled: c.RemotePlayEnabled,
-            CanWakeRemotely: c.CanWake))];
+            CanWakeRemotely: c.CanWake,
+            Platform: c.Platform))];
     }
 
     public async Task WakeAsync(string cloudDeviceId, CancellationToken cancellationToken)

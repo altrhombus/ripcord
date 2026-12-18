@@ -18,8 +18,9 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
 3. **Flip the reference.** The constants bundle moves under `engine/`, `Client-Type` gets one home in it,
    `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
    finished in Rust.
-4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. Seam 1, discovery and
-   the LAN wake, and seam 2, PIN pairing, are built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
+4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware; the Rust engine is the
+   default since 2026-12-16 (`RIPCORD_ENGINE=managed` opts out). Seam 1, discovery and
+   the LAN wake, and seam 2, PIN pairing, were built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
    on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is built behind
    the same switch and waits for its hardware run.
 
@@ -206,16 +207,32 @@ purchased signing certificate.
 
 ### Sign-in and the cloud tier
 
+- [ ] **One console, wherever it is** ([`docs/console-flow.md`](docs/console-flow.md), agreed 2026-12-16). Steps
+      1 to 3 are built (journal, 2026-12-16). Next:
+      - [ ] **Step 4:** built (changes 1–5) and run on hardware (journal 2026-12-17): H1, H2 and H4 passed, so
+            change 6 isn't needed. The fixes from that run (fail fast when the console never joins, plain progress
+            on an account connect, one try at a last address, learning and saving a host id) are rechecked on
+            hardware. The Link dialog has never been opened.
+      - [ ] **A first Play that never got a passcode verdict** (journal 2026-12-17): once in four Add-then-Play
+            runs, not repeated. Watch for it.
+      - [ ] **The console sometimes ignores a connect shortly after a session** `[X]`: four times 2–24 s after,
+            yet once joined 15 s after a stream ended. Find what separates them before building a wait for it.
+      - [ ] **Hardware:** pairing through the account from a network that maps per destination; an "Added" row on
+            the add page landing on its card; the Link dialog, which only a console renamed since pairing offers.
+      - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
+      - [ ] **A PS4 pairs through the account, without a code** (next, after the console flow's hardware pass).
+            The add page offers the account route only for a console on the account's list, which carries no
+            PS4s. Our capture of the vendor client with a PS4 (cap65) pairs one found by search with no code: the
+            same account session, no `commands` call, the console woken by `remoteConsole/wakeUp?platform=PS4`.
+            The PS4 registration tables are bundled. Needed: that call's request from cap65, and an account route
+            that starts from a console found here rather than from the list's entry.
+
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read
       from other threads without a fence. Neither has bitten; both are worth tidying.
 
 - [ ] **Sign in without the telemetry permission.** The sign-in asks for `sbahn:pc.telemetry.publish`, copied
       with the official client's other scopes, though Ripcord never publishes anything. Drop it and check that
       sign-in, the console list, wake and the internet route still work. `PRIVACY.md` says this meanwhile.
-- [ ] **Add a console from the account's list, away from home.** The Add Console screen lists only what the
-      network scan finds, because a saved console needs its local address, and the account's console list
-      doesn't give one. Signed in, it could also list the account's consoles the scan didn't find, pair them
-      through the account (which needs no address), and use the internet route until a local address is seen.
 - [ ] **An honest User-Agent.** Cloud calls send the vendor client's own, and whether PSN requires it is `[X]`.
 - [ ] **A build where you supply the OAuth credential.** The `client.json` override exists; should a published
       build ship without the bundled one?
@@ -288,7 +305,7 @@ purchased signing certificate.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.
-- [ ] **Windows onto the engine,** one seam at a time behind `RIPCORD_ENGINE=rust`, now ahead of 1.0 (see "On
+- [ ] **Windows onto the engine,** one seam at a time, the default since 2026-12-16, now ahead of 1.0 (see "On
       hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
       the SRCH probe and the LAN wake) and **seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) passed on x64
       hardware on 2026-12-16, matching managed (see the journal). Left for both: the run on the ARM64 Surface
@@ -300,8 +317,6 @@ purchased signing certificate.
       still in .NET) was built on 2026-12-16 and has not met a console; it needs a hardware checklist of its
       own: account pairing on each family, an account connect on the LAN and from another network, and a
       reconnect. After that, the Phase 4 exit.
-- [ ] **The end-of-stream dialog offers "Wake & play" when the console is awake,** as after another controller
-      takes the console over. Offer it only when the console went to rest, or word it for both.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a

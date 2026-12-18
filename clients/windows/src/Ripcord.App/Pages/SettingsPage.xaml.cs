@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -15,6 +16,7 @@ using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Resources;
 using Ripcord.Presentation.Settings;
+using Ripcord.Core.Consoles;
 using Ripcord.Core.Input;
 using Ripcord_App.Services;
 
@@ -53,6 +55,11 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
     private bool _rendering;
 
     private readonly AccountViewModel _account;
+
+    // One per console on the account that isn't added, kept across re-renders so an Add in progress, or the
+    // note it left, survives the account state changing underneath it (docs/console-flow.md, "Settings mirrors
+    // this").
+    private readonly Dictionary<string, SuggestedConsoleViewModel> _adds = new(StringComparer.OrdinalIgnoreCase);
 
     public SettingsPage()
     {
@@ -301,6 +308,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         }
 
         CloudConsolesExpander.Items.Clear();
+        IReadOnlyList<PairedConsole> paired = App.Services.Consoles.Load();
         foreach (CloudConsole console in s.Consoles)
         {
             // Both facts are worth showing and neither is obvious from the console itself: remote play can be
@@ -318,8 +326,59 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
                 Header = console.Name,
                 Description = detail,
                 IsClickEnabled = false,
+                Content = AddOrAdded(console, paired),
             });
         }
+    }
+
+    /// <summary>
+    /// What a console on the account offers here: "Added" when Ripcord has it, Add when it doesn't and its family
+    /// is one Ripcord knows, nothing otherwise. Add is the console list's one-press Add, the same object.
+    /// </summary>
+    private FrameworkElement? AddOrAdded(CloudConsole console, IReadOnlyList<PairedConsole> paired)
+    {
+        if (paired.Any(p => ConsoleSuggestions.IsAdded(p, console)))
+        {
+            return new TextBlock
+            {
+                Text = Strings.Settings_ConsoleAdded,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            };
+        }
+
+        if (ConsoleFamily.ForHostType(console.Platform) is not { IsSelectable: true })
+        {
+            return null;
+        }
+
+        if (!_adds.TryGetValue(console.Id, out SuggestedConsoleViewModel? add))
+        {
+            add = App.Services.CreateSuggestion(console);
+            add.Added += _ => RenderAccount(_account.State);
+            add.PropertyChanged += (_, _) => RenderAccount(_account.State);
+            _adds[console.Id] = add;
+        }
+
+        SuggestedConsoleState state = add.State;
+        var button = new Button { Content = state.ActionLabel, IsEnabled = state.CanAdd };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, state.AutomationName);
+        button.Click += (_, _) => add.Add();
+        if (!state.HasNote)
+        {
+            return button;
+        }
+
+        var panel = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+        panel.Children.Add(button);
+        panel.Children.Add(new TextBlock
+        {
+            Text = state.Note,
+            MaxWidth = 320,
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+        });
+        return panel;
     }
 
     /// <summary>

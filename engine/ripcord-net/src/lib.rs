@@ -463,7 +463,8 @@ impl Client {
 
     /// Account registration on the control leg, between begin and connect: the request built from the
     /// seed the console published, exchanged, and the answer opened into a pairing record. Blocking,
-    /// bounded by the 9303 stage deadline.
+    /// bounded by the 9303 stage deadline. A client made without a registration key adopts the record,
+    /// so its connect runs on it (`Session::adopt_registration`).
     pub fn rendezvous_register(
         &mut self,
         host: &mut impl Host,
@@ -484,7 +485,11 @@ impl Client {
         match self.rendezvous_exchange(host, request) {
             None => Err(RegisterError::NotReady),
             Some(Err(e)) => Err(RegisterError::Transport(e)),
-            Some(Ok(reply)) => exchange.open(&reply).map_err(RegisterError::Regist),
+            Some(Ok(reply)) => {
+                let record = exchange.open(&reply).map_err(RegisterError::Regist)?;
+                self.session.adopt_registration(&record);
+                Ok(record)
+            }
         }
     }
 

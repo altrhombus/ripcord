@@ -248,6 +248,55 @@ public sealed class NativeSessionTests
         Assert.Equal(SessionState.Closed, session.State);
     }
 
+    /// <summary>
+    /// A console added from the account's list: no pairing stored and no address. The session registers on its
+    /// own association, connects on what that returned (/sess/init and /sess/ctrl in the same session), and saves
+    /// it, so one rendezvous pairs and streams (journal 2026-12-17).
+    /// </summary>
+    [Fact]
+    public async Task AnUnpairedConsoleIsPairedAndConnectedInOneSession()
+    {
+        using var console = new ScriptedAccountConsole();
+        var credentials = new Credentials();
+        string? registered = "not asked";
+
+        await using NativeStreamingSession session = AccountSession(console, async (link, token) =>
+        {
+            await link.BeginAsync(console.Endpoint, console.ClientHashedId, console.ConsoleHashedId, token);
+            registered = await link.RegisterAsync(ScriptedAccountConsole.Seed, "1234567890123456", token);
+            link.Proceed((_, _) => Task.FromResult<Ripcord.Protocol.Halyard.Discovery.HalyardMediaEndpoint?>(null), new Kept());
+        }, credentials, IPAddress.Any);
+
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.Equal("The console didn't send a stream.", result.FailureReason);
+        Assert.Null(registered);
+        Assert.Equal(["/sess/rgst", "/sess/init", "/sess/ctrl"], console.Read().Paths);
+        HalyardPairingRecord saved = Assert.Single(credentials.Saved);
+        Assert.NotEmpty(saved.RegistrationKey);
+        Assert.Equal(16, saved.Companion.Length);
+        Assert.Equal(HalyardConsolePlatform.Ps5, saved.Platform);
+    }
+
+    [Fact]
+    public async Task AStoredPairingIsKept_AndTheRecordAConnectRegistersIsNot()
+    {
+        using var console = new ScriptedAccountConsole();
+        var credentials = new Credentials(new HalyardPairingRecord(
+            System.Text.Encoding.ASCII.GetBytes("1a2b3c4d"), new byte[16], KeyType: 2, Platform: HalyardConsolePlatform.Ps5));
+
+        await using NativeStreamingSession session = AccountSession(console, async (link, token) =>
+        {
+            await link.BeginAsync(console.Endpoint, console.ClientHashedId, console.ConsoleHashedId, token);
+            await link.RegisterAsync(ScriptedAccountConsole.Seed, "1234567890123456", token);
+            link.Proceed((_, _) => Task.FromResult<Ripcord.Protocol.Halyard.Discovery.HalyardMediaEndpoint?>(null), new Kept());
+        }, credentials);
+
+        await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.Empty(credentials.Saved);
+    }
+
     [Fact]
     public async Task ACloudHalfThatGivesUpEndsTheSessionInItsWords()
     {
@@ -317,11 +366,14 @@ public sealed class NativeSessionTests
     }
 
     private static NativeStreamingSession AccountSession(
-        ScriptedAccountConsole console, Func<NativeRendezvousLink, CancellationToken, Task> drive)
+        ScriptedAccountConsole console,
+        Func<NativeRendezvousLink, CancellationToken, Task> drive,
+        Credentials? credentials = null,
+        IPAddress? address = null)
         => new(
             ConsoleId,
-            IPAddress.Loopback,
-            new Credentials(new HalyardPairingRecord(
+            address ?? IPAddress.Loopback,
+            credentials ?? new Credentials(new HalyardPairingRecord(
                 System.Text.Encoding.ASCII.GetBytes("1a2b3c4d"), new byte[16], KeyType: 2, Platform: HalyardConsolePlatform.Ps5)),
             loginPin: null,
             trace: null,

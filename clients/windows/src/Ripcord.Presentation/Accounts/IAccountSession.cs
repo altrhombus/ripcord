@@ -1,3 +1,5 @@
+using Ripcord.Presentation.Consoles;
+
 namespace Ripcord.Presentation.Accounts;
 
 /// <summary>Who is signed in.</summary>
@@ -19,7 +21,12 @@ public sealed record AccountIdentity(string AccountId, string DisplayName, strin
 /// <param name="Name">Its display name — the same string a local scan reports.</param>
 /// <param name="RemotePlayEnabled">Whether the console is set up for remote play at all.</param>
 /// <param name="CanWakeRemotely">Whether its standby settings permit a remote wake.</param>
-public sealed record CloudConsole(string Id, string Name, bool RemotePlayEnabled, bool CanWakeRemotely);
+/// <param name="Platform">
+/// The family as the account service names it, the console's own <c>host-type</c> ("PS5", "PS4"), or null when
+/// it didn't say. <see cref="ConsoleFamily.ForHostType"/> reads it.
+/// </param>
+public sealed record CloudConsole(
+    string Id, string Name, bool RemotePlayEnabled, bool CanWakeRemotely, string? Platform = null);
 
 /// <summary>
 /// The account tier: signing in, staying signed in, and what that makes available.

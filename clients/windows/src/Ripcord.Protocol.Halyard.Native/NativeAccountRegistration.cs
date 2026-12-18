@@ -42,16 +42,38 @@ public sealed class NativeAccountRegistration : IAsyncDisposable
     /// <summary>The control leg's bound port: our LOCAL candidate's, which the OFFER must advertise.</summary>
     public int LocalPort { get; private set; }
 
+    /// <summary>
+    /// What STUN said the NAT presents for the control leg, when it was given servers and one answered: the
+    /// candidate a console on another network can reach us at (docs/console-flow.md, step 4).
+    /// </summary>
+    public (string Address, int Port)? Reflexive { get; private set; }
+
+    /// <summary>
+    /// Whether the NAT maps the leg the same way for every destination, so a console elsewhere can use
+    /// <see cref="Reflexive"/>; false when it maps per destination; null when it couldn't be told.
+    /// </summary>
+    public bool? EndpointIndependent { get; private set; }
+
     /// <summary>Binds the control leg. Throws <see cref="InvalidOperationException"/> when it cannot.</summary>
     public static NativeAccountRegistration Open(HalyardConsolePlatform platform, Action<string>? trace = null)
-        => Open(platform, trace, bind: null, stageTimeoutMs: 0);
+        => Open(platform, [], trace);
+
+    /// <summary>
+    /// Binds the control leg and, when <paramref name="stunServers"/> holds any, asks them what the NAT presents
+    /// for it, as an internet connect's legs do. Empty asks nobody, which is right for a console on this
+    /// network. Throws <see cref="InvalidOperationException"/> when the leg cannot be bound.
+    /// </summary>
+    public static NativeAccountRegistration Open(
+        HalyardConsolePlatform platform, IReadOnlyList<IPEndPoint> stunServers, Action<string>? trace = null)
+        => Open(platform, trace, bind: null, stageTimeoutMs: 0, stunServers);
 
     /// <summary>
     /// <paramref name="bind"/> null binds every interface, and a test binds loopback; a zero stage timeout takes
     /// the engine's default (30 s).
     /// </summary>
     internal static unsafe NativeAccountRegistration Open(
-        HalyardConsolePlatform platform, Action<string>? trace, IPAddress? bind, uint stageTimeoutMs)
+        HalyardConsolePlatform platform, Action<string>? trace, IPAddress? bind, uint stageTimeoutMs,
+        IReadOnlyList<IPEndPoint>? stunServers = null)
     {
         var registration = new NativeAccountRegistration(platform, trace);
         registration._self = GCHandle.Alloc(registration);
@@ -80,7 +102,21 @@ public sealed class NativeAccountRegistration : IAsyncDisposable
         };
         RipcordEcdhBackend ecdh = PlatformEcdh.Table;
         RipcordRandom random = EngineRandom.Table;
-        RipcordClient* client = NativeMethods.ripcord_client_new(&config, &callbacks, &ecdh, &random);
+
+        // Copied by ripcord_client_new, so the pinned array need only outlive the call. IPv4 only, at most
+        // sixteen, as the session's.
+        RipcordEndpoint[] stun = [.. (stunServers ?? [])
+            .Where(e => e.AddressFamily == AddressFamily.InterNetwork)
+            .Take(16)
+            .Select(ToEngine)];
+        RipcordClient* client;
+        fixed (RipcordEndpoint* servers = stun)
+        {
+            config.stun_servers = servers;
+            config.stun_server_count = (nuint)stun.Length;
+            client = NativeMethods.ripcord_client_new(&config, &callbacks, &ecdh, &random);
+        }
+
         if (client is null)
         {
             registration._self.Free();
@@ -96,7 +132,23 @@ public sealed class NativeAccountRegistration : IAsyncDisposable
         }
 
         registration.LocalPort = leg.local_port;
+        registration.Reflexive = leg.has_reflexive
+            ? (new IPAddress(new ReadOnlySpan<byte>(leg.reflexive.address, 4)).ToString(), leg.reflexive.port)
+            : null;
+        registration.EndpointIndependent = leg.endpoint_independent switch { 1 => true, 0 => false, _ => null };
         return registration;
+    }
+
+    private static unsafe RipcordEndpoint ToEngine(IPEndPoint endpoint)
+    {
+        var e = new RipcordEndpoint { port = (ushort)endpoint.Port };
+        byte[] address = endpoint.Address.GetAddressBytes();
+        for (int i = 0; i < 4; i++)
+        {
+            e.address[i] = address[i];
+        }
+
+        return e;
     }
 
     /// <summary>

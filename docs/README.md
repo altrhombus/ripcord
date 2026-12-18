@@ -27,6 +27,7 @@ not by topic, so several cover the same subject from different angles.
 | How does the v2 control plane (the PS5's GCM scheme) work, and how far is it implemented? | [`protocol/ps5-v2-control-plane.md`](protocol/ps5-v2-control-plane.md) |
 | In what order would I build a client from the spec? | [`protocol/IMPLEMENTATION.md`](protocol/IMPLEMENTATION.md) |
 | How would a console port pair through a desktop? (design, for review) | [`port-pairing.md`](port-pairing.md) |
+| How should adding, linking and reaching a console work, wherever it is? (design, agreed, being built) | [`console-flow.md`](console-flow.md) |
 | What is the portable C core the console ports share? | [`ports/libripcord/README.md`](../ports/libripcord/README.md) |
 | How do I build or run a console port? | [The console ports](#the-console-ports), below |
 | How do I contribute, and what must I attest to? | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |

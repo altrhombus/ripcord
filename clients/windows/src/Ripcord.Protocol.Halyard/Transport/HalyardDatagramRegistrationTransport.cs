@@ -163,6 +163,13 @@ public sealed class HalyardDatagramRegistrationTransport : IHalyardRegistrationT
     /// switch. Falls back to loopback, which will fail visibly at the console rather than silently.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// This PC's address on its default route: our LOCAL candidate when there is no console address to route
+    /// toward (pairing with a console on another network). Asked by connecting a UDP socket to a documentation
+    /// address (RFC 5737), which picks the route and sends nothing.
+    /// </summary>
+    public static string DefaultRouteAddress() => LocalAddressFor(IPAddress.Parse("192.0.2.1"));
+
     public static string LocalAddressFor(IPAddress console)
     {
         try

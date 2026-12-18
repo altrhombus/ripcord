@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -14,7 +15,9 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Ripcord.Core.Consoles;
 using Ripcord.Core.Launch;
 using Ripcord.Presentation;
+using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
+using Ripcord.Presentation.Resources;
 using Ripcord_App.Input;
 using Ripcord_App.Accents;
 using Ripcord_App.Controls;
@@ -57,6 +60,26 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     /// </summary>
     private readonly ObservableCollection<object> _items = [];
 
+    // Consoles on the account not added yet (docs/console-flow.md). One collection, shown as tiles in the grid
+    // beside the player's own consoles, or as rows on the empty list.
+    private readonly ObservableCollection<SuggestedConsoleViewModel> _suggestions = [];
+
+    // Cancels a suggestion lookup when the list is rebuilt or the page goes away.
+    private CancellationTokenSource? _suggestCts;
+
+    // A console just added from a suggestion, or put back by Undo, to take focus when its card is realised.
+    private string? _focusConsoleId;
+
+    // Withdraws the offer of Undo after a removal.
+    private DispatcherQueueTimer? _removedTimer;
+    private DispatcherQueueTimer? _networkSettle;
+
+    /// <summary>
+    /// How long Undo stays on offer: long enough to read the line and reach the button with a pad. Held open
+    /// while focus is on it.
+    /// </summary>
+    private static readonly TimeSpan UndoOfferedFor = TimeSpan.FromSeconds(12);
+
     // Cancels the in-flight status probes when the list is rebuilt or the page goes away, so a probe cannot
     // resolve onto a row that has since been replaced.
     private CancellationTokenSource? _probeCts;
@@ -85,6 +108,8 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         InitializeComponent();
 
         ConsoleGrid.ItemsSource = _items;
+        EmptySuggestionList.ItemsSource = _suggestions;
+        EmptySuggestionsHeading.Text = Strings.Suggestion_FoundOnAccount;
 
         // A press ends wherever the pointer ends it, handled or not: see EndPress.
         AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => EndPress()), handledEventsToo: true);
@@ -102,7 +127,14 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
         Loaded += (_, _) => Refresh();
         Loaded += (_, _) => _ = ShowGameInputNoticeAsync();
-        Unloaded += (_, _) => CancelProbes();
+        Loaded += (_, _) => System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+        Unloaded += (_, _) =>
+        {
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+            _networkSettle?.Stop();
+            CancelProbes();
+            _suggestCts?.Cancel();
+        };
     }
 
     /// <summary>Open the GameInput notice when it is missing and the notice hasn't been closed before.</summary>
@@ -164,6 +196,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         List<ConsoleCardViewModel> consoles = _store.Load().Select(_services.CreateConsoleCard).ToList();
 
         _items.Clear();
+        _suggestions.Clear();
 
         foreach (ConsoleCardViewModel item in consoles)
         {
@@ -187,6 +220,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         // The subtitle instructs someone to pick from several. With one console there is nothing to pick.
         SubtitleText.Visibility = Vis(consoles.Count > 1);
 
+        PlaceSuggestions();
+        _ = LoadSuggestionsAsync([.. consoles.Select(c => c.Console)]);
+
         TryLaunchDirectly(consoles);
 
         // Kept in step with whatever is paired. Fire-and-forget because nothing on this page waits on it and
@@ -205,6 +241,244 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     }
 
     private static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>
+    /// Ask which consoles on the account, and on this network, aren't added yet, and offer them. Never an error:
+    /// no account, a failed ask or nothing to suggest all mean the page simply has no suggestions. The account's
+    /// come first, as they answer; this network's after its short scan.
+    /// </summary>
+    private async Task LoadSuggestionsAsync(IReadOnlyList<PairedConsole> paired)
+    {
+        _suggestCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _suggestCts = cts;
+
+        Task<IReadOnlyList<Ripcord.Core.Discovery.DiscoveredConsole>> here =
+            _services.SuggestedOnThisNetworkAsync(paired, cts.Token);
+
+        IReadOnlyList<CloudConsole> listed;
+        try
+        {
+            listed = await _services.SuggestedConsolesAsync(paired, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        // Back on the UI thread (no ConfigureAwait here). A rebuild while asking makes this answer stale.
+        if (!ReferenceEquals(_suggestCts, cts) || cts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        foreach (CloudConsole console in listed)
+        {
+            SuggestedConsoleViewModel suggestion = _services.CreateSuggestion(console);
+            suggestion.Added += OnSuggestionAdded;
+            suggestion.Dismissed += () => RemoveSuggestion(suggestion);
+            _suggestions.Add(suggestion);
+        }
+
+        PlaceSuggestions();
+
+        IReadOnlyList<Ripcord.Core.Discovery.DiscoveredConsole> found;
+        try
+        {
+            found = await here;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(_suggestCts, cts) || cts.IsCancellationRequested || found.Count == 0)
+        {
+            return;
+        }
+
+        foreach (Ripcord.Core.Discovery.DiscoveredConsole console in found)
+        {
+            // It may need a code, so Add opens the add page at its link step rather than pairing on the tile.
+            SuggestedConsoleViewModel suggestion = _services.CreateNetworkSuggestion(console);
+            suggestion.PairOnAddPage += chosen => Frame.Navigate(typeof(AddConsolePage), chosen);
+            suggestion.Dismissed += () => RemoveSuggestion(suggestion);
+            _suggestions.Add(suggestion);
+        }
+
+        PlaceSuggestions();
+    }
+
+    /// <summary>
+    /// Put the suggestions on the page: rows on the empty list, or tiles in the grid ahead of the add tile. A
+    /// suggestion turns the one-console hero into a grid (<see cref="GridTileCount"/>), and dismissing the last one
+    /// turns it back.
+    /// </summary>
+    private void PlaceSuggestions()
+    {
+        foreach (SuggestedConsoleViewModel tile in _items.OfType<SuggestedConsoleViewModel>().ToList())
+        {
+            _items.Remove(tile);
+        }
+
+        int paired = _items.OfType<ConsoleCardViewModel>().Count();
+        bool any = _suggestions.Count > 0;
+
+        EmptySuggestions.Visibility = Vis(paired == 0 && any);
+
+        // One accent per screen: with a console of theirs to add, the generic add steps back to a plain button.
+        EmptyStateAddButton.Style = paired == 0 && any
+            ? null
+            : (Style)Application.Current.Resources["AccentButtonStyle"];
+
+        if (paired == 0)
+        {
+            return;
+        }
+
+        CardLayout layout = ApplyCardLayout(GridTileCount());
+
+        // The hero and the grid differ in where "add a console" lives: the tile in a grid, the link under a hero.
+        bool hasAddTile = _items.Contains(AddConsolePlaceholder.Instance);
+        if (layout.ShowAddTile && !hasAddTile)
+        {
+            _items.Add(AddConsolePlaceholder.Instance);
+        }
+        else if (!layout.ShowAddTile && hasAddTile)
+        {
+            _items.Remove(AddConsolePlaceholder.Instance);
+        }
+
+        HeroAddLink.Visibility = Vis(!layout.ShowAddTile);
+
+        int at = _items.IndexOf(AddConsolePlaceholder.Instance) is var add and >= 0 ? add : _items.Count;
+        foreach (SuggestedConsoleViewModel suggestion in _suggestions)
+        {
+            _items.Insert(at++, suggestion);
+        }
+    }
+
+    private void RemoveSuggestion(SuggestedConsoleViewModel suggestion)
+    {
+        _suggestions.Remove(suggestion);
+        PlaceSuggestions();
+    }
+
+    /// <summary>
+    /// Give <paramref name="consoleId"/>'s card focus as it appears, so the next press plays it: the console the add
+    /// page just added, or the one an "Added" row there led to (docs/console-flow.md, step 3).
+    /// </summary>
+    public void FocusConsoleWhenShown(string consoleId) => _focusConsoleId = consoleId;
+
+    /// <summary>
+    /// A suggestion became a console: rebuild the list so it is a card like the others, and give that card focus,
+    /// so the next press plays it.
+    /// </summary>
+    private void OnSuggestionAdded(PairedConsole paired)
+    {
+        _focusConsoleId = paired.Id;
+        Refresh();
+        CelebrateWhenSettled(paired.Id, triesLeft: 10);
+    }
+
+    /// <summary>
+    /// Find the new card once the list has settled and celebrate on it. Not from the container being prepared:
+    /// the list is rebuilt and its suggestions placed again right after, and the grid can hand that first
+    /// container to another item in between, so the animation played on something else or on nothing (seen on
+    /// hardware twice). Asked again a frame later, a few times, while the card isn't realised yet.
+    /// </summary>
+    private void CelebrateWhenSettled(string consoleId, int triesLeft)
+        => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            ConsoleCardViewModel? item = _items.OfType<ConsoleCardViewModel>()
+                .FirstOrDefault(c => string.Equals(c.Console.Id, consoleId, StringComparison.OrdinalIgnoreCase));
+            var root = (ConsoleGrid.ContainerFromItem(item) as GridViewItem)?.ContentTemplateRoot as FrameworkElement;
+            if (item is not null && (root is null || !root.IsLoaded) && triesLeft > 0)
+            {
+                CelebrateWhenSettled(consoleId, triesLeft - 1);
+                return;
+            }
+
+            _services.DiagnosticTrace?.Invoke(
+                $"consoles: celebrating the added card (card {(item is null ? "missing" : "present")}, "
+                + $"{(root is null ? "not realised" : root.IsLoaded ? "on screen" : "not loaded")}, "
+                + $"motion {(AppMotion.Enabled ? "on" : "off")}, {triesLeft} tries left)");
+            CelebrateArrival(root);
+        });
+
+    /// <summary>
+    /// The pairing celebration, on the card (design.md, "The celebration"; console-flow.md, step 1): a suggestion's
+    /// Add has no "Paired." step of its own, so the card it became assembles as the mark does there, its wedge and
+    /// then its trail. Only for that: the add page has already celebrated, and an "Added" row only leads to a card.
+    /// Fire-and-forget, as all motion is, and nothing at all with Windows' animation effects off.
+    /// </summary>
+    private void CelebrateArrival(FrameworkElement? card)
+    {
+        if (!AppMotion.Enabled || card is null)
+        {
+            return;
+        }
+
+        if (card.FindName("CardWedge") is not UIElement wedge || card.FindName("CardTrail") is not UIElement trail)
+        {
+            _services.DiagnosticTrace?.Invoke("consoles: the added card's wedge or trail wasn't found; no celebration");
+            return;
+        }
+
+        // Started once the card is on screen: a storyboard begun on an element that isn't loaded completes at once
+        // and silently. Nothing is hidden ahead of that, because containers are recycled, and a card whose Loaded
+        // never came would keep an invisible Play wedge.
+        void Begin()
+        {
+            // Paced as an entrance, not a state change, and after the card's own: the grid brings the rebuilt card
+            // in with its item transition, and a wedge assembling at the same moment, in 0.15 s, was swamped by it
+            // and never seen (hardware, twice, with the trace showing it ran). Both parts are hidden from the start
+            // (Enter holds them at 0 until their turn), the card lands, then the wedge, then the trail.
+            TimeSpan enter = AppMotion.Duration("RipcordDurationEnter");
+            TimeSpan step = AppMotion.Duration("RipcordDurationStateChange");
+            KeySpline ease = AppMotion.Ease("RipcordEaseEnter");
+            var wedgeShift = new TranslateTransform();
+            var trailShift = new TranslateTransform();
+            wedge.RenderTransform = wedgeShift;
+            trail.RenderTransform = trailShift;
+
+            // The wedge comes in from its trailing edge; the trail streams out behind it, as the mark's does.
+            var board = new Storyboard();
+            RipcordMark.Enter(board, wedge, wedgeShift, from: 40, enter, enter, ease);
+            RipcordMark.Enter(board, trail, trailShift, from: 12, enter + step, enter, ease);
+
+            // Settled as plain values when it ends, not held by the storyboard, so a recycled container keeps a
+            // visible wedge whatever becomes of the animation.
+            board.Completed += (_, _) =>
+            {
+                _services.DiagnosticTrace?.Invoke("consoles: the added card's celebration finished");
+                board.Stop();
+                wedge.Opacity = 1;
+                trail.Opacity = 1;
+                wedge.RenderTransform = null;
+                trail.RenderTransform = null;
+            };
+            board.Begin();
+            _services.DiagnosticTrace?.Invoke("consoles: the added card's celebration started");
+        }
+
+        // After layout too (Low), so the first frame it plays in is one the card is drawn in.
+        void Queue() => card.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Begin);
+
+        if (card.IsLoaded)
+        {
+            Queue();
+            return;
+        }
+
+        void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            card.Loaded -= OnLoaded;
+            Queue();
+        }
+
+        card.Loaded += OnLoaded;
+    }
 
     // Consumed once. Coming back from a stream runs Refresh again, and a launch argument that fired every
     // time would trap the player in a loop they cannot leave without killing the process.
@@ -259,7 +533,18 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     // ---- responsive columns ----------------------------------------------------------------------
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e)
-        => ApplyCardLayout(_items.OfType<ConsoleCardViewModel>().Count());
+        => ApplyCardLayout(GridTileCount());
+
+    /// <summary>
+    /// The tiles the layout is chosen for: the player's consoles, and the suggestions beside them. A suggestion
+    /// counts, so one console and one suggestion is a grid of two, not a hero with a footnote: with something
+    /// else to add, the page is a choice again.
+    /// </summary>
+    private int GridTileCount()
+    {
+        int paired = _items.OfType<ConsoleCardViewModel>().Count();
+        return paired == 0 ? 0 : paired + _suggestions.Count;
+    }
 
     // Windows' text size, read once: the page is built fresh on each visit, and the rest of the app reads it at
     // start-up too (see App.ScaleSettingsWrapToTextSize).
@@ -344,6 +629,39 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         }
     }
 
+    /// <summary>
+    /// The network changed under the page (home to a hotspot, or back): what each card says about where its
+    /// console is was true of the old network, so ask again. Only the reachability check, not a rebuild, so
+    /// focus and the cards stay put. Windows raises this several times for one switch, on a pool thread, and
+    /// the new addresses take a moment to settle, so the check waits for the changes to stop.
+    /// </summary>
+    private void OnNetworkChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_networkSettle is null)
+        {
+            _networkSettle = DispatcherQueue.CreateTimer();
+            _networkSettle.Interval = TimeSpan.FromSeconds(3);
+            _networkSettle.IsRepeating = false;
+            _networkSettle.Tick += (_, _) => RecheckReachability();
+        }
+
+        _networkSettle.Stop();
+        _networkSettle.Start();
+    });
+
+    private void RecheckReachability()
+    {
+        List<ConsoleCardViewModel> cards = _items.OfType<ConsoleCardViewModel>().ToList();
+        if (cards.Count == 0)
+        {
+            return;
+        }
+
+        CancelProbes();
+        _probeCts = new CancellationTokenSource();
+        _ = _reachability.RefreshAsync(cards, restRequestedHost: null, _probeCts.Token);
+    }
+
     private void CancelProbes()
     {
         _probeCts?.Cancel();
@@ -370,6 +688,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
                 break;
             case ConsoleCardViewModel item:
                 Connect(item);
+                break;
+            case SuggestedConsoleViewModel suggestion:
+                suggestion.Add();
                 break;
         }
     }
@@ -490,7 +811,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         details.Click += async (_, _) => await ShowDetailsAsync(item);
 
         var remove = new MenuFlyoutItem { Text = ConsoleCardCopy.MenuRemove, Icon = new FontIcon { Glyph = "\uE74D" } };
-        remove.Click += async (_, _) => await RemoveAsync(item);
+        remove.Click += (_, _) => Remove(item);
 
         // The artefact somebody adds to Steam, to a handheld launcher, or pins to their taskbar. It is the
         // half of "launch at a console" that works without package identity - a jump list needs it and the
@@ -505,6 +826,15 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         flyout.Items.Add(rename);
         flyout.Items.Add(details);
         flyout.Items.Add(shortcut);
+
+        // Only on a card the account isn't linked to: the case matching by name couldn't settle (two consoles of
+        // one name, or one renamed since). Linked cards have nothing to choose.
+        if (ConsoleLinking.CanLink(item.Console))
+        {
+            var link = new MenuFlyoutItem { Text = ConsoleCardCopy.MenuLink, Icon = new FontIcon { Glyph = "\uE71B" } };
+            link.Click += async (_, _) => await LinkAsync(item);
+            flyout.Items.Add(link);
+        }
         // IsTabStop=false, or directional focus stops on it: a separator is decoration and activating it does
         // nothing, so a pad user gets a dead step between Details and Remove.
         flyout.Items.Add(new MenuFlyoutSeparator { IsTabStop = false });
@@ -664,11 +994,28 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         // The first moment the wrapping panel is guaranteed to exist. See SizePanel.
         SizePanel();
 
+        if (args.Item is SuggestedConsoleViewModel suggestion)
+        {
+            // A suggestion's one secondary action, where a card keeps its own: the context menu.
+            var notNow = new MenuFlyoutItem { Text = suggestion.State.NotNowLabel };
+            notNow.Click += (_, _) => suggestion.NotNow();
+            container.ContextFlyout = new MenuFlyout { Items = { notNow } };
+            return;
+        }
+
         if (args.Item is not ConsoleCardViewModel item)
         {
             // The add tile has no per-console actions.
             container.ContextFlyout = null;
             return;
+        }
+
+        // Just added, from a suggestion or the add page: this card takes focus, so the next press plays it.
+        if (_focusConsoleId is { } focusId && string.Equals(item.Console.Id, focusId, StringComparison.OrdinalIgnoreCase))
+        {
+            _focusConsoleId = null;
+            _heroFocusTaken = true;
+            _ = container.Focus(FocusState.Programmatic);
         }
 
         // The hover wash fades rather than switches, as Windows' own controls' hover does. Off with motion off.
@@ -760,6 +1107,83 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         }
     }
 
+    /// <summary>
+    /// Link to your account (docs/console-flow.md, step 4, change 5): pick which of the account's consoles this
+    /// card is. The data half of Link only; nothing is paired again. A refresh afterwards lets the card read
+    /// Away when it is, and drops the suggestion the account entry was showing.
+    /// </summary>
+    private async Task LinkAsync(ConsoleCardViewModel item)
+    {
+        ConsoleLinkChoices offer;
+        try
+        {
+            offer = await _services.LinkChoicesAsync(item.Console, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ex.Message);
+            return;
+        }
+
+        var panel = new StackPanel { Spacing = 12, MinWidth = 320 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = offer.Problem ?? ConsoleCardCopy.LinkExplanation,
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 280 };
+        foreach (CloudConsole choice in offer.Choices)
+        {
+            list.Items.Add(new ListViewItem { Content = choice.Name, Tag = choice });
+        }
+
+        if (offer.Choices.Count > 0)
+        {
+            panel.Children.Add(list);
+        }
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = ConsoleCardCopy.LinkTitle,
+            Content = panel,
+            CloseButtonText = offer.Choices.Count > 0 ? ConsoleCardCopy.Cancel : ConsoleCardCopy.Ok,
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        if (offer.Choices.Count > 0)
+        {
+            dialog.PrimaryButtonText = ConsoleCardCopy.LinkSave;
+            dialog.IsPrimaryButtonEnabled = false;
+            list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null;
+        }
+
+        try
+        {
+            if (await ModalHost.ShowAsync(dialog) != ContentDialogResult.Primary
+                || list.SelectedItem is not ListViewItem { Tag: CloudConsole chosen })
+            {
+                return;
+            }
+
+            if (_services.LinkConsole(item.Console, chosen) is null)
+            {
+                await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ConsoleCardCopy.LinkTaken);
+                return;
+            }
+
+            Refresh();
+            ShortcutBar.Message = ConsoleLinking.Linked(chosen);
+            ShortcutBar.Severity = InfoBarSeverity.Success;
+            ShortcutBar.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ex.Message);
+        }
+    }
+
     private async Task ShowDetailsAsync(ConsoleCardViewModel item)
     {
         var panel = new StackPanel { Spacing = 8, MinWidth = 320 };
@@ -812,32 +1236,84 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         panel.Children.Add(row);
     }
 
-    private async Task RemoveAsync(ConsoleCardViewModel item)
+    /// <summary>
+    /// Remove the console now, and offer Undo (docs/console-flow.md, "Removing is undoable"). No "Are you
+    /// sure?": the player meant it, and a confirmation doesn't stop the mistake that matters. Undo puts back the
+    /// whole record, credential and all, so nothing is lost by pressing it by mistake either.
+    /// </summary>
+    private void Remove(ConsoleCardViewModel item)
     {
+        ConsoleRemoval removal;
         try
         {
-            // Removing a pairing is destructive and not undoable — it discards the credential, so getting the
-            // console back means re-entering a link code on the console itself. So it asks first.
-            var confirm = new ContentDialog
-            {
-                XamlRoot = XamlRoot,
-                Title = ConsoleCardCopy.RemoveTitle,
-                Content = ConsoleCardCopy.RemovePrompt(item.State.DisplayName),
-                PrimaryButtonText = ConsoleCardCopy.RemoveConfirm,
-                CloseButtonText = ConsoleCardCopy.Cancel,
-                DefaultButton = ContentDialogButton.Close,
-            };
-
-            if (await ModalHost.ShowAsync(confirm) == ContentDialogResult.Primary)
-            {
-                _store.Remove(item.Console.Id);
-                Refresh();
-            }
+            removal = _services.RemoveConsole(item.Console);
         }
         catch (Exception ex)
         {
-            await ShowErrorAsync(ConsoleCardCopy.RemoveFailed, ex.Message);
+            _ = ShowErrorAsync(ConsoleCardCopy.RemoveFailed, ex.Message);
+            return;
         }
+
+        Refresh();
+
+        var undo = new Button { Content = ConsoleRemoval.UndoLabel };
+        undo.Click += (_, _) => UndoRemove(removal);
+        RemovedBar.Message = removal.Message;
+        RemovedBar.ActionButton = undo;
+        RemovedBar.IsOpen = true;
+
+        if (_removedTimer is null)
+        {
+            _removedTimer = DispatcherQueue.CreateTimer();
+            _removedTimer.Interval = UndoOfferedFor;
+            _removedTimer.Tick += OnUndoOfferExpired;
+        }
+
+        _removedTimer.Stop();
+        _removedTimer.Start();
+    }
+
+    private void UndoRemove(ConsoleRemoval removal)
+    {
+        if (removal.Undo())
+        {
+            // Back where it was, with focus on it, so the press after Undo plays it.
+            _focusConsoleId = removal.Console.Id;
+            Refresh();
+        }
+
+        RemovedBar.IsOpen = false;
+    }
+
+    /// <summary>Withdraw Undo, unless focus is on the bar: somebody reaching for the button keeps it.</summary>
+    private void OnUndoOfferExpired(DispatcherQueueTimer timer, object args)
+    {
+        if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused
+            && IsInside(focused, RemovedBar))
+        {
+            return;
+        }
+
+        timer.Stop();
+        RemovedBar.IsOpen = false;
+    }
+
+    private void OnRemovedBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        _removedTimer?.Stop();
+    }
+
+    private static bool IsInside(DependencyObject element, DependencyObject ancestor)
+    {
+        for (DependencyObject? at = element; at is not null; at = VisualTreeHelper.GetParent(at))
+        {
+            if (ReferenceEquals(at, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private async Task ShowErrorAsync(string title, string message)

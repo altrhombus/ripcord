@@ -29,6 +29,9 @@ public sealed partial class AddConsolePage : Page, IStepBack
     /// <summary>The navigation parameter that opens the page as the first-run setup's console step.</summary>
     public static readonly object FromSetup = new();
 
+    // A console the list suggested from this network, to start at; the navigation parameter, as FromSetup is.
+    private Ripcord.Core.Discovery.DiscoveredConsole? _startAt;
+
     private readonly RipcordAppServices _services;
 
     // Built in OnNavigatedTo, not the constructor: whether the page is the setup's console step is its navigation
@@ -95,10 +98,12 @@ public sealed partial class AddConsolePage : Page, IStepBack
         base.OnNavigatedTo(e);
 
         _flow = _services.CreateAddConsoleFlow(partOfSetup: ReferenceEquals(e.Parameter, FromSetup));
+        _startAt = e.Parameter as Ripcord.Core.Discovery.DiscoveredConsole;
         _flow.PropertyChanged += (_, _) => Render(_flow.State);
         _flow.Completed += OnFlowCompleted;
 
         DiscoveredList.ItemsSource = _flow.Discovered;
+        AccountList.ItemsSource = _flow.OnAccount;
 
         // The discovery list inserts sorted, so a console answering late can land ABOVE the focused row and
         // slide the caret onto a neighbour. See FocusAnchor — this is the page that motivated it.
@@ -243,6 +248,12 @@ public sealed partial class AddConsolePage : Page, IStepBack
         // what says a scan is running.
         RescanButton.IsEnabled = true;
         ManualEntryPanel.Visibility = Vis(s.ManualEntryOpen);
+
+        FindSignInPanel.Visibility = Vis(s.FindSignInLeads);
+        FindSignInText.Text = s.FindSignInText;
+        FindSignInButton.Content = s.SignInActionLabel;
+        FindChecksText.Text = s.FindChecks;
+        FindChecksText.Visibility = Vis(s.FindChecks.Length > 0);
         ManualEntryButton.Visibility = Vis(!s.ManualEntryOpen);
 
         LinkHeading.Text = s.LinkHeading;
@@ -284,7 +295,10 @@ public sealed partial class AddConsolePage : Page, IStepBack
         // Success when the button below it will work, informational when it is explaining why it will not. The
         // text itself is composed portably — this page only chooses the tone, which is the layer's rule about
         // what may cross the boundary (a StatusTone, never a Brush).
-        AccountPairingNote.Visibility = Vis(s.AccountPairingOffered);
+        // Shown only with something to say. On the code route with nothing wrong the note is empty by design
+        // (AddConsoleFlow), and opening it on AccountPairingOffered alone drew an empty blue bar (2026-12-17).
+        bool accountNoteShown = s.AccountPairingOffered && s.AccountPairingNote.Length > 0;
+        AccountPairingNote.Visibility = Vis(accountNoteShown);
         AccountPairingNote.Message = s.AccountPairingNote;
         // The note's own tone, not whether the route is available. Those agreed while the note only ever
         // said one of two things; they stop agreeing when the route is available WITH a condition, and a
@@ -295,7 +309,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
             StatusTone.Caution => InfoBarSeverity.Warning,
             _ => InfoBarSeverity.Informational,
         };
-        AccountPairingNote.IsOpen = s.AccountPairingOffered;
+        AccountPairingNote.IsOpen = accountNoteShown;
 
         LinkStatus.Severity = InfoBarSeverity.Error;
         if (s.LinkError is not null && LinkStatus.Message != s.LinkError)
@@ -560,7 +574,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
     {
         try
         {
-            await _flow.StartAsync();
+            // Opened from a suggestion on the console list: straight to that console's link step.
+            await (_startAt is { } console ? _flow.StartAtAsync(console) : _flow.StartAsync());
         }
         catch (Exception)
         {
@@ -669,6 +684,13 @@ public sealed partial class AddConsolePage : Page, IStepBack
         if (Frame.CanGoBack)
         {
             Frame.GoBack();
+        }
+
+        // Back on the list, its card takes focus: the console just added, or the one an "Added" row led to.
+        // The list isn't cached, so this is a new page that builds its cards when it loads, after this.
+        if (Frame.Content is ConsolesPage list)
+        {
+            list.FocusConsoleWhenShown(completion.Console.Id);
         }
 
         if (completion.ConnectNow)

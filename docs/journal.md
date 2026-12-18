@@ -10,6 +10,286 @@ different purpose.
 
 ## Session log
 
+### The console flow's loose ends (2026-12-17)
+
+What was left of steps 1 and 3 of `console-flow.md`, all in the dotnet client:
+
+- **An unpaired console on this network is suggested** on the console list, as the account's consoles are. The
+  list scans for 3 s as it builds (the account's suggestions appear first, as they answer), and offers each
+  console that isn't added (by the id it reports, its address, or its name and family), isn't on the account
+  (that console is the account's suggestion, which pairs without a code), and wasn't dismissed. Its **Add** opens
+  the add page straight at that console's link step (`AddConsoleFlow.StartAtAsync`); Back leads to it in the
+  list. "Not now" remembers the id it reports.
+- **A PS4 comes this way.** The account's list is asked for PS5s, and our captures show the vendor client asking
+  it the same way even in its PS4 session (cap65), waking the PS4 by a separate call. So the list carries no
+  PS4s as the vendor client uses it, and nothing was sent to find out otherwise (`ps5-cloud-session-api.md`).
+- **The add page hands focus to the card**: back on the list after a console was added there, or after an
+  "Added" row, that console's card has focus.
+- **The celebration on the card.** A suggestion's Add has no "Paired." step, so the card it became assembles as
+  the mark does there: its wedge, then its trail. Not with animation effects off, and not after the add page,
+  which has celebrated already.
+
+Tests: which network consoles are suggested, the network suggestion's Add and Not now, and the add flow starting
+at a console (to its link step, or to its card when already added). Presentation 632; the app builds. The focus
+hand-off and the celebration are in the app's pages, which no test reaches. **Not on hardware.**
+
+**At home, the same evening:** an Add on the PS5's suggestion paired on this network in 8 s (the console joined
+in 0.4 s). The record was gone 14 s later, by a Remove as far as the store shows, and the next Add, 16 s after
+that first pairing's session, went unjoined for the full 30 s: one more connect the console ignored shortly after
+a session. The suggestion then showed the never-joined reason raw, a paragraph about the protocol; it has plain
+words now ("If it was just in use, wait half a minute and try again").
+
+Then the rest of the pass, on hardware: the PS4, removed, came back as a suggestion from this network, and its Add
+opened the add page at its code step and paired; "Not now" kept it away. The card's celebration took three tries.
+Started as the card's container was prepared, it never showed; started once the list settled, the trace showed it
+running but nobody saw it, in 0.3 s under the grid's own item transition. Paced as an entrance after the card
+lands, the wedge was seen sliding in. Not yet seen: the "Added" row landing on its card, and the Link dialog,
+which only a console renamed since pairing would offer.
+
+### Pairing and streaming in one session (2026-12-17)
+
+The first account connect after a session went unjoined every time on hardware, and our captures of the vendor
+client say why it never meets it. Timing every connect command in them (15 of the vendor client's, cap71 to
+cap107 and two Fiddler captures) and in the day's trace (11 of ours): the vendor client's commands were all joined,
+within about 1.5 s awake and 15 s from rest, and it never sent one twice; its quickest reconnect came about 39 s
+after leaving the last session. Ours were ignored every time they came 2 to 24 s after a session the console had
+joined, and joined every time at 38 s or more. So the console ignores a connect for somewhere between 24 and 38 s
+after a session ends `[X]`; the push service's 30 s presence timeout may be the reason `[X]`. A pairing is such a
+session, which is why Play after an Add from away waited.
+
+Every account-route session registers on its own association anyway, and the engine already opened that
+registration into a pairing record that the connect then threw away. Now:
+
+- **The engine** adopts the record when its client was made without a key (`Session::adopt_registration`), so the
+  same session goes on to `/sess/init` with it; `rendezvous_begin` names the reached candidate when no console
+  address was configured, and the FFI accepts a rendezvous client with neither.
+- **The session** (`NativeStreamingSession`) with no usable pairing on the account route starts the client keyless,
+  saves the record its registration returns, and connects on it. One with a pairing keeps it, as before.
+- **Add from away** stores the account's entry at once, unpaired; its first Play pairs and streams. An unpaired
+  card with an account link takes the account route, here or away. Its progress line and away-failure message
+  are gone with the pairing they described.
+
+Tests: the engine's adoption rule and a keyless client pairing and connecting over loopback; the session pairing,
+connecting and saving against the scripted 9303 console with no stored record or address, and keeping a stored
+one; the route for an unpaired card; Add from away sending nothing. Presentation 621, protocol 1,128 (6 skipped),
+native 70, the engine workspace; the app and the lab build. The Apple clients use the same engine; their
+pairing-only client now adopts what it registers, which changes nothing there because it never connects.
+
+**On hardware, from the hotspot (same day):** four Add-then-Play runs, each removing the card first. Three
+paired and streamed in one session, one of them from rest with the console's passcode asked and accepted. The
+first did pair and save, but then the console never answered the passcode (four submits, 8 s apart) and closed
+the session 30 s later. A Play straight after, on the saved pairing and with the same requests, streamed, and
+the passcode was accepted; so did the two re-adds after it. Nothing found in the engine explains it (the key
+arrives before the control session is built, in the same form as a stored one), so it stays a one-off until it
+happens again.
+
+**At home, the same evening:** the card found the console by name and took its address and host id, and Play
+connected on the LAN with the pairing saved from the hotspot. It took going back to the consoles page, though:
+the cards checked where their consoles were only when the page built them, so after a network switch both kept
+the hotspot's answers (the PS4 still "home network only"). The page now re-checks its cards when the network
+changes, 3 s after Windows stops reporting address changes, without rebuilding them. Checked both ways on
+hardware: to the hotspot and back, the cards updated in place each time.
+
+**"Securing the connection" was the console getting ready.** It showed from the registration until the stream
+started, and the timings say most of that wait is the console preparing its side (5 to 12 s), not securing.
+It now says "Securing the connection…" for the registration itself, then "Your console is getting ready to
+stream…"; "Reaching your console…" went, being a fraction of a second. Not yet seen on hardware.
+
+**The deaf window is not the whole story.** In the second of those runs the connect command went 15 s after the
+previous stream ended, and the console joined in 0.3 s. So "ignored 2–24 s after a session" holds for the
+earlier runs only; what those had that this one didn't is open `[X]`.
+
+### Step 4 on hardware, and what it found (2026-12-17)
+
+The step 4 hardware session (`docs/console-flow.md`), from a phone hotspot, on the Rust engine with no variable
+set. A PS5 paired by code and linked by name streamed through the account (H1), so change 6 isn't needed. Add from
+away paired and streamed (H2), from rest mode too (H4), and the away record worked at home (H5). Two things were
+slow and one was missing:
+
+- **The first connect after a session or a pairing went unjoined**, three times out of three: the console ignored
+  the command, the rendezvous waited 30 s for the join and then 30 s for a seed it couldn't get, and the
+  controller's retry joined in under a second. The rendezvous now fails as soon as the join wait runs out
+  (`HalyardAccountPairing.NeverJoinedReason`), so the retry comes 30 s sooner.
+- **An account connect showed one line throughout**, because the route's progress is shown only at the Full
+  diagnostics setting. `ConnectProgressCopy` says its milestones in plain words at every setting.
+- **The away-paired card never learned its host id**, because it answered at its home address and learning ran
+  only on silence. The reachability monitor now learns it when a console answers, from exactly one discovered
+  console of its name and family at that address.
+- **A PS4 paired by code** has no account route; the app tried its old address three times, 20 s each
+  (H6). The last address from another network is now tried once (`LastAddressSession`) and fails plainly.
+- The add page's code route showed an empty information bar, and the trace had every account-route line twice.
+  Both are fixed.
+
+Tests: the fail-fast rendezvous, the progress lines and what stays off screen, learning a host id on an answer
+(and not from a console elsewhere, and no broadcast once known), and the last-address session (once, plainly,
+keeping a refusal, still streaming when it can). Presentation 621, protocol 1,126 (6 skipped), native 68; the
+app builds. The 30 s join wait itself is unchanged: a console woken from rest took 14 s to join, so shortening
+it needs its own run.
+
+**Rechecked from the hotspot the same day:** the plain progress lines showed; a reconnect straight after a
+session went unjoined again, failed at the join wait and streamed on the retry, about 60 s in all where it had
+taken about 90; the PS4 failed after one 20 s try with the plain sentence; the trace had each line once.
+
+**Back home, the host id still wasn't stored**: the monitor learned it, but the app's save copied only the
+address (`RipcordAppServices.CreateReachabilityMonitor`), which also dropped what change 3's relocation learned.
+It now saves both, with a test through the composition root (Presentation 622). After a relaunch at home the PS5's
+record had its host id, so H5 passes.
+
+### Step 4, change 5: Link to your account (2026-12-16)
+
+A card the account isn't linked to, because matching by name couldn't settle it, now has **Link to your
+account…** in its menu. The dialog lists the account's consoles of the card's family that no other card holds,
+or says why there are none (signed out, the account couldn't be asked, nothing left); picking one sets the
+card's account link and nothing else, and the list refreshes so the card can read Away and the matching
+suggestion goes. An entry another card took meanwhile is refused (`ConsoleLinking.Link`). Nothing is paired:
+whether a code pairing streams through the account once linked is H1.
+
+Tests: who offers Link, the choices by family and holder, the empty case, linking keeping the rest of the record,
+and refusing a held entry. Presentation 606, protocol 1,121 (6 skipped), native 66; the app builds. The dialog
+was not opened.
+
+### Step 4, change 4: Add from anywhere (2026-12-16)
+
+`AccountConsoleAdder` scans first, as before, and when the console isn't on this network it now pairs from away
+(a hostless `AccountPairingRequest`, change 2) and stores the record from the account (`NewPairing.FromAccount`,
+change 3). While it runs, the suggestion says the console isn't here, so this goes through the account and can
+take a minute. A generic failure from away says what to check; the Halyard seam turns a failure behind a NAT
+that maps per destination into a sentence saying so. `NotOnThisNetwork` is gone from the results, and its string
+with it. The add page's account rows use the same adder, so they work from away too.
+
+Tests: Add from away asking with no host, reporting progress, and storing the account record at the console's
+home address; a failure from away saying what to check; the suggestion showing it. Presentation 601, protocol
+1,121 (6 skipped), native 66; the app and the lab build. **Not on hardware: this is what H2 tests.**
+
+### Step 4, change 3: what an away pairing remembers (2026-12-16)
+
+A console paired through the account from another network was never seen by discovery, so the record can't
+come from a discovery reply. `NewPairing.FromAccount` builds it from the account's entry: the account's id is
+the record's id and its account link, the account's name is its reported name, and its host is the console's
+LOCAL candidate from its own OFFER, its address at home, which the pairing result now carries out
+(`ConsoleRegistrationResult.ConsoleLocalAddress`). The reachability monitor, which follows a moved console by its
+host id, now also learns a host id it lacks: the first time discovery sees exactly one console of the reported
+name and family, it takes that console's id and address and saves them. Two of one name teach it nothing.
+
+Nothing creates such a record yet; change 4 does. Tests: the record's fields; the monitor learning the id and
+address, and refusing an ambiguous name; the LOCAL candidate picked from an OFFER. Presentation 600, protocol 1,121
+(6 skipped), native 66; the app builds. **Not on hardware.**
+
+### Step 4, change 2: pairing without the console's address (2026-12-16)
+
+`AccountPairingRequest.Host` is optional. With no host, our LOCAL candidate is the default route's address
+(`DefaultRouteAddress`, a UDP connect toward an RFC 5737 address, which sends nothing), the console is named by
+its account id in the registration request, and the association goes only where the console's OFFER points.
+Without the engine a hostless pairing is refused at once, since the managed leg can't learn a reflexive
+address. Nothing passes a null host yet; change 4 does. Tests: the candidate choice for a console offered from
+another network with no known host, and the default-route address. Protocol 1,120 (6 skipped), presentation 597,
+native 66; the lab builds. **Not on hardware.**
+
+### Step 4, change 1: the pairing leg learns where the NAT puts it (2026-12-16)
+
+The first of the six changes in [`console-flow.md`](console-flow.md) ("Step 4, worked out"). It needed no Rust:
+the engine already asks STUN when it binds a control leg and has servers, as internet connects rely on, and
+`NativeAccountRegistration` simply never passed any. Now it takes the resolved servers and reports the leg's
+reflexive address and whether the NAT maps consistently (`Reflexive`, `EndpointIndependent`).
+`HalyardAccountConsolePairing` asks for them only when the console's address isn't on one of this PC's networks,
+puts the reflexive candidate in the pairing OFFER (`OurCandidates`, as a connect does), and traces what it found,
+including a NAT that maps per destination.
+
+Nothing reaches this path yet without a console address: change 2 makes the host optional and change 4 lets Add
+pair from away. Tests: a loopback STUN server (RFC 5389 Binding, XOR-MAPPED-ADDRESS) answering the engine's leg,
+two of them agreeing gives a consistent mapping, and no servers asks nobody. Native 66, presentation 597,
+protocol 1,118 (6 skipped); the app and the lab build. **Not on hardware.**
+
+### The add page is one list, and Remove has Undo (2026-12-16)
+
+Step 3 of [`console-flow.md`](console-flow.md).
+
+- **One list.** The add page's results now say where each console is: *On this network*, *On this network and
+  your account*, or, for a console on the account that didn't answer here, *On your account, away from here*.
+  Those last ones are rows of the same list, below the network's, and add with one press through the same
+  `AccountConsoleAdder` as a suggestion (so, until step 4, only once the console is on this network). A console
+  is listed once: answering here moves it out of the account rows, and a network row is re-read when the
+  account answers after the scan.
+- **Added consoles** say *Added*; picking one ends the flow at the console list rather than pairing it again.
+- **The family question** is asked only after an address is typed, and Back from it returns to the address.
+  An empty scan stays on the list with the address box open. Find is always the first step, so Back from it
+  leaves.
+- **When nothing answers:** signed out, the page leads with *Sign in to see your consoles wherever they are*;
+  signed in with an account that lists nothing, it says so and adds how a console gets onto the account; both
+  show three short checks (Remote Play on, console on or resting, same network) and the firewall line. With
+  consoles on the account, it says *These are on your account* and lists them, without the checks.
+- **Remove** asks nothing. The console goes at once and *"{name} removed."* offers **Undo** for 12 s, held open
+  while focus is on it. Undo puts back the whole record, credential included, and focuses its card; it never
+  overwrites a console added again since. Removing a console on the account forgets an earlier *Not now*, so it
+  comes back as a suggestion, and the line says so.
+
+Tests: the empty scan, the typed address asking the family and Back from it, Back from Find leaving; the
+account row, a console in both places listed once, an added console leading to its card, the three
+nothing-found cases; Undo restoring the whole record, once, never over a newer one, and forgetting Not now.
+Presentation 597, protocol 1,118 (6 skipped), native 64; the app builds. **Not seen on screen yet.**
+
+### Your consoles appear without asking: suggestions and one-press Add (2026-12-16)
+
+Step 2 of [`console-flow.md`](console-flow.md). Signed in, a console on the account that Ripcord doesn't have yet
+is now offered on the console list:
+
+- **Where it shows:** a ghost tile in the grid (the add tile's dashed look, just ahead of it), at every count:
+  a suggestion counts as a tile, so one console and one suggestion is a grid of two rather than the hero. With
+  nothing paired, *Found on your account* with an accent *Add {name}* ahead of the generic add. "Not now" is on
+  the tile's context menu and beside the button; it is kept in settings.
+- **Add** (`AccountConsoleAdder`) finds the console on this network by the name it reports and its family,
+  pairs it through the account, and stores it as the add flow does (`NewPairing`, now shared), with its account
+  link. The page rebuilds and the new card takes focus, so the next press plays. Not on this network, it says
+  so on the suggestion rather than trying: pairing from another network needs the console to reach this PC,
+  which is step 4.
+- **Which consoles** (`ConsoleSuggestions`): not linked to a stored console and not reporting a stored console's
+  name, of a family Ripcord knows, not dismissed. Only PS5s for now: the account's list is asked for
+  `platform=PS5`, which also explains the PS4 missing from it on the hardware evening.
+- **Settings → Account** shows *Added* or *Add* beside each console on the account, the same Add.
+- The account's list is now shared for 30 s between the console list and the reachability monitor, so opening
+  the list costs one call, not two.
+- Dismissals are a space-separated string in settings, not a list: the settings record's equality would
+  compare a list by reference.
+
+Tests: which consoles are suggested (linked, matched by name, dismissed, unknown family); Add finding and
+pairing on this network and storing the whole record, not on this network, another family by the same name,
+signed out, unavailable, a failed pairing; the suggestion handing the new console on, saying why it couldn't,
+and remembering Not now. Presentation 586, protocol 1,118 (6 skipped), native 64; the app builds.
+
+**On hardware (owner, same evening):** with the PS5 removed and the PS4 paired, the PS5 appeared as a
+suggestion tile, and Add paired it through the account on this network. The first connect after it didn't
+complete; the console was at its sign-in screen, the known locked-console failure, not yet told apart from a
+fault in the new record.
+
+### One console, wherever it is: the design and its groundwork (2026-12-16)
+
+The hardware evening ended on a phone hotspot with no way to play: the card had no account link, the add page
+found nothing and offered no other way in, and Settings listed the console with nothing to press. The owner and
+I wrote down what the flow should be, [`console-flow.md`](console-flow.md): people think in consoles, not
+pairing routes, so Ripcord shows what it already knows, never fails a connect it could have predicted, and never
+makes the player remove a console to fix it. The owner chose suggestions on the main list, and Undo over a
+confirmation. Its first step, the groundwork, is built:
+
+- **A silent console is linked to the account when it matters.** The reachability monitor now gets the
+  account's whole console list (still one call per refresh, only when something is silent). A console with no
+  link is matched by the name it reports (`CloudConsoleMatch`, unambiguous only) and the link is saved, so a
+  console paired by code shows as **Away** and connects through the account. The repair used to run only when
+  Settings → Account loaded.
+- **Home network only.** A silent console whose address is on none of this PC's networks, and that the account
+  can't reach, is no longer "Offline", which claimed to know it was off. It says *Home network only*, neutral, and
+  can't-reach, as offline does.
+- **The ended screen asks the console.** When a console ends the stream, Ripcord asks it, at once and a few times
+  over twelve seconds (`ConsoleEndCheck`), whether it is awake: still on → *Connect again*; in rest mode →
+  *Wake & play*; silent → *Try again*. Back still leads. The console's reason stays small, because it is the same
+  for a controller ending it and a console going to rest.
+- **The just-paired retry** says *Finishing pairing with your console…*, and on the engine it follows only a
+  refusal before the control session opens (the managed session's meaning already), not a refusal at the
+  stream's `SESSION_REPLY`.
+
+Tests: the monitor's linking, ambiguity, remote play off, home-only and on-network cases; the ended screen
+following each answer and ignoring a late one; the end check's schedule, its stop on rest, a failing probe and a
+cancel. The presentation suite and the protocol and native suites pass, and the app builds. **Not on hardware.**
+
 ### The Rust engine is the default (2026-12-16)
 
 Owner's call, the morning after the hardware evening that ran nearly everything on the Rust engine:

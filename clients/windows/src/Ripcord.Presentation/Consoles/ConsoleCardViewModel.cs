@@ -154,6 +154,9 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
             // Not "Online": the distinction the user needs is that it is elsewhere, because that is what
             // explains the slower connect and the worse latency they are about to get.
             ConsoleReachability.Away => "Away",
+
+            // Not "Offline": we don't know it's off, only that it can't be reached from where this PC is.
+            ConsoleReachability.HomeOnly => Strings.Console_HomeOnly,
             ConsoleReachability.PreparingForRest => Strings.Console_GoingToSleep,
             _ => Strings.Console_Checking,
         };
@@ -169,6 +172,10 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
             // Not "Not reachable": a console that is switched off is a normal state, and the card is already
             // dimmed. Phrased as something Ripcord could not do rather than something the console is failing at.
             ConsoleReachability.Offline => Strings.Console_CannotReach,
+
+            // The same words for a console only reachable at home: Play beside "Home network only" would be a
+            // "can" action beside a "cannot" status. The status already says why.
+            ConsoleReachability.HomeOnly => Strings.Console_CannotReach,
 
             // The same verb as a local console, deliberately. Connecting to a console elsewhere is the same
             // action with the same outcome; the card already says it is away, and a second hedge on the button
@@ -192,7 +199,7 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
                 ConsoleReachability.Online => StatusTone.Positive,
                 // In transit shares rest's tone, so the dot does not jump hue when it lands.
                 ConsoleReachability.Resting or ConsoleReachability.PreparingForRest => StatusTone.Caution,
-                ConsoleReachability.Offline => StatusTone.Neutral,
+                ConsoleReachability.Offline or ConsoleReachability.HomeOnly => StatusTone.Neutral,
 
                 // **Caution, and the Positive this replaces was over-claiming.** The argument for green was
                 // that nothing is wrong, which is true, and that it is ready to play, which we do not know:
@@ -222,7 +229,7 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
             // whole session can be reported unreachable because one datagram was lost. Blocking on it turns a lost
             // packet into a dead end, while allowing the attempt costs a failed connect that can at least say
             // what went wrong. Away is reachable -- that is the point of distinguishing it from Offline.
-            IsReachable: _reachability != ConsoleReachability.Offline,
+            IsReachable: _reachability is not (ConsoleReachability.Offline or ConsoleReachability.HomeOnly),
             LastConnectedLabel: LastPlayed.Describe(_console.LastConnectedUtc, _clock()),
             IsHighlighted: _highlighted,
             Density: _density,

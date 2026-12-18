@@ -83,6 +83,16 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     {
         ArgumentNullException.ThrowIfNull(console);
 
+        // Added from the account's list and not paired yet: only the account route can pair as it connects,
+        // here or away (docs/console-flow.md, step 4). Its first connect saves the pairing, and the LAN route
+        // takes over once the console is also located.
+        if (string.IsNullOrEmpty(console.StoredBlob) && !string.IsNullOrEmpty(console.CloudDeviceId) && _accountAvailable())
+        {
+            return Task.FromResult(new StreamingRouteChoice(
+                StreamingRoute.Account,
+                "Pairing with this console through your account as it connects — this is its first connect."));
+        }
+
         // Reachability is asked of the interface table, not of the console: this runs before anything is
         // sent, and a probe that waits for a timeout would put seconds in front of every connect just to
         // learn what the routing table already knows.
@@ -114,6 +124,17 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
             StreamingRoute.Account, "Connecting through your account — this console isn't on your network."));
     }
 
+    /// <summary>
+    /// Why a connect to a console's last address, from elsewhere, failed. Each names what a person can act on, and
+    /// carries a phrase <c>FailureCopy</c> already shows as it is.
+    /// </summary>
+    internal static string LastAddressFailure(PairedConsole console)
+        => string.IsNullOrEmpty(console.CloudDeviceId)
+            ? "Couldn't reach this console at its last known address. It was paired without an account, so it "
+              + "can only be reached on its own network."
+            : "Couldn't reach this console at its last known address. This build cannot connect through an "
+              + "account, so it can only be reached on its own network.";
+
     private static bool DefaultIsOnThisNetwork(string host)
         => IPAddress.TryParse(host, out IPAddress? address)
            && HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(address);
@@ -140,9 +161,14 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 ?? _factory.Create(console.Id, address, loginPinProvider: loginPin);
 
             // A console paired moments ago can refuse for a few seconds; such a connect tries once more.
-            return FreshPairingSession.IsFresh(console.PairedUtc, _now())
+            IStreamingSession session = FreshPairingSession.IsFresh(console.PairedUtc, _now())
                 ? new FreshPairingSession(Open(), Open, progress)
                 : Open();
+
+            // From a network the console isn't on, its last address is a last resort: one try, said plainly.
+            return _isOnThisNetwork(console.Host)
+                ? session
+                : new LastAddressSession(session, LastAddressFailure(console));
         }
 
         HalyardAccountConsoleSession? account = _accountSession(progress)
@@ -159,6 +185,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
 
         HalyardAccountSessionResult result = await account
             .ConnectAsync(
+                console.Id,
                 console.Host,
                 console.CloudDeviceId,
                 console.Platform.Equals("PS4", StringComparison.OrdinalIgnoreCase)

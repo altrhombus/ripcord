@@ -43,7 +43,10 @@ public class RipcordAppServicesTests
             => throw new NotSupportedException("These tests do not open sessions.");
     }
 
-    private static RipcordAppServices Build()
+    private static RipcordAppServices Build(
+        IPairedConsoleStore? consoles = null,
+        IConsoleScanner? scanner = null,
+        IConsoleReachabilityProbe? probe = null)
     {
         // Pointed at a scratch directory, not the real one: SettingsStore reads its file in its constructor,
         // and a test that quietly loads (and could rewrite) the developer's own settings.json is a test that
@@ -55,10 +58,10 @@ public class RipcordAppServicesTests
             Dispatcher = new ImmediateUiDispatcher(),
             Paths = paths,
             Settings = new SettingsStore(paths),
-            Consoles = new InMemoryPairedConsoleStore(),
-            Scanner = new StubScanner(),
+            Consoles = consoles ?? new InMemoryPairedConsoleStore(),
+            Scanner = scanner ?? new StubScanner(),
             Registrar = new StubRegistrar(),
-            ReachabilityProbe = new StubProbe(),
+            ReachabilityProbe = probe ?? new StubProbe(),
             VideoCapabilities = new StubCapabilities(),
             WakeCoordinator = new StubWakeCoordinator(),
             Sessions = new StubSessionSource(),
@@ -112,6 +115,63 @@ public class RipcordAppServicesTests
         services.AttachShell(new StubShell());
 
         Assert.Throws<InvalidOperationException>(() => services.AttachShell(new StubShell()));
+    }
+
+    [Fact]
+    public async Task TheReachabilityMonitor_SavesAHostIdItLearns()
+    {
+        // Hardware, 2026-12-17: the monitor learned the away-paired console's host id, and the save kept only
+        // its address, so the store never had it.
+        var store = new InMemoryPairedConsoleStore();
+        var awayPaired = new PairedConsole("duid-lr", "PS5", "10.0.0.5", "Ps5", "blob")
+        {
+            ReportedName = "PS5-8A2F",
+            CloudDeviceId = "duid-lr",
+        };
+        store.Upsert(awayPaired);
+        RipcordAppServices services = Build(
+            store,
+            new OneConsoleScanner(new DiscoveredConsole(
+                "host-abc", "PS5-8A2F", Ripcord.Core.ConsolePlatform.Halyard, System.Net.IPAddress.Parse("10.0.0.5"), true,
+                DiscoveryTransport.LanBroadcast)),
+            new AwakeProbe());
+
+        await services.CreateReachabilityMonitor().RefreshAsync(
+            [services.CreateConsoleCard(awayPaired)], restRequestedHost: null, CancellationToken.None);
+
+        PairedConsole saved = Assert.Single(store.Load());
+        Assert.Equal("host-abc", saved.HostId);
+        Assert.Equal("10.0.0.5", saved.Host);
+        Assert.Equal("duid-lr", saved.CloudDeviceId);
+    }
+
+    private sealed class OneConsoleScanner(DiscoveredConsole console) : IConsoleScanner
+    {
+        public IObservable<DiscoveredConsole> Scan(TimeSpan window, CancellationToken cancellationToken)
+            => new Once(console);
+
+        private sealed class Once(DiscoveredConsole console) : IObservable<DiscoveredConsole>
+        {
+            public IDisposable Subscribe(IObserver<DiscoveredConsole> observer)
+            {
+                observer.OnNext(console);
+                observer.OnCompleted();
+                return new Nothing();
+            }
+        }
+
+        private sealed class Nothing : IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
+    }
+
+    private sealed class AwakeProbe : IConsoleReachabilityProbe
+    {
+        public Task<bool?> ProbeAsync(PairedConsole console, CancellationToken cancellationToken)
+            => Task.FromResult<bool?>(true);
     }
 
     [Fact]

@@ -75,6 +75,21 @@ public class HalyardStreamingSessionSourceTests
         Assert.Contains("can't connect through an account", choice.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConsoleAddedFromTheAccount_TakesTheAccountRouteToPairAsItConnects(bool onThisNetwork)
+    {
+        // Listed, not paired (Add from away): only the account route can pair as it connects, here too.
+        PairedConsole unpaired = new("duid-lr", "PlayStation 5", "", "Ps5", "") { CloudDeviceId = "duid-lr" };
+
+        StreamingRouteChoice choice = await Build(onThisNetwork, hasAccount: true)
+            .ChooseRouteAsync(unpaired, CancellationToken.None);
+
+        Assert.Equal(StreamingRoute.Account, choice.Route);
+        Assert.Contains("first connect", choice.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void WithoutTheControlConstants_StreamingReportsUnavailableWithTheDetail()
     {
@@ -99,6 +114,10 @@ public class HalyardStreamingSessionSourceTests
 
     private static (HalyardStreamingSessionSource Source, List<ScriptedSession> Opened) Scripted(
         params SessionHandshakeResult[] answers)
+        => Scripted(onThisNetwork: true, answers);
+
+    private static (HalyardStreamingSessionSource Source, List<ScriptedSession> Opened) Scripted(
+        bool onThisNetwork, params SessionHandshakeResult[] answers)
     {
         var opened = new List<ScriptedSession>();
         var source = new HalyardStreamingSessionSource(
@@ -106,7 +125,7 @@ public class HalyardStreamingSessionSourceTests
             _ => null,
             accountAvailable: () => false,
             cryptoSource: "test",
-            isOnThisNetwork: _ => true,
+            isOnThisNetwork: _ => onThisNetwork,
             localSession: (_, _, _) =>
             {
                 var session = new ScriptedSession(answers[Math.Min(opened.Count, answers.Length - 1)]);
@@ -134,7 +153,7 @@ public class HalyardStreamingSessionSourceTests
         Assert.True(result.Succeeded);
         Assert.Equal(2, opened.Count);
         Assert.True(opened[0].Disposed, "the refused session is let go before the next");
-        Assert.Contains(lines, l => l.Contains("trying once more"));
+        Assert.Contains(lines, l => l.Contains("Finishing pairing"));
 
         // From here it is the second session the controller talks to.
         session.RequestKeyFrame();
@@ -184,6 +203,66 @@ public class HalyardStreamingSessionSourceTests
 
         Assert.False(result.Succeeded);
         Assert.Single(opened);
+    }
+
+    // ---- the last address, from elsewhere ----
+
+    [Fact]
+    public async Task TheLastAddressFromElsewhere_IsTriedOnce_AndItsFailureSaidPlainly()
+    {
+        // Hardware, 2026-12-17: a code-paired PS4 from a hotspot took three attempts of 20 s each to fail. The
+        // controller stops at a permanent failure, so this is what makes it one attempt.
+        (HalyardStreamingSessionSource source, List<ScriptedSession> opened) = Scripted(
+            onThisNetwork: false,
+            new SessionHandshakeResult(false, "The connection to the console failed while starting.", SessionFailureKind.Retryable));
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(null), StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(SessionFailureKind.Permanent, result.Kind);
+        Assert.Contains("paired without an account", result.FailureReason);
+        Assert.Single(opened);
+    }
+
+    [Fact]
+    public async Task TheLastAddressFromElsewhere_StillStreamsWhenItCan()
+    {
+        // A VPN, or a route to the console's network: worth the one try.
+        (HalyardStreamingSessionSource source, _) = Scripted(onThisNetwork: false, new SessionHandshakeResult(true, null));
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(null), StreamingRoute.Local, null, null, CancellationToken.None);
+
+        Assert.True((await session.ConnectAsync(Config, CancellationToken.None)).Succeeded);
+    }
+
+    [Fact]
+    public async Task TheLastAddressFromElsewhere_KeepsAConsolesOwnRefusal()
+    {
+        // The console answered, so what it said is the news, not that it couldn't be reached.
+        (HalyardStreamingSessionSource source, _) = Scripted(onThisNetwork: false, Refused);
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(null), StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.True(result.RefusedByConsole);
+        Assert.Contains("/sess/init", result.FailureReason);
+    }
+
+    [Fact]
+    public async Task OnThisNetwork_AFailureStaysRetryable()
+    {
+        (HalyardStreamingSessionSource source, _) = Scripted(
+            onThisNetwork: true,
+            new SessionHandshakeResult(false, "The console stopped answering.", SessionFailureKind.Retryable));
+
+        IStreamingSession session = await source.OpenAsync(
+            PairedAgo(null), StreamingRoute.Local, null, null, CancellationToken.None);
+
+        Assert.Equal(SessionFailureKind.Retryable, (await session.ConnectAsync(Config, CancellationToken.None)).Kind);
     }
 
     /// <summary>Reports on the caller's thread, unlike <see cref="Progress{T}"/>.</summary>

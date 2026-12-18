@@ -18,7 +18,7 @@ public sealed class AddConsolePlaceholder
 }
 
 /// <summary>
-/// Picks the console card or the add tile. The grid holds two kinds of item, and a selector is the only way
+/// Picks the console card, a suggested console or the add tile. The grid holds three kinds of item, and a selector is the only way
 /// a single items control can template both.
 /// </summary>
 public sealed partial class ConsoleCardTemplateSelector : DataTemplateSelector
@@ -27,8 +27,14 @@ public sealed partial class ConsoleCardTemplateSelector : DataTemplateSelector
 
     public DataTemplate? AddTemplate { get; set; }
 
-    protected override DataTemplate? SelectTemplateCore(object item) =>
-        item is AddConsolePlaceholder ? AddTemplate : ConsoleTemplate;
+    public DataTemplate? SuggestionTemplate { get; set; }
+
+    protected override DataTemplate? SelectTemplateCore(object item) => item switch
+    {
+        AddConsolePlaceholder => AddTemplate,
+        Ripcord.Presentation.Consoles.SuggestedConsoleViewModel => SuggestionTemplate,
+        _ => ConsoleTemplate,
+    };
 
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) =>
         SelectTemplateCore(item);

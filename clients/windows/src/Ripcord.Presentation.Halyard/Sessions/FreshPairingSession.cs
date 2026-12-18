@@ -1,4 +1,5 @@
 using Ripcord.Core.Sessions;
+using Ripcord.Presentation.Resources;
 
 namespace Ripcord.Presentation.Halyard.Sessions;
 
@@ -55,8 +56,9 @@ internal sealed class FreshPairingSession : IStreamingSession
             return result;
         }
 
-        _progress?.Report(
-            $"The console refused the connection moments after pairing; trying once more in {Pause.TotalSeconds:0} s.");
+        // Said as what is happening for the player, not as a refusal: the console is still taking the new
+        // pairing in, and the retry is how Ripcord waits for it (docs/console-flow.md).
+        _progress?.Report(Strings.Session_FinishingPairing);
         await _current.DisposeAsync().ConfigureAwait(false);
         await _delay(Pause, cancellationToken).ConfigureAwait(false);
 

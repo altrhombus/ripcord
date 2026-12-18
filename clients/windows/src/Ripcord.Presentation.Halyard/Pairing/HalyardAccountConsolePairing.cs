@@ -3,10 +3,12 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using Ripcord.Cloud.Halyard;
 using Ripcord.Cloud.Halyard.Rendezvous;
+using Ripcord.Core.Net;
 using Ripcord.Core.Net.WebSockets;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Halyard.Consoles;
 using Ripcord.Presentation.Pairing;
+using Ripcord.Presentation.Resources;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Discovery;
 using Ripcord.Protocol.Halyard.Native;
@@ -38,7 +40,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     private readonly Func<IWebSocketChannel> _socketFactory;
     private readonly HalyardAccountPairingOptions _options;
     private readonly Action<HalyardPushChannel>? _observeChannel;
-    private readonly Func<HalyardConsolePlatform, NativeAccountRegistration>? _engineAssociation;
+    private readonly Func<HalyardConsolePlatform, IReadOnlyList<IPEndPoint>, NativeAccountRegistration>? _engineAssociation;
 
     /// <param name="socketFactory">
     /// Makes the push WebSocket for one attempt. Defaults to the real client; a test or harness substitutes a
@@ -57,7 +59,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     /// <param name="engineAssociation">
     /// Seam 4, under <c>RIPCORD_ENGINE=rust</c>: opens the Rust engine's registration client, whose bound control
     /// leg the OFFER advertises and which then opens the association and registers. Null keeps the managed 9303
-    /// transport. The cloud half is the same either way.
+    /// transport. The cloud half is the same either way. Its second argument is the STUN servers to ask about the
+    /// leg: empty for a console on this network, the resolved servers for one elsewhere.
     /// </param>
     public HalyardAccountConsolePairing(
         HalyardAccountGateway gateway,
@@ -65,7 +68,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
         Func<IWebSocketChannel>? socketFactory = null,
         HalyardAccountPairingOptions? options = null,
         Action<HalyardPushChannel>? observeChannel = null,
-        Func<HalyardConsolePlatform, NativeAccountRegistration>? engineAssociation = null)
+        Func<HalyardConsolePlatform, IReadOnlyList<IPEndPoint>, NativeAccountRegistration>? engineAssociation = null)
     {
         _engineAssociation = engineAssociation;
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
@@ -165,6 +168,13 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
            ?? throw new InvalidOperationException(
                "The console offered no candidate address we can use, and there is no known address to fall back to.");
 
+    /// <summary>The console's LOCAL candidate address, strictly IPv4, or null when it offered none.</summary>
+    public static string? LocalCandidate(IReadOnlyList<HalyardSignalingCandidate>? offered)
+        => offered?.FirstOrDefault(c =>
+                string.Equals(c.Type, "LOCAL", StringComparison.Ordinal)
+                && HalyardConsoleCandidates.Choose([c], _ => true) is not null)
+            ?.Address;
+
     public AccountPairingAvailability CheckAvailability(ConsoleFamily family)
     {
         ArgumentNullException.ThrowIfNull(family);
@@ -231,10 +241,29 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             //
             // On the engine there is no window: its client binds the leg now and the OFFER advertises that port.
             // Disposed with this call, after the registration that used it.
+            //
+            // A console on another network needs to be told where our NAT puts us, so the engine asks STUN about
+            // its leg then (docs/console-flow.md, step 4). On this network it asks nobody: the local candidate is
+            // all a console here uses, and pairing at home sends nothing it didn't before.
+            IPAddress? consoleAddress = IPAddress.TryParse(request.Host, out IPAddress? parsed) ? parsed : null;
+            bool consoleElsewhere = consoleAddress is null
+                || !HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(consoleAddress);
+
+            // Without an address there is nothing to aim at but the console's own OFFER, and a console on
+            // another network can only answer us at our reflexive address, which only the engine's leg learns.
+            if (consoleAddress is null && _engineAssociation is null)
+            {
+                return new ConsoleRegistrationResult(false,
+                    "Pairing with a console on another network needs the Rust engine.", null);
+            }
+            IReadOnlyList<IPEndPoint> stunServers = consoleElsewhere && _engineAssociation is not null
+                ? await StunReflexiveAddress.ResolveServersAsync(cancellationToken).ConfigureAwait(false)
+                : [];
+
             NativeAccountRegistration? engine;
             try
             {
-                engine = _engineAssociation?.Invoke(platform);
+                engine = _engineAssociation?.Invoke(platform, stunServers);
             }
             catch (InvalidOperationException ex)
             {
@@ -243,8 +272,25 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
 
             await using IAsyncDisposable? ownedEngine = engine;
             int localPort = engine?.LocalPort ?? FreeUdpPort();
-            string localAddress = HalyardDatagramRegistrationTransport.LocalAddressFor(
-                IPAddress.Parse(request.Host));
+
+            // What the console said about itself in its OFFER, kept for the record: its LOCAL candidate is the one
+            // address a console paired from another network gives us (docs/console-flow.md, step 4).
+            IReadOnlyList<HalyardSignalingCandidate>? offered = null;
+            (string Address, int Port)? reflexive = engine?.Reflexive;
+            bool natMapsPerDestination = consoleElsewhere && engine?.EndpointIndependent == false;
+            if (consoleElsewhere)
+            {
+                _options.Log?.Invoke(reflexive is { } seen
+                    ? $"pairing with a console on another network; our reflexive address is {seen.Address}:{seen.Port}"
+                      + (engine?.EndpointIndependent == false
+                          ? ", but the NAT maps per destination, so the console may not reach it"
+                          : string.Empty)
+                    : "pairing with a console on another network, and no reflexive address was found; "
+                      + "offering the local candidate only");
+            }
+            string localAddress = consoleAddress is not null
+                ? HalyardDatagramRegistrationTransport.LocalAddressFor(consoleAddress)
+                : HalyardDatagramRegistrationTransport.DefaultRouteAddress();
 
             var pairing = new HalyardAccountPairing(
                 new HalyardCloudSignalingClient(_gateway.Cloud),
@@ -252,7 +298,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 // The account route registers over UDP 9303, not the PIN route's TCP 9295 — a console reached
                 // this way answers the latter with a 403. The transport can only be built here,
                 // once the console's OFFER has said where it is and what it calls itself.
-                context => engine is not null
+                context =>
+                {
+                    offered = context.ConsoleOffer.Candidates;
+                    return engine is not null
                     ? engine.For(ConsoleEndpoint(context), context.LocalHashedId, context.ConsoleHashedId)
                     : new HalyardRegistrationClient(
                     resolved.Cipher,
@@ -265,7 +314,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                             Log = _options.Log,
                             HelloAddressing = _options.HelloAddressing,
                         },
-                        endpoint => new HalyardUdpDatagramTransport(endpoint, localPort))),
+                        endpoint => new HalyardUdpDatagramTransport(endpoint, localPort)));
+                },
                 resolved.ContextKey,
                 _options);
 
@@ -278,8 +328,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             HalyardRegistrationResult result = await pairing
                 .PairAsync(
                     new HalyardAccountPairingRequest(
-                        ConsoleId: request.Host,
-                        ConsoleHost: request.Host,
+                        // Away there is no host: the console's id in the account names it instead, and the
+                        // association is aimed only at the candidates its OFFER gives (ConsoleEndpoint).
+                        ConsoleId: request.Host ?? request.CloudDeviceId,
+                        ConsoleHost: request.Host ?? string.Empty,
                         ConsoleDuid: request.CloudDeviceId,
                         AccountId: request.AccountId,
 
@@ -290,7 +342,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                         ClientDeviceId: RandomNumberGenerator.GetBytes(32),
                         Platform: platform,
                         LocalHashedId: localHashedId,
-                        LocalEndpoint: (localAddress, localPort)),
+                        LocalEndpoint: (localAddress, localPort),
+                        ReflexiveEndpoint: reflexive),
                     pushChannel,
                     pushServer,
                     token,
@@ -298,8 +351,13 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 .ConfigureAwait(false);
 
             return result.Succeeded && result.Record is not null
-                ? new ConsoleRegistrationResult(true, null, result.Record.Serialize())
-                : new ConsoleRegistrationResult(false, result.FailureReason ?? "Account pairing failed.", null);
+                ? new ConsoleRegistrationResult(true, null, result.Record.Serialize(), LocalCandidate(offered))
+                : new ConsoleRegistrationResult(false,
+                    // From another network behind a NAT that maps per destination, the likeliest reason by far.
+                    natMapsPerDestination
+                        ? Strings.Pairing_AwayNatPerDestination
+                        : result.FailureReason ?? "Account pairing failed.",
+                    null);
         }
         catch (HalyardCloudException ex)
         {

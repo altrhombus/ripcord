@@ -1,3 +1,4 @@
+using System.Net;
 using Ripcord.Protocol.Halyard.Discovery;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Session;
@@ -17,6 +18,7 @@ using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Settings;
 using Ripcord.Presentation.Threading;
 using Ripcord.Protocol.Halyard.Native;
+using Ripcord.Protocol.Halyard.Transport;
 
 namespace Ripcord.Presentation.Halyard;
 
@@ -123,7 +125,7 @@ public static class HalyardAppServices
                         forPairing,
                         options: new HalyardAccountPairingOptions { Log = sharedTrace },
                         // Seam 4: the account route's association and registration on the Rust engine.
-                        engineAssociation: rust ? platform => NativeAccountRegistration.Open(platform, sharedTrace) : null)
+                        engineAssociation: rust ? (platform, stun) => NativeAccountRegistration.Open(platform, stun, sharedTrace) : null)
                     : new UnavailableAccountPairing()),
             // The connect sequence reports its stages here as well as to the surface. The surface shows the
             // latest line; a connect that sits in one stage for minutes needs the one that came before it.
@@ -146,6 +148,8 @@ public static class HalyardAppServices
             Registrar = registrar ?? (rust ? new NativeConsoleRegistrar() : new HalyardConsoleRegistrar()),
             ReachabilityProbe = reachabilityProbe
                 ?? (rust ? new NativeReachabilityProbe() : new HalyardReachabilityProbe()),
+            IsOnThisNetwork = host => IPAddress.TryParse(host, out IPAddress? address)
+                                      && HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(address),
             // The local wake only. A console that is not on this network is woken by the account route's own
             // connect command, which is the command the console has to answer anyway. A separate remote wake going
             // first creates a session of its own and sends the console a connect command for it; the console
@@ -177,7 +181,7 @@ public static class HalyardAppServices
 
         // Seam 4: account-route sessions on the engine too; the cloud half stays here, in .NET.
         EngineAccountSessionFactory? account = rust
-            ? (id, address, drive, stun, pin) => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace)
+            ? (id, address, drive, stun, pin, platform) => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace, platform)
             : null;
 
         return new HalyardStreamingSessionSource(
@@ -189,42 +193,16 @@ public static class HalyardAppServices
                     options: new HalyardAccountPairingOptions
                     {
                         // The rendezvous takes tens of seconds and says useful things while it does; without
-                        // this the surface shows one unchanging line and reads as a hang.
-                        Log = Tee(progress is null ? null : progress.Report, trace),
+                        // this the surface shows one unchanging line and reads as a hang. One sink, not both:
+                        // the page writes every progress line to the trace itself (as "connect: ..."), so sending
+                        // these to the trace as well wrote each one twice. With no page listening, the trace.
+                        Log = progress is null ? trace : progress.Report,
                     },
                     engineSession: account)
                 : null,
             () => gateway() is not null,
             cryptoSource,
             localSession: local);
-    }
-
-    /// <summary>
-    /// Send each line to both sinks, or to whichever one exists.
-    ///
-    /// <para>
-    /// The surface and the trace want the same lines for different lifetimes: the surface shows the current
-    /// one, the file keeps all of them. Returning null when neither exists matters — the options field reads
-    /// null as "no log" and skips the formatting entirely.
-    /// </para>
-    /// </summary>
-    private static Action<string>? Tee(Action<string>? first, Action<string>? second)
-    {
-        if (first is null)
-        {
-            return second;
-        }
-
-        if (second is null)
-        {
-            return first;
-        }
-
-        return line =>
-        {
-            first(line);
-            second(line);
-        };
     }
 
     /// <summary>

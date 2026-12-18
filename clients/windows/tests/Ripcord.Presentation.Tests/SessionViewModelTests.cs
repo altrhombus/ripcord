@@ -3,6 +3,7 @@ using Ripcord.Core.Sessions;
 using Ripcord.Core.Settings;
 using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Threading;
+using Ripcord.Presentation.Resources;
 using Xunit;
 
 namespace Ripcord.Presentation.Tests;
@@ -125,6 +126,48 @@ public class SessionViewModelTests
         Assert.True(vm.State.StatusLeadsBack);
         Assert.DoesNotContain("Server shutting down", vm.State.StatusDetail);
         Assert.Contains("Server shutting down", vm.State.StatusTechnical);
+    }
+
+    [Fact]
+    public void EndedByTheConsole_OffersWhatWillWork_AsTheConsoleAnswers()
+    {
+        // The console's reason is the same for "ended from its controller" and "went to rest", so the offer
+        // follows the console's answer: still awake, connect again; resting, wake and play; silent, try again.
+        // Back still leads in every case.
+        (SessionViewModel vm, _, _) = Build();
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Streaming, "Streaming"));
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Ended, "The console ended the session: Server shutting down"));
+
+        Assert.Equal(Strings.Session_ConsoleEndedChecking, vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_ConnectAgain, vm.State.StatusRetryLabel);
+
+        vm.ReportConsoleAfterEnd(true);
+        Assert.Equal(Strings.Session_ConsoleEndedAwake, vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_ConnectAgain, vm.State.StatusRetryLabel);
+
+        vm.ReportConsoleAfterEnd(false);
+        Assert.Equal(Strings.Session_ConsoleEndedResting, vm.State.StatusDetail);
+        Assert.Equal(Strings.Console_WakeAndPlay, vm.State.StatusRetryLabel);
+
+        vm.ReportConsoleAfterEnd(null);
+        Assert.Equal(Strings.Session_ConsoleEndedSilent, vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_TryAgain, vm.State.StatusRetryLabel);
+        Assert.True(vm.State.StatusLeadsBack);
+    }
+
+    [Fact]
+    public void AnAnswerAfterTheEndedScreenHasGone_ChangesNothing()
+    {
+        // The check runs on after a Try again has started a new connect; its late answer must not rewrite
+        // that connect's status.
+        (SessionViewModel vm, _, _) = Build();
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Ended, "ended"));
+        vm.ShowStatus("Connecting…", "Starting a new session…", terminal: false);
+
+        vm.ReportConsoleAfterEnd(true);
+
+        Assert.Equal("Starting a new session…", vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_TryAgain, vm.State.StatusRetryLabel);
     }
 
     [Fact]

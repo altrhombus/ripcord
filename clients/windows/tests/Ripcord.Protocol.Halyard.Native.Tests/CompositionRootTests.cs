@@ -65,13 +65,14 @@ public sealed class CompositionRootTests : IDisposable
     {
         PairedConsole console = ScriptedLan.Paired("Ps5") with { Host = "192.0.2.10" };
 
+        // 192.0.2.10 is on no network this PC is on, so the session comes wrapped as a last-address try.
         await using IStreamingSession rust = await Create(null).Sessions
             .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
-        Assert.IsType<NativeStreamingSession>(rust);
+        Assert.IsType<NativeStreamingSession>(Assert.IsType<LastAddressSession>(rust).Inner);
 
         await using IStreamingSession managed = await Create("managed").Sessions
             .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
-        Assert.IsType<HalyardStreamingSession>(managed);
+        Assert.IsType<HalyardStreamingSession>(Assert.IsType<LastAddressSession>(managed).Inner);
     }
 
     private sealed class InlineDispatcher : IUiDispatcher

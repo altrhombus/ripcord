@@ -618,12 +618,10 @@ unsafe fn config_of(c: &RipcordClientConfig) -> Option<Config> {
     let registration_key = unsafe { bytes(c.registration_key, c.registration_key_length) }?.to_vec();
     // SAFETY: forwarded.
     let device_id = unsafe { bytes(c.device_id, c.device_id_length) }?.to_vec();
-    // An empty registration key is a client made only to register (the account route's pairing): its
-    // connect ends at once, saying so. A LAN client has nothing to do without one.
-    // A pairing-only client learns the console's address from begin, so it may have none yet.
-    if registration_key.is_empty() && route == Route::Local
-        || c.console == [0; 4] && !registration_key.is_empty()
-    {
+    // A LAN client needs a key and an address. A rendezvous client may have neither: with no key it
+    // pairs, adopting what its registration opens (`Session::adopt_registration`), and with no address it
+    // learns the console's from begin.
+    if route == Route::Local && (registration_key.is_empty() || c.console == [0; 4]) {
         return None;
     }
     let mut pairing = Pairing::new(c.is_ps5, registration_key, c.companion);

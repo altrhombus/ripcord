@@ -5,6 +5,7 @@ using Ripcord.Core.Settings;
 using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Pairing;
+using Ripcord.Presentation.Resources;
 using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Settings;
 using Ripcord.Presentation.Setup;
@@ -62,6 +63,12 @@ public sealed class RipcordAppServices
     public required IAccountConsolePairing AccountPairing { get; init; }
 
     public required IConsoleReachabilityProbe ReachabilityProbe { get; init; }
+
+    /// <summary>
+    /// Whether a console's stored address is on a network this PC is on, from the routing table. Null when the
+    /// front end can't say, and then a silent console is simply offline rather than home-only.
+    /// </summary>
+    public Func<string, bool>? IsOnThisNetwork { get; init; }
 
     public required IConsoleWakeCoordinator WakeCoordinator { get; init; }
 
@@ -138,7 +145,8 @@ public sealed class RipcordAppServices
         => new(
             Scanner, Registrar, Consoles, Dispatcher,
             options: new AddConsoleFlowOptions { PartOfSetup = partOfSetup },
-            account: Account, accountPairing: AccountPairing);
+            account: Account, accountPairing: AccountPairing,
+            suggest: c => CreateSuggestion(c, Strings.Suggestion_AwayOnAccount));
 
     /// <summary>The first-run setup, at <paramref name="scope"/>. See <see cref="SetupFlow.ScopeFor"/> for which one.</summary>
     public SetupFlow CreateSetupFlow(SetupScope scope)
@@ -158,9 +166,15 @@ public sealed class RipcordAppServices
     public ConsoleReachabilityMonitor CreateReachabilityMonitor()
         => new(
             ReachabilityProbe,
-            remotelyAvailable: RemotelyAvailableConsolesAsync,
+            accountConsoles: AccountConsolesAsync,
             rediscover: RediscoverAsync,
-            addressChanged: moved => Consoles.Update(moved.Id, stored => stored with { Host = moved.Host }));
+            // The address and the host id: the monitor learns an id too (a console paired from away), and saving
+            // only the address dropped it, so the card knew it until the app closed (hardware, 2026-12-17).
+            addressChanged: moved => Consoles.Update(
+                moved.Id, stored => stored with { Host = moved.Host, HostId = moved.HostId ?? stored.HostId }),
+            linked: linked => Consoles.Update(
+                linked.Id, stored => stored with { CloudDeviceId = linked.CloudDeviceId }),
+            isOnThisNetwork: IsOnThisNetwork);
 
     /// <summary>
     /// A broadcast sweep of this network, for following a console whose DHCP lease has moved it. The window is
@@ -203,24 +217,150 @@ public sealed class RipcordAppServices
     }
 
     /// <summary>
-    /// The cloud ids the account service says are set up for remote play. Empty when nobody is signed in,
-    /// which makes the monitor behave exactly as it did before there was an account tier.
+    /// The consoles the signed-in account lists. Empty when nobody is signed in, which makes the monitor behave
+    /// exactly as it did before there was an account tier. The monitor reads <c>RemotePlayEnabled</c> itself:
+    /// a console with the feature switched off is listed and can't be streamed from.
+    ///
+    /// <para>
+    /// <b>Shared for a short while.</b> The console list asks for suggestions as it opens, and the reachability
+    /// monitor asks again if a console is silent; one list answers both. Held for
+    /// <see cref="AccountListFreshFor"/>, and a failed ask is not held, so the next one tries again. No lock: two
+    /// callers racing past an empty cache make two calls, which is the cost of being wrong here.
+    /// </para>
     /// </summary>
-    private async Task<IReadOnlyCollection<string>> RemotelyAvailableConsolesAsync(
-        CancellationToken cancellationToken)
+    private Task<IReadOnlyList<CloudConsole>> AccountConsolesAsync(CancellationToken cancellationToken)
     {
         if (!Account.CanSignIn || !Account.HasStoredSession)
         {
-            return [];
+            return Task.FromResult<IReadOnlyList<CloudConsole>>([]);
         }
 
-        IReadOnlyList<CloudConsole> consoles = await Account
-            .ListConsolesAsync(cancellationToken).ConfigureAwait(false);
+        AccountListCache? cached = Volatile.Read(ref _accountList);
+        if (cached is not null
+            && DateTimeOffset.UtcNow - cached.Asked < AccountListFreshFor
+            && !cached.List.IsFaulted
+            && !cached.List.IsCanceled)
+        {
+            return cached.List;
+        }
 
-        // RemotePlayEnabled, not merely listed: a console with the feature switched off is in the account's
-        // list and cannot be streamed from, and showing it as reachable would promise something that fails.
-        return [.. consoles.Where(c => c.RemotePlayEnabled).Select(c => c.Id)];
+        // Not tied to this caller's token: a list shared with the next caller must not be cancelled by the first
+        // one leaving. The account session's own timeouts bound it.
+        Task<IReadOnlyList<CloudConsole>> asked = Account.ListConsolesAsync(CancellationToken.None);
+        Volatile.Write(ref _accountList, new AccountListCache(DateTimeOffset.UtcNow, asked));
+        return asked.WaitAsync(cancellationToken);
     }
+
+    /// <summary>How long one ask of the account's console list answers the next.</summary>
+    public static readonly TimeSpan AccountListFreshFor = TimeSpan.FromSeconds(30);
+
+    private sealed record AccountListCache(DateTimeOffset Asked, Task<IReadOnlyList<CloudConsole>> List);
+
+    private AccountListCache? _accountList;
+
+    /// <summary>
+    /// The consoles on the account to suggest on the console list: not added, of a family Ripcord knows, not
+    /// dismissed (<see cref="ConsoleSuggestions"/>). Empty when nobody is signed in, and when asking fails: a
+    /// suggestion is never worth an error.
+    /// </summary>
+    public async Task<IReadOnlyList<CloudConsole>> SuggestedConsolesAsync(
+        IReadOnlyList<PairedConsole> paired, CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyList<CloudConsole> listed = await AccountConsolesAsync(cancellationToken).ConfigureAwait(false);
+            return ConsoleSuggestions.For(paired, listed, [.. Settings.Current.DismissedSuggestionIds()]);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>One-press Add through the account, shared by every suggestion.</summary>
+    private AccountConsoleAdder ConsoleAdder
+        => _consoleAdder ??= new AccountConsoleAdder(Scanner, AccountPairing, Account, Consoles);
+
+    private AccountConsoleAdder? _consoleAdder;
+
+    /// <summary>A suggested console's view-model, per surface like a card's.</summary>
+    public SuggestedConsoleViewModel CreateSuggestion(CloudConsole console, string? where = null)
+        => new(console, ConsoleAdder, Settings, Dispatcher, where);
+
+    /// <summary>
+    /// The consoles on this network to suggest (<see cref="ConsoleSuggestions.OnThisNetwork"/>): one short scan,
+    /// and the account's list, which may be cached, to leave its consoles to its own suggestions. Never an error:
+    /// a failed scan or ask suggests nothing.
+    /// </summary>
+    public async Task<IReadOnlyList<DiscoveredConsole>> SuggestedOnThisNetworkAsync(
+        IReadOnlyList<PairedConsole> paired, CancellationToken cancellationToken)
+    {
+        // The scanner's window ends the scan; this backstop ends the wait if it never says so.
+        using var scan = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        scan.CancelAfter(TimeSpan.FromSeconds(3));
+        Task<IReadOnlyCollection<DiscoveredConsole>> found = RediscoverAsync(scan.Token);
+
+        IReadOnlyList<CloudConsole> listed;
+        try
+        {
+            listed = await AccountConsolesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            listed = [];
+        }
+
+        IReadOnlyCollection<DiscoveredConsole> answered;
+        try
+        {
+            answered = await found.ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            answered = [];
+        }
+
+        // The scan's subscription is disposed before RediscoverAsync returns, so the list is no longer written.
+        cancellationToken.ThrowIfCancellationRequested();
+        return ConsoleSuggestions.OnThisNetwork(paired, answered, listed, [.. Settings.Current.DismissedSuggestionIds()]);
+    }
+
+    /// <summary>A suggestion for a console on this network: its Add opens the add page at it.</summary>
+    public SuggestedConsoleViewModel CreateNetworkSuggestion(DiscoveredConsole found)
+        => SuggestedConsoleViewModel.ForNetwork(found, Settings, Dispatcher);
+
+    /// <summary>
+    /// What a card's Link to your account can offer (<see cref="ConsoleLinking"/>): the account's consoles it could
+    /// be, or one sentence saying why there are none (signed out, the account couldn't be asked, or nothing left).
+    /// </summary>
+    public async Task<ConsoleLinkChoices> LinkChoicesAsync(PairedConsole console, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+        if (!Account.CanSignIn || !Account.HasStoredSession)
+        {
+            return new ConsoleLinkChoices([], Strings.Console_LinkSignIn);
+        }
+
+        IReadOnlyList<CloudConsole> listed;
+        try
+        {
+            listed = await AccountConsolesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new ConsoleLinkChoices([], Strings.Console_LinkCouldNotAsk);
+        }
+
+        return ConsoleLinking.Choices(console, listed, Consoles.Load());
+    }
+
+    /// <summary>Link a card's console to the account's entry it was matched with by hand. Null when taken.</summary>
+    public PairedConsole? LinkConsole(PairedConsole console, CloudConsole chosen)
+        => ConsoleLinking.Link(Consoles, console, chosen);
+
+    /// <summary>Remove a console now, with the way to put it back (<see cref="ConsoleRemoval"/>).</summary>
+    public ConsoleRemoval RemoveConsole(PairedConsole console)
+        => ConsoleRemoval.Remove(console, Consoles, Settings);
 
     public ConsoleCardViewModel CreateConsoleCard(PairedConsole console)
         => new(console, Dispatcher);

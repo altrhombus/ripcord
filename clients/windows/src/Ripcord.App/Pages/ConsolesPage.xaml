@@ -85,6 +85,7 @@
                         the console did not answer; PlayWedge.xaml has the argument for that.
                     -->
                     <controls:PlayWedge
+                        x:Name="CardWedge"
                         Width="{x:Bind State.Geometry, Mode=OneWay, Converter={StaticResource Geometry}, ConverterParameter=Wedge}"
                         HorizontalAlignment="Right"
                         Accent="{x:Bind State.Accent, Mode=OneWay, Converter={StaticResource AccentBrush}}"
@@ -157,6 +158,7 @@
                                 Orientation="Horizontal"
                                 Spacing="8">
                                 <controls:FamilyMark
+                                    x:Name="CardTrail"
                                     Width="{x:Bind State.Geometry, Mode=OneWay, Converter={StaticResource Geometry}, ConverterParameter=MarkWidth}"
                                     Height="{x:Bind State.Geometry, Mode=OneWay, Converter={StaticResource Geometry}, ConverterParameter=MarkHeight}"
                                     VerticalAlignment="Center"
@@ -353,10 +355,107 @@
             </Grid>
         </DataTemplate>
 
+
+        <!--
+            A console on the account that isn't added yet (docs/console-flow.md). Drawn as the add tile is, a ghost
+            of a card in the card's own material, because it is "one more of these, not yours yet". The whole tile
+            is Add, so a pad reaches it in one press; "Not now" is on its context menu, as a card's secondary
+            actions are.
+        -->
+        <DataTemplate x:Key="SuggestionTileTemplate" x:DataType="vm:SuggestedConsoleViewModel">
+            <Grid AutomationProperties.Name="{x:Bind State.AutomationName, Mode=OneWay}">
+                <Rectangle
+                    Fill="{ThemeResource RipcordCardFillBrush}"
+                    Opacity="0.5"
+                    RadiusX="8"
+                    RadiusY="8"
+                    Stroke="{ThemeResource RipcordCardStrokeBrush}"
+                    StrokeDashArray="4,3"
+                    StrokeThickness="1" />
+                <Grid Padding="16" RowSpacing="4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind State.DisplayName, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        Grid.Row="1"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}">
+                        <Run Text="{x:Bind State.FamilyShortName, Mode=OneWay}" /><Run Text=" · " /><Run Text="{x:Bind State.Where, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock
+                        Grid.Row="2"
+                        VerticalAlignment="Bottom"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind State.Note, Mode=OneWay}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind State.HasNote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8">
+                        <FontIcon
+                            FontSize="{ThemeResource RipcordIconSizeAction}"
+                            Glyph="&#xE710;"
+                            Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <ProgressRing
+                            Width="16"
+                            Height="16"
+                            IsActive="True"
+                            Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind State.ActionLabel, Mode=OneWay}" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </DataTemplate>
+
+
+        <DataTemplate x:Key="SuggestionPrimaryRowTemplate" x:DataType="vm:SuggestedConsoleViewModel">
+            <StackPanel HorizontalAlignment="Center" Spacing="4">
+                <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="8">
+                    <Button
+                        AutomationProperties.Name="{x:Bind State.AutomationName, Mode=OneWay}"
+                        Click="{x:Bind Add}"
+                        IsEnabled="{x:Bind State.CanAdd, Mode=OneWay}"
+                        Style="{StaticResource AccentButtonStyle}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon
+                                FontSize="{ThemeResource RipcordIconSizeAction}"
+                                Glyph="&#xE710;"
+                                Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                            <ProgressRing
+                                Width="16"
+                                Height="16"
+                                IsActive="True"
+                                Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Text="{x:Bind State.AddNamed, Mode=OneWay}" />
+                        </StackPanel>
+                    </Button>
+                    <HyperlinkButton Click="{x:Bind NotNow}" Content="{x:Bind State.NotNowLabel, Mode=OneWay}" />
+                </StackPanel>
+                <TextBlock
+                    MaxWidth="420"
+                    HorizontalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind State.Note, Mode=OneWay}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap"
+                    Visibility="{x:Bind State.HasNote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </DataTemplate>
+
         <services:ConsoleCardTemplateSelector
             x:Key="CardTemplateSelector"
             AddTemplate="{StaticResource AddConsoleCardTemplate}"
-            ConsoleTemplate="{StaticResource ConsoleCardTemplate}" />
+            ConsoleTemplate="{StaticResource ConsoleCardTemplate}"
+            SuggestionTemplate="{StaticResource SuggestionTileTemplate}" />
 
         <!--
             Strip the container's own chrome so the card is the whole visual, and stretch the content so every
@@ -440,6 +539,18 @@
                 IsClosable="True"
                 IsOpen="False"
                 Severity="Informational" />
+
+            <!--
+                A console just removed, and Undo (docs/console-flow.md, "Removing is undoable"). Remove asks
+                nothing first; this is how it's taken back. At the top, so Up from the grid reaches Undo with a pad,
+                and it stays while focus is on it.
+            -->
+            <InfoBar
+                x:Name="RemovedBar"
+                Closed="OnRemovedBarClosed"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Informational" />
         </StackPanel>
 
         <!--
@@ -508,6 +619,27 @@
                         x:Uid="ConsolesPage_AddConsoleOnceStays"
                         TextAlignment="Center"
                         TextWrapping="Wrap" />
+                    <!--
+                        Consoles on the account, when there are any: the player signed in, and their console is
+                        here already. Ahead of the generic add, which steps back to a plain button beside them.
+                    -->
+                    <StackPanel
+                        x:Name="EmptySuggestions"
+                        Margin="0,4,0,0"
+                        Spacing="10"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            x:Name="EmptySuggestionsHeading"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <ItemsControl x:Name="EmptySuggestionList" ItemTemplate="{StaticResource SuggestionPrimaryRowTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Spacing="10" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </StackPanel>
                     <Button
                         x:Name="EmptyStateAddButton"
                         x:Uid="ConsolesPage_EmptyStateAdd"

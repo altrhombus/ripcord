@@ -114,7 +114,12 @@ public sealed partial class RipcordMark : UserControl
         board.Begin();
     }
 
-    private static void Enter(
+    /// <summary>
+    /// One part entering: hidden until <paramref name="begin"/>, then fading in as it slides <paramref name="from"/>
+    /// to its place. Shared with the card's own arrival (ConsolesPage), which assembles the card's wedge and trail
+    /// the same way.
+    /// </summary>
+    internal static void Enter(
         Storyboard board, UIElement part, TranslateTransform shift, double from, TimeSpan begin, TimeSpan length, KeySpline ease)
     {
         // Hidden until its turn, so a staggered part is not sitting there finished while it waits.
