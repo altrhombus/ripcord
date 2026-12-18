@@ -1416,4 +1416,8 @@ think the claim above it is conditional.</comment>
     <value>Starting the stream…</value>
     <comment>A connect through the account: the video and audio connection is being opened.</comment>
   </data>
+  <data name="Failure_PairingNoAnswer" xml:space="preserve">
+    <value>Your console didn't answer. If it was just in use, wait half a minute and try again. It also needs to be signed in to PlayStation Network.</value>
+    <comment>Adding a console through the account, when the console never answered. Short: it shows on a console suggestion. PlayStation Network is a product name - do not translate.</comment>
+  </data>
 </root>

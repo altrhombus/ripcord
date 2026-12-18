@@ -33,6 +33,12 @@ Tests: which network consoles are suggested, the network suggestion's Add and No
 at a console (to its link step, or to its card when already added). Presentation 632; the app builds. The focus
 hand-off and the celebration are in the app's pages, which no test reaches. **Not on hardware.**
 
+**At home, the same evening:** an Add on the PS5's suggestion paired on this network in 8 s (the console joined
+in 0.4 s). The record was gone 14 s later, by a Remove as far as the store shows, and the next Add, 16 s after
+that first pairing's session, went unjoined for the full 30 s: one more connect the console ignored shortly after
+a session. The suggestion then showed the never-joined reason raw, a paragraph about the protocol; it has plain
+words now ("If it was just in use, wait half a minute and try again").
+
 ### Pairing and streaming in one session (2026-12-17)
 
 The first account connect after a session went unjoined every time on hardware, and our captures of the vendor

@@ -23,6 +23,7 @@ public class FailureCopyTests
     [InlineData("Registration was rejected by the console (HTTP 500).", "refused to pair")]
     [InlineData("Could not reach the console for registration: No route to host", "couldn't reach the console")]
     [InlineData("Couldn't reach PlayStation Network: timed out", "Check your internet connection")]
+    [InlineData("The console never joined the session, so it never got as far as publishing a registration seed.", "wait half a minute")]
     public void Pairing_KnownFailures_LeadWithPlainWords(string raw, string expected)
         => Assert.Contains(expected, FailureCopy.ForPairing(raw).Message, StringComparison.Ordinal);
 

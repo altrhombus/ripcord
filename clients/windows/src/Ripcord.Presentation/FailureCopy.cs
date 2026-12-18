@@ -31,6 +31,11 @@ public static class FailureCopy
         ("Registration cipher is not available", () => Strings.Failure_PairingNoConstants),
         ("PlayStation Network refused the request", () => Strings.Failure_PsnRefused),
         ("Couldn't reach PlayStation Network", () => Strings.Failure_PsnUnreachable),
+
+        // The account's pairing, when the console never joined its session. Its raw reason is a paragraph about
+        // the protocol, and on hardware the usual cause was a console still settling after a session that had
+        // just ended (journal 2026-12-17), which waiting fixes.
+        ("never joined the session", () => Strings.Failure_PairingNoAnswer),
     ];
 
     // Failures already written for a person: shown as they are. Checked first, so a broader rule below can't
