@@ -216,8 +216,8 @@ the second reuses it.
    the console reach this PC. It always tries. The vendor's relay (`ps5-wan-relay.md`) is out of scope here.
    **Ready for H2, H4 and H5** on the Rust engine, the default (no variable needed).
 
-   **Changed 2026-12-17: away, Add pairs nothing.** The hardware run showed the console ignoring a connect that
-   comes within about half a minute of a session it was in, and a pairing is such a session, so Play after Add
+   **Changed 2026-12-17: away, Add pairs nothing.** The hardware run showed the console often ignoring a connect
+   that comes within about half a minute of a session it was in, and a pairing is such a session, so Play after Add
    lost 30 s or more. Every account-route session registers on its own association anyway (`/sess/rgst` before
    `/sess/init`, as the captured client does), so a console not found here is now added from the account's
    entry at once, unpaired, and its **first Play pairs and streams in one session**: the session registers,

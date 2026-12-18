@@ -424,7 +424,9 @@ in our captures came about 39 s after it left the last session. Ripcord's comman
 came 2 to 24 s after a session the console had joined (a stream or an account pairing), and joined every time at
 38 s or more; a retry 4 s after an *ignored* command joined at once. So for somewhere between 24 and 38 s after a
 session ends, the console does not answer a new connect command, though the command is accepted (`202`). The
-push tier's `serverPresenceTimeout` of 30 s fits the window but is unconfirmed as its cause. A pairing and the
+push tier's `serverPresenceTimeout` of 30 s fits the window but is unconfirmed as its cause. **A counterexample
+the same day:** a command 15 s after a stream ended was joined in 0.3 s, so the window is not unconditional;
+what decides it is open. A pairing and the
 stream that follows it should therefore share one session: on this route every session registers on its own
 association before `/sess/init`, which is what the captured client does.
 

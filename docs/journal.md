@@ -36,9 +36,20 @@ registration into a pairing record that the connect then threw away. Now:
 Tests: the engine's adoption rule and a keyless client pairing and connecting over loopback; the session pairing,
 connecting and saving against the scripted 9303 console with no stored record or address, and keeping a stored
 one; the route for an unpaired card; Add from away sending nothing. Presentation 621, protocol 1,128 (6 skipped),
-native 70, the engine workspace; the app and the lab build. **Not on hardware.** The Apple clients use the same
-engine; their pairing-only client now adopts what it registers, which changes nothing there because it never
-connects.
+native 70, the engine workspace; the app and the lab build. The Apple clients use the same engine; their
+pairing-only client now adopts what it registers, which changes nothing there because it never connects.
+
+**On hardware, from the hotspot (same day):** four Add-then-Play runs, each removing the card first. Three
+paired and streamed in one session, one of them from rest with the console's passcode asked and accepted. The
+first did pair and save, but then the console never answered the passcode (four submits, 8 s apart) and closed
+the session 30 s later. A Play straight after, on the saved pairing and with the same requests, streamed, and
+the passcode was accepted; so did the two re-adds after it. Nothing found in the engine explains it (the key
+arrives before the control session is built, in the same form as a stored one), so it stays a one-off until it
+happens again. The step at home, finding the console by name and then connecting over the LAN, is still to run.
+
+**The deaf window is not the whole story.** In the second of those runs the connect command went 15 s after the
+previous stream ended, and the console joined in 0.3 s. So "ignored 2–24 s after a session" holds for the
+earlier runs only; what those had that this one didn't is open `[X]`.
 
 ### Step 4 on hardware, and what it found (2026-12-17)
 
