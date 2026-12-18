@@ -1,4 +1,5 @@
 using Ripcord.Core.Consoles;
+using Ripcord.Core.Discovery;
 using Ripcord.Core.Settings;
 using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Pairing;
@@ -7,8 +8,8 @@ using Ripcord.Presentation.Threading;
 
 namespace Ripcord.Presentation.Consoles;
 
-/// <summary>What a suggested console shows: one console on the account that isn't added yet.</summary>
-/// <param name="Where">Where Ripcord knows it from, said plainly: "On your account".</param>
+/// <summary>What a suggested console shows: one console on the account, or on this network, that isn't added yet.</summary>
+/// <param name="Where">Where Ripcord knows it from, said plainly: "On your account" or "On this network".</param>
 /// <param name="ActionLabel">"Add", or "Adding…" while it pairs.</param>
 /// <param name="Note">Why the last Add didn't work, in one sentence, or empty.</param>
 /// <param name="AddNamed">"Add {name}", for a surface with room for only the button.</param>
@@ -36,10 +37,16 @@ public sealed record SuggestedConsoleState(
 /// console in settings and raises <see cref="Dismissed"/>. Both are raised on the UI thread, inside a
 /// <c>Mutate</c>.
 /// </para>
+///
+/// <para>
+/// <b>A console on this network that the account doesn't list</b> (<see cref="ForNetwork"/>) is offered the same
+/// way, but it may need a code, so its Add raises <see cref="PairOnAddPage"/> and the add page takes it from its
+/// link step (docs/console-flow.md, step 1).
+/// </para>
 /// </summary>
 public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsoleState>
 {
-    private readonly AccountConsoleAdder _adder;
+    private readonly AccountConsoleAdder? _adder;
     private readonly ISettingsStore _settings;
     private readonly string _where;
     private bool _adding;
@@ -56,12 +63,36 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
     {
         _where = where ?? Strings.Suggestion_OnYourAccount;
         Console = console ?? throw new ArgumentNullException(nameof(console));
+        Id = console.Id;
         _adder = adder ?? throw new ArgumentNullException(nameof(adder));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
     }
 
-    /// <summary>The account's entry for the console.</summary>
-    public CloudConsole Console { get; }
+    private SuggestedConsoleViewModel(DiscoveredConsole found, ISettingsStore settings, IUiDispatcher dispatcher)
+        : base(dispatcher)
+    {
+        _where = Strings.Discovered_OnThisNetwork;
+        Found = found;
+        Id = found.Id ?? found.IpAddress.ToString();
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+    }
+
+    /// <summary>A console that answered on this network and isn't on the account: Add opens the add page at it.</summary>
+    public static SuggestedConsoleViewModel ForNetwork(
+        DiscoveredConsole found, ISettingsStore settings, IUiDispatcher dispatcher)
+        => new(found ?? throw new ArgumentNullException(nameof(found)), settings, dispatcher);
+
+    /// <summary>The account's entry for the console; null for one suggested from this network.</summary>
+    public CloudConsole? Console { get; }
+
+    /// <summary>The console as it answered on this network; null for one suggested from the account.</summary>
+    public DiscoveredConsole? Found { get; }
+
+    /// <summary>What "Not now" remembers it by: the account's id, or the id it reports on the network.</summary>
+    public string Id { get; }
+
+    /// <summary>Add was pressed on a console from this network: pair it on the add page, from its link step.</summary>
+    public event Action<DiscoveredConsole>? PairOnAddPage;
 
     /// <summary>The console was paired and stored: here is its record.</summary>
     public event Action<PairedConsole>? Added;
@@ -78,13 +109,19 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
             return;
         }
 
+        if (Found is { } found)
+        {
+            Mutate(() => PairOnAddPage?.Invoke(found));
+            return;
+        }
+
         _adding = true;
         Mutate(() => _note = string.Empty);
 
         AccountAddOutcome outcome;
         try
         {
-            outcome = await _adder.AddAsync(Console, cancellationToken).ConfigureAwait(false);
+            outcome = await _adder!.AddAsync(Console!, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -116,7 +153,7 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
     public void NotNow()
     {
         RipcordSettings current = _settings.Current;
-        RipcordSettings next = current.WithDismissedSuggestion(Console.Id);
+        RipcordSettings next = current.WithDismissedSuggestion(Id);
         if (!ReferenceEquals(next, current))
         {
             _settings.Save(next);
@@ -127,20 +164,25 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
 
     protected override SuggestedConsoleState Compose()
     {
-        ConsoleFamily family = ConsoleFamily.ForHostType(Console.Platform) ?? ConsoleFamily.Ps5;
+        ConsoleFamily family = Found is { } found
+            ? ConsoleFamily.ForPlatform(found.Platform)
+            : ConsoleFamily.ForHostType(Console!.Platform) ?? ConsoleFamily.Ps5;
+        string name = Found is { } here
+            ? (string.IsNullOrWhiteSpace(here.DisplayName) ? here.IpAddress.ToString() : here.DisplayName)
+            : Console!.Name;
         string action = _adding ? Strings.Suggestion_Adding : Strings.Suggestion_Add;
         return new SuggestedConsoleState(
-            DisplayName: Console.Name,
+            DisplayName: name,
             FamilyShortName: family.ShortName,
             Accent: family.Accent,
             Where: _where,
             ActionLabel: action,
-            AddNamed: string.Format(Strings.Suggestion_AddNamed, Console.Name),
+            AddNamed: string.Format(Strings.Suggestion_AddNamed, name),
             IsAdding: _adding,
             CanAdd: !_adding,
             Note: _note,
             HasNote: _note.Length > 0,
             NotNowLabel: Strings.Suggestion_NotNow,
-            AutomationName: $"{Console.Name}, {family.ShortName}, {_where}. {action}");
+            AutomationName: $"{name}, {family.ShortName}, {_where}. {action}");
     }
 }

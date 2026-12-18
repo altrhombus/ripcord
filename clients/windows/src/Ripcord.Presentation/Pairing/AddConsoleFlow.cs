@@ -271,6 +271,21 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     public Task StartAsync() => EnterFindAsync();
 
     /// <summary>
+    /// Begin at a console the console list already found on this network: its link step at once, as if it had
+    /// been picked from this page's own list (docs/console-flow.md, step 1). It is in the list too, so Back
+    /// leads to it; the scan stops as a pick stops it, and Search again looks for the rest.
+    /// </summary>
+    public Task StartAtAsync(DiscoveredConsole console)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+
+        Task scan = EnterFindAsync();
+        Mutate(() => Accept(console));
+        SelectDiscovered(DiscoveredConsoleCard.From(console, IsOnAccount(console), StoredAs(console)));
+        return scan;
+    }
+
+    /// <summary>
     /// Choose a family. An unsupported one surfaces its caveat and goes no further; a supported one starts the
     /// scan. A family with a caveat that <em>is</em> usable shows the caveat and proceeds — being honest about
     /// rough edges is not the same as refusing.
@@ -997,7 +1012,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
 
         foreach (SuggestedConsoleViewModel row in OnAccount.ToList())
         {
-            if (!wanted.Any(c => string.Equals(c.Id, row.Console.Id, StringComparison.OrdinalIgnoreCase)))
+            if (!wanted.Any(c => string.Equals(c.Id, row.Id, StringComparison.OrdinalIgnoreCase)))
             {
                 OnAccount.Remove(row);
             }

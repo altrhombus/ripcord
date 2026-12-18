@@ -301,4 +301,90 @@ public class ConsoleSuggestionTests
         Assert.Equal(["duid-lr"], settings.Current.DismissedSuggestionIds());
         Assert.Equal(2, dismissed);
     }
+
+    // ---- consoles on this network (docs/console-flow.md, step 1) ---------------------------------
+
+    [Fact]
+    public void AConsoleHereThatNobodyAddedOrListed_IsSuggested()
+    {
+        IReadOnlyList<DiscoveredConsole> offered = ConsoleSuggestions.OnThisNetwork(
+            [], [OnTheNetwork("Den", "10.0.0.8", ConsolePlatform.HalyardLegacy)], [], []);
+
+        Assert.Equal(["host-Den"], offered.Select(d => d.Id));
+    }
+
+    [Fact]
+    public void AConsoleHereThatIsAdded_ByIdAddressOrName_IsNotSuggested()
+    {
+        PairedConsole byHostId = new("x", "PlayStation 5", "", "Ps5", "") { HostId = "host-A" };
+        PairedConsole byAddress = Paired("10.0.0.2");
+        PairedConsole byName = new("duid-c", "PlayStation 5", "", "Ps5", "") { ReportedName = "C" };
+
+        IReadOnlyList<DiscoveredConsole> offered = ConsoleSuggestions.OnThisNetwork(
+            [byHostId, byAddress, byName],
+            [OnTheNetwork("A", "10.0.0.1"), OnTheNetwork("B", "10.0.0.2"), OnTheNetwork("C", "10.0.0.3")],
+            [],
+            []);
+
+        Assert.Empty(offered);
+    }
+
+    [Fact]
+    public void AConsoleHereOfTheSameNameButAnotherFamily_IsStillSuggested()
+    {
+        PairedConsole ps5 = new("duid-c", "PlayStation 5", "", "Ps5", "") { ReportedName = "Den" };
+
+        IReadOnlyList<DiscoveredConsole> offered = ConsoleSuggestions.OnThisNetwork(
+            [ps5], [OnTheNetwork("Den", "10.0.0.8", ConsolePlatform.HalyardLegacy)], [], []);
+
+        Assert.Single(offered);
+    }
+
+    [Fact]
+    public void AConsoleTheAccountLists_IsLeftToTheAccountsSuggestion()
+    {
+        // The account's suggestion pairs it here without a code; offering it twice would be one console shown twice.
+        IReadOnlyList<DiscoveredConsole> offered = ConsoleSuggestions.OnThisNetwork(
+            [], [OnTheNetwork("Living room", "10.0.0.7")], [Listed("duid-lr", "Living room")], []);
+
+        Assert.Empty(offered);
+    }
+
+    [Fact]
+    public void AConsoleHereThePlayerSaidNotNowTo_IsNotSuggested()
+    {
+        IReadOnlyList<DiscoveredConsole> offered = ConsoleSuggestions.OnThisNetwork(
+            [], [OnTheNetwork("Den", "10.0.0.8")], [], ["host-Den"]);
+
+        Assert.Empty(offered);
+    }
+
+    [Fact]
+    public async Task AddOnASuggestionFromThisNetwork_OpensTheAddPage_AndPairsNothing()
+    {
+        DiscoveredConsole den = OnTheNetwork("Den", "10.0.0.8", ConsolePlatform.HalyardLegacy);
+        var suggestion = SuggestedConsoleViewModel.ForNetwork(den, new InMemorySettingsStore(), new ImmediateUiDispatcher());
+        DiscoveredConsole? opened = null;
+        suggestion.PairOnAddPage += d => opened = d;
+
+        await suggestion.AddAsync();
+
+        Assert.Same(den, opened);
+        Assert.False(suggestion.State.IsAdding);
+        Assert.Equal("Den", suggestion.State.DisplayName);
+        Assert.Equal(Strings.Discovered_OnThisNetwork, suggestion.State.Where);
+        Assert.Equal(ConsoleFamily.Ps4.ShortName, suggestion.State.FamilyShortName);
+    }
+
+    [Fact]
+    public void NotNowOnASuggestionFromThisNetwork_RemembersTheIdItReports()
+    {
+        var settings = new InMemorySettingsStore();
+        var suggestion = SuggestedConsoleViewModel.ForNetwork(
+            OnTheNetwork("Den", "10.0.0.8"), settings, new ImmediateUiDispatcher());
+
+        suggestion.NotNow();
+
+        Assert.Equal(["host-Den"], settings.Current.DismissedSuggestionIds());
+    }
 }

@@ -12,7 +12,8 @@
 
     WHAT ANIMATES is a closed list — page transitions, the card/stage handoff, items arriving over time, the
     pairing flow's single content swap, a card's hover wash fading in, and exactly two celebrations: the mark
-    assembling on Welcome and on "Paired.". Plus one indicator: the connect trail's current dash breathing
+    assembling on Welcome and on "Paired." (and the same assembly on a card a suggestion's Add made, which is
+    "Paired." where that Add happened). Plus one indicator: the connect trail's current dash breathing
     while a wait runs, which is a progress indicator doing the job a ProgressRing does, not ambient
     decoration. Each is in the motion table in docs/design.md ("Motion").
 

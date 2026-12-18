@@ -209,11 +209,6 @@ purchased signing certificate.
 
 - [ ] **One console, wherever it is** ([`docs/console-flow.md`](docs/console-flow.md), agreed 2026-12-16). Steps
       1 to 3 are built (journal, 2026-12-16). Next:
-      - [ ] **Suggestions, what's left:** an unpaired console on this network as a suggestion too (Add opens the
-            add page at its link step); the celebration on the card; and a PS4 on the account (the list is asked
-            for PS5s only `[X]`).
-      - [ ] **Step 3, what's left:** an added row on the add page should focus its console's card on the list,
-            not only return to it.
       - [ ] **Step 4:** built (changes 1–5) and run on hardware (journal 2026-12-17): H1, H2 and H4 passed, so
             change 6 isn't needed. The fixes from that run (fail fast when the console never joins, plain progress
             on an account connect, one try at a last address, learning and saving a host id) are rechecked on
@@ -222,8 +217,9 @@ purchased signing certificate.
             runs, not repeated. Watch for it.
       - [ ] **The console sometimes ignores a connect shortly after a session** `[X]`: four times 2–24 s after,
             yet once joined 15 s after a stream ended. Find what separates them before building a wait for it.
-      - [ ] **Hardware:** pairing through the account from a network that maps per destination; why a PS4 paired
-            through the account isn't in the account's list.
+      - [ ] **Hardware:** pairing through the account from a network that maps per destination. Suggestions
+            from this network (a PS4 too), the add page opening at one, and the card's celebration have not been
+            seen yet.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
 
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read

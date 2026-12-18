@@ -357,6 +357,35 @@ public class AddConsoleFlowTests
     }
 
     [Fact]
+    public async Task StartingAtAConsoleTheListFound_OpensItsLinkStep_AndBackLeadsToIt()
+    {
+        // A suggestion from this network on the console list: Add lands here, at that console (console-flow step 1).
+        var h = new Harness();
+
+        await h.Flow.StartAtAsync(Console("10.0.0.9", ConsolePlatform.HalyardLegacy, name: "Den"));
+
+        Assert.Equal(AddConsoleStep.Link, h.Flow.State.Step);
+        Assert.Equal(ConsoleFamily.Ps4, h.Flow.State.Family);
+
+        Assert.True(await h.Flow.BackAsync());
+        Assert.Equal(AddConsoleStep.Find, h.Flow.State.Step);
+        Assert.Equal("Den", Assert.Single(h.Flow.Discovered).DisplayName);
+    }
+
+    [Fact]
+    public async Task StartingAtAConsoleAlreadyAdded_GoesToItsCard()
+    {
+        var h = new Harness();
+        h.Store.Upsert(new PairedConsole("host-id", "PlayStation 5", "10.0.0.9", "Ps5", "blob"));
+        AddConsoleCompletion? completed = null;
+        h.Flow.Completed += c => completed = c;
+
+        await h.Flow.StartAtAsync(Console("10.0.0.9"));
+
+        Assert.Equal("host-id", completed?.Console.Id);
+    }
+
+    [Fact]
     public async Task AnEmptyScanStaysOnTheList_WithTheAddressBoxOpen()
     {
         // The list may still hold the account's consoles, and the family is asked after an address is typed,

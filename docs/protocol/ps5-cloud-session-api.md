@@ -157,6 +157,12 @@ GET https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/clien
       "deviceProperties": [], "version": "7", "updatedDateTime": "..." }, ... ] }
 ```
 
+**Asked for PS5s only, even for a PS4 (checked 2026-12-17).** Across our captures the vendor client asks this
+list with `platform=PS5` and nothing else (70 requests), and that includes cap65, its session with a PS4: it
+asked for PS5s, then woke the PS4 through the PS4-only `remoteConsole/wakeUp?platform=PS4`. So the client does
+not learn of a PS4 from this list; it knows it from its own pairing. Whether `platform=PS4` would answer is `[X]`
+and unasked: no capture sends it.
+
 Per-console fields worth noting:
 - `name` — the console's display name (same value the LAN `SRCH` response returns as `host-name`,
   see `ps5-local-discovery.md`).

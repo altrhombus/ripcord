@@ -10,6 +10,29 @@ different purpose.
 
 ## Session log
 
+### The console flow's loose ends (2026-12-17)
+
+What was left of steps 1 and 3 of `console-flow.md`, all in the dotnet client:
+
+- **An unpaired console on this network is suggested** on the console list, as the account's consoles are. The
+  list scans for 3 s as it builds (the account's suggestions appear first, as they answer), and offers each
+  console that isn't added (by the id it reports, its address, or its name and family), isn't on the account
+  (that console is the account's suggestion, which pairs without a code), and wasn't dismissed. Its **Add** opens
+  the add page straight at that console's link step (`AddConsoleFlow.StartAtAsync`); Back leads to it in the
+  list. "Not now" remembers the id it reports.
+- **A PS4 comes this way.** The account's list is asked for PS5s, and our captures show the vendor client asking
+  it the same way even in its PS4 session (cap65), waking the PS4 by a separate call. So the list carries no
+  PS4s as the vendor client uses it, and nothing was sent to find out otherwise (`ps5-cloud-session-api.md`).
+- **The add page hands focus to the card**: back on the list after a console was added there, or after an
+  "Added" row, that console's card has focus.
+- **The celebration on the card.** A suggestion's Add has no "Paired." step, so the card it became assembles as
+  the mark does there: its wedge, then its trail. Not with animation effects off, and not after the add page,
+  which has celebrated already.
+
+Tests: which network consoles are suggested, the network suggestion's Add and Not now, and the add flow starting
+at a console (to its link step, or to its card when already added). Presentation 632; the app builds. The focus
+hand-off and the celebration are in the app's pages, which no test reaches. **Not on hardware.**
+
 ### Pairing and streaming in one session (2026-12-17)
 
 The first account connect after a session went unjoined every time on hardware, and our captures of the vendor

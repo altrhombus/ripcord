@@ -29,6 +29,9 @@ public sealed partial class AddConsolePage : Page, IStepBack
     /// <summary>The navigation parameter that opens the page as the first-run setup's console step.</summary>
     public static readonly object FromSetup = new();
 
+    // A console the list suggested from this network, to start at; the navigation parameter, as FromSetup is.
+    private Ripcord.Core.Discovery.DiscoveredConsole? _startAt;
+
     private readonly RipcordAppServices _services;
 
     // Built in OnNavigatedTo, not the constructor: whether the page is the setup's console step is its navigation
@@ -95,6 +98,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
         base.OnNavigatedTo(e);
 
         _flow = _services.CreateAddConsoleFlow(partOfSetup: ReferenceEquals(e.Parameter, FromSetup));
+        _startAt = e.Parameter as Ripcord.Core.Discovery.DiscoveredConsole;
         _flow.PropertyChanged += (_, _) => Render(_flow.State);
         _flow.Completed += OnFlowCompleted;
 
@@ -570,7 +574,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
     {
         try
         {
-            await _flow.StartAsync();
+            // Opened from a suggestion on the console list: straight to that console's link step.
+            await (_startAt is { } console ? _flow.StartAtAsync(console) : _flow.StartAsync());
         }
         catch (Exception)
         {
@@ -679,6 +684,13 @@ public sealed partial class AddConsolePage : Page, IStepBack
         if (Frame.CanGoBack)
         {
             Frame.GoBack();
+        }
+
+        // Back on the list, its card takes focus: the console just added, or the one an "Added" row led to.
+        // The list isn't cached, so this is a new page that builds its cards when it loads, after this.
+        if (Frame.Content is ConsolesPage list)
+        {
+            list.FocusConsoleWhenShown(completion.Console.Id);
         }
 
         if (completion.ConnectNow)

@@ -288,6 +288,48 @@ public sealed class RipcordAppServices
         => new(console, ConsoleAdder, Settings, Dispatcher, where);
 
     /// <summary>
+    /// The consoles on this network to suggest (<see cref="ConsoleSuggestions.OnThisNetwork"/>): one short scan,
+    /// and the account's list, which may be cached, to leave its consoles to its own suggestions. Never an error:
+    /// a failed scan or ask suggests nothing.
+    /// </summary>
+    public async Task<IReadOnlyList<DiscoveredConsole>> SuggestedOnThisNetworkAsync(
+        IReadOnlyList<PairedConsole> paired, CancellationToken cancellationToken)
+    {
+        // The scanner's window ends the scan; this backstop ends the wait if it never says so.
+        using var scan = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        scan.CancelAfter(TimeSpan.FromSeconds(3));
+        Task<IReadOnlyCollection<DiscoveredConsole>> found = RediscoverAsync(scan.Token);
+
+        IReadOnlyList<CloudConsole> listed;
+        try
+        {
+            listed = await AccountConsolesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            listed = [];
+        }
+
+        IReadOnlyCollection<DiscoveredConsole> answered;
+        try
+        {
+            answered = await found.ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            answered = [];
+        }
+
+        // The scan's subscription is disposed before RediscoverAsync returns, so the list is no longer written.
+        cancellationToken.ThrowIfCancellationRequested();
+        return ConsoleSuggestions.OnThisNetwork(paired, answered, listed, [.. Settings.Current.DismissedSuggestionIds()]);
+    }
+
+    /// <summary>A suggestion for a console on this network: its Add opens the add page at it.</summary>
+    public SuggestedConsoleViewModel CreateNetworkSuggestion(DiscoveredConsole found)
+        => SuggestedConsoleViewModel.ForNetwork(found, Settings, Dispatcher);
+
+    /// <summary>
     /// What a card's Link to your account can offer (<see cref="ConsoleLinking"/>): the account's consoles it could
     /// be, or one sentence saying why there are none (signed out, the account couldn't be asked, or nothing left).
     /// </summary>

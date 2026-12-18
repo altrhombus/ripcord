@@ -70,6 +70,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     // A console just added from a suggestion, or put back by Undo, to take focus when its card is realised.
     private string? _focusConsoleId;
 
+    // Set with _focusConsoleId when a suggestion's Add made the card: it celebrates as it appears.
+    private string? _celebrateConsoleId;
+
     // Withdraws the offer of Undo after a removal.
     private DispatcherQueueTimer? _removedTimer;
     private DispatcherQueueTimer? _networkSettle;
@@ -243,14 +246,18 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     private static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
-    /// Ask which consoles on the account aren't added yet, and offer them. Never an error: no account, a failed
-    /// ask or nothing to suggest all mean the page simply has no suggestions.
+    /// Ask which consoles on the account, and on this network, aren't added yet, and offer them. Never an error:
+    /// no account, a failed ask or nothing to suggest all mean the page simply has no suggestions. The account's
+    /// come first, as they answer; this network's after its short scan.
     /// </summary>
     private async Task LoadSuggestionsAsync(IReadOnlyList<PairedConsole> paired)
     {
         _suggestCts?.Cancel();
         var cts = new CancellationTokenSource();
         _suggestCts = cts;
+
+        Task<IReadOnlyList<Ripcord.Core.Discovery.DiscoveredConsole>> here =
+            _services.SuggestedOnThisNetworkAsync(paired, cts.Token);
 
         IReadOnlyList<CloudConsole> listed;
         try
@@ -272,6 +279,32 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         {
             SuggestedConsoleViewModel suggestion = _services.CreateSuggestion(console);
             suggestion.Added += OnSuggestionAdded;
+            suggestion.Dismissed += () => RemoveSuggestion(suggestion);
+            _suggestions.Add(suggestion);
+        }
+
+        PlaceSuggestions();
+
+        IReadOnlyList<Ripcord.Core.Discovery.DiscoveredConsole> found;
+        try
+        {
+            found = await here;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(_suggestCts, cts) || cts.IsCancellationRequested || found.Count == 0)
+        {
+            return;
+        }
+
+        foreach (Ripcord.Core.Discovery.DiscoveredConsole console in found)
+        {
+            // It may need a code, so Add opens the add page at its link step rather than pairing on the tile.
+            SuggestedConsoleViewModel suggestion = _services.CreateNetworkSuggestion(console);
+            suggestion.PairOnAddPage += chosen => Frame.Navigate(typeof(AddConsolePage), chosen);
             suggestion.Dismissed += () => RemoveSuggestion(suggestion);
             _suggestions.Add(suggestion);
         }
@@ -335,13 +368,49 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     }
 
     /// <summary>
+    /// Give <paramref name="consoleId"/>'s card focus as it appears, so the next press plays it: the console the add
+    /// page just added, or the one an "Added" row there led to (docs/console-flow.md, step 3).
+    /// </summary>
+    public void FocusConsoleWhenShown(string consoleId) => _focusConsoleId = consoleId;
+
+    /// <summary>
     /// A suggestion became a console: rebuild the list so it is a card like the others, and give that card focus,
     /// so the next press plays it.
     /// </summary>
     private void OnSuggestionAdded(PairedConsole paired)
     {
         _focusConsoleId = paired.Id;
+        _celebrateConsoleId = paired.Id;
         Refresh();
+    }
+
+    /// <summary>
+    /// The pairing celebration, on the card (design.md, "The celebration"; console-flow.md, step 1): a suggestion's
+    /// Add has no "Paired." step of its own, so the card it became assembles as the mark does there, its wedge and
+    /// then its trail. Only for that: the add page has already celebrated, and an "Added" row only leads to a card.
+    /// Fire-and-forget, as all motion is, and nothing at all with Windows' animation effects off.
+    /// </summary>
+    private static void CelebrateArrival(FrameworkElement? card)
+    {
+        if (!AppMotion.Enabled
+            || card?.FindName("CardWedge") is not UIElement wedge
+            || card.FindName("CardTrail") is not UIElement trail)
+        {
+            return;
+        }
+
+        TimeSpan step = AppMotion.Duration("RipcordDurationStateChange");
+        KeySpline ease = AppMotion.Ease("RipcordEaseEnter");
+        var wedgeShift = new TranslateTransform();
+        var trailShift = new TranslateTransform();
+        wedge.RenderTransform = wedgeShift;
+        trail.RenderTransform = trailShift;
+
+        // The wedge comes in from its trailing edge; the trail streams out behind it, as the mark's does.
+        var board = new Storyboard();
+        RipcordMark.Enter(board, wedge, wedgeShift, from: 24, TimeSpan.Zero, step, ease);
+        RipcordMark.Enter(board, trail, trailShift, from: 8, step, step, ease);
+        board.Begin();
     }
 
     // Consumed once. Coming back from a stream runs Refresh again, and a launch argument that fired every
@@ -874,12 +943,18 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
             return;
         }
 
-        // Just added from a suggestion: this card takes focus, so the next press plays it.
+        // Just added, from a suggestion or the add page: this card takes focus, so the next press plays it.
         if (_focusConsoleId is { } focusId && string.Equals(item.Console.Id, focusId, StringComparison.OrdinalIgnoreCase))
         {
             _focusConsoleId = null;
             _heroFocusTaken = true;
             _ = container.Focus(FocusState.Programmatic);
+
+            if (_celebrateConsoleId is { } celebrateId && string.Equals(item.Console.Id, celebrateId, StringComparison.OrdinalIgnoreCase))
+            {
+                _celebrateConsoleId = null;
+                CelebrateArrival(args.ItemContainer.ContentTemplateRoot as FrameworkElement);
+            }
         }
 
         // The hover wash fades rather than switches, as Windows' own controls' hover does. Off with motion off.
