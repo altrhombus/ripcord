@@ -232,10 +232,6 @@ purchased signing certificate.
 - [ ] **Sign in without the telemetry permission.** The sign-in asks for `sbahn:pc.telemetry.publish`, copied
       with the official client's other scopes, though Ripcord never publishes anything. Drop it and check that
       sign-in, the console list, wake and the internet route still work. `PRIVACY.md` says this meanwhile.
-- [ ] **Add a console from the account's list, away from home.** The Add Console screen lists only what the
-      network scan finds, because a saved console needs its local address, and the account's console list
-      doesn't give one. Signed in, it could also list the account's consoles the scan didn't find, pair them
-      through the account (which needs no address), and use the internet route until a local address is seen.
 - [ ] **An honest User-Agent.** Cloud calls send the vendor client's own, and whether PSN requires it is `[X]`.
 - [ ] **A build where you supply the OAuth credential.** The `client.json` override exists; should a published
       build ship without the bundled one?
