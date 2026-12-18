@@ -34,6 +34,21 @@ public static class HalyardEndpoints
     /// <summary>Required platform-tag wire value for the current-gen console in the cloud API.</summary>
     public const string CurrentGenPlatformTag = "PS5";
 
+    /// <summary>
+    /// Required platform-tag wire value for the previous-generation console: in a session message's <c>to</c>,
+    /// in the session's member list, and in its wake call's query (our capture of the vendor client with one,
+    /// cap65). Where a PS5 is <c>PS5</c> in a message's <c>to</c> but <c>PROSPERO</c> in the member list, this
+    /// console is <c>PS4</c> in both.
+    /// </summary>
+    public const string LegacyPlatformTag = "PS4";
+
+    /// <summary>
+    /// The service-discovery call that names the base URL of the account's profile service, where a
+    /// previous-generation console's wake call goes (cap65: asked before the wake, answered with a regional host).
+    /// </summary>
+    public const string UserProfileBaseLookup =
+        "https://asm.np.community.playstation.net/asm/v1/apps/me/baseUrls/userProfile";
+
     /// <summary>Required command-type wire value that triggers a streaming session on the console.</summary>
     public const string StreamingCommandType = "remotePlay";
 

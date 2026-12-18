@@ -26,6 +26,10 @@ public static class HalyardCustomDataNotification
     /// <summary>The platform tag a PS5 console joins under. A required on-wire value.</summary>
     private const string ConsolePlatform = "PROSPERO";
 
+    // A previous-generation console's member tag. Seen in the session service's member list in cap65; that the
+    // push channel's join names it the same way is [X], since no capture holds that frame for one.
+    private const string LegacyConsolePlatform = HalyardEndpoints.LegacyPlatformTag;
+
     /// <summary>
     /// Return the raw (double-base64) <c>customData1</c> value from a push frame, or null when the frame is
     /// not a customData1 update (the common case) or is malformed. Null is not an error.
@@ -95,7 +99,8 @@ public static class HalyardCustomDataNotification
             {
                 if (member.TryGetProperty("platform", out JsonElement platform)
                     && platform.ValueKind == JsonValueKind.String
-                    && string.Equals(platform.GetString(), ConsolePlatform, StringComparison.Ordinal))
+                    && (string.Equals(platform.GetString(), ConsolePlatform, StringComparison.Ordinal)
+                        || string.Equals(platform.GetString(), LegacyConsolePlatform, StringComparison.Ordinal)))
                 {
                     return true;
                 }

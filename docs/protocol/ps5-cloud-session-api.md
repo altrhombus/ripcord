@@ -421,6 +421,14 @@ specific cause worth knowing before chasing it.
 > `GET asm/v1/apps/me/baseUrls/userProfile` lookup. It is **PS4-only**: the format string in the vendor
 > control library hard-codes `platform=PS4`, and no PS5 capture of ours contains the call. For PS5 the
 > `commands` POST above is the wake. Recorded so the endpoint is not mistaken for a missing PS5 step.
+>
+> **Used for a PS4 since 2026-12-17**, from our own capture of the vendor client adding a PS4 found by search
+> (cap65): the session is created as for a PS5, then this call replaces `commands`, with the body
+> `{"dataTypeSuffix":"remotePlay","data":{"roomId": 0,"sessionId":…,"clientType": "Windows","data1":…,"data2":…}}`
+> (the spaces as captured) and a `204` back. It names no console; the PS4 joins about 18 s later as member
+> `PS4`, and every message's `to` names it `PS4` with the id it joined with. The OFFER/RESULT/ACCEPT exchange that
+> follows is step for step the PS5's (cap64). Which PS4 answers when an account has two is `[X]`, as is whether
+> the push channel's join names it `PS4` (no capture holds that frame).
 ### A console ignores a connect shortly after a session (observed 2026-12-17) `[X]`
 
 Timing every connect command against the console's `members:created` (`PROSPERO`), in our own captures of the

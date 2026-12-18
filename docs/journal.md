@@ -10,6 +10,22 @@ different purpose.
 
 ## Session log
 
+### A PS4 pairs through the account (2026-12-17, not yet on hardware)
+
+From our own capture of the vendor client adding a PS4 found by search (cap65), laid out request by request
+against its PS5 twin (cap64): the same session, the same OFFER/RESULT/ACCEPT exchange for registration and then
+the stream, and three differences. The PS4 is woken by `remoteConsole/wakeUp?platform=PS4` on the profile service
+(found by the `asm` lookup, addressed by the account's online ID, carrying the same `data1`/`data2`) instead of
+`commands`; it is `PS4` in the member list and in every message's `to`; and since the wake names no console, its
+id is the member that joins. The spec's 2026-08-07 claim that the PS4 "never received any `data1/2`" was wrong:
+the wake carries them. Corrected in place.
+
+Built in the dotnet client: the wake (`HalyardCloudClient.WakeLegacyConsoleAsync`), the recipient tag on the
+signaling client, a PS4 counted as joining, the rendezvous learning the console's id from its membership, and the
+add step leading with the account route for a PS4 at a known address. The record keeps no account id, so the card
+stays home-network-only. Wire, rendezvous and flow tests added. Unconfirmed `[X]`: the push join's tag for a PS4,
+the seed opening under the bundled PS4 context key, and which PS4 answers when an account has two.
+
 ### The console flow's loose ends (2026-12-17)
 
 What was left of steps 1 and 3 of `console-flow.md`, all in the dotnet client:

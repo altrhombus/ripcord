@@ -1469,6 +1469,32 @@ public class AddConsoleFlowTests
         Assert.Equal(ConsoleFamily.Ps5, request.Family);
     }
 
+    /// <summary>
+    /// A PS4 found here: the account's list never names one (it is asked for PS5s only), but the account wakes
+    /// one by a call that names no console (cap65), so the step leads with the account route and sends no id.
+    /// </summary>
+    [Fact]
+    public async Task APs4FoundHere_PairsThroughTheAccount_WithNoIdFromTheList()
+    {
+        var h = new Harness(account: SignedInKnowing());
+        await h.ToLinkViaScanAsync(Console("10.0.0.8", ConsolePlatform.HalyardLegacy, name: "PS4-17C0", id: "ps4-host"));
+
+        Assert.Equal(PairingRoute.Account, h.Flow.State.Route);
+        Assert.True(h.Flow.State.CanPairWithAccount);
+
+        await h.Flow.PairWithAccountAsync();
+
+        Assert.Equal(AddConsoleStep.Done, h.Flow.State.Step);
+        AccountPairingRequest request = Assert.IsType<AccountPairingRequest>(h.AccountPairing.LastRequest);
+        Assert.Equal("10.0.0.8", request.Host);
+        Assert.Equal(string.Empty, request.CloudDeviceId);
+        Assert.Equal(ConsoleFamily.Ps4, request.Family);
+
+        // Stored without an account id: playing it from away needs this wake on the connect path too.
+        h.Flow.Finish("Den", connect: false);
+        Assert.Null(h.Completions.Single().Console.CloudDeviceId);
+    }
+
     [Fact]
     public async Task PairWithAccount_SavesTheSameShapeOfConsoleAsTheCodeRoute()
     {

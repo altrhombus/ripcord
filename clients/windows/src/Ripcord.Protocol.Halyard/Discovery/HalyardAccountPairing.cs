@@ -35,7 +35,8 @@ public sealed record HalyardAccountPairingRequest(
     string ClientType = "Windows",
     ReadOnlyMemory<byte> LocalHashedId = default,
     (string Address, int Port)? LocalEndpoint = null,
-    (string Address, int Port)? ReflexiveEndpoint = null);
+    (string Address, int Port)? ReflexiveEndpoint = null,
+    string? OnlineId = null);
 
 /// <summary>
 /// What the account route's transport needs, known only once the console has offered.
@@ -68,7 +69,8 @@ public sealed record RendezvousOutcome(
     byte[] Seed,
     string SessionId,
     IAsyncDisposable SessionLifetime,
-    Func<CancellationToken, Task<HalyardSignalingMessage?>> NextOffer);
+    Func<CancellationToken, Task<HalyardSignalingMessage?>> NextOffer,
+    string ConsoleDuid = "");
 
 /// <summary>Where the console's A/V leg is, once its second candidate exchange has been answered.</summary>
 public sealed record HalyardMediaEndpoint(string Address, int Port, byte[] ConsoleHashedId);
@@ -340,13 +342,13 @@ public sealed class HalyardAccountPairing(
             // All three candidates again: the A/V leg is a connection of its own on a port of its
             // own. Offering only the local one left the media prelude unanswered off-network.
             await _signaling.SendOfferAsync(
-                outcome.SessionId, request.AccountId, request.ConsoleDuid,
+                outcome.SessionId, request.AccountId, outcome.ConsoleDuid,
                 OurCandidates((local.Address, localPort), mediaReflexive),
                 mediaToken, request.LocalHashedId,
                 reqId: OurOfferReqId + 2, sid: OurStreamId + 1).ConfigureAwait(false);
 
             await _signaling.SendAcceptAsync(
-                outcome.SessionId, request.AccountId, request.ConsoleDuid,
+                outcome.SessionId, request.AccountId, outcome.ConsoleDuid,
                 reqId: OurAcceptReqId + 2, sid: OurStreamId + 1, peerSid: mediaOffer.Sid,
                 new HalyardCandidate(path.Type, path.Address, path.Port),
                 local.Address, localPort, mediaToken).ConfigureAwait(false);
@@ -482,6 +484,12 @@ public sealed class HalyardAccountPairing(
         // Acknowledging the console takes the session id, which does not exist until further down; the
         // handler is registered before that, so it reads this rather than capturing a value that is still null.
         string? liveSessionId = null;
+
+        // Whom every message is addressed to. Known up front for a console on the account's list; a
+        // previous-generation console is woken by a call that names no console, so its id is learned from the
+        // member that joins (ConsoleIsListedAsync), before any message is sent to it.
+        string consoleDuid = request.ConsoleDuid;
+        bool wakesLegacy = request.Platform == HalyardConsolePlatform.Ps4;
         var acked = new HashSet<(string Action, int ReqId)>();
         var ackLock = new object();
 
@@ -526,7 +534,7 @@ public sealed class HalyardAccountPairing(
                 // deviceUniqueId at all is not one: we create the session with deviceUniqueId "me" and the
                 // service resolves it, so this client has one too.
                 bool consoleIsAMember = members.Any(
-                    m => string.Equals(m.DeviceUniqueId, request.ConsoleDuid, StringComparison.Ordinal));
+                    m => string.Equals(m.DeviceUniqueId, consoleDuid, StringComparison.Ordinal));
 
                 Log($"session readback {when}: {members.Length} member(s); "
                     + $"the console {(consoleIsAMember ? "IS" : "is NOT")} among them");
@@ -534,7 +542,7 @@ public sealed class HalyardAccountPairing(
                 foreach (HalyardSessionMember member in members)
                 {
                     bool isConsole = string.Equals(
-                        member.DeviceUniqueId, request.ConsoleDuid, StringComparison.Ordinal);
+                        member.DeviceUniqueId, consoleDuid, StringComparison.Ordinal);
 
                     Log($"  member platform={member.Platform} account={member.AccountId} "
                         + $"{(isConsole ? "<- the console we commanded" : "(not the commanded console)")}");
@@ -586,7 +594,7 @@ public sealed class HalyardAccountPairing(
                     try
                     {
                         await _signaling
-                            .SendResultAsync(id, request.AccountId, request.ConsoleDuid, message.ReqId, cancellationToken)
+                            .SendResultAsync(id, request.AccountId, consoleDuid, message.ReqId, cancellationToken)
                             .ConfigureAwait(false);
                         Log($"acked the console's {message.Action} (reqId {message.ReqId})");
                     }
@@ -627,8 +635,18 @@ public sealed class HalyardAccountPairing(
             IReadOnlyList<HalyardCloudSession> sessions =
                 await _signaling.GetSessionAsync(id, cancellationToken).ConfigureAwait(false);
             HalyardSessionMember[] members = sessions.FirstOrDefault(x => x.SessionId == id)?.Members ?? [];
+
+            // A console woken without being named: the one member that is not a Remote Play client is it.
+            if (consoleDuid.Length == 0
+                && members.FirstOrDefault(m => !string.IsNullOrEmpty(m.Platform) && m.Platform != "REMOTE_PLAY"
+                                               && !string.IsNullOrEmpty(m.DeviceUniqueId)) is { } woken)
+            {
+                consoleDuid = woken.DeviceUniqueId!;
+                Log($"the console that joined is a {woken.Platform}; messaging it by the id it joined with");
+            }
+
             return members.Any(m =>
-                string.Equals(m.DeviceUniqueId, request.ConsoleDuid, StringComparison.Ordinal)
+                string.Equals(m.DeviceUniqueId, consoleDuid, StringComparison.Ordinal)
                 || (!string.IsNullOrEmpty(m.Platform) && m.Platform != "REMOTE_PLAY"));
         }
 
@@ -775,11 +793,28 @@ public sealed class HalyardAccountPairing(
             pushChannel.SessionId = sessionId;
             Log($"session created: {sessionId}");
 
-            await _signaling.SendConnectCommandAsync(
-                request.ConsoleDuid, request.AccountId, sessionId, request.ClientType,
-                (Convert.ToBase64String(data1), Convert.ToBase64String(data2), string.Empty), cancellationToken)
-                .ConfigureAwait(false);
-            Log("connect command sent (data1/data2)");
+            if (wakesLegacy)
+            {
+                // A PS4 is woken by its own call, with the same data1/data2 (cap65). It names no console.
+                if (string.IsNullOrEmpty(request.OnlineId))
+                {
+                    return fail("Waking a PS4 through the account needs the account's online ID, and there was none.");
+                }
+
+                await _signaling.WakeLegacyConsoleAsync(
+                    request.OnlineId, sessionId, request.ClientType,
+                    (Convert.ToBase64String(data1), Convert.ToBase64String(data2)), cancellationToken)
+                    .ConfigureAwait(false);
+                Log("connect command sent (a PS4's wake, data1/data2)");
+            }
+            else
+            {
+                await _signaling.SendConnectCommandAsync(
+                    request.ConsoleDuid, request.AccountId, sessionId, request.ClientType,
+                    (Convert.ToBase64String(data1), Convert.ToBase64String(data2), string.Empty), cancellationToken)
+                    .ConfigureAwait(false);
+                Log("connect command sent (data1/data2)");
+            }
 
             // The console joining is the first moment it can be messaged at all — a sessionMessage only
             // reaches a member. It is NOT the moment to offer: on this route the console initiates the
@@ -863,7 +898,25 @@ public sealed class HalyardAccountPairing(
             if (!request.LocalHashedId.IsEmpty)
             {
                 await WaitForConsoleMembershipAsync().ConfigureAwait(false);
+
+                // Nothing can be sent to a console nobody has named, so a woken console the service never
+                // listed ends the route here rather than in a string of refused messages.
+                if (consoleDuid.Length == 0)
+                {
+                    return fail("The console joined the session, but the session service never listed it, so it "
+                        + "could not be messaged.");
+                }
+
                 ReleaseAcks();
+            }
+
+            // A PS4 woken without being named may not be the one that was chosen, when the account has two [X].
+            // Said in the trace, not refused: which addresses a console offers is not known to be all of its own.
+            if (wakesLegacy && request.ConsoleHost.Length > 0
+                && !consoleOffer.Candidates.Any(c => string.Equals(c.Address, request.ConsoleHost, StringComparison.Ordinal)))
+            {
+                Log("none of the woken console's candidates is the address it was found at; another PS4 on the "
+                    + "account may have answered");
             }
 
             var context = new HalyardAccountTransportContext(
@@ -889,7 +942,7 @@ public sealed class HalyardAccountPairing(
                     OurCandidates(request.LocalEndpoint, request.ReflexiveEndpoint);
 
                 await _signaling.SendOfferAsync(
-                    sessionId, request.AccountId, request.ConsoleDuid, ours, cancellationToken,
+                    sessionId, request.AccountId, consoleDuid, ours, cancellationToken,
                     request.LocalHashedId).ConfigureAwait(false);
 
                 // Our Init goes out HERE: after our OFFER, before our ACCEPT.
@@ -922,7 +975,7 @@ public sealed class HalyardAccountPairing(
                 if (path is not null && request.LocalEndpoint is { } local)
                 {
                     await _signaling.SendAcceptAsync(
-                        sessionId, request.AccountId, request.ConsoleDuid,
+                        sessionId, request.AccountId, consoleDuid,
                         reqId: OurAcceptReqId, sid: OurStreamId, peerSid: consoleOffer.Sid,
                         new HalyardCandidate(path.Type, path.Address, path.Port),
                         local.Address, local.Port, cancellationToken).ConfigureAwait(false);
@@ -951,7 +1004,7 @@ public sealed class HalyardAccountPairing(
             }
 
             var outcome = new RendezvousOutcome(
-                context, recoveredSeed, sessionId, sessionLifetime, NextOfferAsync);
+                context, recoveredSeed, sessionId, sessionLifetime, NextOfferAsync, consoleDuid);
             T finished = await finish(outcome, cancellationToken).ConfigureAwait(false);
 
             // Only from here is the caller holding it: a failure before this point still tears down below.

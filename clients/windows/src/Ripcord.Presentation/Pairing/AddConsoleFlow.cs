@@ -489,9 +489,17 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         // Remote play switched off on the console is the one flag that makes this route impossible rather
         // than merely conditional, so the step must not aim at it. Being unable to WAKE the console is a
         // condition, not a refusal — an awake console pairs normally — and does not change the route.
-        && ResolveCloudConsole() is { RemotePlayEnabled: true }
+        && (ResolveCloudConsole() is { RemotePlayEnabled: true } || AccountWakesFoundConsole)
             ? PairingRoute.Account
             : PairingRoute.Code;
+
+    /// <summary>
+    /// A PS4 at a known address that the account's list doesn't name, which is every PS4: the list is asked
+    /// for PS5s only. The account wakes one by a call that names no console, so the route needs only the
+    /// address it was found at (our capture of the vendor client adding one, cap65; docs/console-flow.md).
+    /// </summary>
+    private bool AccountWakesFoundConsole =>
+        _family == ConsoleFamily.Ps4 && !string.IsNullOrEmpty(_host) && ResolveCloudConsole() is null;
 
     /// <summary>Pick a route. No-op mid-pairing, like every other input on this step.</summary>
     public void SelectRoute(PairingRoute route)
@@ -568,7 +576,8 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
             return;
         }
 
-        if (ResolveCloudDeviceId() is not { } cloudDeviceId)
+        // A PS4 has no id in the account's list; it is woken without one and named by the member that joins.
+        if ((ResolveCloudDeviceId() ?? (AccountWakesFoundConsole ? string.Empty : null)) is not { } cloudDeviceId)
         {
             Mutate(() => _linkError = NotInAccountListMessage);
             return;
@@ -1020,7 +1029,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
 
         foreach (CloudConsole console in wanted)
         {
-            if (OnAccount.Any(r => string.Equals(r.Console.Id, console.Id, StringComparison.OrdinalIgnoreCase)))
+            if (OnAccount.Any(r => string.Equals(r.Id, console.Id, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -1208,7 +1217,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         bool accountPairingOffered = _accountPairing is not null && AccountIdIsAutomatic;
         bool accountCapable = _accountPairingCapability?.Available ?? false;
         CloudConsole? cloudConsole = ResolveCloudConsole();
-        bool consoleKnownToAccount = cloudConsole is not null;
+        bool consoleKnownToAccount = cloudConsole is not null || AccountWakesFoundConsole;
 
         // Two flags the account's own record carries. Appearing in the list says only that the account
         // has seen the console; offering the route on that alone costs sixty seconds of waiting and then

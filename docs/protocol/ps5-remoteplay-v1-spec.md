@@ -165,6 +165,9 @@ gitignored `nopin_correlation_ps5.json`):
   `commands` call at all** — it was found by search rather than the cloud list, so it never received any
   `data1/2` — yet still obtained a registration key. A source the PS4 never saw cannot be the account-route
   key source.
+  **Corrected 2026-12-17:** the PS4 did receive `data1`/`data2`, in its own wake call
+  (`remoteConsole/wakeUp?platform=PS4`, `ps5-cloud-session-api.md`), which this reading missed. The conclusion
+  below stands on the PS5 data alone; the PS4 is not the structural proof it was taken for.
 
 So "the `data1/2/3` authorise the no-PIN pairing" joins "they seed the session crypto" as a **falsified**
 reading of these values. The commands data is real, out-of-band, 16-byte material whose role keeps not being

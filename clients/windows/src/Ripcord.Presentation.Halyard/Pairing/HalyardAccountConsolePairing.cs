@@ -293,7 +293,12 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 : HalyardDatagramRegistrationTransport.DefaultRouteAddress();
 
             var pairing = new HalyardAccountPairing(
-                new HalyardCloudSignalingClient(_gateway.Cloud),
+                // Messages name the console by its family's tag; a PS4 is "PS4" where a PS5 is "PS5" (cap65).
+                new HalyardCloudSignalingClient(
+                    _gateway.Cloud,
+                    platform == HalyardConsolePlatform.Ps4
+                        ? HalyardEndpoints.LegacyPlatformTag
+                        : HalyardEndpoints.CurrentGenPlatformTag),
 
                 // The account route registers over UDP 9303, not the PIN route's TCP 9295 — a console reached
                 // this way answers the latter with a 403. The transport can only be built here,
@@ -343,7 +348,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                         Platform: platform,
                         LocalHashedId: localHashedId,
                         LocalEndpoint: (localAddress, localPort),
-                        ReflexiveEndpoint: reflexive),
+                        ReflexiveEndpoint: reflexive,
+
+                        // A PS4 is woken by a call addressed by the account's online ID, not by the console's id.
+                        OnlineId: _gateway.Account?.OnlineId),
                     pushChannel,
                     pushServer,
                     token,

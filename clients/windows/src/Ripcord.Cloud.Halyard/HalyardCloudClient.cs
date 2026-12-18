@@ -132,6 +132,69 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
     }
 
     /// <summary>
+    /// Wake the account's previous-generation console into a session, its counterpart of
+    /// <see cref="SendConnectCommandAsync"/>. Captured once, in our own capture of the vendor client adding a PS4
+    /// found by search (cap65): no <c>commands</c> call, and in its place this one, to the profile service the
+    /// <c>asm</c> lookup names, addressed by the account's online id and carrying the same <c>data1</c>/<c>data2</c>.
+    ///
+    /// <para>
+    /// It names no console: which PS4 answers when an account has two is <c>[X]</c>. The caller learns the one
+    /// that did from the member that joins. The body is composed by hand to match the capture byte for byte,
+    /// including the space after two of its colons; whether the service cares is <c>[X]</c>.
+    /// </para>
+    /// </summary>
+    public async Task WakeLegacyConsoleAsync(
+        string onlineId,
+        string sessionId,
+        string clientType,
+        (string Data1, string Data2) seeds,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(onlineId);
+
+        string profileBase = await UserProfileBaseAsync(cancellationToken).ConfigureAwait(false);
+        string url = $"{profileBase.TrimEnd('/')}/v1/users/{Uri.EscapeDataString(onlineId)}/remoteConsole/wakeUp"
+            + $"?platform={HalyardEndpoints.LegacyPlatformTag}";
+
+        string body =
+            "{\"dataTypeSuffix\":\"remotePlay\",\"data\":{\"roomId\": 0,"
+            + $"\"sessionId\":{JsonSerializer.Serialize(sessionId, HalyardCloudJsonContext.Default.String)},"
+            + $"\"clientType\": {JsonSerializer.Serialize(clientType, HalyardCloudJsonContext.Default.String)},"
+            + $"\"data1\":{JsonSerializer.Serialize(seeds.Data1, HalyardCloudJsonContext.Default.String)},"
+            + $"\"data2\":{JsonSerializer.Serialize(seeds.Data2, HalyardCloudJsonContext.Default.String)}}}}}";
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+        using HttpResponseMessage response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The profile service's base URL, from the <c>asm</c> lookup (cap65 asks before every wake).</summary>
+    private async Task<string> UserProfileBaseAsync(CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, HalyardEndpoints.UserProfileBaseLookup);
+        using HttpResponseMessage response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("url", out JsonElement url)
+                && url.GetString() is { Length: > 0 } value
+                && Uri.TryCreate(value, UriKind.Absolute, out Uri? parsed)
+                && parsed.Scheme == Uri.UriSchemeHttps)
+            {
+                return value;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        throw new HalyardCloudException("The profile service's address lookup answered without an address.", body);
+    }
+
+    /// <summary>
     /// Send the <b>v2</b> <c>remotePlay</c> command. It is the v1 <see cref="SendConnectCommandAsync"/> plus three
     /// <c>initialParams</c> fields that the v2 session flow carries and v1 pairing does not: <c>data3</c> (the
     /// third client ephemeral — the stream companion / K16), <c>supportCmd</c> and <c>protocolVer</c>. Field order
@@ -198,7 +261,8 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         CancellationToken cancellationToken,
         ReadOnlyMemory<byte> localHashedId = default,
         int reqId = 1,
-        int sid = 1)
+        int sid = 1,
+        string recipientPlatform = HalyardEndpoints.CurrentGenPlatformTag)
     {
         // Field-for-field against our own capture of one OFFER, with two deliberate differences noted below.
         // `skey` really is 16 zero bytes at this stage and `mappedAddr` really is the literal "0.0.0.0" — both
@@ -227,7 +291,7 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
                 LocalHashedId: localHashedId.IsEmpty ? string.Empty : Convert.ToBase64String(localHashedId.Span)));
         string offerBody = JsonSerializer.Serialize(offer, HalyardCloudJsonContext.Default.OfferBody);
 
-        var body = Envelope($"ver=1.0, type=text, body={offerBody}", accountId, consoleDuid);
+        var body = Envelope($"ver=1.0, type=text, body={offerBody}", accountId, consoleDuid, recipientPlatform);
 
         string url = $"{HalyardEndpoints.Sessions}/{sessionId}/sessionMessage";
         await PostWithoutReplyAsync(url, body, HalyardCloudJsonContext.Default.SignalingEnvelope, cancellationToken)
@@ -241,11 +305,12 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
     /// negotiation that skips them stalls.
     /// </summary>
     public Task SendResultAsync(
-        string sessionId, string accountId, string consoleDuid, int reqId, CancellationToken cancellationToken)
+        string sessionId, string accountId, string consoleDuid, int reqId, CancellationToken cancellationToken,
+        string recipientPlatform = HalyardEndpoints.CurrentGenPlatformTag)
         => SendSignalingAsync(
             sessionId, accountId, consoleDuid,
             "{\"action\":\"RESULT\",\"reqId\":" + reqId + ",\"error\":0,\"connRequest\":{}}",
-            cancellationToken);
+            recipientPlatform, cancellationToken);
 
     /// <summary>
     /// Answer the console's OFFER: we accept the path, naming its stream id as our <c>peerSid</c>.
@@ -275,7 +340,8 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         HalyardCandidate consoleCandidate,
         string localAddress,
         int localPort,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string recipientPlatform = HalyardEndpoints.CurrentGenPlatformTag)
     {
         ArgumentNullException.ThrowIfNull(consoleCandidate);
 
@@ -290,23 +356,25 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
             + "\",\"natType\":0,\"candidate\":[" + candidate
             + "],\"defaultRouteMacAddr\":\"\",\"localPeerAddr\":,\"localHashedId\":\"\"}}";
 
-        return SendSignalingAsync(sessionId, accountId, consoleDuid, body, cancellationToken);
+        return SendSignalingAsync(sessionId, accountId, consoleDuid, body, recipientPlatform, cancellationToken);
     }
 
     /// <summary>Post one signaling body on the session's message channel.</summary>
     private Task SendSignalingAsync(
-        string sessionId, string accountId, string consoleDuid, string body, CancellationToken cancellationToken)
+        string sessionId, string accountId, string consoleDuid, string body, string recipientPlatform,
+        CancellationToken cancellationToken)
     {
-        var envelope = Envelope($"ver=1.0, type=text, body={body}", accountId, consoleDuid);
+        var envelope = Envelope($"ver=1.0, type=text, body={body}", accountId, consoleDuid, recipientPlatform);
         string url = $"{HalyardEndpoints.Sessions}/{sessionId}/sessionMessage";
         return PostWithoutReplyAsync(url, envelope, HalyardCloudJsonContext.Default.SignalingEnvelope, cancellationToken);
     }
 
     /// <summary>The session-message wrapper every signaling body travels in, addressed to the console.</summary>
-    private static SignalingEnvelope Envelope(string payload, string accountId, string consoleDuid) => new(
+    private static SignalingEnvelope Envelope(
+        string payload, string accountId, string consoleDuid, string recipientPlatform) => new(
         Channel: HalyardEndpoints.SignalingChannel,
         Payload: payload,
-        To: [new SignalingRecipient(accountId, consoleDuid, HalyardEndpoints.CurrentGenPlatformTag)]);
+        To: [new SignalingRecipient(accountId, consoleDuid, recipientPlatform)]);
 
     // ---- transport helpers ----
 

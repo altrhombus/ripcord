@@ -67,6 +67,10 @@ When the player is signed in, a console on the account that isn't added yet appe
 - **A PS4 is suggested from this network, not the account.** The account's console list is asked for PS5s
   (`platform=PS5`), as the vendor client asks it even for a PS4 (`ps5-cloud-session-api.md`), so a PS4 is never
   on it. One that answers on this network and isn't added is suggested as an unpaired console here.
+- **A PS4 found here pairs through the account, without a code** (2026-12-17, not yet on hardware). The account
+  wakes a PS4 by a call that names no console (cap65), so the add step leads with the account route for one at a
+  known address, and the PS4 is messaged by the id it joins with. It's stored without an account id, so its card
+  stays home-network-only until the connect path learns the same wake.
 
 Decided by the owner, 2026-12-16: suggestions appear on the main list, not only on the add page.
 
@@ -294,8 +298,8 @@ sending the command again at about 10 s, needs a run of its own `[X]`.
 
 - Whether the first connect after a session or a pairing is reliably ignored, and whether sending the connect
   command again, rather than opening a new session, brings the console in `[X]`.
-- How the account lists a PS4 (ours asks for `platform=PS5` only), and whether a PS4 can be suggested and
-  linked at all `[X]`.
+- Whether the account-route seed opens for a PS4 under its bundled context key, and which PS4 answers the wake
+  when an account has two `[X]`.
 - Pairing through the account from a network whose NAT maps per destination (step 4). One that maps
   consistently worked (2026-12-17).
 - What a console at its sign-in screen sends, from a capture of the vendor client against one.

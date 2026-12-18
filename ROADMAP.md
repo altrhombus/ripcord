@@ -220,12 +220,10 @@ purchased signing certificate.
       - [ ] **Hardware:** pairing through the account from a network that maps per destination; an "Added" row on
             the add page landing on its card; the Link dialog, which only a console renamed since pairing offers.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
-      - [ ] **A PS4 pairs through the account, without a code** (next, after the console flow's hardware pass).
-            The add page offers the account route only for a console on the account's list, which carries no
-            PS4s. Our capture of the vendor client with a PS4 (cap65) pairs one found by search with no code: the
-            same account session, no `commands` call, the console woken by `remoteConsole/wakeUp?platform=PS4`.
-            The PS4 registration tables are bundled. Needed: that call's request from cap65, and an account route
-            that starts from a console found here rather than from the list's entry.
+      - [ ] **A PS4 pairs through the account, without a code: on hardware.** Built 2026-12-17 from cap65 (the
+            PS4 wake in place of `commands`, the console named by the member that joins). Unconfirmed: that the
+            push join names it `PS4`, and that its seed opens under the bundled context key. Then: the same wake
+            on the connect path, so a PS4 plays from away.
 
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read
       from other threads without a fence. Neither has bitten; both are worth tidying.
