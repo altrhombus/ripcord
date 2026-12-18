@@ -217,9 +217,8 @@ purchased signing certificate.
             runs, not repeated. Watch for it.
       - [ ] **The console sometimes ignores a connect shortly after a session** `[X]`: four times 2–24 s after,
             yet once joined 15 s after a stream ended. Find what separates them before building a wait for it.
-      - [ ] **Hardware:** pairing through the account from a network that maps per destination. Suggestions
-            from this network (a PS4 too), the add page opening at one, and the card's celebration have not been
-            seen yet.
+      - [ ] **Hardware:** pairing through the account from a network that maps per destination; an "Added" row on
+            the add page landing on its card; the Link dialog, which only a console renamed since pairing offers.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
       - [ ] **A PS4 pairs through the account, without a code** (next, after the console flow's hardware pass).
             The add page offers the account route only for a console on the account's list, which carries no

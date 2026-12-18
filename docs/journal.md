@@ -39,6 +39,13 @@ that first pairing's session, went unjoined for the full 30 s: one more connect 
 a session. The suggestion then showed the never-joined reason raw, a paragraph about the protocol; it has plain
 words now ("If it was just in use, wait half a minute and try again").
 
+Then the rest of the pass, on hardware: the PS4, removed, came back as a suggestion from this network, and its Add
+opened the add page at its code step and paired; "Not now" kept it away. The card's celebration took three tries.
+Started as the card's container was prepared, it never showed; started once the list settled, the trace showed it
+running but nobody saw it, in 0.3 s under the grid's own item transition. Paced as an entrance after the card
+lands, the wedge was seen sliding in. Not yet seen: the "Added" row landing on its card, and the Link dialog,
+which only a console renamed since pairing would offer.
+
 ### Pairing and streaming in one session (2026-12-17)
 
 The first account connect after a session went unjoined every time on hardware, and our captures of the vendor
