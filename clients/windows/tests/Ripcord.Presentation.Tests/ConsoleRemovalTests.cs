@@ -72,4 +72,16 @@ public class ConsoleRemovalTests
         Assert.Equal(["duid-0"], settings.Current.DismissedSuggestionIds());
         Assert.Equal(string.Format(Strings.Console_RemovedOnAccount, "Den"), removal.Message);
     }
+
+    [Fact]
+    public void RemovingAConsoleSuggestedFromThisNetwork_ForgetsNotNowByTheIdItReports()
+    {
+        PairedConsole console = Stored() with { HostId = "host-ps4" };
+        var store = new InMemoryPairedConsoleStore([console]);
+        var settings = new InMemorySettingsStore(new RipcordSettings { DismissedSuggestions = "duid-0 host-ps4" });
+
+        ConsoleRemoval.Remove(console, store, settings);
+
+        Assert.Equal(["duid-0"], settings.Current.DismissedSuggestionIds());
+    }
 }

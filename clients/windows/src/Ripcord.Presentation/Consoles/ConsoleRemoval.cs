@@ -50,14 +50,21 @@ public sealed class ConsoleRemoval
 
         store.Remove(console.Id);
 
-        if (console.CloudDeviceId is { Length: > 0 } cloudId)
+        // A removed console can be suggested again, whichever way it was: by the account's id for it, or by the
+        // id it reports on this network (a suggestion from this network remembers that one).
+        RipcordSettings current = settings.Current;
+        RipcordSettings next = current;
+        foreach (string? id in new[] { console.CloudDeviceId, console.HostId, console.Id })
         {
-            RipcordSettings current = settings.Current;
-            RipcordSettings next = current.WithoutDismissedSuggestion(cloudId);
-            if (!ReferenceEquals(next, current))
+            if (!string.IsNullOrWhiteSpace(id))
             {
-                settings.Save(next);
+                next = next.WithoutDismissedSuggestion(id);
             }
+        }
+
+        if (!ReferenceEquals(next, current))
+        {
+            settings.Save(next);
         }
 
         return new ConsoleRemoval(console, store);

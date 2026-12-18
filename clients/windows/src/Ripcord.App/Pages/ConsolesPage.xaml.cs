@@ -70,9 +70,6 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     // A console just added from a suggestion, or put back by Undo, to take focus when its card is realised.
     private string? _focusConsoleId;
 
-    // Set with _focusConsoleId when a suggestion's Add made the card: it celebrates as it appears.
-    private string? _celebrateConsoleId;
-
     // Withdraws the offer of Undo after a removal.
     private DispatcherQueueTimer? _removedTimer;
     private DispatcherQueueTimer? _networkSettle;
@@ -380,9 +377,34 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     private void OnSuggestionAdded(PairedConsole paired)
     {
         _focusConsoleId = paired.Id;
-        _celebrateConsoleId = paired.Id;
         Refresh();
+        CelebrateWhenSettled(paired.Id, triesLeft: 10);
     }
+
+    /// <summary>
+    /// Find the new card once the list has settled and celebrate on it. Not from the container being prepared:
+    /// the list is rebuilt and its suggestions placed again right after, and the grid can hand that first
+    /// container to another item in between, so the animation played on something else or on nothing (seen on
+    /// hardware twice). Asked again a frame later, a few times, while the card isn't realised yet.
+    /// </summary>
+    private void CelebrateWhenSettled(string consoleId, int triesLeft)
+        => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            ConsoleCardViewModel? item = _items.OfType<ConsoleCardViewModel>()
+                .FirstOrDefault(c => string.Equals(c.Console.Id, consoleId, StringComparison.OrdinalIgnoreCase));
+            var root = (ConsoleGrid.ContainerFromItem(item) as GridViewItem)?.ContentTemplateRoot as FrameworkElement;
+            if (item is not null && (root is null || !root.IsLoaded) && triesLeft > 0)
+            {
+                CelebrateWhenSettled(consoleId, triesLeft - 1);
+                return;
+            }
+
+            _services.DiagnosticTrace?.Invoke(
+                $"consoles: celebrating the added card (card {(item is null ? "missing" : "present")}, "
+                + $"{(root is null ? "not realised" : root.IsLoaded ? "on screen" : "not loaded")}, "
+                + $"motion {(AppMotion.Enabled ? "on" : "off")}, {triesLeft} tries left)");
+            CelebrateArrival(root);
+        });
 
     /// <summary>
     /// The pairing celebration, on the card (design.md, "The celebration"; console-flow.md, step 1): a suggestion's
@@ -390,19 +412,22 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     /// then its trail. Only for that: the add page has already celebrated, and an "Added" row only leads to a card.
     /// Fire-and-forget, as all motion is, and nothing at all with Windows' animation effects off.
     /// </summary>
-    private static void CelebrateArrival(FrameworkElement? card)
+    private void CelebrateArrival(FrameworkElement? card)
     {
-        if (!AppMotion.Enabled
-            || card?.FindName("CardWedge") is not UIElement wedge
-            || card.FindName("CardTrail") is not UIElement trail)
+        if (!AppMotion.Enabled || card is null)
         {
             return;
         }
 
-        // Started once the card is on screen. The container is prepared before it is in the live tree (the list
-        // has just been rebuilt), and a storyboard begun on an element that isn't loaded completes at once and
-        // silently: on hardware the card simply appeared. Nothing is hidden ahead of that, because containers are
-        // recycled, and a card whose Loaded never came would keep an invisible Play wedge.
+        if (card.FindName("CardWedge") is not UIElement wedge || card.FindName("CardTrail") is not UIElement trail)
+        {
+            _services.DiagnosticTrace?.Invoke("consoles: the added card's wedge or trail wasn't found; no celebration");
+            return;
+        }
+
+        // Started once the card is on screen: a storyboard begun on an element that isn't loaded completes at once
+        // and silently. Nothing is hidden ahead of that, because containers are recycled, and a card whose Loaded
+        // never came would keep an invisible Play wedge.
         void Begin()
         {
             TimeSpan step = AppMotion.Duration("RipcordDurationStateChange");
@@ -421,6 +446,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
             // visible wedge whatever becomes of the animation.
             board.Completed += (_, _) =>
             {
+                _services.DiagnosticTrace?.Invoke("consoles: the added card's celebration finished");
                 board.Stop();
                 wedge.Opacity = 1;
                 trail.Opacity = 1;
@@ -428,6 +454,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
                 trail.RenderTransform = null;
             };
             board.Begin();
+            _services.DiagnosticTrace?.Invoke("consoles: the added card's celebration started");
         }
 
         // After layout too (Low), so the first frame it plays in is one the card is drawn in.
@@ -984,12 +1011,6 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
             _focusConsoleId = null;
             _heroFocusTaken = true;
             _ = container.Focus(FocusState.Programmatic);
-
-            if (_celebrateConsoleId is { } celebrateId && string.Equals(item.Console.Id, celebrateId, StringComparison.OrdinalIgnoreCase))
-            {
-                _celebrateConsoleId = null;
-                CelebrateArrival(args.ItemContainer.ContentTemplateRoot as FrameworkElement);
-            }
         }
 
         // The hover wash fades rather than switches, as Windows' own controls' hover does. Off with motion off.
