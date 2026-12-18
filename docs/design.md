@@ -372,7 +372,7 @@ Each one is garnish, never the mechanism: with motion off the screen is the same
 | Connect | The mark travels from the card to the connect screen's mark | the system's (`ConnectedAnimation`) |
 | Trail | The current dash breathes | `RipcordDurationBreath`, twice a cycle |
 | Welcome, Paired | The mark assembles, then the wordmark fades in | `RipcordDurationStateChange` a part, staggered by half |
-| A card a suggestion's Add made | Its wedge, then its trail, enter: the Paired celebration on the card | `RipcordDurationStateChange` a part |
+| A card a suggestion's Add made | After the card lands, its wedge, then its trail, enter: the Paired celebration on the card | `RipcordDurationEnter` to land and a part, the trail one `RipcordDurationStateChange` behind |
 | HUD rungs | Fade in and out, by the compositor | `RipcordDurationStateChange` |
 | Status over the stream | Fades out on the first frame | `RipcordDurationStateChange` |
 

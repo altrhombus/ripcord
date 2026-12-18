@@ -221,6 +221,12 @@ purchased signing certificate.
             from this network (a PS4 too), the add page opening at one, and the card's celebration have not been
             seen yet.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
+      - [ ] **A PS4 pairs through the account, without a code** (next, after the console flow's hardware pass).
+            The add page offers the account route only for a console on the account's list, which carries no
+            PS4s. Our capture of the vendor client with a PS4 (cap65) pairs one found by search with no code: the
+            same account session, no `commands` call, the console woken by `remoteConsole/wakeUp?platform=PS4`.
+            The PS4 registration tables are bundled. Needed: that call's request from cap65, and an account route
+            that starts from a console found here rather than from the list's entry.
 
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read
       from other threads without a fence. Neither has bitten; both are worth tidying.

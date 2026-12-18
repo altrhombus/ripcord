@@ -430,6 +430,11 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         // never came would keep an invisible Play wedge.
         void Begin()
         {
+            // Paced as an entrance, not a state change, and after the card's own: the grid brings the rebuilt card
+            // in with its item transition, and a wedge assembling at the same moment, in 0.15 s, was swamped by it
+            // and never seen (hardware, twice, with the trace showing it ran). Both parts are hidden from the start
+            // (Enter holds them at 0 until their turn), the card lands, then the wedge, then the trail.
+            TimeSpan enter = AppMotion.Duration("RipcordDurationEnter");
             TimeSpan step = AppMotion.Duration("RipcordDurationStateChange");
             KeySpline ease = AppMotion.Ease("RipcordEaseEnter");
             var wedgeShift = new TranslateTransform();
@@ -439,8 +444,8 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
             // The wedge comes in from its trailing edge; the trail streams out behind it, as the mark's does.
             var board = new Storyboard();
-            RipcordMark.Enter(board, wedge, wedgeShift, from: 24, TimeSpan.Zero, step, ease);
-            RipcordMark.Enter(board, trail, trailShift, from: 8, step, step, ease);
+            RipcordMark.Enter(board, wedge, wedgeShift, from: 40, enter, enter, ease);
+            RipcordMark.Enter(board, trail, trailShift, from: 12, enter + step, enter, ease);
 
             // Settled as plain values when it ends, not held by the storyboard, so a recycled container keeps a
             // visible wedge whatever becomes of the animation.
