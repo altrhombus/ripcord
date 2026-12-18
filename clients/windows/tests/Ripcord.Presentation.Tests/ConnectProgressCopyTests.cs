@@ -15,8 +15,8 @@ public class ConnectProgressCopyTests
         { "connect command sent (data1/data2)", Strings.ConnectProgress_Asked },
         { "console joined the session", Strings.ConnectProgress_Answered },
         { "the console never joined the session", Strings.ConnectProgress_NoAnswer },
-        { "control association opened (after our OFFER, before our ACCEPT)", Strings.ConnectProgress_Reaching },
-        { "registered on the session's association", Strings.ConnectProgress_Securing },
+        { "negotiation answered (OFFER, ACCEPT peerSid=1); every console message is acked as it arrives", Strings.ConnectProgress_Securing },
+        { "registered on the session's association", Strings.ConnectProgress_ConsoleGettingReady },
         { "media connection negotiated (peerSid=1, console 192.0.2.10:9297)", Strings.ConnectProgress_StartingStream },
     };
 
@@ -27,6 +27,8 @@ public class ConnectProgressCopyTests
 
     [Theory]
     [InlineData("account route entered")]
+    [InlineData("control association opened (after our OFFER, before our ACCEPT)")]
+    [InlineData("acked the console's ACCEPT (reqId 4)")]
     [InlineData("push frame sessionMessage:created: OUR session")]
     [InlineData("acked the console's OFFER (reqId 1)")]
     [InlineData("session created: <id:1>")]

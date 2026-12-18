@@ -1404,8 +1404,8 @@ think the claim above it is conditional.</comment>
     <value>Your console didn't answer.</value>
     <comment>A connect through the account: the console didn't answer in time. Ripcord tries again on its own, and says so.</comment>
   </data>
-  <data name="ConnectProgress_Reaching" xml:space="preserve">
-    <value>Reaching your console…</value>
+  <data name="ConnectProgress_ConsoleGettingReady" xml:space="preserve">
+    <value>Your console is getting ready to stream…</value>
     <comment>A connect through the account: opening the connection to the console's address.</comment>
   </data>
   <data name="ConnectProgress_Securing" xml:space="preserve">

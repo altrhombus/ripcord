@@ -18,14 +18,17 @@ namespace Ripcord.Presentation;
 public static class ConnectProgressCopy
 {
     // In the order a connect reaches them. Markers are the account route's own lines (HalyardAccountPairing,
-    // HalyardAccountConsoleSession).
+    // HalyardAccountConsoleSession). Each says what the wait that follows is for, so the line on screen matches
+    // where the time goes (timings from hardware, 2026-12-17): securing is the registration, about 6 s; then the
+    // console prepares its side of the session, 5 to 12 s, which a player knows as their console getting ready;
+    // then the stream starts, about 13 s. Opening the association is a fraction of a second, too quick to say.
     private static readonly (string Marker, Func<string> Line)[] Rules =
     [
         ("connect command sent", () => Strings.ConnectProgress_Asked),
         ("console joined the session", () => Strings.ConnectProgress_Answered),
         ("the console never joined the session", () => Strings.ConnectProgress_NoAnswer),
-        ("control association opened", () => Strings.ConnectProgress_Reaching),
-        ("registered on the session's association", () => Strings.ConnectProgress_Securing),
+        ("negotiation answered", () => Strings.ConnectProgress_Securing),
+        ("registered on the session's association", () => Strings.ConnectProgress_ConsoleGettingReady),
         ("media connection negotiated", () => Strings.ConnectProgress_StartingStream),
     ];
 

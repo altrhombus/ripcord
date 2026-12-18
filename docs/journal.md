@@ -54,6 +54,11 @@ the hotspot's answers (the PS4 still "home network only"). The page now re-check
 changes, 3 s after Windows stops reporting address changes, without rebuilding them. Checked both ways on
 hardware: to the hotspot and back, the cards updated in place each time.
 
+**"Securing the connection" was the console getting ready.** It showed from the registration until the stream
+started, and the timings say most of that wait is the console preparing its side (5 to 12 s), not securing.
+It now says "Securing the connection…" for the registration itself, then "Your console is getting ready to
+stream…"; "Reaching your console…" went, being a fraction of a second. Not yet seen on hardware.
+
 **The deaf window is not the whole story.** In the second of those runs the connect command went 15 s after the
 previous stream ended, and the console joined in 0.3 s. So "ignored 2–24 s after a session" holds for the
 earlier runs only; what those had that this one didn't is open `[X]`.
