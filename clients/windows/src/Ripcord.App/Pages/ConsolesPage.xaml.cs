@@ -399,18 +399,53 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
             return;
         }
 
-        TimeSpan step = AppMotion.Duration("RipcordDurationStateChange");
-        KeySpline ease = AppMotion.Ease("RipcordEaseEnter");
-        var wedgeShift = new TranslateTransform();
-        var trailShift = new TranslateTransform();
-        wedge.RenderTransform = wedgeShift;
-        trail.RenderTransform = trailShift;
+        // Started once the card is on screen. The container is prepared before it is in the live tree (the list
+        // has just been rebuilt), and a storyboard begun on an element that isn't loaded completes at once and
+        // silently: on hardware the card simply appeared. Nothing is hidden ahead of that, because containers are
+        // recycled, and a card whose Loaded never came would keep an invisible Play wedge.
+        void Begin()
+        {
+            TimeSpan step = AppMotion.Duration("RipcordDurationStateChange");
+            KeySpline ease = AppMotion.Ease("RipcordEaseEnter");
+            var wedgeShift = new TranslateTransform();
+            var trailShift = new TranslateTransform();
+            wedge.RenderTransform = wedgeShift;
+            trail.RenderTransform = trailShift;
 
-        // The wedge comes in from its trailing edge; the trail streams out behind it, as the mark's does.
-        var board = new Storyboard();
-        RipcordMark.Enter(board, wedge, wedgeShift, from: 24, TimeSpan.Zero, step, ease);
-        RipcordMark.Enter(board, trail, trailShift, from: 8, step, step, ease);
-        board.Begin();
+            // The wedge comes in from its trailing edge; the trail streams out behind it, as the mark's does.
+            var board = new Storyboard();
+            RipcordMark.Enter(board, wedge, wedgeShift, from: 24, TimeSpan.Zero, step, ease);
+            RipcordMark.Enter(board, trail, trailShift, from: 8, step, step, ease);
+
+            // Settled as plain values when it ends, not held by the storyboard, so a recycled container keeps a
+            // visible wedge whatever becomes of the animation.
+            board.Completed += (_, _) =>
+            {
+                board.Stop();
+                wedge.Opacity = 1;
+                trail.Opacity = 1;
+                wedge.RenderTransform = null;
+                trail.RenderTransform = null;
+            };
+            board.Begin();
+        }
+
+        // After layout too (Low), so the first frame it plays in is one the card is drawn in.
+        void Queue() => card.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Begin);
+
+        if (card.IsLoaded)
+        {
+            Queue();
+            return;
+        }
+
+        void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            card.Loaded -= OnLoaded;
+            Queue();
+        }
+
+        card.Loaded += OnLoaded;
     }
 
     // Consumed once. Coming back from a stream runs Refresh again, and a launch argument that fired every
