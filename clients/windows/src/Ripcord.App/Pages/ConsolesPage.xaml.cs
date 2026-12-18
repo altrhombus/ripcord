@@ -72,6 +72,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
     // Withdraws the offer of Undo after a removal.
     private DispatcherQueueTimer? _removedTimer;
+    private DispatcherQueueTimer? _networkSettle;
 
     /// <summary>
     /// How long Undo stays on offer: long enough to read the line and reach the button with a pad. Held open
@@ -126,8 +127,11 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
         Loaded += (_, _) => Refresh();
         Loaded += (_, _) => _ = ShowGameInputNoticeAsync();
+        Loaded += (_, _) => System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         Unloaded += (_, _) =>
         {
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+            _networkSettle?.Stop();
             CancelProbes();
             _suggestCts?.Cancel();
         };
@@ -487,6 +491,39 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         {
             panel.MaximumRowsOrColumns = _layout.MaxColumns;
         }
+    }
+
+    /// <summary>
+    /// The network changed under the page (home to a hotspot, or back): what each card says about where its
+    /// console is was true of the old network, so ask again. Only the reachability check, not a rebuild, so
+    /// focus and the cards stay put. Windows raises this several times for one switch, on a pool thread, and
+    /// the new addresses take a moment to settle, so the check waits for the changes to stop.
+    /// </summary>
+    private void OnNetworkChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (_networkSettle is null)
+        {
+            _networkSettle = DispatcherQueue.CreateTimer();
+            _networkSettle.Interval = TimeSpan.FromSeconds(3);
+            _networkSettle.IsRepeating = false;
+            _networkSettle.Tick += (_, _) => RecheckReachability();
+        }
+
+        _networkSettle.Stop();
+        _networkSettle.Start();
+    });
+
+    private void RecheckReachability()
+    {
+        List<ConsoleCardViewModel> cards = _items.OfType<ConsoleCardViewModel>().ToList();
+        if (cards.Count == 0)
+        {
+            return;
+        }
+
+        CancelProbes();
+        _probeCts = new CancellationTokenSource();
+        _ = _reachability.RefreshAsync(cards, restRequestedHost: null, _probeCts.Token);
     }
 
     private void CancelProbes()

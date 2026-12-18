@@ -45,7 +45,14 @@ first did pair and save, but then the console never answered the passcode (four 
 the session 30 s later. A Play straight after, on the saved pairing and with the same requests, streamed, and
 the passcode was accepted; so did the two re-adds after it. Nothing found in the engine explains it (the key
 arrives before the control session is built, in the same form as a stored one), so it stays a one-off until it
-happens again. The step at home, finding the console by name and then connecting over the LAN, is still to run.
+happens again.
+
+**At home, the same evening:** the card found the console by name and took its address and host id, and Play
+connected on the LAN with the pairing saved from the hotspot. It took going back to the consoles page, though:
+the cards checked where their consoles were only when the page built them, so after a network switch both kept
+the hotspot's answers (the PS4 still "home network only"). The page now re-checks its cards when the network
+changes, 3 s after Windows stops reporting address changes, without rebuilding them. Checked both ways on
+hardware: to the hotspot and back, the cards updated in place each time.
 
 **The deaf window is not the whole story.** In the second of those runs the connect command went 15 s after the
 previous stream ended, and the console joined in 0.3 s. So "ignored 2–24 s after a session" holds for the

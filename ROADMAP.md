@@ -218,9 +218,8 @@ purchased signing certificate.
             change 6 isn't needed. The fixes from that run (fail fast when the console never joins, plain progress
             on an account connect, one try at a last address, learning and saving a host id) are rechecked on
             hardware. The Link dialog has never been opened.
-      - [ ] **Pairing and streaming in one session** (journal 2026-12-17): passes from the hotspot, from rest
-            with a passcode too. Still to run: at home, the card finds the console by name, then Play on the LAN.
-            One first run never got a passcode verdict and didn't repeat; watch for it.
+      - [ ] **A first Play that never got a passcode verdict** (journal 2026-12-17): once in four Add-then-Play
+            runs, not repeated. Watch for it.
       - [ ] **The console sometimes ignores a connect shortly after a session** `[X]`: four times 2–24 s after,
             yet once joined 15 s after a stream ended. Find what separates them before building a wait for it.
       - [ ] **Hardware:** pairing through the account from a network that maps per destination; why a PS4 paired
