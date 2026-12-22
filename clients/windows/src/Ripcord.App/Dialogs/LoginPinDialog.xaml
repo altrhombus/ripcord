@@ -26,9 +26,8 @@
             TextWrapping="Wrap"
             x:Uid="LoginPinDialog_PasscodeWasnTAccepted" />
 
-        <!--  Digits only. MaxLength is 16 rather than 4 because the passcode length is user-configured on the console
-              (4 is the common case); the Sign in button enables at >= 4. A PasswordBox, so the passcode is masked
-              as it is typed, with the usual reveal button; a TextBox would show it in clear.  -->
+        <!--  Digits only. MaxLength is 16 because the passcode length is set on the console (4 is the common
+              case); the Sign in button enables at >= 4. A PasswordBox, so the passcode is masked.  -->
         <PasswordBox
             x:Name="PinBox"
             x:Uid="LoginPinDialog_LoginPasscode"
@@ -38,9 +37,8 @@
             PasswordChanged="OnPinChanged" />
 
         <!--
-            Shown only with a pad attached: its buttons type the passcode as they do on the console, and the
-            legend is the console's own table of which button is which digit. Filled from code, from the same
-            table the pad is read with (HalyardPasscodePad.Keys), named for the pad in hand.
+            Shown only with a pad attached: its buttons type the passcode as they do on the console. The
+            legend is filled from code, from the table the pad is read with (HalyardPasscodePad.Keys).
         -->
         <StackPanel x:Name="PadSection" Visibility="Collapsed" Spacing="8">
             <TextBlock

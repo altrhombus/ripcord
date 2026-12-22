@@ -75,8 +75,8 @@ internal sealed class ScriptedLan : IDisposable
         Ps5 = new ScriptedDiscoveryConsole(isPs5: true, ps5Awake, ps5Answers);
         Ps4 = new ScriptedDiscoveryConsole(isPs5: false, ps4Awake, ps4Answers);
 
-        // The vendor's fixed source ports (9303, 987) are left to ephemeral ones here: a test binding 987 would
-        // want an administrator on some systems, and the source port is not what these tests are about.
+        // The vendor's fixed source ports (9303, 987) are left to ephemeral ones here: binding 987 can need an
+        // administrator.
         Endpoints = new HalyardLanEndpoints(
             IPAddress.Loopback,
             HalyardDiscoveryProfile.Ps5 with { DiscoveryPort = Ps5.Port, WakeSourcePort = 0, WakeSearchSourcePort = 0 },

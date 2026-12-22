@@ -7,12 +7,8 @@ using Ripcord.Core.Net.Udp;
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// What the senkusha bring-up learned about the link.
-///
-/// <para>
-/// <see cref="RoundTripTimeMs"/> is null when nothing could be measured, which is deliberately distinct from 0:
-/// a declared <c>rtt: 0</c> would assert a measurement that was never taken.
-/// </para>
+/// What the senkusha bring-up learned about the link. <see cref="RoundTripTimeMs"/> is null, not 0, when
+/// nothing could be measured.
 /// </summary>
 public sealed record SenkushaResult(bool Succeeded, double? RoundTripTimeMs, int? ConfirmedMtu = null)
 {
@@ -21,25 +17,15 @@ public sealed record SenkushaResult(bool Succeeded, double? RoundTripTimeMs, int
 
 /// <summary>
 /// The v1 "senkusha" bring-up: a short-lived, keyless Takion connection on the console's senkusha port
-/// (UDP 9297) that the console requires between <c>/sess/ctrl</c> and the A/V stream. The vendor runs it
-/// before opening the stream on 9296; skipping it leaves the stream's SESSION exchange unanswered.
+/// (UDP 9297) that the console requires between <c>/sess/ctrl</c> and the A/V stream on 9296. Skipping it
+/// leaves the stream's SESSION exchange unanswered.
 ///
 /// <para>
-/// The bring-up, wire-confirmed against a full vendor session (cap22): Takion
-/// connection handshake → <c>PROTOCOL_VERSION_REQUEST{[9]}</c> (channel 0x15) → keyless
-/// <c>SESSION_REQUEST</c> (empty sessionKey/launchSpec/encryptedKey, clientVersion 9; channel 0x01) →
-/// <c>SESSION_REPLY</c> → <c>DISCONNECT</c>. Between the reply and the disconnect this also runs the RTT
-/// (echo) and MTU probes, commanded on channel 0x08, to measure the link; those feed only tuning defaults
-/// (see <see cref="RunAsync"/>).
-/// </para>
-///
-/// <para>
-/// <b>Provenance.</b> The probe sequence, packet layout and field meanings are <b>[W]</b> — decoded from our own
-/// capture <c>session8-wireshark.pcapng</c>, frames 154-189, with frame numbers cited at each step. The decision to
-/// treat probe failure as NON-FATAL is a design choice of ours (the result then carries no confirmed MTU, and
-/// the caller keeps its own estimate). It is supported by the capture — the
-/// vendor's own bring-up proceeds regardless — and by the plain engineering argument that a tuning probe must never
-/// be the reason a stream fails to start.
+/// Sequence, wire-confirmed: Takion connection handshake → <c>PROTOCOL_VERSION_REQUEST{[9]}</c> (channel 0x15)
+/// → keyless <c>SESSION_REQUEST</c> (empty sessionKey/launchSpec/encryptedKey, clientVersion 9; channel 0x01)
+/// → <c>SESSION_REPLY</c> → <c>DISCONNECT</c>. Between the reply and the disconnect it runs the RTT (echo) and
+/// MTU probes, commanded on channel 0x08. The probe sequence, packet layout and field meanings are <b>[W]</b>.
+/// Probe failure is not fatal: the result then carries no confirmed MTU.
 /// </para>
 /// </summary>
 public sealed class HalyardSenkusha : IAsyncDisposable
@@ -47,25 +33,25 @@ public sealed class HalyardSenkusha : IAsyncDisposable
     /// <summary>The Takion/SESSION_REQUEST version senkusha negotiates (wire-confirmed: supportedVersions=[9], clientVersion=9).</summary>
     public const uint SenkushaVersion = 9;
 
-    /// <summary>Whole-probe budget. Ten pings on a LAN take a few milliseconds; this is a backstop, not a target.</summary>
+    /// <summary>Budget for the whole echo probe.</summary>
     private static readonly TimeSpan EchoProbeBudget = TimeSpan.FromSeconds(3);
 
-    /// <summary>Per-ping wait. Generous for a bad Wi-Fi link, short enough that ten misses cost under a second.</summary>
+    /// <summary>Per-ping wait.</summary>
     private static readonly TimeSpan EchoReplyTimeout = TimeSpan.FromMilliseconds(80);
 
-    /// <summary>Whole-MTU-probe budget, covering both directions.</summary>
+    /// <summary>Budget for the whole MTU probe, both directions.</summary>
     private static readonly TimeSpan MtuProbeBudget = TimeSpan.FromSeconds(3);
 
-    /// <summary>Wait for a probe reply. Longer than a ping: the console does real work between request and reply.</summary>
+    /// <summary>Wait for one probe reply.</summary>
     private static readonly TimeSpan MtuReplyTimeout = TimeSpan.FromMilliseconds(600);
 
-    /// <summary>Downstream probes requested. The vendor asks for one, and one arriving is the whole result.</summary>
+    /// <summary>Downstream probes requested. The vendor asks for one.</summary>
     private const uint MtuProbeCount = 1;
 
     private readonly UdpChannel _socket;
     private readonly IPEndPoint _console;
 
-    // Sequence numbers of echoed pings, handed from the receive loop to the probe. Unbounded but tiny: ten pings.
+    // Sequence numbers of echoed pings, handed from the receive loop to the probe.
     private readonly System.Threading.Channels.Channel<byte> _echoes =
         System.Threading.Channels.Channel.CreateUnbounded<byte>();
 
@@ -82,26 +68,17 @@ public sealed class HalyardSenkusha : IAsyncDisposable
     }
 
     /// <summary>
-    /// Run the senkusha bring-up, timing its exchanges. Non-fatal by design: the caller proceeds to the stream
-    /// regardless (matching the vendor client, which tolerates senkusha failures).
+    /// Runs the senkusha bring-up, timing its exchanges. The caller proceeds to the stream whatever the result.
     ///
     /// <para>
-    /// A handshake-derived RTT is the floor this returns when the echo probe declines to produce one: it costs no
-    /// extra wire traffic and cannot disturb a handshake the console is known to accept.
+    /// The round-trip time falls back to the handshake exchanges when the echo probe yields nothing, so a
+    /// non-null value does not mean the echo probe succeeded. <see cref="SenkushaResult.ConfirmedMtu"/> is null
+    /// exactly when the MTU probe did not confirm. There is no bandwidth leg: none has been observed.
     /// </para>
-    ///
-    /// <para>The ECHO and MTU probes (<see cref="RunEchoProbeAsync"/>, <see cref="RunMtuProbeAsync"/>) are
-    /// byte-verified against two of our own captures. There is no <b>BANDWIDTH</b> leg: it has never been
-    /// observed on any capture we hold, so there is nothing to write it against.</para>
-    ///
-    /// <para>Because the handshake RTT is used as a fallback, a non-null round-trip time does <b>not</b> mean the
-    /// echo probe succeeded. <see cref="SenkushaResult.ConfirmedMtu"/> has no such ambiguity, being null exactly
-    /// when the MTU probe did not confirm.</para>
     /// </summary>
     /// <param name="candidateMtu">
-    /// The MTU to verify, normally the interface-derived estimate. The probe confirms or refutes it rather than
-    /// searching: the vendor tests exactly one size, and a binary search would be our invention, not observed
-    /// behaviour.
+    /// The MTU to verify, normally the interface-derived estimate. The probe confirms or refutes this one size;
+    /// it does not search.
     /// </param>
     public async Task<SenkushaResult> RunAsync(
         TimeSpan handshakeTimeout,
@@ -124,8 +101,7 @@ public sealed class HalyardSenkusha : IAsyncDisposable
             Type = ControlMessage.Types.MessageType.ProtocolVersionRequest,
             ProtocolVersionRequest = new ProtocolVersionRequestPayload { SupportedVersions = { SenkushaVersion } },
         };
-        // Timed: this exchange is the purest RTT sample available, because answering a version handshake asks the
-        // console to do essentially no work.
+        // Timed as an RTT sample: the console does almost no work to answer it.
         long versionSentAt = Stopwatch.GetTimestamp();
         await _reliable.SendMessageAsync(TakionDataChunk.ChannelProtocolVersion, protocolRequest, cancellationToken).ConfigureAwait(false);
         if (await ReceiveUntilAsync(ControlMessage.Types.MessageType.ProtocolVersionAck, cancellationToken).ConfigureAwait(false) is null)
@@ -136,9 +112,8 @@ public sealed class HalyardSenkusha : IAsyncDisposable
         var samples = new List<double> { Stopwatch.GetElapsedTime(versionSentAt).TotalMilliseconds };
 
         // Keyless SESSION_REQUEST (empty session key / launch spec / encrypted key) -> SESSION_REPLY (channel 0x01).
-        // encryptedKey is present and empty, exactly as the vendor sends it: `22 00` in every keyless senkusha
-        // request in cap53 (frames 10030, 14662, 42854) and cap54 (3808) [W]. Assigning ByteString.Empty sets the
-        // proto2 presence bit, so the field is written; leaving it unset would omit it.
+        // encryptedKey is present and empty (`22 00`) [W]. Assigning ByteString.Empty sets the proto2 presence
+        // bit, so the field is written.
         ControlMessage big = KeylessSessionRequest();
         long requestSentAt = Stopwatch.GetTimestamp();
         await _reliable.SendMessageAsync(TakionDataChunk.ChannelSession, big, cancellationToken).ConfigureAwait(false);
@@ -147,12 +122,10 @@ public sealed class HalyardSenkusha : IAsyncDisposable
             return SenkushaResult.Failed;
         }
 
-        // Included even though a session reply involves real console-side work: RoundTripToDeclare takes the
-        // MINIMUM, so a slow sample can only be ignored, never inflate the result.
+        // RoundTripToDeclare takes the minimum, so this slower sample cannot inflate the result.
         samples.Add(Stopwatch.GetElapsedTime(requestSentAt).TotalMilliseconds);
 
-        // Echo probe: a real RTT measurement; when it yields one, the handshake round trips are discarded. Ordered
-        // exactly as the capture shows — after SESSION_REPLY, before DISCONNECT.
+        // Echo probe, after SESSION_REPLY and before DISCONNECT. Its result replaces the handshake samples.
         double? echoRtt = await RunEchoProbeAsync(cancellationToken).ConfigureAwait(false);
         if (echoRtt is double measured)
         {
@@ -160,11 +133,10 @@ public sealed class HalyardSenkusha : IAsyncDisposable
             samples.Add(measured);
         }
 
-        // MTU probes, in the capture's order: downstream first, then upstream. Both are best-effort — a null result
-        // just means the launchSpec keeps the interface-derived estimate.
+        // MTU probes: downstream first, then upstream. Null means the caller keeps the interface-derived estimate.
         int? confirmedMtu = await RunMtuProbeAsync(candidateMtu, cancellationToken).ConfigureAwait(false);
 
-        // Politely disconnect the senkusha connection (best-effort; the console tolerates a dropped one too).
+        // Best-effort disconnect; the console tolerates a dropped connection too.
         try
         {
             var disconnect = new ControlMessage
@@ -176,20 +148,15 @@ public sealed class HalyardSenkusha : IAsyncDisposable
         }
         catch (Exception)
         {
-            // ignore — the bring-up already succeeded
+            // Ignored: the bring-up already succeeded.
         }
 
         return new SenkushaResult(true, LinkMetrics.RoundTripToDeclare(samples), confirmedMtu);
     }
 
     /// <summary>
-    /// Measure RTT with the vendor's echo probe: enable echoing, send ten pings, time each round trip, disable it.
-    ///
-    /// <para>
-    /// Strictly best-effort and bounded. Returns null on any failure or timeout, in which case the caller keeps the
-    /// RTT it derived from the handshake exchanges. The vendor client tolerates failures here, and this probe must
-    /// not be the reason a stream fails to start.
-    /// </para>
+    /// Measures RTT with the echo probe: enable echoing, send ten pings, time each round trip, disable it.
+    /// Returns null on any failure or timeout.
     /// </summary>
     private async Task<double?> RunEchoProbeAsync(CancellationToken cancellationToken)
     {
@@ -218,7 +185,7 @@ public sealed class HalyardSenkusha : IAsyncDisposable
 
             await SendEchoCommandAsync(enabled: false, token).ConfigureAwait(false);
 
-            // Needs a majority to be trustworthy: one stray echo out of ten says more about luck than the link.
+            // At least half the pings must be echoed for the result to count.
             return samples.Count * 2 >= SenkushaEchoProbe.PingCount
                 ? LinkMetrics.RoundTripToDeclare(samples)
                 : null;
@@ -246,14 +213,13 @@ public sealed class HalyardSenkusha : IAsyncDisposable
                         return true;
                     }
 
-                    // A late echo of an earlier ping: drop it rather than crediting it to this one, which would
-                    // report a round trip shorter than it was.
+                    // A late echo of an earlier ping: dropped, not credited to this one.
                 }
             }
         }
         catch (OperationCanceledException)
         {
-            // No echo for this ping within its window; the caller simply gets one fewer sample.
+            // No echo for this ping within its window.
         }
 
         return false;
@@ -275,24 +241,19 @@ public sealed class HalyardSenkusha : IAsyncDisposable
     }
 
     /// <summary>
-    /// Verify an MTU in both directions, exactly as the captured vendor session does.
+    /// Verifies an MTU in both directions. Returns the confirmed MTU, or null if either direction failed.
     ///
     /// <para>
-    /// DOWNSTREAM (capture frames 177-181): we send <c>MTU_COMMAND{id, mtuReq, num}</c>, the console sends that many
-    /// datagrams of that size, then replies with <c>mtuSent</c>. Arrival is the entire result — a datagram of the
-    /// requested size reaching us intact is what "this MTU works" means, so the contents are never examined.
+    /// Downstream: we send <c>MTU_COMMAND{id, mtuReq, num}</c>, the console sends that many datagrams of that
+    /// size, then replies with <c>mtuSent</c>. A datagram of the requested size arriving is the result; its
+    /// contents are not examined.
     /// </para>
     ///
     /// <para>
-    /// UPSTREAM (frames 183-189): <c>CLIENT_MTU_COMMAND{state=true}</c> puts the console in echo mode for one large
-    /// packet, we send it in the echo format at the requested size, and the console returns it. Then
+    /// Upstream: <c>CLIENT_MTU_COMMAND{state=true}</c> puts the console in echo mode for one large packet, we
+    /// send it in the echo format at the requested size, and the console returns it. Then
     /// <c>CLIENT_MTU_COMMAND{state=false}</c> closes the test. The vendor tests a smaller size upstream than
-    /// downstream (1254 vs 1454), which is consistent with asymmetric links being the norm.
-    /// </para>
-    ///
-    /// <para>
-    /// Returns the confirmed MTU, or null if either direction could not be verified — in which case the caller keeps
-    /// the interface-derived estimate.
+    /// downstream (1254 vs 1454).
     /// </para>
     /// </summary>
     private async Task<int?> RunMtuProbeAsync(int candidateMtu, CancellationToken cancellationToken)
@@ -308,9 +269,7 @@ public sealed class HalyardSenkusha : IAsyncDisposable
                 return null;
             }
 
-            // Upstream is tested at the same size we intend to declare. The vendor used a smaller one, but it also
-            // had a reason to know its own uplink; we do not, so verifying the value we will actually send is more
-            // useful than reproducing their number.
+            // Upstream is tested at the size we will declare, not the vendor's smaller one.
             return await ProbeUpstreamMtuAsync(candidateMtu, token).ConfigureAwait(false)
                 ? candidateMtu
                 : null;
@@ -338,8 +297,8 @@ public sealed class HalyardSenkusha : IAsyncDisposable
             },
             cancellationToken).ConfigureAwait(false);
 
-        // The console's reply is the end of the test, not the evidence: it reports what it SENT, while what matters
-        // is what arrived. Awaited so the exchange completes tidily before the upstream half begins.
+        // The reply reports what the console sent, not what arrived. Awaited so the exchange ends before the
+        // upstream half begins.
         await ReceiveProbeReplyAsync(
             Avstream.Bandwidth.BandwidthProbePayload.Types.Command.MtuCommand, cancellationToken).ConfigureAwait(false);
 
@@ -356,20 +315,17 @@ public sealed class HalyardSenkusha : IAsyncDisposable
 
         await SendProbeAsync(ClientMtu(id: 1, mtu, state: true), cancellationToken).ConfigureAwait(false);
 
-        // Past this point the console IS in client-MTU mode and must be taken back out of it on every exit
-        // path — hence the finally. `RunMtuProbeAsync` wraps this call in a catch-all, so without it a timeout
-        // anywhere below would unwind past the close and be silently swallowed, leaving the console in a
-        // state we have no way to clear.
+        // The console is now in client-MTU mode and must be taken out of it on every exit path.
         try
         {
             await ReceiveProbeReplyAsync(
                 Avstream.Bandwidth.BandwidthProbePayload.Types.Command.ClientMtuCommand, cancellationToken)
                 .ConfigureAwait(false);
 
-            // Sequence 0: this is a fresh single-packet test, not a continuation of the ping run.
+            // Sequence 0: a single-packet test, not a continuation of the ping run.
             long micros = Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1_000_000);
-            // Padded with the vendor's fill byte, not zeros: a zero-filled payload is compressible, and a link that
-            // compresses it would let this test pass at a size the path cannot really carry.
+            // Padded with the vendor's fill byte, not zeros: a link that compresses a zero-filled payload would
+            // pass a size the path cannot carry.
             byte[] probe = SenkushaEchoProbe.Build(
                 0, micros, payloadLength, SenkushaEchoProbe.MtuPaddingByte);
 
@@ -379,9 +335,7 @@ public sealed class HalyardSenkusha : IAsyncDisposable
         }
         finally
         {
-            // Deliberately NOT the caller's token. Timeout is the main reason this path unwinds, so by the
-            // time we reach here that token is usually already cancelled — awaiting on it would skip the one
-            // send whose entire purpose is to clear the state. An independent short budget instead.
+            // Not the caller's token: it is usually already cancelled here, and this send must still go out.
             using var closeCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
             try
             {
@@ -389,7 +343,7 @@ public sealed class HalyardSenkusha : IAsyncDisposable
             }
             catch (Exception)
             {
-                // Best effort — if even this cannot be delivered there is nothing further we can do from here.
+                // Best effort.
             }
         }
     }
@@ -419,12 +373,8 @@ public sealed class HalyardSenkusha : IAsyncDisposable
             cancellationToken);
 
     /// <summary>
-    /// Await a BANDWIDTH_PROBE reply carrying a specific command, ignoring other probe traffic.
-    ///
-    /// <para>
-    /// Filtering on the command matters because every probe reply shares one message type: without it, the reply to
-    /// the downstream test would satisfy a wait intended for the upstream one.
-    /// </para>
+    /// Awaits a BANDWIDTH_PROBE reply carrying a specific command. Every probe reply shares one message type, so
+    /// the command is what tells the downstream reply from the upstream one.
     /// </summary>
     private async Task<bool> ReceiveProbeReplyAsync(
         Avstream.Bandwidth.BandwidthProbePayload.Types.Command command, CancellationToken cancellationToken)
@@ -448,7 +398,7 @@ public sealed class HalyardSenkusha : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            // No reply in the window. Non-fatal: the caller falls back to the unverified estimate.
+            // No reply in the window. Not fatal.
         }
 
         return false;
@@ -496,13 +446,12 @@ public sealed class HalyardSenkusha : IAsyncDisposable
                 }
                 else if (SenkushaEchoProbe.TryReadEcho(result.Buffer, out byte sequence))
                 {
-                    // Echoed ping: non-control traffic the RTT probe depends on, so it must not be discarded here.
+                    // An echoed ping, for the RTT probe.
                     _echoes.Writer.TryWrite(sequence);
                 }
                 else if (baseType == TakionMessageHeader.BaseTypeSenkushaMtu)
                 {
-                    // The console's downstream MTU probe. Only the ARRIVAL matters: a datagram of that size reaching
-                    // us intact is the whole result, so the contents are never inspected.
+                    // The console's downstream MTU probe. Only its arrival is counted.
                     Interlocked.Increment(ref _mtuProbesReceived);
                 }
             }

@@ -1,10 +1,9 @@
 // The WAN rendezvous: create the session, wake the console, gather our reflexive candidate on the media
 // socket, and re-offer every second until the console's OFFER (its candidates) comes back over the push
-// channel. Ported from HalyardWanRendezvous.cs and HalyardWanConnection.cs.
+// channel.
 //
-// The simpler route the .NET tree keeps beside the account route (AccountRendezvous). The app drives the
-// account route; ripcord-lab drives this one. The UDP steps (the STUN gather, the local port) are the
-// transport's.
+// The simpler route beside the account route (AccountRendezvous). The app drives the account route;
+// ripcord-lab drives this one. The UDP steps (the STUN gather, the local port) are the transport's.
 
 import Foundation
 import Synchronization
@@ -12,7 +11,7 @@ import Synchronization
 public struct WanRequest: Sendable, Equatable {
     public var consoleDUID: String
     public var accountID: String
-    /// `Windows`, as .NET. [X] whether another value is accepted.
+    /// `Windows`. [X] whether another value is accepted.
     public var clientType: String
 
     public init(consoleDUID: String, accountID: String, clientType: String = "Windows") {
@@ -106,14 +105,13 @@ public final class WanRendezvous: Sendable {
         do {
             return try await withTaskCancellationHandler {
                 // The session's message channel binds to the account's live push connection at create time,
-                // so the upgrade must have succeeded first, or the OFFER POST 404s. The vendor's order too.
+                // so the upgrade must have succeeded first, or the OFFER POST 404s.
                 try await push.connected()
 
                 let sessionID = try await signaling.createSessionID(pushContextID: newPushContextID())
                 log("session created: \(sessionID)")
 
-                // A create that returns an id whose session is then unreadable is the difference between "the
-                // console won't answer" and "there is nothing to answer to"; only a readback tells them apart.
+                // Only a readback tells "the console won't answer" from "there is nothing to answer to".
                 await readback(sessionID, when: "after create")
 
                 // Random seeds of the right shape: their role on this route is [X] and nothing here decrypts.

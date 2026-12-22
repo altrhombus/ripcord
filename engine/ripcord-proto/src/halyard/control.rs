@@ -1,5 +1,5 @@
 //! The control-plane crypto: session KDF, context-key selection, per-field IV, and the field (CFB128)
-//! and streaminfo (OFB) ciphers. Ported from `ports/libripcord/halyard/halyard_control_crypto.c`.
+//! and streaminfo (OFB) ciphers.
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -19,8 +19,7 @@ pub struct ControlKeys {
     pub material: [u8; KEY_LENGTH],
 }
 
-/// `None` if the family's tables are not bundled. Anything but the PS4 selector takes the PS5 variant,
-/// as the .NET dispatch does.
+/// `None` if the family's tables are not bundled. Anything but the PS4 selector takes the PS5 variant.
 pub fn kdf(nonce: &[u8; 16], companion: &[u8; 16], version_selector: i32) -> Option<ControlKeys> {
     let mut keys = ControlKeys { key: [0; 16], material: [0; 16] };
     // Two different nonce bytes select the two tables: table 1 by nonce[7], table 2 by nonce[0].

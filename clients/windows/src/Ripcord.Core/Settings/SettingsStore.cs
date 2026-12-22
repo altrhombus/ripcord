@@ -18,22 +18,13 @@ public interface ISettingsStore
 }
 
 /// <summary>
-/// JSON-file settings store under <see cref="IPlatformPaths.ConfigDirectory"/>.
-///
-/// <para>
-/// Two deliberate robustness choices, both learned from the credential store next door: writes go to a temp
-/// file and are moved into place, so an interrupted write cannot leave a truncated file that loses every
-/// setting; and an unreadable or partially-corrupt file falls back to defaults rather than throwing, because
-/// bad settings must never prevent the app from starting.
-/// </para>
+/// JSON-file settings store under <see cref="IPlatformPaths.ConfigDirectory"/>. Writes go to a temp file and
+/// are moved into place. An unreadable or partially-corrupt file falls back to defaults and never throws.
 /// </summary>
 public sealed partial class SettingsStore : ISettingsStore
 {
-    // Source-generated. Settings failing to load under a trimmed build would silently reset every preference
-    // to its default on launch, which looks like data loss and gives no clue why.
-    //
-    // UseStringEnumConverter carries over the reason the reflection options set JsonStringEnumConverter:
-    // enums persist BY NAME, so reordering or extending one cannot silently change what a saved file means.
+    // Source-generated: reflection-based JSON does not survive trimming. UseStringEnumConverter: enums persist
+    // by name, so reordering or extending one cannot change what a saved file means.
     [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true, GenerationMode = JsonSourceGenerationMode.Metadata)]
     [JsonSerializable(typeof(RipcordSettings))]
     private partial class SettingsContext : JsonSerializerContext;

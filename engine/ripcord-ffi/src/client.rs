@@ -1,6 +1,5 @@
 //! The client: the connect sequence and the running session, as a host drives them. The contract is
-//! `ports/libripcord/client/halyard_client.h`'s, so the Mac can move engines by relinking, with these
-//! differences:
+//! `ports/libripcord/client/halyard_client.h`'s, with these differences:
 //!
 //! - **An opaque handle** from [`ripcord_client_new`], instead of storage the host sizes and places.
 //! - **Key agreement and randomness are the host's**, through [`RipcordEcdhBackend`] (null: the engine's
@@ -10,9 +9,9 @@
 //! - **The pairing record's fields are flattened** into [`RipcordClientConfig`]: the engine does not parse
 //!   pairing files.
 //!
-//! Everything else holds: one host-owned thread calls connect and then pump until pump returns false;
-//! every callback runs on that thread from inside those calls; every buffer passed to a callback is
-//! borrowed for that call; and the host's commands, the pad and the passcode are pulled, never pushed.
+//! One host-owned thread calls connect and then pump until pump returns false. Every callback runs on
+//! that thread from inside those calls, every buffer passed to a callback is borrowed for that call, and
+//! the host's commands, the pad and the passcode are pulled, never pushed.
 //!
 //! A callback must not call into its own client: connect, pump, result or any other call on that handle
 //! returns [`RipcordStatus::Busy`] and does nothing. [`ripcord_client_free`] from a callback is deferred
@@ -417,8 +416,7 @@ pub struct RipcordClientCallbacks {
         Option<extern "C" fn(user: *mut c_void, leg: *const RipcordLeg, out: *mut RipcordPeer) -> i32>,
 }
 
-/// A host key-agreement backend the session owns. The raw user pointer is why it is not `Send` by
-/// itself; the handle is used from one thread at a time, which is the contract every export states.
+/// A host key-agreement backend the session owns.
 struct OwnedEcdh(RipcordEcdhBackend);
 
 // SAFETY: the backend's user pointer is only dereferenced by the host's own callbacks, on the one
@@ -619,8 +617,7 @@ unsafe fn config_of(c: &RipcordClientConfig) -> Option<Config> {
     // SAFETY: forwarded.
     let device_id = unsafe { bytes(c.device_id, c.device_id_length) }?.to_vec();
     // A LAN client needs a key and an address. A rendezvous client may have neither: with no key it
-    // pairs, adopting what its registration opens (`Session::adopt_registration`), and with no address it
-    // learns the console's from begin.
+    // pairs first, and with no address it learns the console's from begin.
     if route == Route::Local && (registration_key.is_empty() || c.console == [0; 4]) {
         return None;
     }
@@ -1200,7 +1197,7 @@ mod tests {
     /// under Miri. The ENDED stage arrives from inside connect.
     fn pairing_only(r: &mut Reentry) -> *mut RipcordClient {
         // Every later access goes through this one pointer: the callback reborrows it, and a write through `r`
-        // after handing it out would invalidate it (Miri's Stacked Borrows caught exactly that).
+        // after handing it out would invalidate it.
         let user = r as *mut Reentry;
         let device = [2u8; 16];
         let config = RipcordClientConfig {

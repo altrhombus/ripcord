@@ -9,14 +9,12 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// </summary>
 public class WakeCoordinatorTests
 {
-    // The probe repeats its LAST scripted value once the queue drains, rather than defaulting to a fixed
-    // answer. The timeout test cannot enumerate every poll a fast machine fits into the budget, so a queue
-    // that runs out to "awake" made the test flaky — it would report Woke under load. Repeating the last
-    // value keeps the intended sequence stable however many times the coordinator polls.
-    // Named rather than inline, because one test now asserts the arithmetic between them.
+    // Named, because one test asserts the arithmetic between them.
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(1);
     private static readonly TimeSpan WakeBudget = TimeSpan.FromMilliseconds(50);
 
+    // The probe repeats its last scripted value once the queue drains, so the sequence holds however many
+    // times the coordinator polls.
     private static HalyardWakeCoordinator Build(IReadOnlyList<bool?> script, Action onWake, Action? onProbe = null)
     {
         int i = 0;
@@ -35,36 +33,20 @@ public class WakeCoordinatorTests
     }
 
     /// <summary>
-    /// A clock that reports time as having passed without spending any. Timers complete as soon as they are
-    /// created and the clock jumps forward by exactly the delay that was asked for, so a loop written against
-    /// a real deadline still stops after the right NUMBER of polls while costing no wall-clock time.
-    ///
-    /// <para>
-    /// With a real clock the budget, not the script, decides the outcome.
-    /// <c>Standby_WakesThenReportsAwake</c> scripts three probe answers and needs the third one, so it needs
-    /// two polls; with a 1 ms interval and a 50 ms budget it fails on <c>osx-arm64</c>, where
-    /// <c>Task.Delay(1)</c> does not cost anything like 1 ms. Every test in this class is decided by its
-    /// script alone.
-    /// </para>
-    ///
-    /// <para>
-    /// Deliberately not <c>FakeTimeProvider</c> from <c>Microsoft.Extensions.TimeProvider.Testing</c>. That
-    /// type is built for tests that drive the clock by hand, which needs the advance to be ordered against a
-    /// timer the code under test has not registered yet; this needs no ordering at all.
-    /// </para>
+    /// A clock that reports time as having passed without spending any: timers complete as soon as they are
+    /// created and the clock jumps forward by the delay asked for. A loop written against a deadline stops after
+    /// the right number of polls, so each test is decided by its script and not by the host's speed.
     /// </summary>
     private sealed class NoWaitClock : TimeProvider
     {
-        // Mutated only from CreateTimer, which EnsureAwakeAsync reaches one poll at a time, so the reads and
-        // writes are already ordered by the awaits between them.
+        // Mutated only from CreateTimer, which EnsureAwakeAsync reaches one poll at a time.
         private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
 
         public override DateTimeOffset GetUtcNow() => _now;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            // The delay is charged to the clock at the moment it is requested rather than when it fires, so
-            // the budget is consumed by the number of polls the loop makes and nothing else.
+            // The delay is charged to the clock when requested, so the budget is consumed by the number of polls.
             if (dueTime > TimeSpan.Zero)
             {
                 _now += dueTime;
@@ -73,8 +55,7 @@ public class WakeCoordinatorTests
             return new ImmediateTimer(callback, state);
         }
 
-        // Queued rather than invoked inline: Task.Delay is still wiring its continuation up when CreateTimer
-        // returns, and a callback that fires before that is a race this fake has no reason to introduce.
+        // Queued, not invoked inline: Task.Delay is still wiring its continuation up when CreateTimer returns.
         private sealed class ImmediateTimer : ITimer
         {
             public ImmediateTimer(TimerCallback callback, object? state)
@@ -103,7 +84,7 @@ public class WakeCoordinatorTests
     [Fact]
     public async Task NoReply_IsNotFoundAndSendsNoWake()
     {
-        // A console we cannot see must not be woken blind — the address may be wrong, and connect will say so.
+        // A console we cannot see must not be woken blind: the address may be wrong, and connect will say so.
         int wakes = 0;
         var c = Build(new bool?[] { null }, () => wakes++);
 
@@ -140,13 +121,8 @@ public class WakeCoordinatorTests
         Assert.Equal(WakeOutcome.TimedOut, outcome);
         Assert.Equal(1, wakes);
 
-        // THE POLL COUNT IS EXACT, and this assertion is the one that keeps this class from flaking again.
-        // The budget buys a fixed number of polls - one opening probe, then budget/interval of them - and
-        // that is now true on every host, because the clock only advances when the loop asks it to. Under
-        // the real clock this number was whatever the machine managed in 50 ms of wall time: 50 on a
-        // developer box, far fewer on a loaded CI runner, and the difference is exactly what made
-        // Standby_WakesThenReportsAwake report TimedOut on osx-arm64. If somebody removes the injected
-        // clock, this fails immediately and says why, rather than going quiet until the next slow host.
+        // The poll count is exact: one opening probe, then budget/interval of them. This fails if the injected
+        // clock is removed.
         Assert.Equal(1 + (int)(WakeBudget / PollInterval), probes);
     }
 

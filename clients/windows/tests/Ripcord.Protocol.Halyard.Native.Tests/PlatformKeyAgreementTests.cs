@@ -5,9 +5,9 @@ namespace Ripcord.Protocol.Halyard.Native.Tests;
 
 /// <summary>
 /// The platform's key agreement (CNG on Windows) through the engine, against <c>session-crypto.kat</c> and against
-/// RustCrypto on the same lines: docs/engine-plan.md's condition for using a backend on its platform. The same
-/// check the engine harness runs, on the one copy of the backend both now share. Skips when the vectors have
-/// not been generated (<c>cargo run -p ripcord-protocol-lab -- vectors</c>); they are never committed.
+/// RustCrypto on the same lines: docs/engine-plan.md's condition for using a backend on its platform. Skips when
+/// the vectors have not been generated (<c>cargo run -p ripcord-protocol-lab -- vectors</c>); they are never
+/// committed.
 /// </summary>
 public class PlatformKeyAgreementTests
 {

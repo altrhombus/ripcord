@@ -1,11 +1,7 @@
-// The cloud's response shapes, ported from HalyardCloudModels.cs. Codable, with the JSON keys the .NET
-// JsonPropertyName attributes name.
+// The cloud's response shapes. Codable.
 //
-// DECODING IS FORGIVING, deliberately and to match. System.Text.Json fills a missing string property of a
-// positional record with null and a missing number with zero rather than failing, and the .NET callers
-// then use `?? []` and friends. A Swift Codable property that is not optional would instead reject the
-// whole response over one absent field, which is a behaviour change nobody tested. So every field decodes
-// "if present", with the default .NET would have produced.
+// Decoding is forgiving: every field decodes "if present", with an empty or zero default, so one absent
+// field does not reject the whole response.
 
 import Foundation
 
@@ -43,7 +39,7 @@ public struct AccountTokens: Sendable, Equatable {
         self.expiresAt = expiresAt
     }
 
-    /// A minute early, as .NET, so a token does not expire between the check and the call.
+    /// A minute early, so a token does not expire between the check and the call.
     public func isExpired(at now: Date = Date()) -> Bool { now >= expiresAt.addingTimeInterval(-60) }
 }
 
@@ -242,9 +238,8 @@ public struct CloudAccount: Sendable, Equatable {
 }
 
 /// A candidate: where a peer can be reached. Kept as the wire string for the type, not an enum, so a kind we
-/// have not seen round-trips and is ignored rather than failing the parse. One type serves what .NET splits
-/// into HalyardCandidate (ours, outbound) and HalyardSignalingCandidate (theirs, inbound); they have the same
-/// three fields.
+/// have not seen round-trips and is ignored rather than failing the parse. Serves both our outbound
+/// candidates and the console's inbound ones.
 public struct SignalingCandidate: Sendable, Equatable, Hashable {
     /// `LOCAL`, `STATIC` or `STUN`.
     public var type: String
@@ -258,8 +253,8 @@ public struct SignalingCandidate: Sendable, Equatable, Hashable {
     }
 }
 
-/// The three 16-byte values the connect command carries, base64. Only the first two are sent; the third is
-/// kept because the .NET signature has it, and its role is [X].
+/// The three 16-byte values the connect command carries, base64. Only the first two are sent; the role of
+/// the third is [X].
 public struct ConnectSeeds: Sendable, Equatable {
     public var data1: String
     public var data2: String

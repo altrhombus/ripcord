@@ -13,21 +13,10 @@ public enum StunMessageType : ushort
 }
 
 /// <summary>
-/// A single STUN message: the 20-byte header plus its attributes, encoded and decoded per RFC 5389.
-///
-/// <para>
-/// Deliberately narrow, not a general STUN/TURN stack: build a Binding Request, read a Binding Response's
-/// mapped address. That fills in the reflexive candidate Ripcord's signaling OFFER advertises.
-/// </para>
-///
-/// <para>
-/// <b>Reflexive gathering does not need the vendor's STUN server.</b> A NAT binding's public address is a
-/// property of the NAT, not of which server observes it, so any reachable STUN server answers the question.
-/// The vendor's own STUN endpoints are authenticated (they carry <c>USERNAME</c> + <c>MESSAGE-INTEGRITY</c>,
-/// per our captures) and belong to its relay tier; this client targets ordinary public servers and does not
-/// attempt that auth. Decoding is lenient: an unknown or integrity-bearing attribute is skipped, not
-/// rejected.
-/// </para>
+/// A single STUN message: the 20-byte header plus its attributes, encoded and decoded per RFC 5389. Narrow by
+/// design: it builds a Binding Request and reads a Binding Response's mapped address. It targets ordinary
+/// public STUN servers and does no authentication. Decoding is lenient: an unknown or integrity-bearing
+/// attribute is skipped, not rejected.
 /// </summary>
 public sealed class StunMessage
 {
@@ -72,7 +61,7 @@ public sealed class StunMessage
     public static StunMessage CreateBindingRequest()
         => new(StunMessageType.BindingRequest, RandomNumberGenerator.GetBytes(TransactionIdLength));
 
-    /// <summary>Encode this message to its wire bytes. Only request encoding carries no attributes.</summary>
+    /// <summary>Encode this message to its wire bytes: the header only, with no attributes.</summary>
     public byte[] ToBytes()
     {
         byte[] buffer = new byte[HeaderLength];
@@ -84,9 +73,7 @@ public sealed class StunMessage
     }
 
     /// <summary>
-    /// Parse a datagram as a STUN message, or null when it is not one. Returns null rather than throwing on
-    /// anything malformed: a UDP socket receives whatever the network sends, and a stray non-STUN datagram is
-    /// an ordinary event, not an exception.
+    /// Parse a datagram as a STUN message. Returns null, never throws, when it is not one or is malformed.
     /// </summary>
     public static StunMessage? TryParse(ReadOnlySpan<byte> data)
     {
@@ -99,8 +86,7 @@ public sealed class StunMessage
         ushort attributesLength = BinaryPrimitives.ReadUInt16BigEndian(data[2..]);
         uint cookie = BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
 
-        // The two most-significant bits of a STUN message type are always zero; that plus the cookie is the
-        // standard "is this STUN" check that keeps us from misreading an arbitrary datagram.
+        // The top two bits of a STUN message type are always zero; that plus the cookie identifies STUN.
         if ((rawType & 0xC000) != 0 || cookie != MagicCookie)
         {
             return null;
@@ -138,8 +124,7 @@ public sealed class StunMessage
             {
                 case AttrXorMappedAddress:
                 case AttrXorMappedAddressLegacy:
-                    // XOR form is preferred: it is what a modern server returns and it survives NATs that
-                    // rewrite an address they find verbatim in the payload. Take it immediately.
+                    // Prefer the XOR form: it survives NATs that rewrite an address found verbatim in the payload.
                     if (TryReadAddress(value, xor: true, transactionId, out IPEndPoint? xored))
                     {
                         return xored;

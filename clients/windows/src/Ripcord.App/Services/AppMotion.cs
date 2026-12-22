@@ -6,34 +6,23 @@ using Windows.UI.ViewManagement;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// The one place that decides whether the app animates.
-///
-/// <para>
-/// A user who has turned animation effects off system-wide (Settings → Accessibility → Visual effects) is
-/// telling us motion makes the app harder to use, and that has to be honoured.
-/// </para>
-///
-/// <para>
-/// XAML's own theme transitions already consult this setting themselves, so they need no gating here. What
-/// does need it is anything driven from code — <see cref="Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation"/>
-/// above all, which runs regardless. Every such path must also work when it is skipped.
-/// </para>
+/// Decides whether the app animates, from the system-wide animation setting. XAML's theme transitions consult
+/// the setting themselves; anything driven from code must check here, above all
+/// <see cref="Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation"/>, and must also work when skipped.
 /// </summary>
 internal static class AppMotion
 {
     /// <summary>Key for the card-to-stream handoff when a console connects.</summary>
     public const string ConnectAnimationKey = "ConnectToConsole";
 
-    // UISettings raises change events, but reading it per animation is cheap and always current, which
-    // avoids having to subscribe and unsubscribe from every page that animates.
+    // Read per animation, not subscribed to.
     private static readonly UISettings Settings = new();
 
     /// <summary>False when the user has asked Windows for no animation. Check before starting any.</summary>
     public static bool Enabled => Settings.AnimationsEnabled;
 
     /// <summary>
-    /// A duration token from Ripcord.Motion.xaml, for an animation built in code. So a call site names why it
-    /// animates ("RipcordDurationStateChange") rather than how long for, as the markup already does.
+    /// A duration token from Ripcord.Motion.xaml, for an animation built in code. 150 ms when the key is missing.
     /// </summary>
     public static TimeSpan Duration(string key)
         => Application.Current.Resources.TryGetValue(key, out object? value) && value is Duration duration

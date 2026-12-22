@@ -1,7 +1,7 @@
 # ripcord-3ds
 
 A PS5 Remote Play client for modded Nintendo 3DS hardware, in C. It runs from the Homebrew Launcher as
-`.3dsx` programs. **New 3DS only:** the original 3DS has no video decode hardware and is not a target.
+`.3dsx` programs. New 3DS only: the original 3DS has no video decode hardware and is not a target.
 
 ## Status
 
@@ -38,17 +38,17 @@ Limits set by the hardware:
 
 ## Why this exists
 
-A PS5 streaming to a handheld you already own is useful in itself. The main reason is that this port is a
-completeness test for [`docs/protocol/`](../../docs/protocol): a second client, in a different language,
-on a different OS and CPU, shows which parts of the spec are enough to build from. Every place the port
-had to guess is a defect in the spec, which is why the port lives in this repository.
+This port is a completeness test for [`docs/protocol/`](../../docs/protocol): a second client, in a
+different language, on a different OS and CPU, shows which parts of the spec are enough to build from. Every
+place the port had to guess is a defect in the spec, which is why the port lives in this repository. A PS5
+streaming to a handheld you already own is also useful in itself.
 
 ## Pairing happens on a PC, not here
 
 Registration needs PSN OAuth and TLS, which is a lot of weight for a handheld. Pair with desktop Ripcord,
-then copy the pairing record across. `PairedConsole` is a plain credential holder rather than a Halyard
-type, so the record carries over easily. The registration constants never need to exist in this binary,
-and `gen_constants.py` does not emit them for this port.
+then copy the pairing record across. `PairedConsole` is a plain credential holder, not a Halyard type, so
+the record carries over easily. The registration constants never need to exist in this binary, and
+`gen_constants.py` does not emit them for this port.
 
 ## Layout
 
@@ -80,11 +80,12 @@ source/mvdreplay/   decoder replay harness (ripcord-3ds-mvdreplay.3dsx)
 
 ### Host tests
 
-These need no 3DS and no devkitPro, only a C compiler. They verify the crypto. The tests are in
-[`ports/libripcord/tests`](../libripcord/tests) and cover every port.
+These need no 3DS and no devkitPro, only a C compiler. They check the shared core against known-answer
+vectors written by the Rust engine. The tests are in [`ports/libripcord/tests`](../libripcord/tests) and
+cover every port.
 
 ```sh
-# 1. Generate the vectors from the .NET implementation (once, from the repo root)
+# 1. Generate the vectors from the Rust engine (once, from the repo root)
 cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 
 # 2. Build and run the C against them
@@ -136,9 +137,9 @@ different CPU and a different OS.
 
 ## The interop constants are generated, never copied
 
-This port keeps no copy of `engine/data/halyard-v1-constants.json`, the dotnet
-client's bundled constants file. `ports/libripcord/tools/gen_constants.py` reads that file at build time and
-generates a C translation unit into `build/`, which is gitignored.
+This port keeps no copy of `engine/data/halyard-v1-constants.json`, the committed interop constants
+bundle. `ports/libripcord/tools/gen_constants.py` reads that file at build time and generates a C
+translation unit into `build/`, which is gitignored.
 
 The vector files are handled the same way. Everything under `ports/libripcord/tests/vectors/` is generated,
 gitignored, and regenerated with the `vectors` command above.

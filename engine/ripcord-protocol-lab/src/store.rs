@@ -11,13 +11,12 @@
 //! `--store <dir>` or `RIPCORD_LAB_DIR` overrides it.
 //!
 //! **Secrets at rest.** A record carries the registration key, the companion (RP-Key) and any stored login
-//! passcode. On Unix the file is created owner-only (0600) in an owner-only directory (0700), as the Mac lab
-//! does. On Windows the three are sealed with DPAPI under the current user, as the dotnet client protects
-//! its credentials: the record keeps its public fields in the clear and the secrets in a `protected` field
-//! (`dpapi:` and base64), which only this user on this machine can open. The lab reaches DPAPI through the
-//! in-box Windows PowerShell (`ProtectedData`), since calling it directly would need `unsafe`, which this
-//! crate forbids, and a Windows bindings crate. When that fails nothing is saved: the lab never falls back
-//! to writing a secret in the clear.
+//! passcode. On Unix the file is created owner-only (0600) in an owner-only directory (0700). On Windows
+//! the three are sealed with DPAPI under the current user: the record keeps its public fields in the clear
+//! and the secrets in a `protected` field (`dpapi:` and base64), which only this user on this machine can
+//! open. The lab reaches DPAPI through the in-box Windows PowerShell (`ProtectedData`), since calling it
+//! directly would need `unsafe`, which this crate forbids. When that fails nothing is saved: the lab never
+//! falls back to writing a secret in the clear.
 
 use std::path::{Path, PathBuf};
 

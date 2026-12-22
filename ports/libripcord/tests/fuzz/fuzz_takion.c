@@ -2,10 +2,9 @@
  * libripcord fuzzing - the Takion transport: message framing, handshake chunks, SACK, DATA and
  * reassembly.
  *
- * Each record is one datagram. It is parsed as a Takion message and its chunk is dispatched by type,
- * the way the receive path does it. DATA payloads feed one reassembler that lives for the whole input,
- * because the interesting states - a first fragment in flight, a continuation with nothing before it -
- * only exist between datagrams.
+ * Each record is one datagram, parsed as a Takion message with its chunk dispatched by type, as the
+ * receive path does. DATA payloads feed one reassembler that lives for the whole input, so the states
+ * between datagrams are reached.
  */
 #include "../../takion/takion_message.h"
 #include "../../takion/takion_handshake.h"

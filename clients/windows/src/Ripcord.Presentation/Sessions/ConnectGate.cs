@@ -1,41 +1,15 @@
 namespace Ripcord.Presentation.Sessions;
 
 /// <summary>
-/// Decides when a connect stage has earned the screen.
-///
-/// <para>
-/// <see cref="ConnectFlow"/> announces every phase <em>before</em> it runs, which must not change: when
-/// something hangs, the last line on screen names it. But a LAN connect to an awake console is over in under
-/// two seconds, and three headlines at title size in that time is a strobe, in the <em>common</em> case.
-/// </para>
-///
-/// <para>
-/// So a stage's text appears once that stage has been running for <see cref="Dwell"/>; before that the headline
-/// holds whatever was already there, which at the start of a connect is the console's own name. A fast connect
-/// shows one calm line and cuts to the game. A hang shows every stage, as it would without the gate.
-/// </para>
-///
-/// <para>
-/// <b>Two things bypass the dwell entirely</b>, because a line the user has to act on is never withheld: a
-/// terminal stage, which carries the reason the sequence stopped, and a stage that <em>escalates</em> the
-/// phase, such as "Waking your PS5…", the only evidence the player has that a long wait has begun.
-/// </para>
-///
-/// <para>
-/// Pure and clock-driven, like <see cref="HealthAlertGate"/>: neither owns a timer.
-/// </para>
+/// Decides when a connect stage is shown, so a fast connect does not flash every stage. A stage's text appears
+/// once it has been current for <see cref="Dwell"/>. A terminal stage and a stage that moves to a later
+/// <see cref="ConnectPhase"/> are shown at once. Clock-driven: it owns no timer.
 /// </summary>
 public sealed class ConnectGate
 {
     /// <summary>
-    /// How long a stage must be the current one before its text is shown.
-    ///
-    /// <para>
-    /// Long enough that the three sub-second phases of a warm LAN connect never appear, short enough that a
-    /// stage which is genuinely making someone wait names itself well before they wonder. The recorded live
-    /// handshake is 2.1 ms and the whole warm path is a small number of hundreds of milliseconds, so this
-    /// clears all of it with room to spare.
-    /// </para>
+    /// How long a stage must be the current one before its text is shown. Longer than the phases of a warm LAN
+    /// connect.
     /// </summary>
     public static readonly TimeSpan Dwell = TimeSpan.FromMilliseconds(600);
 
@@ -46,8 +20,8 @@ public sealed class ConnectGate
     public ConnectStage? Shown { get; private set; }
 
     /// <summary>
-    /// Offer a stage. Returns the stage that should be on screen now, or <see langword="null"/> if nothing has
-    /// earned the screen yet and the caller should leave what it has alone.
+    /// Offer a stage. Returns the stage that should be on screen now, or <see langword="null"/> if none is
+    /// shown yet and the caller should leave what it has.
     /// </summary>
     /// <param name="stage">The stage <see cref="ConnectFlow"/> just reported.</param>
     /// <param name="now">Report time, from the caller's injected clock.</param>
@@ -55,8 +29,7 @@ public sealed class ConnectGate
     {
         ArgumentNullException.ThrowIfNull(stage);
 
-        // A terminal stage is the end of the sequence: it carries the reason, and the retry/leave actions
-        // appear with it. Nothing about it is worth delaying.
+        // A terminal stage is never delayed.
         if (stage.Terminal)
         {
             _pending = null;
@@ -64,9 +37,7 @@ public sealed class ConnectGate
             return Shown;
         }
 
-        // An escalation is the start of a wait the player can feel. Preparing → Waking is the difference
-        // between "this is taking a moment" and "the console is asleep and this will take twenty seconds";
-        // the dwell must not swallow the announcement of a wait.
+        // Nor is a move to a later phase, such as Preparing to Waking: it announces a long wait.
         if (Shown is { } shown && stage.Phase > shown.Phase)
         {
             _pending = null;
@@ -74,8 +45,7 @@ public sealed class ConnectGate
             return Shown;
         }
 
-        // Same stage as the one already pending: keep the original start time, so a flow that re-reports a
-        // phase (the wake coordinator's progress lines do) does not reset its own wait.
+        // A re-reported stage keeps its original start time.
         if (_pending is null || !SameLine(_pending, stage))
         {
             _pending = stage;
@@ -96,9 +66,8 @@ public sealed class ConnectGate
     }
 
     /// <summary>
-    /// Let time pass without a new stage. The flow only reports when something changes, so a phase that hangs
-    /// reports once and then says nothing — without this, a stage that took four seconds would never be
-    /// promoted, which is precisely backwards.
+    /// Let time pass without a new stage. Call it periodically: a phase that hangs reports once, and only this
+    /// promotes it to the screen.
     /// </summary>
     /// <param name="now">Current time, from the caller's injected clock.</param>
     /// <returns>The stage that should be on screen now.</returns>
@@ -113,10 +82,7 @@ public sealed class ConnectGate
         return Shown;
     }
 
-    /// <summary>
-    /// Forget everything. For a new connect: the previous attempt's last line must not be on screen while the
-    /// next one is deciding what to say.
-    /// </summary>
+    /// <summary>Forget everything. Call it before a new connect.</summary>
     public void Reset()
     {
         _pending = null;
@@ -124,10 +90,7 @@ public sealed class ConnectGate
         _pendingSince = default;
     }
 
-    /// <summary>
-    /// Whether two stages say the same thing. Compared by what the player reads rather than by reference,
-    /// because the flow builds a fresh record every time it reports.
-    /// </summary>
+    /// <summary>Whether two stages read the same. By value: the flow builds a new record for every report.</summary>
     private static bool SameLine(ConnectStage a, ConnectStage b)
         => a.Headline == b.Headline && a.Detail == b.Detail && a.Phase == b.Phase;
 }

@@ -8,10 +8,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// The cloud client's request bodies, byte for byte, and its reading of each response.
 ///
-/// <para>These bodies go to PSN and on to the console, and several details in them were matched against our own
-/// captures on purpose (a numeric accountId, empty-but-present fields, field order). The expected strings
-/// below are literals, not built by the serializer under test, so a change in how the client produces its
-/// JSON shows up here as a difference on the wire.</para>
+/// <para>The expected strings are literals matched against our own captures (a numeric accountId,
+/// empty-but-present fields, field order), not built by the serializer under test.</para>
 /// </summary>
 public class HalyardCloudClientWireTests
 {
@@ -113,8 +111,8 @@ public class HalyardCloudClientWireTests
         }
     }
 
-    // A PS4's wake, as our capture of the current vendor client sent it (cap124): the cap65 body plus the
-    // trailing supportCmd/protocolVer, down to the space after the roomId and clientType colons.
+    // A PS4's wake as the current vendor client sends it, with the trailing supportCmd/protocolVer, down to
+    // the space after the roomId and clientType colons.
     private const string LegacyWake =
         """
         {"dataTypeSuffix":"remotePlay","data":{"roomId": 0,"sessionId":"s-1","clientType": "Windows","data1":"a","data2":"b","supportCmd":"130000","protocolVer":"10.0"}}
@@ -146,8 +144,7 @@ public class HalyardCloudClientWireTests
     }
 
     // The v2 remotePlay command is the v1 body plus data3/supportCmd/protocolVer, in the captured field order.
-    // The exact initialParams string (the part that reaches the console) is pinned; the outer envelope is shared
-    // with v1 and already covered above.
+    // Only the initialParams string, the part that reaches the console, is pinned here.
     private const string V2InitialParams =
         "{\"accountId\":1234567890123456789, \"roomId\":0, \"sessionId\":\"s-1\", \"clientType\":\"ct\", "
         + "\"data1\":\"a\", \"data2\":\"b\",\"supportCmd\":\"120000\",\"protocolVer\":\"1.0\", \"data3\":\"c\"}";

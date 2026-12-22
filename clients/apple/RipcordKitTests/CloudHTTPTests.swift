@@ -1,14 +1,12 @@
 // The REST surface and the token endpoint, against the URLProtocol stub. The expected bodies, URLs and
-// headers are what the .NET HalyardCloudClient and HalyardAuthClient put on the wire for the same inputs,
-// captured from a scratch program that ran them over an HttpMessageHandler (not recalled): the Mac must be
-// byte-identical to the implementation that has been shown to work.
+// headers are fixed values for the same inputs.
 
 import Foundation
 @testable import RipcordKit
 import Testing
 
 extension StubbedHTTP {
-    @Suite("Cloud: REST bodies are .NET's, byte for byte")
+    @Suite("Cloud: REST bodies, byte for byte")
     struct CloudClientTests {
         let session = StubURLProtocol.session()
 
@@ -47,7 +45,7 @@ extension StubbedHTTP {
             await #expect(throws: CloudError.self) { try await cloud.createSession(pushContextID: "x") }
         }
 
-        @Test("the connect command: a numeric accountId, the captured spacing, and .NET's escaping twice over")
+        @Test("the connect command: a numeric accountId, the captured spacing, and the escaping twice over")
         func connectCommand() async throws {
             let cloud = await client(reply: #"{"commandId":"c-1"}"#)
             let id = try await cloud.sendConnectCommand(
@@ -102,7 +100,7 @@ extension StubbedHTTP {
             #expect(last.body == #"{"channel":"remote_play:1","payload":"ver=1.0, type=text, body={\u0022action\u0022:\u0022ACCEPT\u0022,\u0022reqId\u0022:2,\u0022error\u0022:0,\u0022connRequest\u0022:{\u0022sid\u0022:1,\u0022peerSid\u0022:24043,\u0022skey\u0022:\u0022AAAAAAAAAAAAAAAAAAAAAA==\u0022,\u0022natType\u0022:0,\u0022candidate\u0022:[{\u0022type\u0022:\u0022LOCAL\u0022,\u0022addr\u0022:\u0022192.168.1.50\u0022,\u0022mappedAddr\u0022:\u0022192.168.1.9\u0022,\u0022port\u0022:9303,\u0022mappedPort\u0022:51000}],\u0022defaultRouteMacAddr\u0022:\u0022\u0022,\u0022localPeerAddr\u0022:,\u0022localHashedId\u0022:\u0022\u0022}}","to":[{"accountId":"42","deviceUniqueId":"CONSOLE-DUID","platform":"PS5"}]}"#)
         }
 
-        @Test("leave, readback, console list and push lookup hit the .NET URLs and headers")
+        @Test("leave, readback, console list and push lookup hit the expected URLs and headers")
         func urls() async throws {
             let cloud = await client(reply: "")
             try await cloud.leaveSession(id: "s-1")
@@ -170,7 +168,7 @@ extension StubbedHTTP {
         let session = StubURLProtocol.session()
         let tokenReply = #"{"access_token":"at","refresh_token":"rt","token_type":"bearer","expires_in":3600,"scope":"x"}"#
 
-        @Test("the code exchange is .NET's form, Basic auth and all")
+        @Test("the code exchange's form, Basic auth and all")
         func exchange() async throws {
             StubURLProtocol.install { [tokenReply] _ in (200, tokenReply) }
             let auth = AuthClient(session: session, config: testConfig)
@@ -184,13 +182,13 @@ extension StubbedHTTP {
             #expect(request.url == CloudEndpoints.token)
             #expect(request.header("Authorization") == "Basic dGVzdC1jbGllbnQ6dGVzdC1zZWNyZXQ=")
             #expect(request.header("Content-Type") == "application/x-www-form-urlencoded")
-            // FormUrlEncodedContent: uppercase %XX, a space as +, and ~ left alone.
+            // Form encoding: uppercase %XX, a space as +, and ~ left alone.
             #expect(request.body == "grant_type=authorization_code&code=co+de%2B%2F~%2A"
                 + "&redirect_uri=https%3A%2F%2Fremoteplay.dl.playstation.net%2Fremoteplay%2Fredirect"
                 + "&device_type=PC_APP&duid=" + duid)
         }
 
-        @Test("the refresh grant is .NET's form")
+        @Test("the refresh grant's form")
         func refresh() async throws {
             StubURLProtocol.install { [tokenReply] _ in (200, tokenReply) }
             _ = try await AuthClient(session: session, config: testConfig).refresh(refreshToken: "r+t/=")

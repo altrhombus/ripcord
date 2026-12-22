@@ -1,6 +1,5 @@
-//! control-proto.kat: SESSION_REQUEST out, SESSION_REPLY in, and the launch spec. Ported from
-//! `LabVectors.cs`. The encodings are the engine's (`takion::control`); .NET's come from Google.Protobuf,
-//! so identical files are also a check of the hand-written codec against the library one.
+//! control-proto.kat: SESSION_REQUEST out, SESSION_REPLY in, and the launch spec. The encodings are the
+//! engine's (`takion::control`).
 
 use ripcord_proto::base64;
 use ripcord_proto::crypto::ecdh;

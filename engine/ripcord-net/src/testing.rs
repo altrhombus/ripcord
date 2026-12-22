@@ -15,12 +15,10 @@ const SHARED_PORT_TRIES: u32 = 256;
 /// A TCP listener and a UDP socket on one loopback port number: the arm probe's UDP port has the control
 /// port's number.
 ///
-/// The OS picks a free port for one protocol only, and on Windows the same number can be taken or reserved
-/// for the other: Hyper-V and WSL exclude blocks of ports inside the dynamic range (49152 and up by default).
-/// Taking only the OS's choice, a Windows CI runner refused 64 pairs in a row (`os error 10013`). So most
-/// tries name a port at random from 20000 to 48999, below that range, and every fourth still takes the OS's
-/// choice. The tries alternate which protocol binds first, the OS's choices included, so neither always
-/// picks. A refused pair is dropped and another tried; the last refusal is kept for the panic.
+/// The OS picks a free port for one protocol only, and on Windows the same number can be reserved for the
+/// other (Hyper-V and WSL exclude blocks inside the dynamic range, 49152 and up). So most tries name a
+/// port at random from 20000 to 48999, every fourth takes the OS's choice, and the tries alternate which
+/// protocol binds first. A refused pair is dropped and another tried.
 fn shared_port() -> (TcpListener, u16, UdpSocket) {
     use std::collections::hash_map::RandomState;
     use std::hash::BuildHasher;
@@ -129,7 +127,7 @@ impl LoopbackConsole {
                     keyed = true;
                     let _ = stream.send_to(&frame, to);
                 }
-                // The console starts every heartbeat exchange, about every 200 ms on a PS5 (cap48).
+                // The console starts every heartbeat exchange, about every 200 ms on a PS5.
                 if let Some(to) = client_stream
                     && keyed
                     && last_beat.elapsed() > Duration::from_millis(200)
@@ -242,8 +240,7 @@ pub struct DiscoveryReport {
 /// A console's discovery port on a loopback socket, on its own thread, for the hosts' discovery and wake
 /// tests: it answers its family's SRCH probe as `HTTP/1.1 200 Ok` while awake and `620 Server Standby`
 /// while resting, and a WAKEUP wakes it. Its identity is a placeholder: host-id `SCRIPTED-PS5` (or
-/// `-PS4`), host-name `Scripted PS5`. With `answers` false it hears everything and says nothing, as an
-/// unplugged console would.
+/// `-PS4`), host-name `Scripted PS5`. With `answers` false it hears everything and says nothing.
 pub struct LoopbackDiscoveryConsole {
     stop: Arc<AtomicBool>,
     state: Arc<Mutex<DiscoveryReport>>,

@@ -7,53 +7,48 @@ using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 namespace Ripcord.Protocol.Halyard.Common.Crypto.V2;
 
 /// <summary>
-/// The session crypto for the v2 control plane (PS5), checked against the known-answer vectors in
-/// docs/protocol/captures (v2 spec, docs/protocol/ps5-v2-control-plane.md, §8). It implements both
-/// <see cref="IHalyardSessionCrypto"/> and <see cref="IHalyardV2ControlCrypto"/>;
-/// <see cref="HalyardV1SessionCrypto"/> does not depend on it.
+/// The session crypto for the v2 control plane (PS5), checked against known-answer vectors (v2 spec,
+/// docs/protocol/ps5-v2-control-plane.md, §8). It implements both <see cref="IHalyardSessionCrypto"/> and
+/// <see cref="IHalyardV2ControlCrypto"/>. v2 is a set of deltas on v1:
 ///
-/// <para><b>What goes where.</b> v2 is a set of deltas on v1:</para>
 /// <list type="bullet">
-///   <item><description><b>Control plane</b> — the AES-128-GCM envelope of
-///   <see cref="IHalyardV2ControlCrypto"/> (Path A) replaces v1's per-field CFB. The v1 field methods on
-///   <see cref="IHalyardSessionCrypto"/> therefore throw here.</description></item>
-///   <item><description><b>launchSpec</b> — still AES-128-OFB under the v1 control KDF (M = KDF(RP-Nonce,
+///   <item><description><b>Control plane</b>: the AES-128-GCM envelope of
+///   <see cref="IHalyardV2ControlCrypto"/> replaces v1's per-field CFB. The v1 field methods on
+///   <see cref="IHalyardSessionCrypto"/> throw here.</description></item>
+///   <item><description><b>launchSpec</b>: still AES-128-OFB under the v1 control KDF (M = KDF(RP-Nonce,
 ///   RP-Key)), counter 0, so <see cref="CryptStreaminfo"/> is v1's field crypto.</description></item>
-///   <item><description><b>Stream key agreement</b> — the v1 schedule with the per-session secret <c>X</c> in the
-///   <c>handshakeKey</c> role (<see cref="HalyardStreamKeySchedule"/>), so the agreement methods are v1's.
-///   <c>X</c> arrives as the <c>handshakeKey</c> argument; this class does not derive it.</description></item>
-///   <item><description><b>Per-packet</b> — the GMAC key rotation
+///   <item><description><b>Stream key agreement</b>: the v1 schedule with the per-session secret <c>X</c> in the
+///   <c>handshakeKey</c> role (<see cref="HalyardStreamKeySchedule"/>). <c>X</c> arrives as the
+///   <c>handshakeKey</c> argument; this class does not derive it.</description></item>
+///   <item><description><b>Per-packet</b>: the GMAC key rotation
 ///   (<see cref="HalyardPacketCrypto.WindowOf"/>) and AES-CTR's little-endian block counter are v1's
-///   unchanged, so the per-packet methods reuse <see cref="HalyardPacketCrypto"/>. The v2 wire shifts the A/V
-///   header offsets (tag@18, keystream_offset@22); for A/V this class takes the offsets from the caller's
-///   <see cref="HalyardPacketLayout"/> and holds none of its own.</description></item>
+///   unchanged. The v2 wire shifts the A/V header offsets (tag@18, keystream_offset@22); for A/V this class
+///   takes the offsets from the caller's <see cref="HalyardPacketLayout"/>.</description></item>
 /// </list>
 ///
-/// <para><b>What <c>X</c> is — <c>[X]</c>.</b> The session passes the 16 client-random bytes it also writes into
+/// <para><b>What <c>X</c> is: <c>[X]</c>.</b> The session passes the 16 client-random bytes it also writes into
 /// the launchSpec as <c>handshakeKey</c>, as v1 does. Whether a console signs with that value on this path is
-/// unconfirmed: on the hardware run that reached SESSION_REPLY (2026-10-22), the console's stream-pubkey
-/// signature was <b>not</b> <c>HMAC(launchSpecHandshakeKey, pubkey)</c> (v2 spec §5, §7).</para>
+/// unconfirmed: on a hardware run that reached SESSION_REPLY, the console's stream-pubkey signature was not
+/// <c>HMAC(launchSpecHandshakeKey, pubkey)</c> (v2 spec §5, §7).</para>
 ///
 /// <para>The c2s send-authentication methods (<c>SealControlMessage</c>/<c>SealLossReport</c>/
 /// <c>SealInputPacket</c>) are each a v1 layout under the v1 client->console key, with the v2 per-format header
-/// offsets. They were confirmed byte-exact c2s against our own captures 003/004 (v2 spec §8; the known-answer
-/// fixtures stay with the private captures).</para>
+/// offsets, confirmed byte-exact against captures (v2 spec §8).</para>
 /// </summary>
 public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2ControlCrypto, IDisposable
 {
     private const string NotYet = "HalyardV2SessionCrypto is a seam-and-stub; this path is not implemented yet.";
 
-    // Held for the launchSpec KDF (M) and the per-direction stream schedule, exactly as the v1 crypto holds it.
+    // Held for the launchSpec KDF (M) and the IV context keys.
     private readonly HalyardControlSecrets _secrets;
     private readonly HalyardControlKdf _kdf;
 
-    // The launchSpec cipher is v1's unchanged: AES-128-OFB under M = KDF(RP-Nonce, RP-Key), IV keyed by the
-    // context key the material's selectors pick. The v2 launchSpec differs from v1 only by counter 0 — it
-    // carries the same client-random handshakeKey (see the class remarks) — so v2 reuses the v1 field crypto.
+    // The launchSpec cipher is v1's: AES-128-OFB under M = KDF(RP-Nonce, RP-Key), IV keyed by the context key
+    // the material's selectors pick.
     private HalyardControlFieldCrypto? _field;
 
-    // Path A (control plane). The purposes are the info-string's second byte: 0x09 client->console, 0x08 the
-    // other way (v2 spec §4). The GCM tag is the full 16 bytes.
+    // Control plane. The purposes are the info-string's second byte: 0x09 client->console, 0x08 the other way
+    // (v2 spec §4). The GCM tag is the full 16 bytes.
     private const byte PurposeClientToConsole = 0x09;
     private const byte PurposeConsoleToClient = 0x08;
     private const int GcmTagLength = 16;
@@ -62,8 +57,7 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
     private HalyardStreamKeySchedule.DirectionKeys? _skClientToConsole; // sk_9: AesKey = sk[0:16], BaseIv = sk[16:32]
     private HalyardStreamKeySchedule.DirectionKeys? _skConsoleToClient; // sk_8
 
-    // Stream plane: its own ephemeral ECDH, separate from the control plane's, and the per-direction
-    // packet crypto.
+    // Stream plane: its own ephemeral ECDH, and the per-direction packet crypto.
     private ECDiffieHellman? _streamEcdh;
     private HalyardPacketCrypto? _send;    // client -> console (input)
     private HalyardPacketCrypto? _receive; // console -> client (A/V)
@@ -76,16 +70,14 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
 
     // ---- IHalyardSessionCrypto: control plane ----
 
-    // v2 does NOT field-encrypt the control plane; it uses the GCM envelope on IHalyardV2ControlCrypto. The
-    // two field methods throw NotSupportedException with this message.
+    // The two v1 field methods throw NotSupportedException with this message.
     private const string NoFieldCrypto =
         "v2 has no per-field control crypto; use the IHalyardV2ControlCrypto GCM envelope.";
 
     /// <summary>
-    /// Establish the control KDF material (M) used for the launchSpec OFB — the v1 derivation, reused unchanged
-    /// by v2. This is NOT the GCM control plane (that is <see cref="EstablishControl(ReadOnlySpan{byte},
-    /// ReadOnlySpan{byte}, ReadOnlySpan{byte})"/> on <see cref="IHalyardV2ControlCrypto"/>); it only sets up the
-    /// launchSpec cipher, so v2 needs both.
+    /// Establishes the control KDF material (M) for the launchSpec OFB: the v1 derivation. This is not the GCM
+    /// control plane, which is <see cref="EstablishControl(ReadOnlySpan{byte}, ReadOnlySpan{byte})"/>; a v2
+    /// session needs both.
     /// </summary>
     public void EstablishControl(in HalyardControlKeyMaterial material)
         => _field = HalyardControlFieldCrypto.FromKdf(
@@ -102,16 +94,14 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
         => throw new NotSupportedException(NoFieldCrypto);
 
     /// <summary>
-    /// Encrypt/decrypt the launchSpec config (AES-128-OFB), byte-identical to v1. The caller passes the counter;
-    /// the session passes 0, over the v1 launchSpec template including its <c>handshakeKey</c>.
+    /// Encrypts or decrypts the launchSpec config (AES-128-OFB), as v1 does. The session passes counter 0.
     /// </summary>
     public byte[] CryptStreaminfo(ulong counter, ReadOnlySpan<byte> data)
         => (_field ?? throw new InvalidOperationException("launchSpec crypto not established (call EstablishControl first)."))
             .StreaminfoCrypt(counter, data);
 
     // ---- IHalyardSessionCrypto: stream key agreement ----
-    // Identical to v1: the stream ECDH + per-direction KDF (HalyardStreamKeySchedule), with X in the handshakeKey
-    // role. These make the same calls HalyardV1SessionCrypto makes.
+    // As v1: the stream ECDH + per-direction KDF (HalyardStreamKeySchedule), with X in the handshakeKey role.
 
     public byte[] GenerateEphemeralPublicKey(int protocolVersion)
     {
@@ -122,9 +112,8 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
         return publicKey;
     }
 
-    /// <summary><c>ecdhSignature = HMAC-SHA256(handshakeKey, publicKey)</c>. The structure (HMAC over the pubkey)
-    /// matched our captured 003/004 vectors, but the <b>key</b> a console signs with on this path is <c>[X]</c>
-    /// — see the class remarks.</summary>
+    /// <summary><c>ecdhSignature = HMAC-SHA256(handshakeKey, publicKey)</c>. The structure matched captured
+    /// vectors, but the key a console signs with on this path is <c>[X]</c> (see the class summary).</summary>
     public byte[] ComputeEcdhSignature(ReadOnlySpan<byte> handshakeKey, ReadOnlySpan<byte> publicKey)
         => HalyardStreamKeySchedule.ComputeEcdhSignature(handshakeKey, publicKey);
 
@@ -132,10 +121,10 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
         => HalyardStreamKeySchedule.VerifyEcdhSignature(handshakeKey, publicKey, signature);
 
     /// <summary>
-    /// Complete the stream key agreement. <paramref name="handshakeKey"/> is the per-session secret <c>X</c>
-    /// (<see cref="HalyardV2SessionCrypto"/> class remarks): the caller supplies it; this class does not derive
-    /// it. Per-direction keys follow the v1 schedule <c>HMAC(Z_stream, 01|dir|00|X|0100)</c>, dir 2 = c2s,
-    /// dir 3 = s2c. Returns false when the peer's public key is unusable.
+    /// Completes the stream key agreement. <paramref name="handshakeKey"/> is the per-session secret <c>X</c>,
+    /// supplied by the caller. Per-direction keys follow the v1 schedule
+    /// <c>HMAC(Z_stream, 01|dir|00|X|0100)</c>, dir 2 = c2s, dir 3 = s2c. Returns false when the peer's public
+    /// key is unusable.
     /// </summary>
     public bool TryEstablishStream(ReadOnlySpan<byte> peerPublicKey, ReadOnlySpan<byte> handshakeKey)
     {
@@ -163,16 +152,16 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
 
     // ---- IHalyardSessionCrypto: per-packet stream crypto ----
 
-    /// <summary>Verify the 4-byte GMAC then AES-CTR-decrypt an incoming (s2c A/V) packet in place, at the offsets
-    /// in the caller's <paramref name="layout"/>. The v2 A/V header puts the tag at 18 and the keystream offset
-    /// at 22 (v2 spec §8); <see cref="Streaming.HalyardStreamDemuxer"/> passes
+    /// <summary>Verifies the 4-byte GMAC then AES-CTR-decrypts an incoming (s2c A/V) packet in place, at the
+    /// offsets in the caller's <paramref name="layout"/>. The v2 A/V header puts the tag at 18 and the keystream
+    /// offset at 22 (v2 spec §8); <see cref="Streaming.HalyardStreamDemuxer"/> passes
     /// <see cref="HalyardPacketLayout.Av"/>, whose tag offset is 10. Returns false before the stream is
     /// established.</summary>
     public bool TryOpenPacket(Span<byte> packet, in HalyardPacketLayout layout)
     {
         var receive = _receive;
         if (receive is null)
-            return false; // stream not yet established — drop rather than throw
+            return false; // stream not yet established: drop
         if (!receive.VerifyPacket(layout.KeystreamOffset, packet, layout.TagOffset))
             return false;
 
@@ -194,17 +183,17 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
     // ---- IHalyardSessionCrypto: c2s send-authentication ----
     //
     // Each outgoing authenticated format is a v1 layout under the v1 client->console (dir-2) key held in _send,
-    // with one v2 delta: the per-format header offsets shift. The GMAC key rotation is v1's
-    // (HalyardPacketCrypto.WindowOf). Confirmed byte-exact c2s over our captures 003/004 (v2 spec §8;
-    // 004 482/482, 003 287/287). The three formats:
-    //   * control DATA (base type 0x00): GMAC tag@5, keystream_offset@9; AAD zeroes tag+keystream_offset; payload NOT encrypted.
-    //     Same offsets and rule as v1 control.
+    // with the per-format header offsets shifted. The GMAC key rotation is v1's. Confirmed byte-exact against
+    // captures (v2 spec §8). The three formats:
+    //   * control DATA (base type 0x00): GMAC tag@5, keystream_offset@9; AAD zeroes tag+keystream_offset;
+    //     payload not encrypted. Same offsets and rule as v1 control.
     //   * loss report/RTT (base type 0x05): the v2/PS5 23-byte form (seq@1, 90 kHz ts@3), GMAC tag@15,
-    //     keystream_offset@19; AAD zeroes tag+keystream_offset. v1/PS4 uses the 15-byte form at tag@7/keystream_offset@11 (V1-STREAM-AUDIT).
-    //   * input (base type 0x06 state / 0x01 history): keystream_offset@12, GMAC tag@16, payload@20 (the caller's
-    //     payloadOffset); AAD zeroes the tag only and the payload IS AES-CTR encrypted, the v1 input carrier
-    //     shifted (v1 uses keystream_offset@4/tag@8/payload@12; c2s CTR nonce = v1).
-    // All three share one advancing keystream offset so no (key, nonce) ever repeats across formats or threads.
+    //     keystream_offset@19; AAD zeroes tag+keystream_offset. v1/PS4 uses the 15-byte form at
+    //     tag@7/keystream_offset@11.
+    //   * input (base type 0x06 state / 0x01 history): keystream_offset@12, GMAC tag@16, payload@20 (the
+    //     caller's payloadOffset); AAD zeroes the tag only and the payload is AES-CTR encrypted. v1 uses
+    //     keystream_offset@4/tag@8/payload@12; the c2s CTR nonce is v1's.
+    // All three share one advancing keystream offset so no (key, nonce) repeats across formats or threads.
 
     private const int ControlTagOffset = 5;
     private const int ControlKeystreamOffsetAt = 9;
@@ -217,14 +206,14 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
     private const int InputKeystreamOffsetAt = 12;
     private const int InputTagOffset = 16;
 
-    private ulong _sendKeystreamOffset;                       // advancing local keystream offset for all outgoing auth formats
+    private ulong _sendKeystreamOffset;                       // one advancing offset for all outgoing sealed formats
     private readonly Lock _sendKeystreamOffsetGate = new();
 
     public void SealControlMessage(Span<byte> packet)
     {
         var send = _send;
         if (send is null || packet.Length < ControlHeaderLength)
-            return; // pre-key-agreement (or malformed) — leave unauthenticated, correct before keys exist
+            return; // before key agreement (or malformed): leave unauthenticated
 
         ulong keystreamOffset = ReserveKeystreamOffset(packet.Length);
         BinaryPrimitives.WriteUInt32BigEndian(packet.Slice(ControlKeystreamOffsetAt, 4), (uint)keystreamOffset);
@@ -236,7 +225,7 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
     {
         var send = _send;
         if (send is null || packet.Length < LossReportLength)
-            return; // pre-key-agreement — leave unauthenticated (never sent before keys exist anyway)
+            return; // before key agreement
 
         ulong keystreamOffset = ReserveKeystreamOffset(packet.Length);
         BinaryPrimitives.WriteUInt32BigEndian(packet.Slice(LossReportKeystreamOffsetAt, 4), (uint)keystreamOffset);
@@ -248,18 +237,17 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
     {
         var send = _send;
         if (send is null || payloadOffset < InputTagOffset + HalyardPacketCrypto.TagLength || packet.Length < payloadOffset)
-            return; // pre-key-agreement or too short — never sealed before keys exist
+            return; // before key agreement, or too short
 
         ulong keystreamOffset = ReserveKeystreamOffset(packet.Length);
         BinaryPrimitives.WriteUInt32BigEndian(packet.Slice(InputKeystreamOffsetAt, 4), (uint)keystreamOffset);
-        // Encrypt the payload in place, then MAC the whole (encrypted) packet with only the tag zeroed (like A/V).
+        // Encrypt the payload in place, then MAC the whole encrypted packet with only the tag zeroed.
         send.CryptPayloadInPlace(keystreamOffset, packet[payloadOffset..]);
         byte[] tag = send.ComputeTag(keystreamOffset, packet, InputTagOffset, zeroKeystreamOffset: false);
         tag.CopyTo(packet.Slice(InputTagOffset, HalyardPacketCrypto.TagLength));
     }
 
-    // Reserve a keystream offset, advancing the shared counter by the packet's 16-byte-aligned length so distinct
-    // formats sealed from different threads never collide on a (key, nonce) — as HalyardV1SessionCrypto does.
+    // Reserves a keystream offset, advancing the shared counter by the packet's 16-byte-aligned length.
     private ulong ReserveKeystreamOffset(int packetLength)
     {
         int aligned = packetLength + (HalyardPacketCrypto.BlockSize - packetLength % HalyardPacketCrypto.BlockSize) % HalyardPacketCrypto.BlockSize;
@@ -271,12 +259,11 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
         }
     }
 
-    // ---- IHalyardV2ControlCrypto: the GCM envelope (Path A) ----
+    // ---- IHalyardV2ControlCrypto: the GCM envelope ----
 
     public byte[] GenerateControlPublicKey()
     {
         _controlEcdh?.Dispose();
-        // The control ECDH is its own P-521 key pair, separate from the stream plane's.
         var (keyPair, publicKey) = HalyardStreamKeySchedule.GenerateKeyPair(HalyardStreamCurve.NistP521);
         _controlEcdh = keyPair;
         return publicKey;
@@ -308,7 +295,7 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
             return false;
         }
 
-        // sk_p = HMAC-SHA256(Z, 01|p|00|K16|0100) — the v1 DeriveDirection form with K16 in the handshakeKey role.
+        // sk_p = HMAC-SHA256(Z, 01|p|00|K16|0100): the v1 DeriveDirection form with K16 in the handshakeKey role.
         _skClientToConsole = HalyardStreamKeySchedule.DeriveDirection(z, k16, PurposeClientToConsole);
         _skConsoleToClient = HalyardStreamKeySchedule.DeriveDirection(z, k16, PurposeConsoleToClient);
         return true;
@@ -340,10 +327,10 @@ public sealed class HalyardV2SessionCrypto : IHalyardSessionCrypto, IHalyardV2Co
         return AesGcmCore.Decrypt(sk.AesKey, iv, aad, ciphertext, tag);
     }
 
-    // IV = HMAC-SHA256(N16, sk_p[16:32] ‖ be64(counter))[0:16]. N16 is the FIXED selectorOne context key from the
-    // bundle (confirmed against captures 004/009 via validate_path_a.py — NOT the per-session RP-Nonce, which is
-    // used only for the launchSpec M). BaseIv is sk_p[16:32]. The counter restarts per TCP connection (0 for
-    // init2 and the ctrl request, each on its own connection), so those reuse key+IV — the caller passes it.
+    // IV = HMAC-SHA256(N16, sk_p[16:32] ‖ be64(counter))[0:16]. N16 is the fixed selectorOne context key from the
+    // bundle (capture-confirmed), not the per-session RP-Nonce, which is used only for the launchSpec M. BaseIv
+    // is sk_p[16:32]. The counter restarts per TCP connection (0 for init2 and the ctrl request, each on its
+    // own connection), so those reuse key+IV; the caller passes it.
     private byte[] DeriveControlIv(in HalyardStreamKeySchedule.DirectionKeys sk, ulong counter)
     {
         Span<byte> data = stackalloc byte[HalyardStreamKeySchedule.BaseIvLength + sizeof(ulong)];

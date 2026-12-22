@@ -1,21 +1,19 @@
 // The engine behind RendezvousTransport.swift's two protocols: AccountRouteTransport and
 // WanRendezvousTransport.
 //
-// TWO ACCOUNT TRANSPORTS, BECAUSE THERE ARE TWO OWNERS OF THE SOCKET.
+// Two account transports, because there are two owners of the socket:
 //
 //   DatagramAccountTransport   account pairing. No stream follows, so its client exists only to register:
 //                              a rendezvous client with no registration key yet, whose control leg is
 //                              prepared at init, aimed and begun by openAssociation, and registered over by
 //                              ripcord_client_rendezvous_register. It is never connected.
-//                              HalyardAccountConsolePairing's HalyardDatagramRegistrationTransport.
 //   SessionAccountTransport    an account-route connect. The association is the one the stream will run on,
 //                              so it belongs to ConsoleSession's client, and this transport only asks the
-//                              session thread to act on it. HalyardAccountConsoleSession's
-//                              transport-plus-registerFirst.
+//                              session thread to act on it.
 //
 // Both register into a PairedConsole, so an account pairing ends in exactly what the LAN path already uses.
 //
-// THREADING. A client handle is used from one thread at a time (ripcord.h). DatagramAccountTransport runs
+// Threading: a client handle is used from one thread at a time (ripcord.h). DatagramAccountTransport runs
 // every call on one serial queue; SessionAccountTransport runs nothing itself, the session thread does.
 
 internal import CRipcordEngine
@@ -149,7 +147,7 @@ public final class DatagramAccountTransport: AccountRouteTransport {
         /// 0 lets the system choose.
         public var localPort: UInt16
         /// Each 9303 stage's deadline, and the quiet window before a re-send. Zero takes the engine's defaults
-        /// (30 s and 5 s, HalyardDatagramControlOptions').
+        /// (30 s and 5 s).
         public var stageTimeout: Duration
         public var receiveTimeout: Duration
         public var log: (@Sendable (String) -> Void)?
@@ -211,8 +209,8 @@ public final class DatagramAccountTransport: AccountRouteTransport {
         AccountSeed.recover(customData1: customData1, keyMaterial: keyMaterial, family: family)
     }
 
-    /// Our Init: aim the leg at the console and put the Init on the wire, without waiting for an answer
-    /// (.NET's PrepareAsync). The establishment happens in `register`.
+    /// Our Init: aim the leg at the console and put the Init on the wire, without waiting for an answer.
+    /// The establishment happens in `register`.
     public func openAssociation(_ context: AccountTransportContext) async throws {
         let log = options.log, localPort = self.localPort
         try await onQueue { box throws(PairingError) in
@@ -325,7 +323,7 @@ public struct SessionAccountTransport: AccountRouteTransport {
     }
 
     /// Step 5a: ripcord_client_rendezvous_register, on the session thread.
-    /// The record is returned for the caller to log or keep; .NET's connect does not store it.
+    /// The record is returned for the caller to log or keep.
     public func register(context: AccountTransportContext, seed: [UInt8]) async throws -> PairedConsole {
         try await link.register(context: context, seed: seed, family: family, accountID: accountID)
     }

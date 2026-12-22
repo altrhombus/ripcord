@@ -5,15 +5,13 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Validates the control-plane crypto against real captured ground truth (the KDF lookup tables extracted
-/// from our own client binary, the context keys, and live-captured input→output triples). All of this is
-/// extracted/interop material that stays in the gitignored captures folder, so these tests load a local fixture
-/// and <see cref="Skip.IfNot(bool, string)"/> when it is absent — keeping CI green and committing no secrets.
+/// Validates the control-plane crypto against captured ground truth: the KDF lookup tables, the context
+/// keys, and captured input→output triples.
 ///
 /// <para>
-/// Fixture: <c>docs/protocol/captures/control_crypto_vectors.json</c> (gitignored). Generated once from the
-/// captures-folder reference material; schema in <see cref="Fixture"/>. When present, this upgrades the
-/// control-plane crypto from "[V] in the Python reference" to "[V] in our C# implementation".
+/// Fixture: <c>docs/protocol/captures/control_crypto_vectors.json</c> (gitignored; schema in
+/// <see cref="Fixture"/>). Skips when absent. When present, the control-plane crypto is [V] in this
+/// implementation, not only [V] in the Python reference.
 /// </para>
 /// </summary>
 public class LiveControlVectorTests
@@ -31,19 +29,17 @@ public class LiveControlVectorTests
         foreach (var v in fx.KdfVectors!)
         {
             var (key, material) = kdf.Derive(Hex.Bytes(v.Nonce), Hex.Bytes(v.Companion));
-            // The AES key is the companion-derived value; the IV material is the nonce-derived
-            // material value. (v.Out1/v.Out2 are the raw derivation outputs in material/key order.)
+            // The AES key is the companion-derived value; the IV material is the nonce-derived value.
+            // (v.Out1/v.Out2 are the raw derivation outputs in material/key order.)
             Assert.Equal(v.Key, Hex.String(key));
             Assert.Equal(v.Material, Hex.String(material));
         }
     }
 
     /// <summary>
-    /// The end-to-end guard: from a real full session's nonce + companion, derive the control key and
-    /// decrypt every captured <c>/sess/ctrl</c> field to its exact plaintext. This is the vector that
-    /// exercises <see cref="HalyardControlKdf.Derive"/>'s key/material role assignment against real wire —
-    /// the primitive-level <see cref="FieldCipher_ReproducesCapturedCiphertext"/> feeds key/material in
-    /// directly and so cannot catch a swap in the derivation.
+    /// From a real session's nonce + companion, derive the control key and decrypt every captured
+    /// <c>/sess/ctrl</c> field to its exact plaintext. This checks <see cref="HalyardControlKdf.Derive"/>'s
+    /// key/material role assignment, which <see cref="FieldCipher_ReproducesCapturedCiphertext"/> cannot.
     /// </summary>
     [SkippableFact]
     public void ControlHandshake_DecryptsCapturedCtrlFields_EndToEnd()
@@ -103,9 +99,8 @@ public class LiveControlVectorTests
 
     private static string LocateFixture()
     {
-        // An explicit override first — the same RIPCORD_CONTROL_FIXTURE the production loader honours. Without
-        // it these tests silently skip whenever the build output lands outside the repo tree, which reads as
-        // "no live validation exists" rather than "it could not find the file".
+        // An explicit override first: the RIPCORD_CONTROL_FIXTURE the production loader honours. Without it
+        // these tests skip whenever the build output lands outside the repo tree.
         string? env = Environment.GetEnvironmentVariable("RIPCORD_CONTROL_FIXTURE");
         if (!string.IsNullOrEmpty(env) && File.Exists(env))
             return env;

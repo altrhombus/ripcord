@@ -10,17 +10,15 @@ namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
 /// The v2 Path-A GCM envelope, end to end with no captures: the test plays the console (its own P-521 key pair,
-/// the same Z, the same per-direction sk_p, and the same IV rule keyed by the fixed N16 = selectorOne) so it can
-/// open what the client seals and seal what the client opens. Exercises
+/// the same Z, the same per-direction sk_p, and the same IV rule keyed by the fixed N16 = selectorOne). Covers
 /// <see cref="HalyardV2SessionCrypto.EstablishControl(System.ReadOnlySpan{byte}, System.ReadOnlySpan{byte})"/>,
-/// the 16-byte-IV GCM, both directions (sk_9 up / sk_8 down), and rejection of a tampered message. The schedule's
-/// byte-exactness against hardware is <see cref="V2ControlKeyScheduleTests"/>, and the envelope's against the
-/// banked ctrl capture is <see cref="V2ControlEnvelopeKatTests"/>.
+/// the 16-byte-IV GCM, both directions (sk_9 up / sk_8 down), and rejection of a tampered message. Byte-exactness
+/// against hardware is <see cref="V2ControlKeyScheduleTests"/> and <see cref="V2ControlEnvelopeKatTests"/>.
 /// </summary>
 public class V2ControlEnvelopeTests
 {
-    // N16, the control IV's HMAC key, is the fixed selectorOne context key — the same value the crypto reads from
-    // its secrets, so the test-as-console derives identical IVs.
+    // N16, the control IV's HMAC key, is the fixed selectorOne context key, the same value the crypto reads from
+    // its secrets.
     private static readonly byte[] N16 = TestSecrets.SyntheticControlSecrets().ContextKeys.SelectorOne.ToArray();
 
     [Fact]

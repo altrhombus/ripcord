@@ -12,12 +12,15 @@ our own captures of it against our own console, hook logs of its key material, a
 control DLL. Vendor code is cited by RVA (image base `0x180000000`). Tags as in the v1 spec: **[V]** verified
 against a console, **[W]** observed on the wire, **[C]** read from our own copy of the binary, **[X]** assumed.
 
-**Where Ripcord stands.** The dotnet client implements this whole document behind an opt-in switch
-(`RIPCORD_V2_HANDSHAKE`). On our own console, our client's registration, `/sess/init`, `/sess/init2` and
-`/sess/ctrl` are accepted, the RPCS channel runs both ways, the bandwidth probe runs, and the stream association
-reaches the console's session reply **[V]**. The console's stream-key signature then fails to verify, so **v2
-has not streamed from Ripcord's own client**. The client now offers the stream protocol versions the vendor
-offers and sends the field the vendor sends (§6); that change has not met hardware.
+**Where Ripcord stands.** The Rust engine implements this document, opt-in and off by default, for a LAN
+session to a PS5. The dotnet client asks the engine for it when `RIPCORD_V2_HANDSHAKE` is set; the Apple
+clients do not read the switch. On our own console (2026-12-16, after a fresh PIN pairing) the engine's
+registration, `/sess/init`, `/sess/init2` and `/sess/ctrl` were accepted and the stream association reached the
+console's session reply **[V]**; no RPCS session id arrived within 5 s. The console's stream-key signature then
+failed to verify, so **v2 has not streamed from Ripcord's own client**. The retired managed attempt
+(2026-10-22) stopped at the same signature, having run RPCS both ways and the bandwidth probe. The engine
+offers the stream protocol versions the vendor offers and sends the field the vendor sends (§6); no run has
+recorded what the console acks for that offer.
 
 Section numbers are stable; code comments cite them.
 
@@ -43,7 +46,8 @@ Section numbers are stable; code comments cite them.
   **[C]** (session `+0x90`; readers `FUN_1801e3e40`, `FUN_1801e3700`, `FUN_1801e2bd0`).
 - Each session the client draws a fresh 16 random bytes, sends them sealed as `init2`'s `RP-VerifyKey`, and stores
   them as the next session's key **[W]** (three consecutive vendor sessions). The first session after pairing has
-  no stored token and uses `K16_reg` **[W]**.
+  no stored token and uses `K16_reg` **[W]**. That key holds only for the pairing's first session: after a first
+  session run as v1, a v2 `/sess/init` was refused with `80108b26` **[X]**.
 - A persisted rolled key is accepted on a later session without re-pairing **[V]** (vendor client, LAN).
 - When client and console disagree about the key, what the console does is **[X]**. Ripcord stores the new key only
   once the session is accepted; the vendor's exact commit point is **[X]**.
@@ -69,8 +73,7 @@ Section numbers are stable; code comments cite them.
 - **Envelope.** AES-128-GCM, key `sk_p[0:16]`, a 16-byte IV
   `HMAC-SHA256(N16, sk_p[16:32] ‖ be64(counter))[0:16]` **[V]**. `N16` is the bundled `contextKeys.selectorOne`.
 - **The counter restarts at 0 on every HTTP connection** **[W]**: every message observed is sealed at counter 0,
-  so `init2` and the `ctrl` request use the same key and IV. A client must do the same to be accepted. (This is a
-  property of the protocol; Ripcord reproduces it because the console requires it.)
+  so `init2` and the `ctrl` request use the same key and IV. A client must do the same to be accepted.
 - **AAD:** for `init2`, the request's header lines other than `RP-Data`/`RP-Tag`, CRLF-joined with a trailing CRLF;
   for `ctrl` request and response, empty **[V]**.
 - **Plaintexts.** `init2` carries `RP-VerifyKey: <base64>`. The `ctrl` request carries v1's header set, base64'd
@@ -83,8 +86,7 @@ Section numbers are stable; code comments cite them.
 ## 5. The launch spec
 
 - `launchSpecJson` is base64 of AES-128-OFB under the v1 control KDF's key and material (`RP-Nonce`, `RP-Key`),
-  IV `HMAC-SHA256(N16, material ‖ be64(0))[:16]`, **counter 0** (v1 uses 5, after its five field-encrypted
-  headers) **[W]**.
+  IV `HMAC-SHA256(N16, material ‖ be64(0))[:16]`, counter 0, as in v1 **[W]**.
 - The JSON is v1's template **[W]**.
 - **`handshakeKey` [X].** The console signs its stream public key with the 16-byte value the vendor client uses
   as its stream `handshakeKey` (§7, **[V]**), and the vendor's launch-spec builder (`FUN_18009ee50`) writes a
@@ -129,8 +131,10 @@ Section numbers are stable; code comments cite them.
 - **Frame:** `"RPCS" ‖ be32(inner length + 16) ‖ ciphertext ‖ tag16`, AAD = the 8-byte header; inner =
   `be64 seq ‖ be32 payload length ‖ be16 command ‖ be16 flags ‖ payload`; a reply sets bit `0x8000` **[W]**.
 - **Commands seen:** console to client `0x0005`, `0x0033` (a session-id string), `0x0017`, `0x0016`, `0x0041`;
-  client to console `0x000d` (carries the MTU, 1454) and `0x0036` (periodic, a keepalive) **[W]**. The console's
-  incoming dispatch (`FUN_1801e5000`) handles 0x10, 0x15, 0x16, 0x17, 0x21, 0x22, 0x24, 0x26, 0x32, 0x33, 0x34,
+  client to console `0x000d` (16 bytes: 1454 big-endian at offset 6, zeros elsewhere) and `0x0036` (periodic, a
+  keepalive) **[W]**. Reading 1454 as the MTU, and what each of `0x000d`'s four slots means, is **[X]**:
+  `ps5-session-transport.md` holds the slot order open. The client's dispatch for the console's incoming
+  commands (`FUN_1801e5000`) handles 0x10, 0x15, 0x16, 0x17, 0x21, 0x22, 0x24, 0x26, 0x32, 0x33, 0x34,
   0x35, 0x41, 0x61 and 0xfe **[C]**. What most commands mean, and which of them a stream needs, is **[X]**.
 
 ## 10. Bandwidth probe
@@ -142,7 +146,9 @@ The MTU/echo phase and the report's other fields are **[X]**.
 ## 11. Takion
 
 The association handshake and chunk framing are v1's, byte for byte **[W]**. `clientVersion` lives in the DATA
-protobuf, not in any SCTP field. Control on UDP 9297, A/V on 9296 on the LAN.
+protobuf, not in any SCTP field. On the LAN the bandwidth probe's association is on UDP 9297 and the stream's
+(A/V and input) on UDP 9296, with the `/sess` exchange and RPCS on TCP 9295; over the internet the probe and
+the stream share UDP 9297 (§15).
 
 ## 12. `RP-DevACha`
 

@@ -4,13 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Gamepad navigation timing, driven by a clock the test owns rather than by holding a real pad and counting.
-///
-/// <para>
-/// Every case here corresponds to a complaint the code was written for: focus moving once and stopping,
-/// focus moving twice on one press, a button firing continuously while held, and a resting stick walking
-/// down a list on its own.
-/// </para>
+/// Gamepad navigation timing, driven by a clock the test owns: focus moves once per press, repeats while
+/// held, a held button fires once, and a resting stick moves nothing.
 /// </summary>
 public class NavIntentReaderTests
 {
@@ -39,8 +34,7 @@ public class NavIntentReaderTests
     [Fact]
     public void AStickInsideTheDeadzoneIsIgnored()
     {
-        // The complaint this is for: a pad whose stick rests slightly off-centre walked focus down a list on
-        // its own, with nobody touching it.
+        // A stick resting slightly off-centre must not move focus.
         var reader = new NavIntentReader { StickDeadzone = 0.5 };
 
         Assert.Equal(NavDirection.None, reader.Read(Frame(stickY: 0.49f), T0).Direction);
@@ -50,7 +44,7 @@ public class NavIntentReaderTests
     [Fact]
     public void TheDeadzoneIsSettableWhileRunning()
     {
-        // It is a user setting, and someone adjusting it wants to feel the change now rather than on restart.
+        // A user setting: a change applies at once, not on restart.
         var reader = new NavIntentReader { StickDeadzone = 0.8 };
         Assert.Equal(NavDirection.None, reader.Read(Frame(stickY: 0.6f), T0).Direction);
 
@@ -63,8 +57,8 @@ public class NavIntentReaderTests
     [Fact]
     public void AHeldDirectionIsSilentUntilTheDelayElapses()
     {
-        // The initial pause is what stops an intended single step becoming two: a pad is polled far faster
-        // than a person can tap, so without it every press moved at least twice.
+        // The initial pause stops one intended step becoming two: a pad is polled far faster than a person
+        // can tap.
         var reader = new NavIntentReader(
             repeatDelay: TimeSpan.FromMilliseconds(400), repeatInterval: TimeSpan.FromMilliseconds(120));
 
@@ -91,7 +85,7 @@ public class NavIntentReaderTests
         reader.Read(Frame(ControllerButtons.DPadDown), T0);
         reader.Read(Frame(ControllerButtons.DPadDown), T0.AddMilliseconds(400));
 
-        // Between ticks: nothing, even though the pad is reporting the direction on every frame.
+        // Between ticks: nothing, though the pad reports the direction on every frame.
         Assert.Equal(
             NavDirection.None,
             reader.Read(Frame(ControllerButtons.DPadDown), T0.AddMilliseconds(500)).Direction);
@@ -104,7 +98,7 @@ public class NavIntentReaderTests
     [Fact]
     public void ChangingDirectionMovesAtOnceAndRestartsTheDelay()
     {
-        // Turning a corner should feel immediate, not inherit the repeat cadence of the direction you left.
+        // A new direction moves at once and does not inherit the old direction's repeat cadence.
         var reader = new NavIntentReader(
             repeatDelay: TimeSpan.FromMilliseconds(400), repeatInterval: TimeSpan.FromMilliseconds(120));
 
@@ -138,8 +132,7 @@ public class NavIntentReaderTests
     [Fact]
     public void AcceptFiresOnceNotForAsLongAsItIsHeld()
     {
-        // Frames are absolute state, so a held button appears in every one. Acting on presence rather than on
-        // the rising edge would activate the focused element continuously.
+        // Frames are absolute state, so a held button is in every one. Only the rising edge acts.
         var reader = new NavIntentReader();
 
         Assert.True(reader.Read(Frame(ControllerButtons.South), T0).Accept);
@@ -165,8 +158,7 @@ public class NavIntentReaderTests
     [InlineData(ControllerButtons.Start)]
     public void YAndMenuBothOpenTheContextMenu(ControllerButtons button)
     {
-        // Menu is the Windows and Xbox convention for "the menu for this", and it is what somebody reaches for
-        // first on the console card, so it opens the context menu as Y does.
+        // Menu opens the context menu, as Y does.
         var reader = new NavIntentReader();
 
         Assert.True(reader.Read(Frame(button), T0).Context);
@@ -178,9 +170,8 @@ public class NavIntentReaderTests
     [Fact]
     public void Reset_SwallowsTheInFlightPress()
     {
-        // Handing the pad to a stream or a modal and taking it back: the buttons held at that moment must not
-        // read as a fresh press when control returns, or releasing the combo that opened something immediately
-        // triggers whatever the same button means underneath it.
+        // After the pad is handed to a stream or a modal and taken back, buttons still held do not read as a
+        // fresh press.
         var reader = new NavIntentReader();
         ControllerStateFrame held = Frame(ControllerButtons.South);
 
@@ -194,8 +185,7 @@ public class NavIntentReaderTests
     [Fact]
     public void Reset_ForgetsAHeldDirection()
     {
-        // Otherwise the direction still held on return counts as "the same direction", and the first movement
-        // waits for a repeat interval that started before the interruption.
+        // A direction still held on return moves at once, not after a repeat interval started earlier.
         var reader = new NavIntentReader();
         ControllerStateFrame down = Frame(ControllerButtons.DPadDown);
 
@@ -208,8 +198,8 @@ public class NavIntentReaderTests
     [Fact]
     public void Reset_ToZeroWouldHaveBeenWrong_WhichIsWhyItTakesAFrame()
     {
-        // Pinning the reason Reset takes the current frame: clearing to "nothing held" would make the next
-        // frame, with those buttons still physically down, look like a brand-new press.
+        // Reset takes the current frame: clearing to "nothing held" would make buttons still down look like
+        // a new press.
         var reader = new NavIntentReader();
         reader.Reset(Frame(ControllerButtons.South));
 

@@ -5,14 +5,8 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// Structural guard on the whole point of <c>Ripcord.Presentation</c>: it must stay linkable by a front end
-/// that is not WinUI.
-///
-/// <para>
-/// A test rather than a comment, because a layering rule that nothing checks decays, and this decay is silent:
-/// the first stray <c>using Microsoft.UI.Xaml;</c> in the wrong file would undo the entire extraction without
-/// any visible symptom until someone tried to build the macOS front end.
-/// </para>
+/// Structural guard: <c>Ripcord.Presentation</c> must stay linkable by a front end that is not WinUI, so it
+/// may reference no UI framework assembly.
 /// </summary>
 public class PresentationPortabilityTests
 {
@@ -57,8 +51,7 @@ public class PresentationPortabilityTests
     [Fact]
     public void Presentation_TargetsAPortableFramework()
     {
-        // A Windows-specific TFM would defeat the split just as surely as a WinUI reference, and would do it
-        // without adding any assembly reference for the check above to catch.
+        // A Windows-specific TFM would defeat the split without adding an assembly reference for the check above.
         string? framework = typeof(IUiDispatcher).Assembly
             .GetCustomAttribute<System.Runtime.Versioning.TargetFrameworkAttribute>()
             ?.FrameworkName;

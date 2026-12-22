@@ -7,9 +7,8 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 
 /// <summary>
 /// The v1 per-packet stream crypto for one channel direction: AES-128-CTR payload encryption plus a
-/// 4-byte GMAC, both keyed off the packet's 64-bit keystream offset. Encrypt-then-MAC — the tag is computed
-/// over the (already encrypted) packet with its tag field zeroed, so a receiver verifies the GMAC first,
-/// then AES-CTR-decrypts the payload (both operations are symmetric).
+/// 4-byte GMAC, both keyed off the packet's 64-bit keystream offset. Encrypt-then-MAC: the tag is computed
+/// over the encrypted packet with its tag field zeroed.
 ///
 /// <para>
 /// Key material comes from <see cref="HalyardStreamKeySchedule.DeriveDirection"/> (a per-direction
@@ -20,8 +19,7 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 /// Nonces (all 16 bytes, little-endian addition into the base IV):
 /// <list type="bullet">
 ///   <item><description>GMAC nonce = baseIv + keystreamOffset/16</description></item>
-///   <item><description>CTR nonce  = baseIv + keystreamOffset/16 + 1 (one block above the GMAC's; the GMAC
-///   conceptually consumes keystream block 0, GCM-style)</description></item>
+///   <item><description>CTR nonce  = baseIv + keystreamOffset/16 + 1 (one block above the GMAC's)</description></item>
 /// </list>
 /// </summary>
 public sealed class HalyardPacketCrypto : IDisposable
@@ -41,11 +39,7 @@ public sealed class HalyardPacketCrypto : IDisposable
     private readonly byte[] _baseIv;
     private readonly byte[] _gmacBaseKey; // key0 = sha256_fold(aesKey || baseIv); the window-0 GMAC key
 
-    /// <summary>
-    /// The payload block cipher, created once. The payload key does NOT rotate — <see cref="_aesKey"/> is fixed
-    /// for the direction and only the CTR counter varies per packet — so one key expansion serves the whole
-    /// session. (The GMAC key does rotate; see <see cref="GmacKey"/>, which is deliberately left uncached.)
-    /// </summary>
+    /// <summary>The payload block cipher, created once: the payload key does not rotate.</summary>
     private readonly Aes _payloadAes;
 
     public HalyardPacketCrypto(ReadOnlySpan<byte> aesKey, ReadOnlySpan<byte> baseIv)
@@ -73,32 +67,27 @@ public sealed class HalyardPacketCrypto : IDisposable
     }
 
     /// <summary>
-    /// AES-128-CTR encrypt/decrypt a payload in place (symmetric), reusing the cached block cipher.
-    ///
-    /// <para>
-    /// This is the A/V hot path: preferred over <see cref="CryptPayload"/> because it neither allocates a result
-    /// buffer nor re-expands the AES key per packet.
-    /// </para>
+    /// AES-128-CTR encrypt/decrypt a payload in place (symmetric), without allocating. The A/V hot path.
     /// </summary>
     public void CryptPayloadInPlace(ulong keystreamOffset, Span<byte> payload)
     {
         Span<byte> nonce = stackalloc byte[BlockSize];
         CtrNonce(keystreamOffset, nonce);
-        // The PS5 packet cipher increments the CTR counter little-endian (matches its GMAC nonce derivation).
+        // The packet cipher increments the CTR counter little-endian, as the GMAC nonce derivation does.
         AesKeystreamModes.CtrInPlace(_payloadAes, nonce, payload, littleEndianCounter: true);
     }
 
     // ---- authentication (§5.5b) ----------------------------------------------------------------
 
     /// <summary>
-    /// Compute the 4-byte GMAC tag over an entire packet whose tag field (at <paramref name="tagOffset"/>)
-    /// is treated as zero. The packet is the on-the-wire (encrypted-payload) form.
+    /// Computes the 4-byte GMAC tag over an entire on-the-wire packet whose tag field (at
+    /// <paramref name="tagOffset"/>) is treated as zero.
     /// </summary>
     public byte[] ComputeTag(ulong keystreamOffset, ReadOnlySpan<byte> packet, int tagOffset = AvTagOffset, bool zeroKeystreamOffset = false)
     {
-        // AAD = whole packet with the 4-byte GMAC tag zeroed. For CONTROL packets the 4-byte keystream offset
-        // that immediately follows the tag is ALSO zeroed; for A/V it is NOT (validated byte-for-byte against
-        // the live console: video/audio tag-only, control tag+keystream_offset). Both directions, all keystream offsets.
+        // AAD = whole packet with the 4-byte GMAC tag zeroed. For control packets the 4-byte keystream offset
+        // that immediately follows the tag is also zeroed; for A/V it is not. Validated against a console in
+        // both directions.
         var aad = packet.ToArray();
         int clear = Math.Min(TagLength + (zeroKeystreamOffset ? 4 : 0), aad.Length - tagOffset);
         aad.AsSpan(tagOffset, clear).Clear();
@@ -112,7 +101,7 @@ public sealed class HalyardPacketCrypto : IDisposable
         return fullTag[..TagLength];
     }
 
-    /// <summary>Write the computed tag into a packet's tag field (sender side); returns the sealed packet.</summary>
+    /// <summary>Returns a copy of the packet with the computed tag written into its tag field.</summary>
     public byte[] SealPacket(ulong keystreamOffset, ReadOnlySpan<byte> packet, int tagOffset = AvTagOffset)
     {
         var sealed_ = packet.ToArray();
@@ -136,8 +125,8 @@ public sealed class HalyardPacketCrypto : IDisposable
     /// (<c>key0 = sha256_fold(aesKey || baseIv)</c>); window 0 uses it directly, and each later window
     /// re-folds <em>key0</em> (not the AES key) with an incrementing IV:
     /// <code>key[n] = sha256_fold(key0 || iv_add(baseIv, n * 0xAF6E))   (n >= 1)</code>
-    /// Recovered and verified byte-for-byte against a live console capture (13670/13672 A/V packets over 223
-    /// rotation windows). Folding the AES key in place of key0 is correct only for window 0.
+    /// Verified against captured A/V across rotation windows. Folding the AES key in place of key0 is correct
+    /// only for window 0.
     /// </summary>
     public void GmacKey(ulong keystreamOffset, Span<byte> destination)
     {
@@ -154,12 +143,9 @@ public sealed class HalyardPacketCrypto : IDisposable
     }
 
     /// <summary>
-    /// The rotation window a keystream offset falls in: <c>(keystreamOffset - 1) / 45000</c>, with keystreamOffset 0 in window 0. A
-    /// position that is an exact multiple of 45000 still belongs to the window below it; everywhere else this
-    /// equals <c>keystreamOffset / 45000</c>. Both control planes use it, in both directions [V]: every packet sitting
-    /// exactly on a boundary verifies this way and fails the plain quotient, in v1 (78 console-to-client
-    /// packets in one session, 4 client-to-console in cap48) and in v2 (the s2c A/V of 003/004 and three longer
-    /// sessions, and every c2s packet type through window 24).
+    /// The rotation window a keystream offset falls in: <c>(keystreamOffset - 1) / 45000</c>, with
+    /// keystreamOffset 0 in window 0. An exact multiple of 45000 belongs to the window below it. Both control
+    /// planes use it, in both directions [V]: a packet exactly on a boundary fails the plain quotient.
     /// </summary>
     public static long WindowOf(ulong keystreamOffset)
         => keystreamOffset == 0 ? 0 : (long)((keystreamOffset - 1) / (ulong)RotationWindow);
@@ -185,16 +171,8 @@ public sealed class HalyardPacketCrypto : IDisposable
         => IvAddFast(_baseIv, (keystreamOffset + BlockSize) >> 4, destination);
 
     /// <summary>
-    /// Add a 64-bit value to a 16-byte little-endian IV, modulo 2^128 — as two <see cref="ulong"/> halves with
-    /// a carry, so it allocates nothing.
-    ///
-    /// <para>
-    /// The <see cref="IvAdd"/> BigInteger form below is correct but allocates, and the two nonce derivations
-    /// above run on every single packet (~3600 calls/second at 20 Mbps between them). Both callers pass an
-    /// addend derived from a <see cref="ulong"/> keystream offset, so 64 bits is always sufficient; the wider
-    /// BigInteger path is kept for the GMAC key rotation, which happens once per 45000 keystream offsets and can
-    /// exceed 64 bits when multiplied by the rotation factor.
-    /// </para>
+    /// Adds a 64-bit value to a 16-byte little-endian IV, modulo 2^128, without allocating: the per-packet
+    /// nonce path. <see cref="IvAdd"/> handles the GMAC key rotation, whose addend can exceed 64 bits.
     /// </summary>
     internal static void IvAddFast(ReadOnlySpan<byte> iv, ulong addend, Span<byte> destination)
     {
@@ -204,7 +182,7 @@ public sealed class HalyardPacketCrypto : IDisposable
         ulong sum = low + addend;
         if (sum < low)
         {
-            high++; // carry into the high half; high wrapping is the mod-2^128 behaviour we want
+            high++; // carry; the high half wraps mod 2^128
         }
 
         BinaryPrimitives.WriteUInt64LittleEndian(destination, sum);
@@ -214,7 +192,6 @@ public sealed class HalyardPacketCrypto : IDisposable
     /// <summary>Add a non-negative integer to a 16-byte little-endian IV, modulo 2^128.</summary>
     internal static void IvAdd(ReadOnlySpan<byte> iv, BigInteger addend, Span<byte> destination)
     {
-        // Interpret the IV as a little-endian unsigned integer, add, and write back little-endian.
         Span<byte> le = stackalloc byte[BlockSize + 1]; // +1 to force non-negative BigInteger
         iv.CopyTo(le);
         var value = new BigInteger(le, isUnsigned: true, isBigEndian: false);

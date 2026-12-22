@@ -1,25 +1,18 @@
 /*
  * ripcord-3ds - the MVD hardware H.264 decoder.
  *
- * MVD is the New 3DS's video decode block, the one piece of hardware that makes this project possible at
- * all: software H.264 on an ARM11 at 804 MHz is not a real option. It is reached through libctru's
- * `mvd:STD` service, and this file is a thin wrapper over the sequence the official devkitPro MVD example
- * proves works - init, configure, feed NAL units, render.
+ * A thin wrapper over libctru's `mvd:STD` service: init, configure, feed NAL units, render.
  *
- * NEW 3DS ONLY, AND THAT IS NOT A SOFT REQUIREMENT. The original 3DS has no MVD block. rc_mvd_init()
- * checks and refuses rather than failing later in a way that looks like a decode bug.
+ * New 3DS only: the original 3DS has no MVD block, and rc_mvd_init() refuses there.
  *
- * ANNEX-B IN, ONE NAL UNIT AT A TIME. rc_mvd_decode_frame() splits the demuxer's whole-frame Annex-B
- * buffer on its start codes and feeds each unit in turn. That split is why the parameter sets from
- * STREAM_INFO matter: they arrive as their own NAL units prepended to the first IDR, and MVD answers
- * MVD_STATUS_PARAMSET to them - a "success, but no picture yet" that must not be treated as a failure.
+ * Input is Annex-B. rc_mvd_decode_frame() splits the demuxer's whole-frame buffer on its start codes and
+ * feeds one NAL unit at a time. The parameter sets from STREAM_INFO arrive as their own units ahead of
+ * the first IDR, and MVD answers them with MVD_STATUS_PARAMSET, which is success without a picture.
  *
- * THE INPUT BUFFER MUST BE LINEAR AND FLUSHED. MVD reads through physical addresses, so each NAL unit is
- * copied into an aligned linear staging buffer and GSPGPU_FlushDataCache'd before the call. Feeding it a
- * pointer into an ordinary heap or stack buffer produces silence or garbage rather than an error.
+ * MVD reads through physical addresses, so each NAL unit is copied into an aligned linear staging
+ * buffer and flushed (GSPGPU_FlushDataCache) before the call.
  *
- * VERIFIED ON HARDWARE: MVD has decoded video from a real PS5 on a real console. source/mvdreplay
- * replays a captured stream through this module with no console attached.
+ * source/mvdreplay replays a captured stream through this module with no console attached.
  */
 #ifndef RC_MVD_H
 #define RC_MVD_H
@@ -48,7 +41,7 @@ typedef struct {
     long status_other;
     long render_errors;     /* the unit decoded but mvdstdRenderVideoFrame failed */
     long frames_skipped;    /* not offered to MVD - see rc_mvd_decode_frame's keyframe gating */
-    unsigned first_process_error; /* the FIRST distinct code of each kind, not the last: the last is */
+    unsigned first_process_error; /* the first distinct code of each kind, not the last: the last is */
     unsigned first_render_error;  /* whatever happened to fail most recently, which is rarely the cause */
 } rc_mvd;
 
@@ -72,18 +65,14 @@ int rc_mvd_decode_frame(rc_mvd *mvd, const uint8_t *annexb, size_t length, int i
  * Tells the decoder that video was lost. If skip-until-keyframe is enabled (see
  * rc_mvd_set_skip_until_keyframe; default off), rc_mvd_decode_frame() then skips whatever it is handed
  * until the next keyframe arrives and counts it in `frames_skipped`. Otherwise this does nothing.
- *
- * H.264 inter-frames are differences against earlier frames, so once one is missing every frame that
- * references it cannot be decoded properly until the next IDR.
  */
 void rc_mvd_signal_loss(rc_mvd *mvd);
 
-/* Whether a loss should drop every frame until the next keyframe. Default off - see the .c for the
- * hardware measurement that made 'correct' the wrong trade here. */
+/* Whether a loss drops every frame until the next keyframe. Default off. */
 void rc_mvd_set_skip_until_keyframe(int enabled);
 
-/* 800x240 top-screen mode. 640-wide source then UPSCALES horizontally instead of losing 37.5% of its
- * columns, which is the single biggest lever on text legibility. See the .c. Call before streaming. */
+/* 800x240 top-screen mode, where a 640-wide source is upscaled horizontally instead of losing columns.
+ * Call before streaming. */
 void rc_mvd_set_widescreen(int enabled);
 
 /*
@@ -98,14 +87,13 @@ int rc_mvd_start_scale_thread(unsigned core_mask);
  *                           and is now flushed; threaded, a worker blit has finished. Else 0.
  *   rc_mvd_scale_complete - inline, always 1; threaded, 1 if the worker's done event is set, which
  *                           this call consumes. The caller then swaps.
- * Call at DISPLAY rate, not decode rate - the decoder outruns a 60 Hz screen whenever it is keeping up.
+ * Call at display rate, not decode rate.
  */
 int rc_mvd_scale_begin(rc_mvd *mvd);
 
 /*
  * Percentage of the last blitted frame that differs from its own mean luminance. A real picture is
- * mostly detail (typically 40-80%); a cleared buffer with motion painted into it is a few percent, and
- * crucially still shows a large min-to-max SPREAD - which is why spread is not what this measures.
+ * typically 40-80%; a cleared buffer with motion painted into it is a few percent.
  */
 unsigned rc_mvd_last_detail(void);
 int rc_mvd_scale_complete(void);
@@ -113,8 +101,7 @@ int rc_mvd_scale_complete(void);
 /* Average the two source rows the vertical squeeze straddles, rather than picking one. */
 void rc_mvd_set_smoothing(int enabled);
 
-/* Attaches a profile so the decode and scale stages are timed alongside the network ones. Optional -
- * NULL, or never calling this, simply leaves those stages unmeasured. */
+/* Attaches a profile so the decode and scale stages are timed. Optional: NULL leaves them unmeasured. */
 void rc_mvd_set_profile(rc_profile *profile);
 
 

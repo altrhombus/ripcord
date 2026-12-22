@@ -5,11 +5,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Anchors the from-scratch GCM primitive. The 96-bit-nonce path is cross-checked dynamically against the
-/// platform <see cref="AesGcm"/> (zero transcription risk); the non-96-bit-IV path — the reason the
-/// primitive exists, since <see cref="AesGcm"/> rejects a 16-byte nonce — is checked against the published
-/// GCM specification test vectors (McGrew &amp; Viega, "The Galois/Counter Mode of Operation", test cases 5
-/// and 6), which exercise the GHASH-based J0 derivation.
+/// The GCM primitive. The 96-bit-nonce path is cross-checked against the platform <see cref="AesGcm"/>; the
+/// non-96-bit-IV path, which <see cref="AesGcm"/> rejects, is checked against the published GCM specification
+/// test vectors (McGrew &amp; Viega, "The Galois/Counter Mode of Operation", test cases 5 and 6).
 /// </summary>
 public class AesGcmCoreTests
 {
@@ -36,13 +34,8 @@ public class AesGcmCoreTests
     [Fact]
     public void MultiBlockIv_RegressionVector()
     {
-        // A 60-byte (multi-block) IV exercises the multi-block GHASH that feeds the J0 derivation.
-        // The expected values below are NOT a published standard vector — they are a regression anchor
-        // produced by this implementation, which is independently validated by: (1) the canonical non-96-bit
-        // TestCase5 above, (2) the 25-trial cross-check against the platform AesGcm (which validates the
-        // multi-block GHASH over AAD+ciphertext and the tag), and (3) a from-scratch second implementation
-        // using a different GF(2^128) multiply, which agrees byte-for-byte on this exact input. It locks the
-        // multi-block-IV path against future regressions.
+        // A 60-byte IV exercises the multi-block GHASH that feeds the J0 derivation. The expected values are
+        // not a published vector: they are a regression anchor produced by this implementation.
         var iv = Hex.Bytes(
             "9313225df88406e5a55909c5aff5269aa6a7a9531534f7da2e4c303d8a318a72" +
             "1c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39"); // 60-byte IV
@@ -94,7 +87,7 @@ public class AesGcmCoreTests
     [Fact]
     public void Decrypt_ReproducesSpecCase5Plaintext()
     {
-        var iv = Hex.Bytes("cafebabefacedbad"); // the non-96-bit J0 path again, now in reverse
+        var iv = Hex.Bytes("cafebabefacedbad"); // the non-96-bit J0 path, in reverse
         var ct = Hex.Bytes(
             "61353b4c2806934a777ff51fa22a4755699b2a714fcdc6f83766e5f97b6c7423" +
             "73806900e49f24b22b097544d4896b424989b5e1ebac0f07c23f4598");
@@ -110,14 +103,14 @@ public class AesGcmCoreTests
     {
         var rng = RandomNumberGenerator.Create();
         var key = Random(rng, 16);
-        var iv = Random(rng, 16); // the 16-byte-IV case the primitive exists for
+        var iv = Random(rng, 16); // 16-byte IV: the packet-MAC case
         var aad = Random(rng, 20);
         var plain = Random(rng, 50);
 
         var (ct, tag) = AesGcmCore.Encrypt(key, iv, aad, plain);
         Assert.Equal(Hex.String(plain), Hex.String(AesGcmCore.Decrypt(key, iv, aad, ct, tag)!));
 
-        // A flipped tag byte, a flipped ciphertext byte, a wrong AAD, and a wrong key each fail closed (null).
+        // A flipped tag byte, a flipped ciphertext byte, a wrong AAD and a wrong key each return null.
         var badTag = (byte[])tag.Clone(); badTag[0] ^= 0xff;
         Assert.Null(AesGcmCore.Decrypt(key, iv, aad, ct, badTag));
 

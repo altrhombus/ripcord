@@ -5,14 +5,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// What the card's menu and dialogs say, and which detail rows exist at all.
-///
-/// <para>
-/// The strings and the row rules are held outside the page so a test can reach them without a
-/// <c>ContentDialog</c>: this is the one surface every user meets first.
-/// </para>
-/// </summary>
+/// <summary>What the card's menu and dialogs say, and which detail rows exist at all.</summary>
 public class ConsoleCardCopyTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 13, 12, 0, 0, TimeSpan.Zero);
@@ -52,17 +45,14 @@ public class ConsoleCardCopyTests
     [Fact]
     public void OptionalFactsAppearOnlyWhenThereIsSomethingToShow()
     {
-        // These are known only for consoles paired since discovery started carrying them. A row of blanks
-        // would be worse than a shorter dialog, because it reads as data that is missing rather than absent.
+        // Not every record carries these, and a missing one gets no row.
         IReadOnlyList<ConsoleDetail> rows = ConsoleCardCopy.Details(Card(Console(
             reportedName: "Living Room PS5",
             hostId: "ABCD1234",
             systemVersion: "25.02",
             lastConnected: Now.AddMinutes(-30))));
 
-        // Seven, not eight: with no nickname set, DisplayName already resolves to the reported name, so that
-        // row is correctly suppressed as a duplicate of the title. Asserted here rather than only in the
-        // dedicated case below, because it is the behaviour a reader of this test would otherwise misread.
+        // Seven, not eight: with no nickname, DisplayName is the reported name, so that row is suppressed.
         Assert.Equal(7, rows.Count);
         Assert.Contains(rows, row => row.Value == "ABCD1234");
         Assert.Contains(rows, row => row.Value == "25.02");
@@ -78,13 +68,10 @@ public class ConsoleCardCopyTests
     [Fact]
     public void TheReportedNameIsOmittedWhenItIsAlreadyTheNameOnScreen()
     {
-        // Repeating the display name three rows below itself is noise, and noise makes the rows that DO
-        // differ harder to spot - which is the entire job of this dialog.
         IReadOnlyList<ConsoleDetail> same = ConsoleCardCopy.Details(Card(Console(reportedName: "PlayStation 5")));
         Assert.Equal(4, same.Count);
 
-        // But it earns its row the moment the user has renamed the console, because then the two disagree
-        // and which one the console answers to is exactly what someone opened this to find out.
+        // But it gets its row once the user has renamed the console, because then the two disagree.
         IReadOnlyList<ConsoleDetail> renamed = ConsoleCardCopy.Details(
             Card(Console(nickname: "Upstairs", reportedName: "PlayStation 5")));
 
@@ -95,8 +82,7 @@ public class ConsoleCardCopyTests
     [Fact]
     public void EveryPieceOfCopyResolvesToSomething()
     {
-        // A missing .resx entry returns null from the generated accessor rather than throwing, so a typo
-        // would reach a dialog as an empty button before anyone noticed.
+        // A missing .resx entry returns null from the generated accessor and does not throw.
         string[] all =
         [
             ConsoleCardCopy.MenuRename, ConsoleCardCopy.MenuDetails, ConsoleCardCopy.MenuRemove,

@@ -8,33 +8,14 @@ public enum SettingsDestination
     /// <summary>The top of the page, as the gear button opens it.</summary>
     Top,
 
-    /// <summary>
-    /// The account section.
-    ///
-    /// <para>
-    /// Worth naming, because "open settings" is not the same offer as "sign in". Settings opened at the top
-    /// puts the account section last on a long page — so a button that says "Sign in to PlayStation Network"
-    /// would deliver somebody to a resolution dropdown and leave them to go hunting. An offer that does not
-    /// land where it promised is worse than no offer.
-    /// </para>
-    /// </summary>
+    /// <summary>The account section, for an offer to sign in.</summary>
     Account,
 }
 
 /// <summary>
 /// The window-level operations a surface cannot perform on its own: showing and tearing down the stream layer,
-/// the fullscreen presenter, and opening settings.
-///
-/// <para>
-/// A seam so that no page casts to a concrete window type: a page can be exercised without a window, a host
-/// with a different shell does not get a silent null and a click that does nothing, and the shell is not
-/// pinned to one WinUI type. A front end implements this on whatever its shell happens to be.
-/// </para>
-///
-/// <para>
-/// Deliberately small. The stream is a layer above the navigation chrome rather than a page inside it, so this
-/// covers that layer and little else — page-to-page navigation stays with the front end's own frame.
-/// </para>
+/// the fullscreen presenter, and opening settings. The front end implements it on its shell. Page-to-page
+/// navigation stays with the front end's own frame.
 /// </summary>
 public interface IShellNavigator
 {
@@ -44,27 +25,19 @@ public interface IShellNavigator
     /// <summary>True while the shell is in its fullscreen presentation.</summary>
     bool IsFullScreen { get; }
 
-    /// <summary>Show the stream layer for <paramref name="console"/>.</summary>
+    /// <summary>Shows the stream layer for <paramref name="console"/>.</summary>
     void ShowStream(PairedConsole console);
 
     /// <summary>
-    /// Tear the stream layer down and restore normal navigation. <paramref name="closedConsoleHost"/> and
+    /// Tears the stream layer down and restores normal navigation. <paramref name="closedConsoleHost"/> and
     /// <paramref name="restRequested"/> carry the just-ended session's console and whether it was asked to rest,
     /// so the console list can re-probe on return and show a rest-requested console settling.
     /// </summary>
     void CloseStream(string? closedConsoleHost = null, bool restRequested = false);
 
-    /// <summary>Enter or leave fullscreen. Owned by the shell, because the presenter belongs to it.</summary>
+    /// <summary>Enters or leaves fullscreen.</summary>
     void SetFullScreen(bool fullScreen);
 
-    /// <summary>
-    /// Show the settings surface, at <paramref name="destination"/>.
-    ///
-    /// <para>
-    /// Here because the shell owns navigation and a page must not know how another page is reached. The
-    /// destination is part of the contract rather than the caller's problem: landing somebody on the right
-    /// page is only half of taking them somewhere, and the half that gets forgotten.
-    /// </para>
-    /// </summary>
+    /// <summary>Shows the settings surface at <paramref name="destination"/>.</summary>
     void ShowSettings(SettingsDestination destination = SettingsDestination.Top);
 }

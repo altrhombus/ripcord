@@ -6,30 +6,23 @@ public enum ConsoleReachability
     /// <summary>Probe in flight; nothing known yet. The initial state of every row.</summary>
     Checking,
 
-    /// <summary>Answered discovery with 200 — awake and ready to stream.</summary>
+    /// <summary>Answered discovery with 200: awake and ready to stream.</summary>
     Online,
 
-    /// <summary>Answered discovery with 620 — in rest mode. Connecting will wake it.</summary>
+    /// <summary>Answered discovery with 620: in rest mode. Connecting will wake it.</summary>
     Resting,
 
     /// <summary>Did not answer. Powered off, off the LAN, or its stored address has changed.</summary>
     Offline,
 
     /// <summary>
-    /// Did not answer on this network, but the account service lists it as available for remote play — so it
-    /// is reachable, just not from here directly.
-    ///
-    /// <para>
-    /// Distinct from <see cref="Offline"/> because the difference is the whole point: both look identical to a
-    /// discovery probe, and treating them the same would make a console anywhere but the user's own network
-    /// unconnectable from the app while the account route can reach it perfectly well.
-    /// </para>
+    /// Did not answer on this network, but the account service lists it as available for remote play, so the
+    /// account route can reach it. A discovery probe cannot tell this from <see cref="Offline"/>.
     /// </summary>
     Away,
     /// <summary>
     /// Did not answer, this PC is not on the network its address belongs to, and the account can't reach it:
-    /// a console that can only be played at home (docs/console-flow.md). Not a fault, and not
-    /// <see cref="Offline"/>, which would claim to know it is switched off.
+    /// a console that can only be played at home (docs/console-flow.md). Not a fault.
     /// </summary>
     HomeOnly,
 
@@ -41,8 +34,7 @@ public enum ConsoleReachability
 }
 
 /// <summary>
-/// What a status colour <em>means</em>, never the colour itself. Each front end maps these to its own palette,
-/// which on Windows means the high-contrast-aware system fills rather than literals.
+/// What a status colour means, never the colour itself. Each front end maps these to its own palette.
 /// </summary>
 public enum StatusTone
 {
@@ -52,21 +44,17 @@ public enum StatusTone
     /// <summary>Ready.</summary>
     Positive,
 
-    /// <summary>Needs an extra step, but will work — rest mode, or settling into it.</summary>
+    /// <summary>Needs an extra step, but will work: rest mode, or settling into it.</summary>
     Caution,
 
-    /// <summary>
-    /// Not available, and that is not a fault. Offline is deliberately Neutral rather than a Critical/error
-    /// tone: a powered-off console is a normal state, and colouring it like a failure cries wolf every time
-    /// someone simply turns their console off.
-    /// </summary>
+    /// <summary>Not available, and that is not a fault. Offline uses this, not an error tone.</summary>
     Neutral,
 }
 
 /// <summary>Which glyph the card's primary action shows.</summary>
 public enum ActionGlyph
 {
-    /// <summary>Play. Also used for an unreachable console — see <see cref="ConsoleCardState.IsReachable"/>.</summary>
+    /// <summary>Play. Also used for an unreachable console; see <see cref="ConsoleCardState.IsReachable"/>.</summary>
     Play,
 
     /// <summary>Power, for when connecting implies waking the console first.</summary>
@@ -74,18 +62,8 @@ public enum ActionGlyph
 }
 
 /// <summary>
-/// Everything a console card shows, as one immutable value.
-///
-/// <para>
-/// Recomposed whole rather than patched property by property: a record cannot be half-updated, so a card
-/// cannot read "Offline" above a "Connect" button because one notification was missed.
-/// </para>
-///
-/// <para>
-/// Carries no <c>Brush</c>, no <c>Color</c> and no <c>Visibility</c>: semantic tokens and bools, which each
-/// front end maps to its own types. The <c>bool</c>s are single-direction — <see cref="IsChecking"/> rather
-/// than a Checking/Settled pair — because the inverse is a converter's job, not a second property's.
-/// </para>
+/// Everything a console card shows, as one immutable value, recomposed whole. Carries semantic tokens and
+/// bools, never a UI type; each front end maps them to its own.
 /// </summary>
 public sealed record ConsoleCardState(
     string DisplayName,
@@ -102,21 +80,19 @@ public sealed record ConsoleCardState(
     string? LastConnectedLabel,
     bool IsHighlighted,
 
-    /// <summary>How large the card is drawn. The front end reads a wedge width, a type role and a
-    /// content margin from this; see <see cref="CardMetrics"/> for why it is one rule and not three
-    /// layouts.</summary>
+    /// <summary>How large the card is drawn; see <see cref="CardMetrics"/>.</summary>
     CardDensity Density,
 
     /// <summary>The wedge, insets and type steps at the size the card is drawn. See <see cref="CardGeometry"/>.</summary>
     CardGeometry Geometry,
 
-    /// <summary>The pointer is over the card. Hover only - focus is the ring's, not the wedge's.</summary>
+    /// <summary>The pointer is over the card. Hover only, not focus.</summary>
     bool IsPointerOver,
 
     /// <summary>The card is being pressed.</summary>
     bool IsPressed,
     string AutomationName)
 {
-    /// <summary>True when there is a last-played caption to show at all.</summary>
+    /// <summary>True when there is a last-played caption to show.</summary>
     public bool HasLastConnected => LastConnectedLabel is not null;
 }

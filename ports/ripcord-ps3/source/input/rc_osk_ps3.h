@@ -1,16 +1,8 @@
 /*
  * ripcord-ps3 - asking the user for text, with the console's own keyboard.
  *
- * The OSK is the system's dialog, so it looks and behaves the way everything else on the machine does
- * and costs this port no UI of its own. What it costs instead is that it is ASYNCHRONOUS: the call that
- * raises it returns immediately, and the result arrives through the sysutil callback that has to be
- * pumped until it does. This wraps that into one blocking call, because every caller here wants to ask
- * a question and wait for the answer.
- *
- * STRINGS ARE UTF-16 ON THE WIRE BETWEEN US AND IT, and ASCII on both sides of that. Everything this
- * port asks for is an address, a number or an account id, so the conversion is a widen and a narrow,
- * and a character outside ASCII is refused rather than mangled - a PIN with a full-width digit in it
- * would otherwise parse as something surprising.
+ * The system's OSK dialog is asynchronous; this wraps it into one blocking call. Input and output are
+ * ASCII, and a character outside ASCII is refused.
  */
 #ifndef RC_OSK_PS3_H
 #define RC_OSK_PS3_H
@@ -28,46 +20,27 @@ typedef enum {
 typedef enum {
     RC_OSK_TEXT = 0,      /* a full keyboard, letters first - addresses */
     RC_OSK_NUMBERS,       /* a keypad only - PINs, which are always eight digits */
-    /*
-     * Digits first, letters still reachable. For a PSN account id, which is a nineteen-digit number in
-     * every case this port has seen but is not guaranteed to be one - so starting on the keypad saves
-     * the typing without making the other case impossible.
-     */
+    /* Digits first, letters still reachable. For a PSN account id. */
     RC_OSK_DIGITS_FIRST
 } rc_osk_kind;
 
 /*
- * Raises the keyboard and blocks until the user finishes or backs out.
- *
- * `prompt` is shown above the field and `initial` pre-fills it (either may be NULL). `out` receives
- * NUL-terminated ASCII. Returns a status rather than a bool because "cancelled" and "could not be
- * shown" are different things to tell someone about.
- */
-/*
- * WHAT TO DRAW BEHIND THE KEYBOARD, and it is not decoration.
- *
- * A system dialog here composites into the APPLICATION'S flip stream rather than drawing itself onto
- * the screen, so an application that stops presenting while one is up stops it appearing at all. The
- * hook is called once a frame and is expected to draw something and flip. Without one this falls back
- * to flipping whatever is already in the buffer, which is enough to make the dialog visible but will
- * show whatever was last drawn behind it.
+ * Sets what is drawn behind the keyboard. The dialog composites into the application's flip stream, so
+ * the hook is called once a frame and must draw and flip. Without one, the existing buffer is flipped.
  */
 void rc_osk_set_present_hook(void (*present)(void));
 
 /*
- * WHAT TO KEEP ALIVE WHILE THE KEYBOARD IS UP, which is a different question from what to draw.
- *
- * This blocks, and somebody typing a passcode can take half a minute over it. A caller that holds a
- * connection open across the call has that whole time taken away from it - and the console's control
- * session disconnects a client that stops answering its heartbeats within a few seconds, so asking for
- * a passcode would reliably destroy the session the passcode was for.
- *
- * So the hook is called on every pass of the wait loop, before the frame is presented, and is expected
- * to do whatever the caller must not stop doing. It must not block: the keyboard's own responsiveness
- * is this loop's rate. NULL, the default, means there is nothing to keep alive.
+ * Sets what is kept alive while the keyboard is up, such as a control session that must keep answering
+ * heartbeats. Called on every pass of the wait loop, before the frame is presented. It must not block.
+ * NULL, the default, means nothing.
  */
 void rc_osk_set_pump_hook(void (*pump)(void));
 
+/*
+ * Raises the keyboard and blocks until the user finishes or backs out. `prompt` is shown above the
+ * field and `initial` pre-fills it (either may be NULL). `out` receives NUL-terminated ASCII.
+ */
 rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initial,
                          char *out, size_t out_size);
 

@@ -7,10 +7,9 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// The v2 RPCS during-stream channel framing (<see cref="HalyardRpcsChannel"/>): the
 /// <c>"RPCS"‖be32(inner_len+16)‖ct‖tag16</c> wire shape, the 8-byte-header AAD, and the per-direction counter
-/// continuing from ctrl's 0 (so the first message is counter 1). These isolate the <b>framing</b> from the GCM
-/// envelope — the envelope's byte-correctness is KAT'd separately (<see cref="V2ControlHandshakeTests"/>,
-/// <c>V2StreamPacketVectorTests</c>) — by backing the channel with a deterministic AEAD double, so a round-trip
-/// proves the header, length field, AAD binding and counter discipline rather than re-testing AES-GCM.
+/// continuing from ctrl's 0 (so the first message is counter 1). The channel is backed by a deterministic AEAD
+/// double, so these test the framing and not AES-GCM, which <see cref="V2ControlHandshakeTests"/> and
+/// <c>V2StreamPacketVectorTests</c> cover.
 /// </summary>
 public class V2RpcsChannelTests
 {
@@ -64,8 +63,7 @@ public class V2RpcsChannelTests
         byte[] first = sender.Seal("a"u8);     // sealed at counter 1
         byte[] second = sender.Seal("b"u8);    // sealed at counter 2
 
-        // Delivering the second frame first authenticates against counter 1 (wrong) and must fail without
-        // advancing — the AAD/counter binding is what the double reproduces.
+        // The second frame delivered first authenticates against counter 1 and must fail without advancing.
         Assert.Null(receiver.Open(second));
         Assert.Equal(1ul, receiver.RecvCounter);
 
@@ -88,7 +86,7 @@ public class V2RpcsChannelTests
     }
 
     [Theory]
-    [InlineData(new byte[] { 0x51, 0x50, 0x43, 0x53 }, false)]                 // "QPCS" — wrong magic
+    [InlineData(new byte[] { 0x51, 0x50, 0x43, 0x53 }, false)]                 // "QPCS": wrong magic
     [InlineData(new byte[] { 0x52, 0x50, 0x43, 0x53, 0, 0, 0, 0 }, false)]     // declared 0 < tag16
     [InlineData(new byte[] { 0x52, 0x50, 0x43, 0x53, 0, 0, 0, 0x10 }, true)]   // declared 16 (bare tag)
     public void TryGetFrameLength_ValidatesTheHeader(byte[] header, bool expected)

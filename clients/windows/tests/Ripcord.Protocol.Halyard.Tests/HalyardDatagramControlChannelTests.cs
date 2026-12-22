@@ -8,21 +8,16 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The socket pump around <see cref="HalyardControlAssociation"/>.
-///
-/// <para>
-/// Deliberately thin, because the pump is deliberately thin: the protocol's decisions are asserted in
-/// <see cref="HalyardControlAssociationTests"/>, where they can be checked synchronously. What is left to test
-/// here is the pumping itself — that a whole exchange completes, that a quiet peer is re-tried rather than
-/// treated as a failure, and that giving up says something a person can act on.
-/// </para>
+/// The socket pump around <see cref="HalyardControlAssociation"/>. The protocol's decisions are asserted in
+/// <see cref="HalyardControlAssociationTests"/>; these cover the pumping: a whole exchange completes, a quiet
+/// peer is retried, and giving up reports a reason.
 /// </summary>
 public class HalyardDatagramControlChannelTests
 {
     private static readonly byte[] OurId = [.. Enumerable.Range(1, 20).Select(i => (byte)i)];
     private static readonly byte[] ConsoleId = [.. Enumerable.Range(101, 20).Select(i => (byte)i)];
 
-    /// <summary>Short by default: these tests should fail fast, not wait out a production deadline.</summary>
+    /// <summary>Short stage timeouts, so these tests fail fast.</summary>
     private static HalyardDatagramControlOptions Quick(TimeSpan? stage = null) => new()
     {
         ReceiveTimeout = TimeSpan.FromMilliseconds(20),
@@ -30,8 +25,7 @@ public class HalyardDatagramControlChannelTests
     };
 
     /// <summary>
-    /// A console that answers each step as it arrives, rather than replaying a fixed script — so a channel
-    /// that sent the steps out of order would stall instead of accidentally passing.
+    /// A console that answers each step as it arrives, so a channel that sent the steps out of order stalls.
     /// </summary>
     private sealed class ScriptedConsole : IHalyardDatagramTransport
     {
@@ -66,7 +60,7 @@ public class HalyardDatagramControlChannelTests
                     return ValueTask.CompletedTask;
                 }
 
-                // Answer, then echo — the shape a real console uses.
+                // Answer, then echo, as a console does.
                 _outbound.Enqueue(new HalyardControlPrelude(
                     HalyardControlPrelude.Init, ConsoleId, OurId, prelude.SwappedTagPair,
                     RequestWord: 0, Token: Token, Tail: ReadOnlyMemory<byte>.Empty).Serialize());
@@ -116,8 +110,7 @@ public class HalyardDatagramControlChannelTests
                 return _outbound.Dequeue();
             }
 
-            // Nothing to say. Wait to be cancelled, like a real socket with a quiet peer, rather than
-            // returning instantly and spinning the pump.
+            // Nothing to say: wait to be cancelled, like a socket with a quiet peer.
             await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
             throw new OperationCanceledException();
         }
@@ -148,7 +141,7 @@ public class HalyardDatagramControlChannelTests
     [Fact]
     public async Task Exchange_RetriesTheOpeningInit_WhenTheFirstProbesGoUnanswered()
     {
-        // On a WAN path the prelude doubles as the hole-punch and early probes are expected to be dropped.
+        // On a WAN path the prelude doubles as the hole-punch, and early probes may be dropped.
         var console = new ScriptedConsole { SwallowInits = 2 };
         await using HalyardDatagramControlChannel channel = Channel(console);
 

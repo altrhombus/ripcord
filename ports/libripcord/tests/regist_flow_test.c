@@ -1,14 +1,11 @@
 /*
  * ripcord - the registration flow against a fake console on loopback.
  *
- * WHAT THIS PROVES AND WHAT IT DOES NOT. It cannot prove the console accepts our bytes; only a console
- * can. It proves that the flow assembles the three layers correctly and that every failure it can
- * reach reports the RIGHT ONE of its named statuses.
+ * It cannot prove the console accepts our bytes. It proves that the flow assembles the three layers
+ * correctly and that every failure it can reach reports the right one of its named statuses.
  *
- * The fake console is a thread on 127.0.0.1 that speaks the shape of the protocol: it reads the POST,
- * recovers the material from the context exactly as the console must, derives the same key from the PIN
- * it "displayed", and answers with an encrypted pairing record. That exercises unwrap and the key
- * derivation in the console's direction, which the known-answer vectors only verify arithmetically.
+ * The fake console is a thread on 127.0.0.1: it reads the POST, recovers the material from the context,
+ * derives the same key from the PIN it "displayed", and answers with an encrypted pairing record.
  */
 #include "../halyard/halyard_registration.h"
 #include "../halyard/halyard_v1.h"
@@ -25,12 +22,9 @@
 #include <unistd.h>
 
 /*
- * THE SEARCH PROBE, REPLACED AT LINK TIME. The real one (halyard_control_probe.c) sends to the LAN
- * broadcast address as well as the host, because a console that has not been spoken to recently answers
- * only the broadcast - so linking it would put a datagram on the network on every `make`. This suite
- * sends nothing beyond loopback, so the probe is a stand-in that records the call and reports what an
- * unanswered probe reports: no reply. That is the best-effort case the flow has to tolerate, and the
- * test asserts the call was made.
+ * The search probe, replaced at link time. The real one (halyard_control_probe.c) also sends to the LAN
+ * broadcast address, and this suite sends nothing beyond loopback. The stand-in records the call and
+ * reports no reply, which the flow has to tolerate.
  */
 static int g_probe_calls;
 
@@ -43,15 +37,8 @@ int halyard_control_arm_probe(const char *host, int is_ps5)
 }
 
 /*
- * THE TEST'S OWN RANDOMNESS, AND IT IS NOT RANDOM.
- *
- * rc_platform_host.c deliberately provides no rc_random_bytes: offering a host one would make "built
- * for the host" quietly mean "built with fake key material", so a host test that needs randomness
- * defines its own. This is that definition, and it is a counter rather than a PRNG on purpose.
- *
- * It is safe here for one reason only: the sole peer is a fake console in this same process, and
- * nothing this produces leaves it. It would be catastrophic anywhere else, which is why it lives in the
- * test rather than behind a build flag that could one day be set by accident.
+ * The test's own randomness: a counter. rc_platform_host.c provides no rc_random_bytes, so a host test
+ * that needs one defines it. Safe only because the sole peer is a fake console in this same process.
  */
 static uint8_t g_counter;
 
@@ -103,14 +90,8 @@ static void *fake_console(void *arg)
     ssize_t n;
 
     (void)arg;
-    /*
-     * A BOUNDED ACCEPT, because an unbounded one hangs the test.
-     *
-     * If the client never connects - which is what happens the moment anything upstream of the connect
-     * fails - an accept() with no timeout blocks forever, and the pthread_join that follows it blocks
-     * with it. The run then has to be killed, and a killed run LEAVES THE LISTENER BOUND, which breaks
-     * every later run with a message about the port being in use.
-     */
+    /* A bounded accept: if the client never connects, an unbounded one hangs the test, and a killed
+     * run leaves the listener bound. */
     {
         struct timeval tv;
 
@@ -162,11 +143,8 @@ static void *fake_console(void *arg)
         return NULL;
     }
 
-    /*
-     * The console's side of the exchange, which is the part worth having a fake for: recover the
-     * material from the context the client sent, derive the key from the context and the PIN IT
-     * displayed, and encrypt the record with it.
-     */
+    /* The console's side: recover the material from the context the client sent, derive the key from
+     * the context and the PIN it displayed, and encrypt the record with it. */
     {
         const uint8_t *body = (const uint8_t *)memmem(buf, total, "\r\n\r\n", 4) + 4;
         uint8_t wrapped[16], material[16];
@@ -220,12 +198,7 @@ static int start_fake(fake_mode mode, uint32_t pin, int is_ps5, pthread_t *threa
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    /*
-     * THE PROTOCOL'S PORT, not one the kernel picks. The flow hardcodes 9295 because that is what the
-     * protocol says, not a parameter - so a fake console has to be there to be spoken to. Binding it on
-     * loopback is what lets the WHOLE flow run here: framing, socket, response parsing and decryption,
-     * with only the console's judgement missing.
-     */
+    /* The protocol's port, not one the kernel picks: the flow hardcodes 9295. */
     addr.sin_port = htons(HALYARD_REGIST_PORT);
     if (bind(g_fake.listener, (struct sockaddr *)&addr, sizeof(addr)) != 0
         || listen(g_fake.listener, 1) != 0
@@ -236,9 +209,8 @@ static int start_fake(fake_mode mode, uint32_t pin, int is_ps5, pthread_t *threa
 }
 
 /*
- * THE WHOLE FLOW, against the fake. The search probe is the stub above, unanswered, which is exactly the
- * best-effort case the real one has to tolerate - so this also checks that an unanswered probe does not
- * stop the POST, and that the flow still sends one first.
+ * The whole flow, against the fake. The search probe is the stub above, unanswered, so this also checks
+ * that an unanswered probe does not stop the POST, and that the flow still sends one first.
  */
 static void test_full_flow(fake_mode mode, uint32_t console_pin, uint32_t client_pin,
                            halyard_regist_status expect, const char *what)
@@ -298,10 +270,9 @@ static void test_bad_params(void)
 }
 
 /*
- * THE ROUND TRIP, driven through the same calls the flow makes. The console side is genuinely the far
- * side of the exchange: it unwraps the material the client wrapped and re-derives the key from the PIN,
- * so a disagreement between wrap and unwrap, or between the two key derivations, shows up here as an
- * unreadable record rather than as a passing test.
+ * The round trip, through the same calls the flow makes. The console side unwraps the material the
+ * client wrapped and re-derives the key from the PIN, so a disagreement between wrap and unwrap, or
+ * between the two key derivations, shows up as an unreadable record.
  */
 static void test_round_trip(int is_ps5, uint32_t console_pin, uint32_t client_pin, int expect_ok)
 {
@@ -354,11 +325,7 @@ static void test_round_trip(int is_ps5, uint32_t console_pin, uint32_t client_pi
         check(parsed.registration_key_length == 8 && parsed.companion[15] == 0x0f,
               "with the key and companion intact", __LINE__);
     } else {
-        /*
-         * A WRONG PIN DOES NOT FAIL LOUDLY. The bytes decrypt to something; they are simply not a
-         * record. That is exactly why the flow's status for this case says "wrong PIN" rather than
-         * "malformed" - the shape of the failure carries the diagnosis.
-         */
+        /* A wrong PIN does not fail loudly: the bytes decrypt to something that is not a record. */
         check(!halyard_regist_parse_record(buf, sizeof(record) - 1, &parsed),
               "a wrong PIN yields bytes that are not a record", __LINE__);
     }

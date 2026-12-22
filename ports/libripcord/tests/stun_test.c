@@ -1,19 +1,15 @@
 /*
  * libripcord - the STUN client, both layers.
  *
- * THE VECTORS ARE THE .NET SUITE'S, byte for byte, so both implementations answer to one set:
- * StunMessageTests.cs (RFC 5769's sample IPv4 response, reduced to its XOR-MAPPED-ADDRESS, and its
- * plain, legacy and padded variants) and StunReflexiveAddressTests.cs (a builder-made response, reproduced
- * here by build_response below with the same inputs). RFC 5769 exists so a STUN implementation can be
- * checked without a server: decoding its sample to exactly the published address proves the XOR arithmetic
- * rather than making it look plausible. Every address is from the documentation ranges; nothing here
- * comes from a capture.
+ * The message vectors are RFC 5769's sample IPv4 response, reduced to its XOR-MAPPED-ADDRESS, with its
+ * plain, legacy and padded variants, and a builder-made response reproduced by build_response below.
+ * Every address
+ * is from the documentation ranges; nothing here comes from a capture.
  *
- * The cases .NET does not have are the ones C needs and C# does not: the bounds of every length a
- * datagram declares, since here a trusted length is a memory-safety bug and not an exception.
+ * The remaining cases are the bounds of every length a datagram declares.
  *
- * THE SOCKET LAYER is exercised on loopback against a fake server in a second thread, mirroring
- * StunClientTests.cs: an answer, a silent first server, a stale transaction id, and nothing at all.
+ * The socket layer is exercised on loopback against a fake server in a second thread: an answer, a
+ * silent first server, a stale transaction id, and nothing at all.
  */
 #include "../net/rc_stun.h"
 #include "../platform/rc_platform.h"
@@ -29,10 +25,9 @@
 #include <unistd.h>
 
 /*
- * THE TEST'S OWN RANDOMNESS, AND IT IS NOT RANDOM - the same injection regist_flow_test.c makes, for the
- * same reason: rc_platform_host.c deliberately has no CSPRNG. A counter is safe only because the sole
- * peer is a fake server in this process. It does make the ids distinct per attempt, which is the one
- * property the tests below depend on.
+ * The test's own randomness: a counter, since rc_platform_host.c has no CSPRNG. Safe only because the
+ * sole peer is a fake server in this process. It makes the ids distinct per attempt, which the tests
+ * below depend on.
  */
 static uint8_t g_counter;
 
@@ -163,7 +158,7 @@ static void check_rfc5769_address(const char *label, const char *hex)
         && is_ipv4(&addr, 192, 0, 2, 1, 32853), "%s: the matching-response path should agree", label);
 }
 
-static void test_dotnet_message_vectors(void)
+static void test_message_vectors(void)
 {
     /* StunMessageTests.DecodesTheRfc5769XorMappedAddressVector */
     check_rfc5769_address("RFC 5769 XOR-MAPPED-ADDRESS",
@@ -182,7 +177,7 @@ static void test_dotnet_message_vectors(void)
         "01010014" "2112a442" "b7e7a701bc34d686fa87dfae" "80220003" "41424300" "00200008" "0001a147e112a643");
 }
 
-static void test_dotnet_non_stun(void)
+static void test_non_stun(void)
 {
     uint8_t msg[64];
     uint8_t id[RC_STUN_TRANSACTION_ID_SIZE];
@@ -268,7 +263,7 @@ static size_t build_response(uint8_t *out, const uint8_t ip[4], uint16_t port, c
     return at;
 }
 
-static void test_dotnet_reflexive_vectors(void)
+static void test_reflexive_vectors(void)
 {
     static const uint8_t ip_a[4] = { 198, 51, 100, 55 };
     static const uint8_t ip_b[4] = { 203, 0, 113, 9 };
@@ -325,7 +320,7 @@ static void test_dotnet_reflexive_vectors(void)
         "three bytes are not a message");
 }
 
-/* ---- what C needs and C# does not: bounds, precedence, and the edges of the walk ---- */
+/* ---- bounds, precedence, and the edges of the walk ---- */
 
 static void test_bounds(void)
 {
@@ -348,7 +343,7 @@ static void test_bounds(void)
             (unsigned)cut);
     }
 
-    /* Trailing bytes after the declared region are ignored, as .NET ignores them. */
+    /* Trailing bytes after the declared region are ignored. */
     msg[n] = 0xEE;
     msg[n + 1] = 0xEE;
     CHECK(rc_stun_parse_binding_response(msg, n + 2, id, sizeof(id), &addr) == RC_STUN_RESPONSE_OK
@@ -647,9 +642,9 @@ static void test_gather(void)
 int main(void)
 {
     test_build_request();
-    test_dotnet_message_vectors();
-    test_dotnet_non_stun();
-    test_dotnet_reflexive_vectors();
+    test_message_vectors();
+    test_non_stun();
+    test_reflexive_vectors();
     test_bounds();
     test_precedence();
     test_ipv6();

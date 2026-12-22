@@ -3,16 +3,10 @@ using Ripcord.Protocol.Halyard.Native;
 namespace Ripcord.ProtocolLab;
 
 /// <summary>
-/// <c>--engine managed|native</c>: which protocol engine a command runs on, the lab's counterpart of the app's
-/// <c>RIPCORD_ENGINE</c> (docs/engine-plan.md, Phase 4). Managed is the default. Native runs the same seam
-/// implementations the app runs under <c>RIPCORD_ENGINE=rust</c>, so running a command once each way compares
-/// what the app would do on each.
-///
-/// <para>
-/// Unlike the app, the lab never falls back. Asked for native, a command that has no native implementation
-/// yet, or a machine where the engine does not load, is an error, so a comparison can't quietly compare
-/// managed with itself.
-/// </para>
+/// <c>--engine native|managed</c>: which protocol engine a command runs on. Native, the Rust engine, is the
+/// default wherever a command has it. Managed is the retiring .NET engine (docs/engine-plan.md, "Retiring the
+/// managed engine"), for comparison runs, and only when asked for. The lab never falls back: an engine that
+/// does not load is an error, and so is asking for native on a command that has none.
 /// </summary>
 internal static class LabEngine
 {
@@ -30,6 +24,10 @@ internal static class LabEngine
     };
 
     public static bool Native { get; private set; }
+
+    // True when --engine named one. Unset, a command with a native implementation runs it and the rest run as
+    // they are; only an explicit native is refused where there is none.
+    private static bool _asked;
 
     /// <summary>Removes <c>--engine &lt;name&gt;</c> (or <c>--engine=&lt;name&gt;</c>) from <paramref name="args"/>; null on a bad value.</summary>
     public static string[]? Install(string[] args)
@@ -58,12 +56,13 @@ internal static class LabEngine
             }
         }
 
+        _asked = name is not null;
         switch (name?.ToLowerInvariant())
         {
-            case null or "managed":
+            case "managed":
                 Native = false;
                 return [.. rest];
-            case "native" or "rust":
+            case null or "native" or "rust":
                 Native = true;
                 return [.. rest];
             default:
@@ -89,6 +88,13 @@ internal static class LabEngine
             return true;
         }
 
+        if (!hasNative && !_asked)
+        {
+            // Not an engine command (the cloud tier, sign-in): nothing to choose.
+            Native = false;
+            return true;
+        }
+
         if (!hasNative)
         {
             Console.Error.WriteLine(
@@ -108,5 +114,5 @@ internal static class LabEngine
 
     /// <summary>The usage lines for the switch.</summary>
     public static string Usage
-        => $"  --engine managed|native         run on the managed engine (the default) or the Rust one: {string.Join(", ", NativeCommands.Keys)}";
+        => $"  --engine native|managed         run on the Rust engine (the default) or the retiring managed one: {string.Join(", ", NativeCommands.Keys)}";
 }

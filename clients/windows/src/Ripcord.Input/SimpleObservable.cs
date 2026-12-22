@@ -6,20 +6,14 @@ namespace Ripcord.Input;
 /// Minimal push-based IObservable, avoiding a System.Reactive dependency.
 /// </summary>
 /// <param name="replayLast">
-/// When true, a new subscriber immediately receives the most recently published value.
-///
-/// <para>
-/// Needed for STATE streams, as opposed to event streams. Controller connection events are edge-triggered and the
-/// sources begin polling in their constructors, so a pad already attached at start-up is announced before
-/// anything has subscribed, and never again; without replay a working controller is reported as "none attached".
-/// Frame streams deliberately do NOT replay: a stale input frame is worse than no frame.
-/// </para>
+/// When true, a new subscriber immediately receives the most recently published value. For state streams:
+/// connection events are announced once, possibly before anything has subscribed. Frame streams must not
+/// replay, since a stale input frame is worse than none.
 /// </param>
 internal sealed class SimpleObservable<T>(bool replayLast = false) : IObservable<T>
 {
     private readonly List<IObserver<T>> _observers = [];
-    // A SpinGate, not a lock: the UI thread enters it, and a contended lock there lets XAML re-enter and fail
-    // fast. See SpinGate.
+    // A SpinGate, not a lock: the UI thread enters it, and a contended lock there makes XAML fail fast.
     private readonly SpinGate _lock = new();
 
     private bool _hasLast;

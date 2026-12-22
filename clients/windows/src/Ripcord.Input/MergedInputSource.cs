@@ -5,19 +5,13 @@ using Ripcord.Core.Threading;
 namespace Ripcord.Input;
 
 /// <summary>
-/// One frame stream out of a gamepad and a keyboard, with the gamepad remap applied.
+/// One frame stream out of a gamepad and a keyboard, with the gamepad remap applied. Each frame is absolute
+/// state, so the latest of each source is kept and merged on every change.
 ///
 /// <para>
-/// The session consumes a single stream of <see cref="ControllerStateFrame"/>, and each frame is <em>absolute
-/// state</em> rather than a delta. Forwarding both sources would mean the pad's resting frame cancelling a held
-/// key at whatever rate the pad reports, so the latest of each is kept and merged on every change. That also
-/// lets a pad and keyboard be used together.
-/// </para>
-///
-/// <para>
-/// Keyboard events arrive from the UI thread and pad frames from a device thread, so the held state and the last
-/// pad frame are both guarded. Frames are published outside the lock: a subscriber that blocks (the session send
-/// path) must not be able to stall the key handler.
+/// Keyboard events arrive from the UI thread and pad frames from a device thread; the held state and the last
+/// pad frame are guarded by the gate. Frames are published outside it, so a blocking subscriber cannot stall
+/// the key handler.
 /// </para>
 /// </summary>
 public sealed class MergedInputSource : IObservable<ControllerStateFrame>, IDisposable
@@ -25,16 +19,14 @@ public sealed class MergedInputSource : IObservable<ControllerStateFrame>, IDisp
     private readonly SimpleObservable<ControllerStateFrame> _frames = new();
     private readonly KeyboardInputTranslator _keyboard;
     private readonly IDisposable? _padSubscription;
-    // A SpinGate, not a lock: the UI thread enters it, and a contended lock there lets XAML re-enter and fail
-    // fast. See SpinGate.
+    // A SpinGate, not a lock: the UI thread enters it, and a contended lock there makes XAML fail fast.
     private readonly SpinGate _gate = new();
 
     private ControllerStateFrame _lastPad;
     private bool _havePad;
 
-    // Buttons asserted by on-screen controls. A MASK held across frames rather than a one-shot pulse, because a
-    // tap and a hold mean different things to the console — holding PS opens the power menu — so press and release
-    // are distinct events here just as they are on a physical pad.
+    // Buttons asserted by on-screen controls. A mask held across frames, not a pulse: a tap and a hold mean
+    // different things to the console (holding PS opens the power menu).
     private ControllerButtons _virtualButtons;
     private InputBindings _bindings;
 
@@ -63,13 +55,8 @@ public sealed class MergedInputSource : IObservable<ControllerStateFrame>, IDisp
     public IDisposable Subscribe(IObserver<ControllerStateFrame> observer) => _frames.Subscribe(observer);
 
     /// <summary>
-    /// Assert or release a button from an on-screen control.
-    ///
-    /// <para>
-    /// This is the third input path alongside the pad and the keyboard, and it exists because some buttons are
-    /// simply unreachable otherwise: an Xbox pad has no PS button, and Windows claims its Guide button for the shell
-    /// before we ever see it. Held state is kept rather than pulsed so a long press behaves like a long press.
-    /// </para>
+    /// Assert or release a button from an on-screen control, for buttons a pad cannot send (an Xbox pad has no
+    /// PS button). The button stays held until released.
     /// </summary>
     public void SetVirtualButton(ControllerButtons button, bool pressed)
     {
@@ -156,8 +143,7 @@ public sealed class MergedInputSource : IObservable<ControllerStateFrame>, IDisp
 
     /// <summary>
     /// Release every key. Must be called on focus loss: the OS stops delivering key-up to a deactivated window,
-    /// so a key held at the moment of alt-tab would otherwise stay held indefinitely — full stick deflection into
-    /// the game with no way for the user to correct it.
+    /// so a held key would otherwise stay held.
     /// </summary>
     public void ReleaseAllKeys()
     {
@@ -190,8 +176,7 @@ public sealed class MergedInputSource : IObservable<ControllerStateFrame>, IDisp
         ControllerStateFrame keys = _keyboard.ToFrame(DateTime.UtcNow.Ticks);
         ControllerStateFrame merged = _havePad ? ControllerInputMerger.Merge(_lastPad, keys) : keys;
 
-        // On-screen buttons are additive to whatever the pad and keyboard are doing, so tapping PS while holding a
-        // stick direction sends both. The rule lives in Core so it can be tested.
+        // On-screen buttons are added to whatever the pad and keyboard are doing.
         return ControllerInputMerger.WithVirtualButtons(merged, _virtualButtons);
     }
 

@@ -3,10 +3,9 @@
 import Foundation
 
 extension URLSession {
-    /// The session the cloud tier uses unless handed another: ephemeral (nothing cached or kept on disk, the
-    /// nearest thing to a fresh HttpClient) with the 20-second timeout the .NET app composes its client with.
-    /// Both URLSession timeouts are set because .NET's is a whole-request limit and URLSession's request
-    /// timeout alone is an idle one.
+    /// The session the cloud tier uses unless handed another: ephemeral (nothing cached or kept on disk),
+    /// with a 20-second timeout. Both URLSession timeouts are set, because the request timeout alone is an
+    /// idle one.
     public static let ripcordCloud: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = CloudTiming.requestTimeout

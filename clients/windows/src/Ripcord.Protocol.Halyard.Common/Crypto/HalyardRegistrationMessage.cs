@@ -4,22 +4,20 @@ using System.Text;
 namespace Ripcord.Protocol.Halyard.Common.Crypto;
 
 /// <summary>
-/// The structural (non-secret) half of registration (spec §2.0): HTTP/1.1 request framing, request-field
+/// The structural, non-secret half of registration (spec §2.0): HTTP/1.1 request framing, request-field
 /// plaintext, response splitting, and parsing the console's reply into a <see cref="HalyardPairingRecord"/>.
-/// This layer carries no secret and is unit-testable against synthetic fixtures. The encrypted body crypto
-/// (the transport key + field cipher) is the separate seam <see cref="IHalyardRegistrationCipher"/>.
+/// The body crypto is <see cref="IHalyardRegistrationCipher"/>.
 ///
-/// <para>Wire shape is DLL/capture-confirmed: the request line + headers are built by the client's
-/// <c>FUN_101ec050</c>/<c>FUN_101ee360</c> exactly as reproduced here; the request body is a random context
-/// prefix followed by the encrypted <c>Client-Type</c>/<c>Np-AccountId</c> field; the response is the
-/// encrypted pairing record.</para>
+/// <para>The wire shape is binary- and capture-confirmed (<c>FUN_101ec050</c>/<c>FUN_101ee360</c>): the
+/// request body is a random context prefix followed by the encrypted <c>Client-Type</c>/<c>Np-AccountId</c>
+/// field; the response is the encrypted pairing record.</para>
 /// </summary>
 public static class HalyardRegistrationMessage
 {
     /// <summary>Registration runs as HTTP/1.1 over TCP on this port (spec §1).</summary>
     public const int Port = 9295;
 
-    /// <summary>The registration endpoint path for a console family (DLL-confirmed: <c>FUN_101ee360</c>).</summary>
+    /// <summary>The registration endpoint path for a console family (<c>FUN_101ee360</c>).</summary>
     public static string EndpointPath(HalyardConsolePlatform platform) => platform switch
     {
         HalyardConsolePlatform.Ps5 => "/sie/ps5/rp/sess/rgst",
@@ -36,17 +34,17 @@ public static class HalyardRegistrationMessage
     };
 
     /// <summary>
-    /// Build the full HTTP/1.1 registration request bytes, given the already-encrypted body and the client's
-    /// own LAN address. Header set is wire-confirmed: uppercase <c>HOST</c> = the client's own IP (no port),
+    /// Builds the full HTTP/1.1 registration request from the already-encrypted body and the client's own
+    /// LAN address. The header set is wire-confirmed: uppercase <c>HOST</c> = the client's own IP (no port),
     /// <c>User-Agent: remoteplay Windows</c>, <c>Connection: close</c>, <c>RP-Version</c>. There is no
-    /// <c>Np-AccountId</c> or <c>Content-Type</c> header — the account id travels inside the encrypted body.
+    /// <c>Np-AccountId</c> or <c>Content-Type</c> header; the account id travels inside the encrypted body.
     /// </summary>
     /// <param name="registrationHmacBase64">
     /// The v2 PIN-registration <c>RP-Hmac</c> (base64 of <c>HMAC-SHA256(K16_reg, PIN u32 LE)</c>,
     /// <see cref="Crypto.V2.HalyardV2Registration"/>), or <see langword="null"/> for a v1 registration, which
-    /// omits the header. Sending it is what makes the console pair the client as v2-capable. <b>[X]</b> the
-    /// header encoding (base64 assumed, by analogy with the other 32-byte headers) and its position are
-    /// unconfirmed against a console. When it is non-null the request also carries <c>RP-SupportCmd</c>.
+    /// omits the header. With it the console pairs the client as v2-capable, and the request also carries
+    /// <c>RP-SupportCmd</c>. <b>[X]</b> the header encoding (base64 assumed) and its position are unconfirmed
+    /// against a console.
     /// </param>
     public static byte[] BuildRequest(
         HalyardRegistrationRequest request, string clientIp, ReadOnlySpan<byte> encryptedBody,
@@ -61,7 +59,7 @@ public static class HalyardRegistrationMessage
             .Append("Content-Length: ").Append(encryptedBody.Length).Append("\r\n")
             .Append("RP-Version: ").Append(RpVersion(request.Platform)).Append("\r\n");
 
-        // v2 registration also advertises the capability mask (120000) alongside the RP-Hmac; v1 sends neither.
+        // v2 registration sends the capability mask (120000) with the RP-Hmac; v1 sends neither.
         if (registrationHmacBase64 is not null)
         {
             head.Append("RP-SupportCmd: 120000\r\n")
@@ -79,17 +77,15 @@ public static class HalyardRegistrationMessage
     }
 
     /// <summary>
-    /// The <c>Client-Type</c> value: a FIXED 64-hex-char client identifier, not a per-device value. Every
-    /// client sends this exact constant. It was read in the clear from our own client's field-encrypt call
-    /// (<c>FUN_101f8cc0</c>, cap19), and that plaintext re-encrypts to the request bytes on the wire
-    /// (research log, 2026-11-16). The console validates it, so it must be verbatim. Its one home is the
-    /// interop constants bundle, <c>engine/data/halyard-v1-constants.json</c>; the build generates this
-    /// constant from it.
+    /// The <c>Client-Type</c> value: a fixed 64-hex-char client identifier, the same for every client
+    /// (<c>FUN_101f8cc0</c>). The console validates it, so it must be verbatim. Its one home is the interop
+    /// constants bundle, <c>engine/data/halyard-v1-constants.json</c>; the build generates this constant from
+    /// it.
     /// </summary>
     public const string ClientTypeHex = HalyardClientTypeBundle.Hex;
 
     /// <summary>
-    /// The plaintext of the encrypted request <em>field</em> (the tail of the request body): CRLF
+    /// The plaintext of the encrypted request field (the tail of the request body): CRLF
     /// <c>Client-Type: &lt;hex&gt;</c> then <c>Np-AccountId: &lt;base64&gt;</c> lines (wire-confirmed). The
     /// account id is base64 of the numeric PSN id as a little-endian uint64.
     /// </summary>
@@ -103,20 +99,14 @@ public static class HalyardRegistrationMessage
     }
 
     /// <summary>
-    /// Split a raw HTTP response into status code and body. Returns false if malformed or non-2xx.
+    /// Splits a raw HTTP response into status code and body. Returns false if malformed or non-2xx.
     /// </summary>
     public static bool TrySplitResponse(ReadOnlySpan<byte> response, out int statusCode, out byte[] body)
         => TrySplitResponse(response, out statusCode, out body, out _);
 
     /// <summary>
-    /// As above, and also reports the console's own <c>RP-Application-Reason</c> when it sends one.
-    ///
-    /// <para>
-    /// That header is the console explaining itself. Without it every refusal looks alike: a rejected
-    /// registration reports only its HTTP status, so "wrong key", "wrong transport for this route" and "no"
-    /// are the same message. It is a hex application code (e.g. <c>80108bff</c>, which our own runs
-    /// have seen for more than one cause), and it is the difference between a diagnosis and another guess.
-    /// </para>
+    /// As above, and also reports the console's <c>RP-Application-Reason</c> when it sends one: a hex
+    /// application code (e.g. <c>80108bff</c>, seen for more than one cause).
     /// </summary>
     public static bool TrySplitResponse(
         ReadOnlySpan<byte> response, out int statusCode, out byte[] body, out string? applicationReason)
@@ -150,9 +140,8 @@ public static class HalyardRegistrationMessage
     }
 
     /// <summary>
-    /// Whether the registration response advertises <c>RP-SupportGcm</c> — the console's signal that it speaks
-    /// the v2 control plane. Captured at pairing and stored on the pairing record so the first session (before
-    /// any token has rolled) opens as v2.
+    /// Whether the registration response advertises <c>RP-SupportGcm</c>, the console's signal that it speaks
+    /// the v2 control plane.
     /// </summary>
     public static bool ResponseAdvertisesGcm(ReadOnlySpan<byte> response)
     {
@@ -169,7 +158,7 @@ public static class HalyardRegistrationMessage
     }
 
     /// <summary>
-    /// Parse the decrypted registration response body (CRLF <c>Key: Value</c> lines) into a pairing record.
+    /// Parses the decrypted registration response body (CRLF <c>Key: Value</c> lines) into a pairing record.
     /// Returns false if the required fields are absent.
     /// </summary>
     public static bool TryParsePairingRecord(ReadOnlySpan<byte> decryptedBody, out HalyardPairingRecord? record)
@@ -177,8 +166,8 @@ public static class HalyardRegistrationMessage
         record = null;
         var fields = ParseFields(Encoding.ASCII.GetString(decryptedBody));
 
-        // The console names the registkey field by its own family, so it also tells us which control-KDF
-        // variant a later session must use (PS4 = mode 0, PS5 = mode 1).
+        // The registkey field's name gives the family, and so the control-KDF variant (PS4 = mode 0,
+        // PS5 = mode 1).
         HalyardConsolePlatform platform;
         if (fields.TryGetValue("PS5-RegistKey", out string? registKeyStr))
             platform = HalyardConsolePlatform.Ps5;
@@ -191,11 +180,10 @@ public static class HalyardRegistrationMessage
 
         // The RegistKey field is the hex encoding of the raw registration key bytes (wire-confirmed). The 8
         // raw bytes are themselves ASCII hex digits, so the field carries 16 characters: a key whose raw bytes
-        // read "1a2b3c4d" arrives as "3161326233633464". (Synthetic example — never put a real key here.)
-        // Decode to the raw bytes: that is what /sess/init re-hex-encodes for RP-Registkey and what RP-Auth
-        // encrypts (zero-padded to 16). Storing
-        // the hex *string* here double-encodes it (a 32-char RP-Registkey the console 403s). Fall back to
-        // the raw ASCII only if the value isn't valid hex (defensive; PS5 values always are).
+        // read "1a2b3c4d" arrives as "3161326233633464" (a synthetic example; never put a real key here).
+        // Store the decoded raw bytes: /sess/init re-hex-encodes them for RP-Registkey and RP-Auth encrypts
+        // them zero-padded to 16. Storing the hex string double-encodes it, and the console answers 403.
+        // Fall back to the raw ASCII only if the value is not valid hex.
         byte[] registrationKey = TryDecodeHex(registKeyStr.Trim(), out byte[] decodedKey)
             ? decodedKey
             : Encoding.ASCII.GetBytes(registKeyStr.Trim());

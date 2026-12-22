@@ -1,11 +1,9 @@
 namespace Ripcord.Core.Input;
 
 /// <summary>
-/// Platform-neutral controller state snapshot. Lives in Core (rather than Ripcord.Input) so both
-/// <see cref="Sessions.ISessionInputSink"/> (Core) and Ripcord.Input's IControllerSource can share
-/// it without Core depending on Input. Each protocol backend owns the mapping from this shape to
-/// its own wire format - that mapping is what lets a second console family's backend slot in later
-/// without reworking the first one.
+/// Platform-neutral controller state snapshot, shared by <see cref="Sessions.ISessionInputSink"/> and
+/// Ripcord.Input's IControllerSource. Each protocol backend owns the mapping from this shape to its own wire
+/// format.
 /// </summary>
 public readonly record struct ControllerStateFrame(
     long TimestampTicks,

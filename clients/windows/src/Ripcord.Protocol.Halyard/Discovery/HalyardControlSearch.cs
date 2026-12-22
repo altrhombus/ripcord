@@ -5,20 +5,17 @@ using System.Text;
 namespace Ripcord.Protocol.Halyard.Discovery;
 
 /// <summary>
-/// The RP "search" probe that arms the console's control TCP listener on port 9295. The PS5 does not keep
-/// 9295 open continuously: it opens it (briefly) in response to a UDP <c>SRC3</c> probe (PS4 uses
-/// <c>SRC2</c>), replying <c>RES3</c>/<c>RES2</c>. Both registration and a session connect require this first
-/// — connecting cold gets a TCP RST ("connection actively refused"). Wire-confirmed: in a full vendor session
-/// one SRC3 armed the listener for the registration POST and the subsequent <c>/sess/init</c> alike.
+/// The RP "search" probe sent to the console's control port, 9295, before the TCP connect: a UDP <c>SRC3</c>
+/// (PS4 uses <c>SRC2</c>), answered <c>RES3</c>/<c>RES2</c>. Registration and a session connect both send it
+/// first, as the vendor does, and one probe serves the registration POST and the following <c>/sess/init</c>
+/// alike.
 ///
-/// <para>Sending the probe is what arms the console, so a lost reply is non-fatal; callers proceed to the TCP
-/// connect after a short settle regardless.</para>
+/// <para>[X] Whether the console needs it. An awake console accepted TCP 9295 with no probe at all; whether a
+/// resting or long-idle one refuses a cold connect is unconfirmed. A missing reply is not fatal; callers go on
+/// to the TCP connect after a short settle regardless.</para>
 ///
-/// <para><b>Sent from UDP 9295</b>, as the vendor does. The console answers the vendor's probes in
-/// milliseconds, but on 2026-12-16 it answered none of ours, from 9295 or any other port, and an awake console
-/// accepted the connect without a reply; what earns one is [X] (docs/protocol/ps5-local-discovery.md, "The
-/// arm probe's source port and timing"). From an ephemeral port when 9295 is taken, by another client or a
-/// second session.</para>
+/// <para>Sent from UDP 9295, as the vendor does, or from an ephemeral port when 9295 is taken. What earns a
+/// reply is [X] (docs/protocol/ps5-local-discovery.md, "The arm probe's source port and timing").</para>
 /// </summary>
 public static class HalyardControlSearch
 {
@@ -88,7 +85,7 @@ public static class HalyardControlSearch
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            // No reply within the window; continue — the probe already reached the console.
+            // No reply within the window. Continue: sending the probe is what arms the console.
         }
 
         await Task.Delay(SettleMs, cancellationToken).ConfigureAwait(false);

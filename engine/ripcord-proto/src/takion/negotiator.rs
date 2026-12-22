@@ -1,10 +1,8 @@
 //! The stream key agreement (spec sec 4.2, 5.1 to 5.3): SESSION_REQUEST out, SESSION_REPLY in, four
-//! per-direction keys out. Ported from `ports/libripcord/takion/takion_session_negotiator.c` and checked
-//! against `TakionSessionNegotiator.cs`. Sans-IO: it builds and consumes bytes; the connection moves them.
+//! per-direction keys out. Sans-IO: it builds and consumes bytes; the connection moves them.
 //!
-//! Where the two differ, this follows .NET except where C is strictly stronger (recorded in
-//! `engine/README.md`): the curve for an unvalidated version is an error, as in .NET, not C's P-256
-//! fallback; the reply's `versionAccepted`, required fields and signature length are checked, as in C.
+//! The curve for an unvalidated version is an error, not a P-256 fallback; the reply's
+//! `versionAccepted`, required fields and signature length are checked.
 //!
 //! `handshake_key` is 16 fresh random bytes per session, carried to the console inside the encrypted
 //! launch spec. Its only job is to bind both public keys to the session the console agreed to; a fixed
@@ -18,7 +16,7 @@ use crate::stream::key_schedule::{
 
 /// The version the shipped client sends; it selects P-521.
 pub const CLIENT_VERSION: u32 = 17;
-/// The versions offered in PROTOCOL_VERSION_REQUEST, as both references send them.
+/// The versions offered in PROTOCOL_VERSION_REQUEST.
 pub const OFFERED_VERSIONS: [u32; 8] = [9, 10, 11, 13, 14, 15, 16, 17];
 /// The version a v2 control-plane session asks for and the console acks [W] (`ps5-v2-control-plane.md`
 /// §6). P-521 [W].
@@ -31,11 +29,11 @@ pub const V2_SESSION_ID: &[u8] = b"InvalidSessionId";
 /// The session-key string the vendor client sends on a direct LAN session: a literal, not a placeholder.
 pub const DEFAULT_SESSION_KEY: &[u8] = b"InvalidSessionId";
 /// The unused required `encryptedKey`: four zero bytes, which the console accepts on hardware. The vendor sends
-/// it present and empty (`22 00`, cap53 frame 10086), so these are ours rather than the wire's.
+/// it present and empty (`22 00`), so these are ours rather than the wire's.
 const ENCRYPTED_KEY: [u8; 4] = [0; 4];
 
 /// The curve for a negotiated version: 0x0d to 0x11 are P-521, and so is 0x14, the v2 path's [W]. Nothing
-/// else has been validated, as in .NET (`HalyardStreamKeySchedule.CurveForVersion`).
+/// else has been validated.
 pub fn curve_for_version(version: u32) -> Option<Curve> {
     ((0x0d..=0x11).contains(&version) || version == V2_CLIENT_VERSION).then_some(Curve::P521)
 }

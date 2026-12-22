@@ -80,7 +80,8 @@ A build that omits the constants entirely can be produced with
 engine without its interop-constants feature (RIPCORD_BUNDLE_INTEROP_CONSTANTS =
 NO for the Apple clients). The result is inert and reports the constants as
 unavailable rather than failing at run time. The C core's console ports have no
-such switch.
+such switch. Omitting them gives a build without the constants; it does not
+remove them from this repository's history.
 
 Application OAuth credential
 ----------------------------

@@ -1,9 +1,7 @@
 //! The v2 control plane's `/sess` requests and replies (`docs/protocol/ps5-v2-control-plane.md` §3, §4):
 //! `/sess/init` with the control public key, `/sess/init2` with the sealed `RP-VerifyKey`, and the
-//! enveloped `/sess/ctrl`. Ported from `HalyardV2Requests.cs`, `HalyardV2Control.cs` and
-//! `HalyardV2ControlHandshake.cs`; `v2-control.kat` compares each request with the .NET builder's, byte for
-//! byte. The header values are the vendor client's as captured [W]; what `RP-SupportCmd` and `RP-Feature`
-//! mean is [X] (§4).
+//! enveloped `/sess/ctrl`. `v2-control.kat` checks each request byte for byte. The header values are the
+//! vendor client's as captured [W]; what `RP-SupportCmd` and `RP-Feature` mean is [X] (§4).
 //!
 //! Each request goes on its own connection, and the console closes between them, so every envelope here
 //! is sealed and opened at counter 0 [W].
@@ -26,7 +24,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// v2 `/sess/init` (§3, §4): v1's registration key and version, then `RP-SupportCmd`, our control public
-/// key and its `RP-Hmac`, and `RP-Feature 1`. The header set of `FUN_180198a50` [C], in .NET's order.
+/// key and its `RP-Hmac`, and `RP-Feature 1`. The header set of `FUN_180198a50` [C].
 pub fn init(
     is_ps5: bool,
     addressing: &Addressing,
@@ -59,7 +57,7 @@ pub fn header_block(serialized: &[u8]) -> &[u8] {
 /// v2 `/sess/init2` (§4): the freshly minted `RP-VerifyKey` as a header line, sealed at counter 0 with the
 /// request's own header lines (before `RP-Data` and `RP-Tag` are added) as the AAD. The console strips
 /// those two and computes the same AAD, so the set need only be self-consistent. The plaintext's trailing
-/// CRLF is [X], as in .NET.
+/// CRLF is [X].
 pub fn init2(is_ps5: bool, addressing: &Addressing, envelope: &Envelope, verify_key: &[u8; 16]) -> Vec<u8> {
     let request = Request::get(http::path(is_ps5, "init2"))
         .version(INIT_HTTP_VERSION)

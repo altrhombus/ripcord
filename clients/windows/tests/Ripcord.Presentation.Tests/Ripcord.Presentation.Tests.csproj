@@ -15,10 +15,9 @@
   </ItemGroup>
 
   <!--
-    Ripcord.Presentation ONLY. That single reference is the point of this project: it is what proves the
-    presentation layer is testable without a protocol stack, a network, or a UI framework. Resist adding
-    Ripcord.Protocol.Halyard here — backend adapter tests belong in Ripcord.Protocol.Halyard.Tests, which
-    already has those references and is the de-facto home for everything else.
+    Ripcord.Presentation only. That single reference proves the presentation layer is testable without a
+    protocol stack, a network or a UI framework. Backend adapter tests belong in
+    Ripcord.Protocol.Halyard.Tests.
   -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Ripcord.Presentation\Ripcord.Presentation.csproj" />

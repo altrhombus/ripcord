@@ -1,9 +1,8 @@
 namespace Ripcord.Protocol.Halyard.Common.Crypto;
 
 /// <summary>
-/// Inputs to establishing the v1 <em>control-plane</em> crypto (the symmetric <c>/sess/ctrl</c> field
-/// cipher). Collected by the session plumbing from the <c>/sess/init</c> response and the stored pairing
-/// record; the crypto only runs the transform.
+/// Inputs to the v1 control-plane crypto (the symmetric <c>/sess/ctrl</c> field cipher), from the
+/// <c>/sess/init</c> response and the stored pairing record.
 /// </summary>
 /// <param name="Nonce">The 16-byte RP-Nonce from the console's <c>/sess/init</c> response.</param>
 /// <param name="Companion">The 16-byte companion (the stored RP-Key from pairing).</param>
@@ -16,8 +15,7 @@ public readonly record struct HalyardControlKeyMaterial(
     int VersionSelector);
 
 /// <summary>
-/// Where a packet's crypto fields sit, so the per-packet seal/open can locate the keystream offset, the GMAC
-/// tag, and the encrypted payload. A/V packets carry the tag at offset 10 and the keystream offset at 14;
+/// Where a packet's crypto fields sit. A/V packets carry the tag at offset 10 and the keystream offset at 14;
 /// input packets carry the tag at offset 8 and the keystream offset at offset 4 (spec §3, §6.1).
 /// </summary>
 /// <param name="KeystreamOffset">The packet's 64-bit keystream offset (from the header; drives the nonce + rotation).</param>
@@ -49,18 +47,17 @@ public sealed record HalyardRegistrationRequest(
     HalyardConsolePlatform Platform = HalyardConsolePlatform.Ps5)
 {
     /// <summary>
-    /// The account ("web"/no-PIN) route's 16-byte registration seed, when present. Recovered from the
-    /// console-delivered <c>customData1</c> via <see cref="Crypto.V1.HalyardAccountSeedDelivery"/>. When set,
-    /// registration takes the account path (transport key = <c>seed XOR registrationTable[selector]</c>) and
+    /// The account ("web"/no-PIN) route's 16-byte registration seed, recovered from the console-delivered
+    /// <c>customData1</c> via <see cref="Crypto.V1.HalyardAccountSeedDelivery"/>. When set, registration takes
+    /// the account path (transport key = <c>seed XOR registrationTable[selector]</c>) and
     /// <see cref="Passcode"/> is ignored; empty means the PIN route.
     /// </summary>
     public ReadOnlyMemory<byte> AccountSeed { get; init; } = ReadOnlyMemory<byte>.Empty;
 
     /// <summary>
-    /// The v2 PIN-registration <c>RP-Hmac</c> header value (base64 of <c>HMAC-SHA256(K16_reg, PIN u32 LE)</c>),
-    /// when this is a v2-capable PS5 PIN pairing; <see langword="null"/> otherwise (v1, PS4, the account route).
-    /// The registration client fills it from the bundled <c>K16_reg</c>; the transport emits it as the
-    /// <c>RP-Hmac</c> header, which is what makes the console pair the client as v2-capable.
+    /// The v2 PIN-registration <c>RP-Hmac</c> header value (base64 of <c>HMAC-SHA256(K16_reg, PIN u32 LE)</c>)
+    /// for a v2-capable PS5 PIN pairing; <see langword="null"/> otherwise (v1, PS4, the account route). With
+    /// it the console pairs the client as v2-capable.
     /// </summary>
     public string? RegistrationHmacBase64 { get; init; }
 }
@@ -74,7 +71,6 @@ public enum HalyardConsolePlatform
 
 /// <summary>
 /// Result of first-time registration. On success <see cref="Record"/> is the full pairing record (registkey
-/// + companion + keytype) that every later session depends on; it is serialized to the opaque credential blob
-/// the store persists.
+/// + companion + keytype) that every later session depends on.
 /// </summary>
 public sealed record HalyardRegistrationResult(bool Succeeded, string? FailureReason, HalyardPairingRecord? Record);

@@ -23,42 +23,22 @@ using Ripcord_App.Services;
 namespace Ripcord_App.Pages;
 
 /// <summary>
-/// The tunables.
-///
-/// <para>
-/// Changes save immediately — there is no OK/Cancel, matching how Windows 11 settings behave. Video and GPU
-/// changes apply to the <em>next</em> connection, because both require rebuilding the decode pipeline (and, for
-/// the GPU, a new device and swap chain).
-/// </para>
-///
-/// <para>
-/// Presentation only. Which options exist, what each help line says, when HDR is offerable, and whether a change
-/// is worth saving all live in <see cref="SettingsViewModel"/>.
-/// </para>
-///
-/// <para>
-/// <b>Handlers are attached in code, after the first render — not in markup.</b> XAML parsing raises change
-/// events on its own: <c>Slider.Minimum="2"</c> moves <c>Value</c> from 0 to 2 and fires <c>ValueChanged</c>
-/// during <c>InitializeComponent</c>, so markup-attached handlers run before the page has loaded anything.
-/// Attaching afterwards means the event cannot happen at all, and no loading flag is needed.
-/// </para>
+/// The settings page. Changes save immediately; video and GPU changes apply to the next connection. Options,
+/// help text and gating live in <see cref="SettingsViewModel"/>. Change handlers are attached in code after
+/// the first render, because XAML parsing raises change events during <c>InitializeComponent</c>.
 /// </summary>
 public sealed partial class SettingsPage : Page, IInitialFocusTarget
 {
     private readonly SettingsViewModel _viewModel;
 
-    // Guards the projection, and is not a loading flag: handlers are attached after the first render, so none
-    // is needed. This is set and cleared in exactly one method and read in exactly one place. It earns its keep
-    // on one specific case:
-    // clearing a ComboBox's items drives SelectedIndex to -1 and raises SelectionChanged on the way past, and a
-    // handler seeing -1 would clamp it to a real option and save a setting the user never touched.
+    // True while Render assigns the controls. Clearing a ComboBox's items raises SelectionChanged with -1,
+    // which a handler would otherwise clamp to a real option and save.
     private bool _rendering;
 
     private readonly AccountViewModel _account;
 
-    // One per console on the account that isn't added, kept across re-renders so an Add in progress, or the
-    // note it left, survives the account state changing underneath it (docs/console-flow.md, "Settings mirrors
-    // this").
+    // One per console on the account that isn't added, kept across re-renders so an Add in progress or its
+    // note survives (docs/console-flow.md, "Settings mirrors this").
     private readonly Dictionary<string, SuggestedConsoleViewModel> _adds = new(StringComparer.OrdinalIgnoreCase);
 
     public SettingsPage()
@@ -71,27 +51,16 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         _viewModel.PropertyChanged += (_, _) => Render(_viewModel.State);
         _account.PropertyChanged += (_, _) => RenderAccount(_account.State);
 
-        // The live pad readout. Attached on Loaded and released on Unloaded because the router outlives every
-        // page: a settings page that stayed subscribed would be held alive by it, and would go on formatting
-        // stick positions into a page nobody is looking at.
+        // The live pad readout. Released on Unloaded because the router outlives every page.
         Loaded += (_, _) => App.Input.FrameReceived += OnPadFrame;
         Unloaded += (_, _) => App.Input.FrameReceived -= OnPadFrame;
     }
 
-    /// <summary>
-    /// Show what the pad is reporting, right now.
-    ///
-    /// <para>
-    /// Frames arrive off the UI thread and at the pad's own rate, which is far faster than anybody can read.
-    /// Marshalled, and only the two lines that answer the question somebody opened this row to ask: is the
-    /// controller reaching Ripcord at all, and is that stick actually centred.
-    /// </para>
-    /// </summary>
+    /// <summary>Shows what the pad is reporting. Frames arrive off the UI thread, so this marshals.</summary>
     private void OnPadFrame(ControllerStateFrame frame)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            // The enum's own name for "nothing held" needs no translation and no second string to maintain.
             PadButtonsText.Text = $"{frame.Buttons}";
 
             PadSticksText.Text =
@@ -100,30 +69,13 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         });
     }
 
-    /// <summary>
-    /// Where the caller asked us to land. <see cref="SettingsDestination.Top"/> for an ordinary visit
-    /// through the gear button.
-    /// </summary>
+    /// <summary>Where the caller asked to land. <see cref="SettingsDestination.Top"/> for an ordinary visit.</summary>
     private SettingsDestination _destination;
 
     /// <summary>
-    /// The sign-in button, but only for somebody who came here to press it.
-    ///
-    /// <para>
-    /// This has to be the shell's answer rather than a Focus() call of this page's own. The shell seeds focus
-    /// from ChromeFrame.Navigated at Low dispatcher priority - which is AFTER Loaded - so anything focused
-    /// during load is overwritten a moment later by first-in-tree-order.
-    /// </para>
-    ///
-    /// <para>
-    /// Returned unconditionally when that is where they were headed: the button is COLLAPSED unless the build
-    /// can sign in at all, and the shell already treats a Focus() that does not land as a reason to fall
-    /// through to tree order.
-    /// </para>
-    ///
-    /// <para>
-    /// Null for an ordinary visit: tree order is the right default for a settings page.
-    /// </para>
+    /// The sign-in button when the caller asked for the account section, otherwise null (tree order). Focus
+    /// must be answered here: the shell seeds focus after Loaded and overwrites anything focused during load.
+    /// Returned even when the button is collapsed; the shell then falls through to tree order.
     /// </summary>
     public Control? InitialFocus
         => _destination == SettingsDestination.Account ? SignInButton : null;
@@ -135,13 +87,8 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
     }
 
     /// <summary>
-    /// Put the account section in front of somebody who asked for it: the account is the last card on a long
-    /// scroll, and the pairing step's sign-in button would otherwise land them at the top.
-    ///
-    /// <para>
-    /// After the load, because the account card's own contents decide its height and bringing it into view
-    /// before then scrolls to where it used to be.
-    /// </para>
+    /// Scrolls the account card into view when the caller asked for it. Must run after the load, when the
+    /// cards have their real heights.
     /// </summary>
     private void GoToDestination()
     {
@@ -150,15 +97,13 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
             return;
         }
 
-        // Scrolling only. Focus is answered through InitialFocus, because the shell seeds it after this
-        // runs and would overwrite anything set here.
+        // Scrolling only. Focus is answered through InitialFocus.
         AccountCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
     }
 
     /// <summary>
-    /// async void, confined to this one launcher and unable to throw: everything inside is either guarded by the
-    /// view-model or caught here. The load has to be asynchronous because the capability probes are native and
-    /// crash the process if run on this thread — see <see cref="IVideoCapabilitiesProbe"/>.
+    /// async void, so it must not throw. The load is asynchronous because the native capability probes crash
+    /// the process on the UI thread; see <see cref="IVideoCapabilitiesProbe"/>.
     /// </summary>
     private async void Page_Loaded(object sender, RoutedEventArgs e)
     {
@@ -168,8 +113,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         }
         catch (Exception ex)
         {
-            // The page must stay reachable even when something it reads is broken — it is where a user goes to
-            // fix a bad configuration. Rendering still happens below, with whatever the view-model settled on.
+            // Keep the page reachable; Render below shows whatever the view-model settled on.
             Debug.WriteLine($"[Ripcord] settings load failed: {ex}");
         }
 
@@ -177,11 +121,10 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         RenderAccount(_account.State);
         WireHandlers();
 
-        // Now the cards are their real heights, so bringing one into view scrolls to where it actually is.
+        // After the render, so the cards have their real heights.
         GoToDestination();
 
-        // After the first render, and not awaited above: restoring a stored session is a network round trip,
-        // and the rest of the page must not wait on it. It renders itself when it lands.
+        // Not awaited before the first render: restoring a stored session is a network round trip.
         await RestoreAccountAsync();
     }
 
@@ -198,15 +141,12 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         }
         catch (Exception ex)
         {
-            // The view-model already reports its own failures through state; this is the belt-and-braces guard
-            // that keeps the settings page reachable, which is where a user goes to fix a bad configuration.
+            // The view-model reports its own failures through state; this only keeps the page reachable.
             Debug.WriteLine($"[Ripcord] account restore failed: {ex}");
         }
     }
 
-    /// <summary>
-    /// Attach the change handlers. Once, after the first render — see the note on the class.
-    /// </summary>
+    /// <summary>Attaches the change handlers. Call once, after the first render.</summary>
     private void WireHandlers()
     {
         SignInButton.Click += async (_, _) => await SignInAsync();
@@ -259,10 +199,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
 
     // ---- render ----
 
-    /// <summary>
-    /// Run the sign-in flow. The sequence lives in <see cref="AccountSignIn"/> because this page is not the only
-    /// surface that starts one — the pairing flow signs in where it stands rather than sending the user here.
-    /// </summary>
+    /// <summary>Runs the sign-in flow, which lives in <see cref="AccountSignIn"/>.</summary>
     private async Task SignInAsync()
     {
         AccountSignInResult result = await AccountSignIn.RunAsync(_account, XamlRoot);
@@ -275,8 +212,8 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
     }
 
     /// <summary>
-    /// Project the account state. Separate from <see cref="Render"/> because the two view-models change
-    /// independently and re-rendering the whole settings page on a sign-in would reset every combo box mid-edit.
+    /// Projects the account state. Separate from <see cref="Render"/> so a sign-in does not reset every combo
+    /// box mid-edit.
     /// </summary>
     private void RenderAccount(AccountViewState s)
     {
@@ -290,7 +227,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         SignInButton.Visibility = Vis(s.CanSignIn);
         SignOutButton.Visibility = Vis(s.CanSignOut);
 
-        // With no credential there is nothing to press. Saying so in the description beats a dead button.
+        // With no credential there is nothing to press.
         AccountCard.IsEnabled = s.Step != AccountStep.Unavailable;
 
         AccountError.Message = s.Error ?? string.Empty;
@@ -311,9 +248,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         IReadOnlyList<PairedConsole> paired = App.Services.Consoles.Load();
         foreach (CloudConsole console in s.Consoles)
         {
-            // Both facts are worth showing and neither is obvious from the console itself: remote play can be
-            // switched off on the console, and remote wake is a separate standby setting people forget they
-            // never enabled — which is exactly the case that otherwise presents as "it just won't connect".
+            // Remote play can be off on the console, and remote wake is a separate standby setting.
             string detail = (console.RemotePlayEnabled, console.CanWakeRemotely) switch
             {
                 (false, _) => Strings.Settings_ConsoleRemotePlayOff,
@@ -332,8 +267,8 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
     }
 
     /// <summary>
-    /// What a console on the account offers here: "Added" when Ripcord has it, Add when it doesn't and its family
-    /// is one Ripcord knows, nothing otherwise. Add is the console list's one-press Add, the same object.
+    /// What a console on the account offers here: "Added" when Ripcord has it, Add when it doesn't and its
+    /// family is selectable, nothing otherwise. Add is the console list's one-press Add.
     /// </summary>
     private FrameworkElement? AddOrAdded(CloudConsole console, IReadOnlyList<PairedConsole> paired)
     {
@@ -381,10 +316,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         return panel;
     }
 
-    /// <summary>
-    /// Project the whole state onto the controls. One method rather than per-property handlers: the state
-    /// arrives as one value, so the codec picker and the HDR toggle it gates cannot disagree.
-    /// </summary>
+    /// <summary>Projects the whole state onto the controls in one pass, so gated controls cannot disagree.</summary>
     private void Render(SettingsViewState s)
     {
         _rendering = true;
@@ -433,10 +365,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         }
     }
 
-    /// <summary>
-    /// Fill a picker, but only when its contents have actually changed — a rebuild drops the selection and
-    /// restores it, which is churn on every render for a list that changes at most once per visit.
-    /// </summary>
+    /// <summary>Fills a picker, rebuilding its items only when they changed.</summary>
     private static void FillCombo(ComboBox combo, IReadOnlyList<string> options, int selected)
     {
         if (combo.Items.Count != options.Count || !SameItems(combo, options))
@@ -466,8 +395,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
 
     private void RenderCredentialBar(SettingsViewState s)
     {
-        // A load failure outranks the credential status: this page is where a user goes to fix a bad
-        // configuration, so what could not be read matters more than what is protected.
+        // A load failure outranks the credential status.
         if (s.LoadError is { } error)
         {
             CredentialProtectionBar.Severity = InfoBarSeverity.Error;
@@ -477,8 +405,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
             return;
         }
 
-        // The good state is Informational, not Success. A permanent green bar for "nothing to do" would be the
-        // loudest thing on the page; colour is for the states that ask something of the reader.
+        // The good state is Informational, not Success.
         CredentialProtectionBar.Severity = s.CredentialTone switch
         {
             StatusTone.Caution => InfoBarSeverity.Warning,
@@ -503,13 +430,10 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
 
-        // Glyph carries the state, colour reinforces it. Not colour alone: this has to stay legible to a
-        // colour-blind user and in high contrast, where the theme brushes collapse toward the same value.
+        // The glyph carries the state and colour reinforces it, so it stays legible in high contrast.
         row.Children.Add(new FontIcon
         {
-            // Caption-sized, because the glyph sits inline with caption text. Through the token, not a
-            // literal, for the same reason the XAML goes through it: a literal is a size no scale factor
-            // can reach.
+            // Caption-sized through the token, so the scale factor reaches it.
             FontSize = (double)Application.Current.Resources["RipcordIconSizeCaption"],
             VerticalAlignment = VerticalAlignment.Center,
             Glyph = check.State switch
@@ -538,8 +462,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
 
         if (check.Hint is { Length: > 0 } hint)
         {
-            // The remedy sits on the same line, dimmer: it is only wanted when the check is unmet, and a
-            // separate line per hint would double the height of a list that is meant to be glanceable.
+            // The remedy sits on the same line, dimmer.
             text.Inlines.Add(new Run
             {
                 Text = "  " + hint,
@@ -555,15 +478,12 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
 
     // ---- actions ----
 
-    /// <summary>
-    /// Open the rebinding page, which saves each change through its own view-model as it is made.
-    /// </summary>
+    /// <summary>Opens the rebinding page, which saves each change itself.</summary>
     private async void KeyBindings_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            // A page, not a dialog: rebinding by capture wants every key, and a dialog reserves Enter and
-            // Escape. It also saves as it goes, so there is nothing to read back here.
+            // A page, not a dialog: capture needs every key, and a dialog reserves Enter and Escape.
             Frame.Navigate(typeof(KeyBindingsPage));
         }
         catch (Exception ex)

@@ -1,4 +1,4 @@
-/* See halyard_account_regist.h, and HalyardRegistrationCipher.cs for the provenance. */
+/* See halyard_account_regist.h. */
 #include "halyard_account_regist.h"
 
 #include <string.h>
@@ -37,10 +37,8 @@ size_t halyard_account_regist_build_body(halyard_account_regist_exchange *exchan
     memcpy(exchange->context, random_context, sizeof(exchange->context));
     memcpy(exchange->material, random_material, sizeof(exchange->material));
 
-    /*
-     * Wrap with the ACCOUNT transform, then scatter - and only then derive the key, because the key's
-     * selector byte is read from the context as it will be sent. Same order as BuildAccountRequest.
-     */
+    /* Wrap with the account transform, then scatter, and only then derive the key: the key's selector
+     * byte is read from the context as it will be sent. */
     if (!halyard_registration_wrap_account_material(exchange->is_ps5, exchange->material,
                                                     exchange->context, sizeof(exchange->context), wrapped)
         || !halyard_registration_scatter(wrapped, exchange->context, sizeof(exchange->context))
@@ -104,20 +102,16 @@ halyard_account_regist_status halyard_account_regist_open_response(
     if (out_http_status != NULL)
         *out_http_status = status;
 
-    /*
-     * The console's own reason is the useful half of a refusal - see halyard_regist_split_response.
-     * 80108b09 in particular was this route's signature for a material wrapped with the PIN transform.
-     */
+    /* The console's own reason is the useful half of a refusal (halyard_regist_split_response). 80108b09
+     * is this route's signature for a material wrapped with the PIN transform. */
     if (status < 200 || status > 299)
         return HALYARD_ACCOUNT_REGIST_ERR_REFUSED;
 
     if (body_length == 0 || body_length > sizeof(plain))
         return HALYARD_ACCOUNT_REGIST_ERR_BAD_RECORD;
 
-    /*
-     * The SAME key decrypts the reply. A wrong seed does not fail loudly - CFB has no tag - it produces
-     * bytes that are not a pairing record, which is what the parse below finds.
-     */
+    /* The same key decrypts the reply. CFB has no tag, so a wrong seed produces bytes that are not a
+     * pairing record, which the parse below finds. */
     halyard_control_field_decrypt(&exchange->field, HALYARD_REGISTRATION_FIELD_COUNTER,
                                   body, plain, body_length);
     if (!halyard_regist_parse_record(plain, body_length, out_record)) {

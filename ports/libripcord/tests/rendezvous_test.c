@@ -6,8 +6,7 @@
  * (fake_dgram_console.h), and sends the three control frames the route waits on at the moments a console
  * sends them: a heartbeat once /sess/ctrl is up, SESSION_ID once the A/V leg's prelude has arrived, and
  * STREAM_READY once PROBE_REPORT has. It never answers Takion, so every session here ends at the stream's
- * Takion handshake with TIMEOUT - which is exactly far enough to watch the ORDER .NET's
- * StartStreamingAsync imposes:
+ * Takion handshake with TIMEOUT, which is far enough to check the order:
  *
  *   /sess/init, /sess/ctrl over the association, no ARM probe  ->  poll_media, with the A/V leg's port
  *   ->  the A/V prelude  ->  SESSION_ID  ->  senkusha's Takion INITs on the A/V socket  ->  PROBE_REPORT at
@@ -16,7 +15,7 @@
  * and that the stream's handshake reads nothing from the stranger. Also here: prepare/begin's refusals, a
  * host that gives up on the media connection, and the polite Close at the end.
  *
- * NOTHING LEAVES LOOPBACK: both legs are bound to 127.0.0.1 through the config's bind_address, no STUN
+ * Nothing leaves loopback: both legs are bound to 127.0.0.1 through the config's bind_address, no STUN
  * server is configured, and every peer is 127.0.0.1.
  */
 #include "fake_dgram_console.h"
@@ -52,7 +51,7 @@ static int g_failed;
     } \
 } while (0)
 
-/* No host CSPRNG, deliberately (stun_test.c says why); a counter keeps runs identical. */
+/* No host CSPRNG, deliberately (rc_platform_host.c says why); a counter keeps runs identical. */
 static uint8_t g_random_next = 0x40;
 
 int rc_random_bytes(uint8_t *out, size_t length)

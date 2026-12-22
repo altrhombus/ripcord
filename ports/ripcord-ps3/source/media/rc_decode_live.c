@@ -1,17 +1,9 @@
 /*
- * ripcord-ps3 - which decoder the live path uses, and the fallback when the first one will not open.
+ * ripcord-ps3 - which decoder the live path uses, behind the seam in rc_decode_probe.h. cellVdec on the
+ * SPEs is the decoder; openh264 on the PPE is the fallback when cellVdec will not open.
  *
- * The seam is the one in rc_decode_probe.h and the shape is the one docs/architecture.md describes for the crypto:
- * two implementations behind one interface, chosen once, with the rest of the pipeline unaware of which
- * answered. cellVdec on the SPEs is the decoder; openh264 on the PPE is what happens if it will not open.
- *
- * WHY A FALLBACK AT ALL, given cellVdec's output was validated against two other decoders: the
- * validation says its OUTPUT is correct, not that it will open on every machine, every firmware and
- * every stream size. Opening reserves tens of megabytes (57 MB was measured at level 40) and asks for
- * three SPEs. openh264 is linked for the file probe anyway; keeping it as the fallback costs a branch.
- *
- * The choice is reported rather than silent, because a quiet fall back to the decoder that manages 4 fps
- * at 720p would look exactly like the hardware one being slow, and that is a bad afternoon.
+ * The choice is reported (rc_decode_live_backend_name). The fallback manages about 4 fps at 720p, and
+ * unreported it looks exactly like a slow hardware decoder.
  */
 #include "rc_decode_probe.h"
 #include "rc_decode_vdec.h"
@@ -46,10 +38,8 @@ const char *rc_decode_live_backend_name(void)
     }
 }
 
-/*
- * Only the hardware decoder can produce packed RGB, so this is forwarded to it and never to openh264 -
- * which is why it is set BEFORE opening: the format is chosen at open, and the fallback ignores it.
- */
+/* Only the hardware decoder can produce packed RGB, so this goes to it and never to openh264. Set it
+ * before opening: the format is chosen at open. */
 void rc_decode_live_set_rgb_sink(rc_decode_picture_rgb_fn fn, void *ctx)
 {
     s_rgb_sink = fn;

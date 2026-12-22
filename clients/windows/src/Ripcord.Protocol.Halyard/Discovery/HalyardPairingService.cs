@@ -16,8 +16,7 @@ public sealed record HalyardPairingCredentials(
 
 /// <summary>
 /// Registration service. Delegates the wire flow (obtaining a registration key from a PIN) to
-/// <see cref="IHalyardRegistration"/>, which <c>HalyardRegistrationClient</c> implements. The indirection
-/// is also the seam the tests substitute.
+/// <see cref="IHalyardRegistration"/>, which <c>HalyardRegistrationClient</c> implements and tests substitute.
 /// </summary>
 public sealed class HalyardPairingService(IHalyardRegistration registration) : IConsolePairingService
 {

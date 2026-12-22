@@ -5,19 +5,10 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
-/// A console just removed, and the way to put it back (docs/console-flow.md, "Removing is undoable").
-///
-/// <para>
-/// Remove no longer asks "Are you sure?": the player meant it, and a confirmation doesn't stop the mistake that
-/// matters, removing a console to fix it. So the console goes at once and the page offers <see cref="Undo"/> for
-/// a while. The whole record is held here, credential included, so Undo restores it exactly: name, settings,
-/// history and pairing. Once the page lets this go, the console is gone as before.
-/// </para>
-///
-/// <para>
-/// A console on the account comes back as a suggestion, so removing it forgets an earlier "Not now" for it: the
-/// player may well have removed it meaning to add it again, which is how this note began.
-/// </para>
+/// A console just removed, and the way to put it back (docs/console-flow.md, "Removing is undoable"). Removal
+/// is immediate, with no confirmation. The whole record is held here, credential included, so
+/// <see cref="Undo"/> restores it exactly; once the page lets this go, the console is gone. Removing also
+/// forgets an earlier "Not now" for the console, so it can be suggested again.
 /// </summary>
 public sealed class ConsoleRemoval
 {
@@ -41,7 +32,7 @@ public sealed class ConsoleRemoval
 
     public static string UndoLabel => Strings.Console_Undo;
 
-    /// <summary>Remove <paramref name="console"/> now, and hold it for <see cref="Undo"/>.</summary>
+    /// <summary>Removes <paramref name="console"/> now, and holds it for <see cref="Undo"/>.</summary>
     public static ConsoleRemoval Remove(PairedConsole console, IPairedConsoleStore store, ISettingsStore settings)
     {
         ArgumentNullException.ThrowIfNull(console);
@@ -50,8 +41,8 @@ public sealed class ConsoleRemoval
 
         store.Remove(console.Id);
 
-        // A removed console can be suggested again, whichever way it was: by the account's id for it, or by the
-        // id it reports on this network (a suggestion from this network remembers that one).
+        // A removed console can be suggested again, by the account's id for it or by the id it reports on
+        // this network.
         RipcordSettings current = settings.Current;
         RipcordSettings next = current;
         foreach (string? id in new[] { console.CloudDeviceId, console.HostId, console.Id })
@@ -71,8 +62,8 @@ public sealed class ConsoleRemoval
     }
 
     /// <summary>
-    /// Put the console back as it was. Once only; false if it was already undone, or if a console with its id
-    /// has been added since (by a suggestion's Add, say), which is newer than this record and wins.
+    /// Puts the console back as it was. Once only; false if it was already undone, or if a console with its id
+    /// has been added since, which wins.
     /// </summary>
     public bool Undo()
     {

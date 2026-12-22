@@ -7,14 +7,12 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Native;
 
 /// <summary>
-/// Account ("no code") pairing's association on the Rust engine (seam 4): a rendezvous client that only ever
-/// registers, as the Mac's <c>DatagramAccountTransport</c> is.
+/// Account ("no code") pairing's association on the Rust engine: a rendezvous client that only ever registers.
 ///
 /// <para>
 /// Its control leg is bound when it opens, so <see cref="LocalPort"/> is known before the OFFER that advertises
 /// it: the console ties the peer that offered to the peer that opens the association by that port. The cloud
-/// half (the signaling, the seed's delivery and recovery) stays in .NET, in <c>HalyardAccountPairing</c>; this
-/// replaces only what it reaches the console with, through the registration factory it already takes.
+/// half (the signaling, the seed's delivery and recovery) stays in .NET.
 /// </para>
 ///
 /// <para>
@@ -60,8 +58,8 @@ public sealed class NativeAccountRegistration : IAsyncDisposable
 
     /// <summary>
     /// Binds the control leg and, when <paramref name="stunServers"/> holds any, asks them what the NAT presents
-    /// for it, as an internet connect's legs do. Empty asks nobody, which is right for a console on this
-    /// network. Throws <see cref="InvalidOperationException"/> when the leg cannot be bound.
+    /// for it. Empty asks nobody, which is right for a console on this network. Throws
+    /// <see cref="InvalidOperationException"/> when the leg cannot be bound.
     /// </summary>
     public static NativeAccountRegistration Open(
         HalyardConsolePlatform platform, IReadOnlyList<IPEndPoint> stunServers, Action<string>? trace = null)
@@ -104,7 +102,7 @@ public sealed class NativeAccountRegistration : IAsyncDisposable
         RipcordRandom random = EngineRandom.Table;
 
         // Copied by ripcord_client_new, so the pinned array need only outlive the call. IPv4 only, at most
-        // sixteen, as the session's.
+        // sixteen.
         RipcordEndpoint[] stun = [.. (stunServers ?? [])
             .Where(e => e.AddressFamily == AddressFamily.InterNetwork)
             .Take(16)
@@ -152,8 +150,8 @@ public sealed class NativeAccountRegistration : IAsyncDisposable
     }
 
     /// <summary>
-    /// The registration for the console its OFFER described: what <c>HalyardAccountPairing</c>'s factory
-    /// returns. <see cref="IHalyardRegistration.PrepareAsync"/> puts our Init on the wire.
+    /// The registration for the console its OFFER described. <see cref="IHalyardRegistration.PrepareAsync"/> puts
+    /// our Init on the wire.
     /// </summary>
     public IHalyardRegistration For(IPEndPoint console, ReadOnlyMemory<byte> localHashedId, ReadOnlyMemory<byte> consoleHashedId)
     {

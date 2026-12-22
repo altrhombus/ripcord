@@ -1,6 +1,5 @@
 //! The generated vectors, when this checkout has them. A clean checkout does not (they are never
-//! committed), so a missing file skips with a message rather than fails: the same rule as the .NET
-//! suite's capture-backed tests.
+//! committed), so a missing file skips with a message.
 
 fn run_file(name: &str) {
     let path = ripcord_kat::vector_dir().join(name);

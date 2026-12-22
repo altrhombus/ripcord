@@ -7,18 +7,13 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The account-route control transport, against the real datagrams of a captured pairing.
+/// The account-route control transport, against the datagrams of a captured pairing: the codec must agree
+/// with the console's own bytes about where every field sits
+/// (<c>docs/protocol/ps5-session-transport.md</c>).
 ///
 /// <para>
-/// This is the test that makes the derivation in <c>docs/protocol/ps5-session-transport.md</c> mean something:
-/// the codec is fed the console's own bytes and has to agree about where every field sits. The synthetic
-/// round-trips in <see cref="HalyardControlChunkTests"/> cannot do that — a codec is self-consistent by
-/// construction, which is the trap any round-trip-only suite is in.
-/// </para>
-///
-/// <para>
-/// Fixture: <c>docs/protocol/captures/account_transport_vectors.json</c> (gitignored — it carries per-session
-/// material and the encrypted pairing record), so these self-skip on a clean checkout.
+/// Fixture: <c>docs/protocol/captures/account_transport_vectors.json</c> (gitignored: per-session material
+/// and the encrypted pairing record). Skips when absent.
 /// </para>
 /// </summary>
 public class LiveAccountTransportVectorTests
@@ -36,17 +31,15 @@ public class LiveAccountTransportVectorTests
         Assert.Equal(HalyardControlPrelude.Init, console.Type);
         Assert.Equal(HalyardControlPrelude.CookieEcho, echo.Type);
 
-        // The identity claim: each side names itself first and its peer second, so the console's view is the
-        // mirror of ours. This is what says the 20-byte blobs are the two localHashedIds rather than one
-        // opaque 40-byte lump.
+        // Each side names itself first and its peer second, so the console's view mirrors ours: the 20-byte
+        // blobs are the two localHashedIds.
         Assert.Equal(client.SenderId.ToArray(), console.PeerId.ToArray());
         Assert.Equal(client.PeerId.ToArray(), console.SenderId.ToArray());
 
         // The pair comes back with its halves exchanged.
         Assert.Equal(client.SwappedTagPair, console.TagPair);
 
-        // The token exchange: each side announces its own in its Init, and the echo returns the CONSOLE's.
-        // Asserted in this direction because the first draft had it backwards — see HalyardControlPrelude.
+        // Each side announces its own token in its Init, and the echo returns the console's.
         Assert.NotEqual(0u, client.Token);
         Assert.NotEqual(0u, console.Token);
         Assert.NotEqual(client.Token, console.Token);
@@ -72,8 +65,8 @@ public class LiveAccountTransportVectorTests
     [SkippableFact]
     public void HelloEcho_RepeatsTheHelloBodyAndAppendsTheConsolesCookieRegion()
     {
-        // The cookie-echo shape, and the reason the handshake is four packets rather than two: the console
-        // commits no state until it has seen its own cookie come back.
+        // The cookie echo: the console commits no state until it has seen its own cookie come back, so the
+        // handshake is four packets.
         Fixture fx = LoadOrSkip();
 
         HalyardControlChunk hello = Single(fx.HelloClient!);
@@ -89,8 +82,7 @@ public class LiveAccountTransportVectorTests
     [SkippableFact]
     public void Request_IsAnAcknowledgementFollowedByTheHttpPost_InOneDatagram()
     {
-        // Concatenation is not a theoretical case in this protocol; the registration POST is exactly this
-        // shape, and a reader that stopped after the first chunk would never see the request at all.
+        // The registration POST is two chunks in one datagram; the reader must not stop after the first.
         Fixture fx = LoadOrSkip();
 
         List<HalyardControlChunk> chunks = HalyardControlChunkCodec.ReadAll(Hex.Bytes(fx.RequestClient!));
@@ -115,8 +107,7 @@ public class LiveAccountTransportVectorTests
         string http = Encoding.ASCII.GetString(response.Body[2..].Span);
         Assert.StartsWith("HTTP/1.1 200 OK\r\n", http);
 
-        // And the existing HTTP splitter reads it, which is the point of the whole exercise: the transport is
-        // new, the application layer above it is not.
+        // The existing HTTP splitter reads it: the application layer above the transport is unchanged.
         Assert.True(Common.Crypto.HalyardRegistrationMessage.TrySplitResponse(
             Encoding.ASCII.GetBytes(http), out int status, out byte[] body, out _));
         Assert.Equal(200, status);
@@ -126,8 +117,7 @@ public class LiveAccountTransportVectorTests
     [SkippableFact]
     public void EveryCapturedDatagram_ParsesWholly_WithNothingLeftOver()
     {
-        // The strongest single statement the fixture can make about the framing: every byte of every datagram
-        // is accounted for by the chunk layer, so no field is the wrong width.
+        // Every byte of every datagram is accounted for by the chunk layer, so no field is the wrong width.
         Fixture fx = LoadOrSkip();
 
         foreach ((string name, string hex) in new[]
@@ -165,11 +155,9 @@ public class LiveAccountTransportVectorTests
     [SkippableFact]
     public void Prelude_TheEchosTailReflectsTheConsolesOwnEndpoint()
     {
-        // The field that was carried as "[X] unexplained, six populated bytes" and sent as zeroes. It is the
-        // peer's address and port XORed with the tag pair — STUN's XOR-MAPPED-ADDRESS trick with the tag pair
-        // standing in for the magic cookie. This is the assertion that makes that claim mean something: the
-        // tail is recomputed from the console endpoint the captured client was sending to, and has to equal
-        // the captured bytes exactly.
+        // The six-byte tail once carried as [X] and sent as zeroes: it is the peer's address and port XORed
+        // with the tag pair, as STUN's XOR-MAPPED-ADDRESS does with its magic cookie. Recomputed from the
+        // console endpoint the captured client was sending to, it must equal the captured bytes.
         Fixture fx = LoadOrSkip();
         Skip.If(string.IsNullOrEmpty(fx.ConsoleAddress), "Fixture predates consoleAddress/consolePort.");
 
@@ -181,8 +169,7 @@ public class LiveAccountTransportVectorTests
 
         Assert.Equal(expected, echo.Tail.ToArray());
 
-        // And the Init carries none of it — only the echo reflects, which is what makes it a confirmation
-        // rather than an advertisement.
+        // The Init carries none of it: only the echo reflects.
         Assert.True(HalyardControlPrelude.TryParse(Hex.Bytes(fx.PreludeClientInit!), out var init));
         Assert.True(init.Tail.ToArray().All(b => b == 0));
     }
@@ -190,9 +177,8 @@ public class LiveAccountTransportVectorTests
     [SkippableFact]
     public void HelloEcho_ReturnsTheCookieMinusItsEightByteHeader()
     {
-        // The echo is our hello body followed by the cookie's body *from offset 8*, not the whole body. Pinned
-        // against the captured bytes because the arithmetic is the whole point: 14 + 34 = 48 and a 56-byte
-        // chunk, where returning all 42 gives 64 and a console that will not accept it.
+        // The echo is our hello body followed by the cookie's body from offset 8, not the whole body:
+        // 14 + 34 = 48 and a 56-byte chunk. Returning all 42 gives 64, which the console does not accept.
         Fixture fx = LoadOrSkip();
 
         HalyardControlChunk hello = Assert.Single(

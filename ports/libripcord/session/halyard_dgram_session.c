@@ -16,11 +16,8 @@ static int pipe_fail(halyard_dgram_control_pipe *p, halyard_dgram_channel_status
     return -1;
 }
 
-/*
- * ConnectAsync. Its "_pending.Clear()" - anything buffered belonged to the connection that just closed -
- * is the session's own `buffered = 0` after each open, and the association drops a closed connection's
- * inbound bytes itself when the next one opens, so neither needs doing here.
- */
+/* Opens a connection. Nothing buffered needs clearing here: the session zeroes its own buffer after each
+ * open, and the association drops a closed connection's inbound bytes when the next one opens. */
 static int dgram_open(void *ctx, const char *host, unsigned short port)
 {
     halyard_dgram_control_pipe *p = (halyard_dgram_control_pipe *)ctx;

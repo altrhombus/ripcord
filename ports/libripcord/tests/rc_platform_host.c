@@ -1,22 +1,18 @@
 /*
- * libripcord - the platform seam, host side.
- *
- * Plain C on whatever machine runs the tests: the clock, sleep and tick of rc_platform.h over
- * clock_gettime and nanosleep. It is what lets the host build notice if a "portable" file grows a
- * dependency on a console.
+ * libripcord - the platform seam, host side: the clock, sleep and tick of rc_platform.h over
+ * clock_gettime and nanosleep.
  *
  * tests/Makefile links it into every runner that reaches a clock or a socket on loopback
  * (regist_flow_test, stun_test, dgram_test, wan_test, client_test, control_pipe_test,
  * rendezvous_test) and into the fuzz archive.
  *
- * rc_random_bytes() is deliberately ABSENT. There is no host CSPRNG here on purpose: the ports refuse
- * to fall back to a non-cryptographic PRNG (util/rc_random.h says why), and offering a host one would
- * make "built for the host" quietly mean "built with fake key material". A host test that needs
- * randomness defines its own rc_random_bytes rather than sourcing one.
+ * rc_random_bytes() is deliberately absent: there is no host CSPRNG, and the ports refuse to fall back
+ * to a non-cryptographic PRNG (see util/rc_random.h). A host test that needs randomness defines its own
+ * rc_random_bytes.
  */
 
-/* clock_gettime/CLOCK_MONOTONIC are POSIX.1b, not C99, and the suite compiles with -std=c99 (not gnu99)
- * deliberately. Without this the compiler silently takes `struct timespec` as an unknown type. */
+/* clock_gettime/CLOCK_MONOTONIC are POSIX.1b, not C99, and the suite compiles with -std=c99. Without
+ * this `struct timespec` is an unknown type. */
 #define _POSIX_C_SOURCE 199309L
 
 #include <stddef.h>
@@ -27,9 +23,8 @@
 uint64_t rc_time_ms(void)
 {
     struct timespec ts;
-    /* CLOCK_MONOTONIC, not CLOCK_REALTIME: the seam promises a clock that does not go backwards, and
-     * every caller does unsigned `now - start` arithmetic that turns a backwards step into a very long
-     * loop rather than an early timeout. An NTP correction would be enough to trigger it. */
+    /* CLOCK_MONOTONIC, not CLOCK_REALTIME: every caller does unsigned `now - start` arithmetic, which
+     * a backwards step turns into a very long loop. */
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)(ts.tv_nsec / 1000000L);
 }

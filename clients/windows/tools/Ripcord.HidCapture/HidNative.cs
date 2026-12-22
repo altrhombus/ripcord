@@ -6,10 +6,9 @@ using Microsoft.Win32.SafeHandles;
 namespace Ripcord.HidCapture;
 
 /// <summary>
-/// Thin P/Invoke over SetupAPI + hid.dll to enumerate HID devices and read their input reports. This is the
-/// classic user-mode HID path (CreateFile on the device interface + ReadFile), the same one DS4Windows /
-/// hidapi use — game-controller top-level collections are readable this way even though the WinRT HidDevice
-/// API blocks them. Windows-only at run time; compiles anywhere (DllImports resolve on Windows).
+/// Thin P/Invoke over SetupAPI + hid.dll to enumerate HID devices and read their input reports: CreateFile on
+/// the device interface, then ReadFile. Game-controller top-level collections are readable this way even
+/// though the WinRT HidDevice API blocks them. Windows-only at run time.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class HidNative

@@ -1,9 +1,7 @@
 // The Rust engine's key agreement on Windows: .NET's ECDiffieHellman, which is CNG (BCrypt) there, behind the
 // RipcordEcdhBackend table (docs/engine-plan.md, "Dependencies"). The engine harness and this project's tests
-// run session-crypto.kat through it, which is the check the plan requires before a backend is used on its
-// platform. One copy, here, for the app and the harness alike.
-// On macOS and Linux the same code runs on .NET's own backends there, which is a useful cross-check but
-// not the one that counts: CNG is only exercised on the Windows legs.
+// run session-crypto.kat through it, the check required before a backend is used on its platform. On macOS
+// and Linux the same code runs on .NET's backends there; CNG is exercised only on the Windows legs.
 //
 // The contract is ripcord_proto::crypto::ecdh's: a public key is the uncompressed SEC1 point, a shared
 // secret is the X coordinate at the curve's full width, a peer point is validated on the curve before our

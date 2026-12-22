@@ -32,13 +32,13 @@ use crate::takion::negotiator::{self, Negotiator, SessionKeys};
 use crate::takion::sealer;
 use crate::{FallibleRandom, RandomSource};
 
-/// Senkusha's whole budget, handshake, legs and probes together: .NET's 8 s box.
+/// Senkusha's whole budget, handshake, legs and probes together.
 const SENKUSHA_BUDGET_US: u64 = 8_000_000;
-/// The echo probe (HalyardSenkusha.RunEchoProbeAsync): 3 s in all, 80 ms per ping, and a majority of the
+/// The echo probe: 3 s in all, 80 ms per ping, and a majority of the
 /// ten answered before its figure replaces the handshake round trips.
 const ECHO_BUDGET_US: u64 = 3_000_000;
 const ECHO_REPLY_US: u64 = 80_000;
-/// The MTU probe (RunMtuProbeAsync): 3 s for both directions, 600 ms per console reply, and the close of
+/// The MTU probe: 3 s for both directions, 600 ms per console reply, and the close of
 /// the upstream test on its own budget, since it must go out however the test ended.
 const MTU_BUDGET_US: u64 = 3_000_000;
 const MTU_REPLY_US: u64 = 600_000;
@@ -47,19 +47,19 @@ const MTU_REPLY_US: u64 = 600_000;
 const MTU_PADDING: u8 = 0x47;
 /// The console's downstream MTU datagrams: base type 2 on the senkusha socket. Only their arrival counts.
 const BASE_TYPE_SENKUSHA_MTU: u8 = 0x02;
-/// One control reply on senkusha, and the stream's PROTOCOL_VERSION_ACK (non-fatal, as in C).
+/// One control reply on senkusha, and the stream's PROTOCOL_VERSION_ACK (non-fatal).
 const TAKION_REPLY_US: u64 = 5_000_000;
-/// The whole stream bring-up, handshake to STREAM_INFO's ack: .NET's box.
+/// The whole stream bring-up, handshake to STREAM_INFO's ack.
 const STREAM_BOX_US: u64 = 35_000_000;
-/// The control plane (arm, both TCP connects, /sess): .NET's deadline, per route.
+/// The control plane (arm, both TCP connects, /sess), per route.
 const CONTROL_DEADLINE_LAN_US: u64 = 20_000_000;
 const CONTROL_DEADLINE_RENDEZVOUS_US: u64 = 60_000_000;
-/// The sign-in gate: five attempts, eight seconds each (.NET's MaxSignInAttempts/SignInAttemptTimeout).
+/// The sign-in gate: five attempts, eight seconds each.
 const SIGNIN_ATTEMPTS: u32 = 5;
 const SIGNIN_WAIT_US: u64 = 8_000_000;
 /// After an accepted passcode on the LAN, how long SESSION_ID may take. An awake console sends it promptly;
 /// one woken from rest is `[X]` here, since no LAN run from rest has timed it. The bound comes from the
-/// rendezvous route, where a woken console sent it 8.5 s after accepting (journal, 2026-09-25).
+/// rendezvous route, where a woken console sent it 8.5 s after accepting.
 /// The wait ends the moment SESSION_ID arrives.
 const SESSION_AFTER_LOGIN_US: u64 = 30_000_000;
 /// The arm probe's reply window, then the settle before the console is spoken to.
@@ -75,17 +75,17 @@ const INPUT_POLL_US: u64 = 4_000;
 /// One IDR repairs the whole chain; asking while the answer is in flight wastes upstream.
 const IDR_MIN_US: u64 = 200_000;
 /// The declared MTU when the interface's is unknown, and the most ever declared; the least is 530. An
-/// interface MTU is declared less the 46 bytes of IP, UDP and Takion overhead (.NET's LinkMetrics).
+/// interface MTU is declared less the 46 bytes of IP, UDP and Takion overhead.
 const DECLARED_MTU: u32 = 1454;
 const DECLARED_MTU_MIN: u32 = 530;
 const MTU_OVERHEAD: u32 = 46;
 /// The rendezvous route's control port.
 const RENDEZVOUS_CONTROL_PORT: u16 = crate::net::candidates::CONTROL_PORT;
-/// v2: the RPCS keepalive's period. The capture shows it periodic; the period is [X], and 1 s is .NET's
+/// v2: the RPCS keepalive's period. The capture shows it periodic; the period is [X], and 1 s is a
 /// guess.
 const RPCS_KEEPALIVE_US: u64 = 1_000_000;
 /// v2: how long to wait for RPCS 0x0033 (a session-id string) before going on without it. Whether it
-/// gates the stream as v1's SESSION_ID does is [X]; .NET's v2 path does not wait at all.
+/// gates the stream as v1's SESSION_ID does is [X].
 const V2_SESSION_ID_WINDOW_US: u64 = 5_000_000;
 /// The 90 kHz media clock the v2 loss report's timestamp counts in [W].
 const MEDIA_CLOCK_HZ: u64 = 90_000;
@@ -130,7 +130,7 @@ fn share(random: &SharedRandom) -> RandomSource {
 enum SigninResume {
     /// The ordinary gate after /sess/ctrl.
     Gate,
-    /// A prompt that arrived during the rendezvous media wait ([X], C's addition).
+    /// A prompt that arrived during the rendezvous media wait ([X]).
     LateMedia,
 }
 
@@ -659,9 +659,10 @@ impl Session {
     /// the pairing its own registration just opened, so this session goes on to `/sess/init` with it rather
     /// than ending at connect. One rendezvous then pairs and streams, as the captured client does (`rgst`,
     /// `init` and `ctrl` over one association); a second session moments after a pairing is one the console
-    /// ignores (journal 2026-12-17). A client that has a key keeps it. False when nothing was adopted.
+    /// ignores. A client that has a key keeps it. False when nothing was adopted.
     pub fn adopt_registration(&mut self, record: &crate::sess::regist::PairingRecord) -> bool {
-        if self.started || !self.cfg.pairing.registration_key.is_empty() || record.registration_key.is_empty() {
+        if self.started || !self.cfg.pairing.registration_key.is_empty() || record.registration_key.is_empty()
+        {
             return false;
         }
         self.cfg.pairing.registration_key = record.registration_key.clone();
@@ -885,8 +886,7 @@ impl Session {
                 {
                     g.on_datagram(now_us, data);
                 } else if self.media_peer.is_some_and(|p| p != from) {
-                    // Only the console's endpoint is the console (HalyardTakionStream's RemoteEndPoint
-                    // check). Not activity either.
+                    // Only the console's endpoint is the console. Not activity either.
                     self.outcome.stray_dropped += 1;
                 } else if self.senkusha.is_some() {
                     self.on_senkusha_datagram(now_us, data);
@@ -896,7 +896,7 @@ impl Session {
                     c.on_datagram(now_us, data);
                 }
             }
-            // The LAN sockets read only the console's endpoint, as every .NET Takion reader does.
+            // The LAN sockets read only the console's endpoint.
             Socket::Senkusha if from != Endpoint::new(self.cfg.console, self.cfg.senkusha_port) => {
                 self.outcome.stray_dropped += 1;
             }
@@ -931,7 +931,7 @@ impl Session {
             if let Some(s) = self.stream.as_mut()
                 && let Some(m) = s.on_datagram(now_us, data)
             {
-                // The console starts every HEARTBEAT exchange and the client answers each one (cap48).
+                // The console starts every HEARTBEAT exchange and the client answers each one.
                 if tc::peek_type(&m.payload) == Some(tc::HEARTBEAT) {
                     if s.send(now_us, CHANNEL_SESSION, &tc::build_bare(tc::HEARTBEAT)).is_ok() {
                         self.outcome.heartbeats_answered += 1;
@@ -970,7 +970,7 @@ impl Session {
         if !losses.is_empty() {
             live.idr_awaiting = true;
         }
-        // CORRUPT_FRAME for each range the demuxer lost, as .NET reports it; the IDR latch asks for the repair.
+        // CORRUPT_FRAME for each range the demuxer lost; the IDR latch asks for the repair.
         for (first, last) in losses {
             if let Some(s) = self.stream.as_mut()
                 && s.send(
@@ -1642,7 +1642,7 @@ impl Session {
                             // The console has taken init2's key; the host commits it once the session is
                             // accepted (§2), which is now as far as the control plane can say.
                             self.outcome.v2_next_token = self.v2.as_ref().map(|v| v.verify_key);
-                            // §9 [X]: the probe report up front, as .NET sends it, then the keepalive.
+                            // §9 [X]: the probe report up front, then the keepalive.
                             let probe = rpcs::probe_report_payload(rpcs::DEFAULT_MTU);
                             self.send_rpcs(rpcs::PROBE_REPORT, &probe);
                             if let Some(v) = self.v2.as_mut() {
@@ -1899,10 +1899,7 @@ impl Session {
                         self.outcome.session_ready_waited_ms = Some(((now - started) / 1000) as u32);
                         self.reach(Stage::SessionReady);
                     } else {
-                        self.log(
-                            LogLevel::Warn,
-                            "no SESSION_ID after the A/V prelude - continuing, as .NET does",
-                        );
+                        self.log(LogLevel::Warn, "no SESSION_ID after the A/V prelude - continuing");
                     }
                     self.start_senkusha(now);
                     return true;
@@ -1954,8 +1951,8 @@ impl Session {
                     }
                     self.senkusha_session_asked = now;
                     // A keyless SESSION exchange whose whole purpose is to have happened. `encryptedKey` is present
-                    // and empty, as the vendor sends it: `22 00` in every keyless senkusha request in cap53 and
-                    // cap54. The stream request's four zero bytes are not sent here.
+                    // and empty (`22 00`), as the vendor sends it in every keyless senkusha request.
+                    // The stream request's four zero bytes are not sent here.
                     let request = SessionRequest {
                         client_version: 9,
                         session_key: b"",
@@ -2040,7 +2037,7 @@ impl Session {
                 false
             }
             Step::SenkushaMtuUpReply { mtu, deadline, budget_end } => {
-                // As in .NET, the probe packet goes out whether or not the console acknowledged echo mode.
+                // The probe packet goes out whether or not the console acknowledged echo mode.
                 if self.take_probe_reply(tc::PROBE_CLIENT_MTU_COMMAND) || now >= deadline || now >= budget_end
                 {
                     self.probe_echoes.clear();
@@ -2284,7 +2281,7 @@ impl Session {
     /// "signed in" by not asking.
     fn start_signin(&mut self, now: u64) {
         self.announce(Stage::SignedIn);
-        // v2 has no sign-in path in either implementation ([X]: a locked console is not handled); the
+        // v2 has no sign-in path ([X]: a locked console is not handled); the
         // window waits for RPCS 0x0033 instead, which stands in for SESSION_ID.
         let window = if matches!(self.control, Control::Rpcs(_)) {
             V2_SESSION_ID_WINDOW_US.min(self.cfg.signin_prompt_window_us)
@@ -2331,7 +2328,7 @@ impl Session {
             SigninResume::Gate => self.finish_signin(now),
             SigninResume::LateMedia => {
                 // As after the ordinary gate on this route, SESSION_ID may still wait for the A/V leg
-                // ([X]); C insists here, which contradicts its own gate.
+                // ([X]).
                 if self.session_ready {
                     self.reach(Stage::SessionReady);
                 }
@@ -2362,10 +2359,10 @@ impl Session {
         if self.session_ready {
             self.reach(Stage::SessionReady);
         } else if matches!(self.control, Control::Rpcs(_)) {
-            // Whether a v2 console needs it before Takion is [X]; .NET's v2 path never waited for it.
+            // Whether a v2 console needs it before Takion is [X].
             self.log(LogLevel::Warn, "v2: no RPCS session id (0x0033) - opening the stream anyway [X]");
         } else if self.cfg.require_session_ready {
-            // A console that has not sent it silently drops every Takion INIT (the C ports' finding).
+            // A console that has not sent it silently drops every Takion INIT.
             self.log(LogLevel::Warn, "no SESSION_ID - the console is not willing to stream");
             self.request_end(if self.login_prompt { EndReason::SigninNoSession } else { EndReason::Timeout });
             return;
@@ -2484,7 +2481,7 @@ impl Session {
         self.step = Step::SenkushaHandshake { deadline };
     }
 
-    /// The control echo probe, where .NET sends it: after senkusha on the LAN, and after sign-in on the
+    /// The control echo probe: after senkusha on the LAN, and after sign-in on the
     /// rendezvous route, whose senkusha runs later, on the A/V leg. It spends a client field counter.
     fn send_control_echo_probe(&mut self) {
         if !self.cfg.control_echo_probe {
@@ -2514,7 +2511,7 @@ impl Session {
     }
 
     /// A raw probe datagram, after whatever the association has queued: the echo-on or client-MTU command
-    /// must reach the console before the packet it announces, as .NET's awaited send puts it on the wire first.
+    /// must reach the console before the packet it announces.
     fn send_raw_senkusha(&mut self, data: Vec<u8>) {
         self.flush();
         let (socket, to) = self.senkusha_target();
@@ -2579,11 +2576,11 @@ impl Session {
         self.step = Step::SenkushaMtuDown { mtu, deadline: now + MTU_REPLY_US, budget_end };
     }
 
-    /// Non-fatal throughout, as in both references: a failed senkusha leaves the stream to be attempted.
+    /// Non-fatal throughout: a failed senkusha leaves the stream to be attempted.
     fn after_senkusha(&mut self, now: u64) {
         if let Some(s) = self.senkusha.as_mut() {
             if self.outcome.senkusha_ok {
-                // .NET's RunAsync ends a completed probe politely.
+                // A completed probe ends politely.
                 let _ = s.send(now, CHANNEL_SESSION, &tc::build_disconnect(b"Client Disconnecting"));
             }
             self.flush();
@@ -2607,7 +2604,7 @@ impl Session {
         }
     }
 
-    /// What the launch spec and PROBE_REPORT declare (.NET's LinkMetrics): the MTU the probe confirmed, else
+    /// What the launch spec and PROBE_REPORT declare: the MTU the probe confirmed, else
     /// the interface's less the overhead, clamped; and the echo probe's least round trip when a majority
     /// answered, else the least of senkusha's handshake round trips.
     pub(super) fn declared(&self) -> (u32, u32) {
@@ -2749,7 +2746,7 @@ impl Session {
         self.step = Step::KeysReply { deadline: self.stream_box };
     }
 
-    /// Sealing on before anything else goes out, verification enforced from the start (C's b70), and
+    /// Sealing on before anything else goes out, verification enforced from the start, and
     /// input sendable only now.
     fn start_stream_info(&mut self, _now: u64) {
         self.announce(Stage::StreamReady);
@@ -2808,7 +2805,7 @@ impl Session {
         ladder.set_power(self.power);
         self.bandwidth = Some(ladder);
         self.reach(Stage::StreamReady);
-        // The IDR latch is armed at the start, because at the start we are blind by definition (C's b141).
+        // The IDR latch is armed at the start, because at the start we are blind by definition.
         self.live = Some(Streaming {
             writer: input::Writer::with_layout(self.layout()),
             loss_sequence: 0,
@@ -2979,6 +2976,14 @@ impl Session {
             self.log(LogLevel::Info, "asked the console to rest");
         } else if self.rest_wanted && matches!(self.control, Control::Rpcs(_)) {
             self.log(LogLevel::Warn, "v2 has no known rest request on RPCS [X]; the console stays awake");
+        } else if self.rest_wanted {
+            // Rest was asked for but there is no v1 control session to carry REST_MODE: the control plane is
+            // None, or a Dgram/Tcp plane whose session never came up (or was already torn down). The console
+            // stays awake and nothing above would say why, so name the state that swallowed the request.
+            self.log(
+                LogLevel::Warn,
+                "rest was asked for but no control session carried it; the console stays awake",
+            );
         }
         if let Some(s) = self.stream.as_mut()
             && s.state() == connection::State::Established
@@ -3035,7 +3040,13 @@ mod adopt_registration_tests {
     use crate::sess::regist::PairingRecord;
 
     fn record() -> PairingRecord {
-        PairingRecord { registration_key: vec![0x31; 8], companion: [7; 16], key_type: 2, is_ps5: true, supports_gcm: true }
+        PairingRecord {
+            registration_key: vec![0x31; 8],
+            companion: [7; 16],
+            key_type: 2,
+            is_ps5: true,
+            supports_gcm: true,
+        }
     }
 
     fn session(key: Vec<u8>) -> Session {

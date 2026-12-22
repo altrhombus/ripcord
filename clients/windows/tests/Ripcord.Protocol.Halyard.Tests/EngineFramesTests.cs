@@ -4,8 +4,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// A DualSense pulled mid-press must not stay pressed, which is what a merge that keeps every engine's last
-/// frame for good does. These hold the merge to forgetting an engine once its last device goes.
+/// A DualSense pulled mid-press must not stay pressed: the merge forgets an engine once its last device goes.
 /// </summary>
 public class EngineFramesTests
 {

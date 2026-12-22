@@ -37,10 +37,8 @@ public class SettingsStoreTests : IDisposable
     [Fact]
     public void InputBindingsSurviveARoundTrip()
     {
-        // Worth its own test because of what has to survive: a Dictionary<int, InputAction> (non-string keys), a
-        // Dictionary<ControllerButtons, ControllerButtons> (enum keys), and enum VALUES persisted by name so a
-        // reordered or extended enum cannot silently change what a saved file means. A remap that did not survive
-        // a restart would defeat the entire purpose of being able to remap exotic hardware.
+        // Non-string dictionary keys and enum keys must survive, and enum values persist by name so a reordered
+        // or extended enum cannot change what a saved file means.
         var store = new SettingsStore(_paths);
 
         InputBindings bindings = new InputBindings
@@ -210,10 +208,8 @@ public class SettingsStoreTests : IDisposable
     [Fact]
     public void AFileFromAnOlderBuildKeepsEveryOtherSetting()
     {
-        // The failure this migration exists to avoid, and the reason it is not a type change. The store
-        // catches JsonException and falls back to defaults, so had ShowDiagnosticsOverlay simply BECOME an
-        // enum, this file would not have lost one preference - it would have lost all of them, silently, on
-        // the next launch.
+        // The store falls back to defaults on a JsonException, so a file with the old bool must still load:
+        // changing the property's type would lose every setting, not one.
         WriteSettingsFile(
             """
             {
@@ -245,8 +241,8 @@ public class SettingsStoreTests : IDisposable
     [Fact]
     public void ThisBuildsAnswerWinsWhenTheFileHasOne()
     {
-        // Null means "the file did not say", which is what makes it distinguishable from an answer of
-        // Hidden - so a user who deliberately turned the HUD off is not re-migrated from the stale bool.
+        // Null means the file did not say, which differs from Hidden: a user who turned the HUD off is not
+        // re-migrated from the stale bool.
         WriteSettingsFile(
             """
             {
@@ -272,8 +268,7 @@ public class SettingsStoreTests : IDisposable
     [InlineData(DiagnosticsRung.Full, true)]
     public void SavingTheRungKeepsTheLegacyBoolInStep(DiagnosticsRung rung, bool expectedLegacy)
     {
-        // Downgrade safety: someone who moves back to an older build should find the HUD where they left it
-        // rather than discovering the setting quietly reverted.
+        // Downgrade safety: an older build finds the HUD where it was left.
         var store = new SettingsStore(_paths);
         store.Save(store.Current.WithDiagnosticsRung(rung));
 
@@ -287,8 +282,7 @@ public class SettingsStoreTests : IDisposable
     [Fact]
     public void TheRungPersistsByNameRatherThanByOrdinal()
     {
-        // Same reason every other enum here does: reordering or extending the enum must not silently change
-        // what an already-saved file means.
+        // By name, so reordering or extending the enum cannot change what a saved file means.
         var store = new SettingsStore(_paths);
         store.Save(store.Current.WithDiagnosticsRung(DiagnosticsRung.Full));
 
@@ -300,8 +294,7 @@ public class SettingsStoreTests : IDisposable
     [Fact]
     public void TheComputedRungIsNotItselfWrittenToTheFile()
     {
-        // It is derived from two other keys. Writing it would put a third answer to the same question in the
-        // file, and a file that can disagree with itself.
+        // It is derived from two other keys; writing it would let the file disagree with itself.
         var store = new SettingsStore(_paths);
         store.Save(store.Current.WithDiagnosticsRung(DiagnosticsRung.Summary));
 

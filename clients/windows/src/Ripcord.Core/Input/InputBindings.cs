@@ -4,17 +4,8 @@ namespace Ripcord.Core.Input;
 
 /// <summary>
 /// User-configurable input mapping: which keys drive which actions, and how a gamepad's buttons are relabelled.
-///
-/// <para>
-/// Keys are held as integer virtual-key codes rather than an enum, so Core stays free of any Windows or WinUI
-/// type while still being the place the mapping lives and is tested. The UI layer supplies the codes and the
-/// human-readable names.
-/// </para>
-///
-/// <para>
-/// The gamepad remap covers third-party pads and handhelds that report a physically-South button as East, or
-/// swap shoulders. It is identity by default, so an ordinary pad is unaffected.
-/// </para>
+/// Keys are integer virtual-key codes, so Core holds no Windows or WinUI type; the UI layer supplies the codes
+/// and their names. The gamepad remap is identity by default.
 /// </summary>
 public sealed record InputBindings
 {
@@ -22,31 +13,26 @@ public sealed record InputBindings
     public IReadOnlyDictionary<int, InputAction> Keyboard { get; init; } = DefaultKeyboard;
 
     /// <summary>
-    /// Physical gamepad button to the button it should be reported as. Absent entries pass through unchanged, so
-    /// this only ever needs entries for the buttons a given device gets wrong.
+    /// Physical gamepad button to the button it should be reported as. Absent entries pass through unchanged.
     /// </summary>
     public IReadOnlyDictionary<ControllerButtons, ControllerButtons> GamepadRemap { get; init; }
         = FrozenDictionary<ControllerButtons, ControllerButtons>.Empty;
 
     /// <summary>
-    /// Whether keyboard input is routed to the console with a pad attached. Off by default: a user with a pad has no
-    /// reason for stray typing to reach their game, and the keys below overlap ordinary window shortcuts. Without a
-    /// pad the keyboard is on regardless; see <see cref="KeyboardActiveFor"/>.
+    /// Whether keyboard input is routed to the console with a pad attached. Off by default. Without a pad the
+    /// keyboard is on regardless; see <see cref="KeyboardActiveFor"/>.
     /// </summary>
     public bool KeyboardEnabled { get; init; }
 
     /// <summary>
-    /// Whether a stream reads the keyboard: when the setting is on, or when no pad is attached as it starts. Without
-    /// a pad, nothing else can drive the console, and a stream that ignored every key would read as broken.
+    /// Whether a stream reads the keyboard: when the setting is on, or when no pad is attached as it starts.
     /// Decided once per stream, so a pad connected mid-stream doesn't take the keys away.
     /// </summary>
     public bool KeyboardActiveFor(bool padAttached) => KeyboardEnabled || !padAttached;
 
     /// <summary>
-    /// Keys the session UI reserves for itself, which therefore must never be bound to a game action. Escape is
-    /// the staged exit (fullscreen → windowed → leave), F11 toggles fullscreen and F3 the diagnostics overlay.
-    /// Binding Escape in particular would make a fullscreen stream inescapable on a keyboard-only machine, which
-    /// is the same trap the controller exit gesture exists to prevent.
+    /// Keys the session UI reserves for itself, which must never be bound to a game action. Escape is the staged
+    /// exit (fullscreen → windowed → leave), F11 toggles fullscreen and F3 the diagnostics overlay.
     /// </summary>
     public static FrozenSet<int> ReservedKeys { get; } = new[]
     {
@@ -61,13 +47,13 @@ public sealed record InputBindings
     /// </summary>
     public static FrozenDictionary<int, InputAction> DefaultKeyboard { get; } = new Dictionary<int, InputAction>
     {
-        // Left stick — movement hand.
+        // Left stick: the movement hand.
         [VirtualKeys.W] = InputAction.LeftStickUp,
         [VirtualKeys.S] = InputAction.LeftStickDown,
         [VirtualKeys.A] = InputAction.LeftStickLeft,
         [VirtualKeys.D] = InputAction.LeftStickRight,
 
-        // Right stick — arrows, so it works without remapping on a laptop with no numpad.
+        // Right stick: arrows, so it works without remapping on a laptop with no numpad.
         [VirtualKeys.Up] = InputAction.RightStickUp,
         [VirtualKeys.Down] = InputAction.RightStickDown,
         [VirtualKeys.Left] = InputAction.RightStickLeft,
@@ -95,7 +81,7 @@ public sealed record InputBindings
         [VirtualKeys.Z] = InputAction.LeftStickClick,
         [VirtualKeys.C] = InputAction.RightStickClick,
 
-        // System buttons. Note Escape is NOT here — see ReservedKeys.
+        // System buttons. Escape is not here: see ReservedKeys.
         [VirtualKeys.Enter] = InputAction.Start,
         [VirtualKeys.Tab] = InputAction.Select,
         [VirtualKeys.P] = InputAction.Guide,
@@ -103,20 +89,15 @@ public sealed record InputBindings
     }.ToFrozenDictionary();
 
     /// <summary>
-    /// Whether <paramref name="key"/> may be bound. Rejects the reserved UI keys, and rejects 0 because that is
-    /// what an unrecognised key arrives as and would otherwise silently bind everything unknown to one action.
+    /// Whether <paramref name="key"/> may be bound. Rejects the reserved UI keys, and 0, which is what an
+    /// unrecognised key arrives as.
     /// </summary>
     public static bool IsBindable(int key) => key != 0 && !ReservedKeys.Contains(key);
 
     /// <summary>
     /// The same bindings with <paramref name="key"/> assigned to <paramref name="action"/>, and that key removed
-    /// from any action it previously drove.
-    ///
-    /// <para>
-    /// One key drives at most one action, but an action may have several keys — so this clears the key's old
-    /// assignment rather than the action's other keys. Rebinding a reserved key is ignored rather than throwing:
-    /// the caller is a settings page reacting to a keypress, and a thrown exception there is a crash.
-    /// </para>
+    /// from any action it previously drove. The action keeps its other keys. A reserved key is ignored, not thrown
+    /// on.
     /// </summary>
     public InputBindings WithKey(int key, InputAction action)
     {
@@ -156,9 +137,8 @@ public sealed record InputBindings
 
     // ---- value equality ----
     //
-    // Hand-written because a record's generated equality compares MEMBERS by reference, and both members here are
-    // dictionaries. Left generated, two bindings with identical contents would compare unequal — which silently
-    // breaks anything asking "did the settings change?", including the settings round-trip test that caught this.
+    // Hand-written: a record's generated equality compares members by reference, and both members here are
+    // dictionaries, so two bindings with identical contents would compare unequal.
 
     public bool Equals(InputBindings? other)
         => other is not null
@@ -214,13 +194,9 @@ public sealed record InputBindings
 }
 
 /// <summary>
-/// The virtual-key codes referenced by the default layout.
-///
-/// <para>
-/// These are the Win32 VK_* values, which <c>Windows.System.VirtualKey</c> also uses, so a UI layer can pass its
-/// enum straight through as an int. Defined here so Core needs no Windows reference for the mapping it owns; only
-/// the codes actually used are listed, because a full VK table would be dead weight.
-/// </para>
+/// The virtual-key codes referenced by the default layout. These are the Win32 VK_* values, which
+/// <c>Windows.System.VirtualKey</c> also uses, so a UI layer can pass its enum straight through as an int.
+/// Only the codes used are listed.
 /// </summary>
 public static class VirtualKeys
 {

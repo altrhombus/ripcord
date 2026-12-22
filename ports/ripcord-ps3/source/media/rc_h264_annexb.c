@@ -1,7 +1,4 @@
-/*
- * ripcord-ps3 - Annex-B splitting and access-unit tracking. See rc_h264_annexb.h for the design, for why
- * nothing is copied, and for the one REFUSED case.
- */
+/* ripcord-ps3 - Annex-B splitting and access-unit tracking. See rc_h264_annexb.h. */
 #include "rc_h264_annexb.h"
 #include "rc_h264_bits.h"
 
@@ -10,10 +7,8 @@
 /*
  * Is there a start code at `pos`? Returns its length in `*out_len`, 3 or 4.
  *
- * Adapted from ripcord-3ds's next_start_code() in source/media/rc_mvd.c, which has the ordering right and
- * says why: the three-byte form is tested first, so a four-byte code is never mistaken for a three-byte
- * one preceded by a stray zero. Both forms occur in this stream - the demuxer emits four, and the
- * parameter sets the console copies out of its stream-info packet are not guaranteed to.
+ * The three-byte form is tested first, so a four-byte code is never mistaken for a three-byte one
+ * preceded by a stray zero. Both forms occur in this stream.
  */
 static int rc_h264_start_code_at(const uint8_t *d, size_t size, size_t pos, size_t *out_len)
 {
@@ -78,8 +73,7 @@ int rc_h264_annexb_next(rc_h264_annexb *it, rc_h264_nal *out)
         }
         it->pos = next_pos;
 
-        /* The zeros between the end of this NAL and the next start code belong to neither - see the
-         * header for the three things that put them there. */
+        /* The zeros between the end of this NAL and the next start code belong to neither. */
         end = next_pos;
         while (end > start && it->data[end - 1u] == 0x00u) {
             end--;
@@ -110,9 +104,8 @@ void rc_h264_au_init(rc_h264_au *au)
  * Does a NAL of this type open an access unit when one is already in progress?
  *
  * sec 7.4.1.2.3 fixes the order within an access unit: the delimiter, then the parameter sets and SEI,
- * then the slices. So one of these arriving after a slice can only mean the previous unit ended. The
- * converse does not hold and is not assumed - a slice may open a unit too, which is the common case in
- * this stream because the console sends no delimiters.
+ * then the slices. So one of these arriving after a slice means the previous unit ended. A slice may
+ * open a unit too, which is the common case here because the console sends no delimiters.
  */
 static int rc_h264_nal_opens_access_unit(unsigned type)
 {
@@ -123,20 +116,16 @@ static int rc_h264_nal_opens_access_unit(unsigned type)
 }
 
 /*
- * Reads pic_parameter_set_id out of a slice header without knowing any parameter set.
- *
- * There is a chicken-and-egg here: the slice header cannot be parsed without the SPS and PPS, because
- * frame_num's width comes from one and several fields exist only because of a flag in the other - but
- * which PPS applies is itself a field of that header. It is resolvable because the first three fields
- * are unconditional ue(v) values with nothing in front of them (sec 7.3.3):
+ * Reads pic_parameter_set_id out of a slice header without knowing any parameter set. That works
+ * because the first three fields are unconditional ue(v) values with nothing in front of them
+ * (sec 7.3.3):
  *
  *     first_mb_in_slice  ue(v)
  *     slice_type         ue(v)
  *     pic_parameter_set_id ue(v)
  *
- * This is the only place the slice grammar is written twice, and it is safe exactly because those three
- * have no conditions attached. Anything past them would be a second, divergent copy of the real parser,
- * and that is how a header ends up read at the wrong bit offset.
+ * Do not read past them here: every later field depends on the SPS or PPS and belongs to the real
+ * parser.
  */
 static int rc_h264_peek_pps_id(const rc_h264_nal *nal, uint32_t *out_pps_id)
 {
@@ -162,13 +151,12 @@ rc_h264_au_result rc_h264_au_feed(rc_h264_au *au, const rc_h264_nal *nal, rc_h26
         return RC_H264_AU_ERROR;
     }
 
-    /* REFUSED: data partitioning. See the header. */
+    /* Refused: data partitioning. See the header. */
     if (nal->type == 2u || nal->type == 3u || nal->type == 4u) {
         return RC_H264_AU_ERROR;
     }
 
-    /* True when nothing has been fed yet, or when the access unit in progress ended at the last slice.
-     * The same test serves both NAL classes; what differs is only whether it is consulted. */
+    /* True when nothing has been fed yet, or when the access unit in progress ended at the last slice. */
     opens = (!au->started) || au->seen_slice;
 
     if (nal->type == RC_H264_NAL_SPS) {
@@ -183,8 +171,7 @@ rc_h264_au_result rc_h264_au_feed(rc_h264_au *au, const rc_h264_nal *nal, rc_h26
     } else if (nal->type == RC_H264_NAL_PPS) {
         rc_h264_pps pps;
 
-        /* A refusal from the PPS parser - FMO - arrives here as an error, and that is the intent: the
-         * caller cannot decode such a stream either, so there is nothing softer to report. */
+        /* A refusal from the PPS parser (FMO) arrives here as an error. */
         if (!rc_h264_pps_parse(nal->payload, nal->payload_size, &pps) || pps.pps_id >= RC_H264_MAX_PPS) {
             return RC_H264_AU_ERROR;
         }
@@ -206,8 +193,7 @@ rc_h264_au_result rc_h264_au_feed(rc_h264_au *au, const rc_h264_nal *nal, rc_h26
         return RC_H264_AU_NON_VCL;
     }
 
-    /* A slice. Resolve its parameter sets first - see rc_h264_peek_pps_id for why that is possible at
-     * all before the header has been parsed. */
+    /* A slice. Resolve its parameter sets first: see rc_h264_peek_pps_id. */
     {
         uint32_t pps_id = 0u;
         const rc_h264_sps *sps;

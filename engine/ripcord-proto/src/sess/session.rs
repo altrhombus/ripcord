@@ -1,5 +1,4 @@
-//! The binary control channel after /sess/ctrl, as a sans-IO machine. Ported from the service loop in
-//! `ports/libripcord/session/halyard_control_session.c` and `HalyardStreamingSession.RunCtrlKeepAliveAsync`.
+//! The binary control channel after /sess/ctrl, as a sans-IO machine.
 //!
 //! The host feeds it every byte the connection delivers (starting with whatever followed the /sess/ctrl
 //! response) and sends what [`ControlSession::poll_transmit`] returns. Heartbeats are answered without the
@@ -15,8 +14,7 @@ use super::{ctrl, fields};
 use crate::halyard::control::ControlField;
 
 /// The largest frame a sane console sends. A header claiming more is taken as the stream being out of
-/// step, which C's hardware runs saw: an 80-minute session resynced 14 times, always discarding exactly 8
-/// bytes. .NET has no resynchronisation.
+/// step, which happens on hardware, always discarding exactly 8 bytes.
 pub const MAX_FRAME: usize = 4096;
 
 /// What the console said.
@@ -121,7 +119,7 @@ impl ControlSession {
     }
 
     /// If the buffered header claims an impossible length, skip to the first offset where a plausible
-    /// header begins (reserved bytes zero, length in bounds), as the C core does.
+    /// header begins (reserved bytes zero, length in bounds).
     fn resync(&mut self) {
         let claimed = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
         if self.inbound.len() < ctrl::HEADER_SIZE || claimed(&self.inbound) <= MAX_FRAME {

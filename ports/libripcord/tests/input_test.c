@@ -1,7 +1,6 @@
 /*
- * Known-answer tests for the input packet writer, checked against spec 6.3's byte map (itself derived
- * from cap48). Hand-encoded expectations, not round-trips: what is under test is agreement with the
- * capture, and a round-trip would agree with itself while both were wrong.
+ * Known-answer tests for the input packet writer, checked against spec 6.3's byte map. Expectations are
+ * hand-encoded, not round-trips.
  */
 #include "../input/halyard_input.h"
 
@@ -38,11 +37,11 @@ static void test_state_payload(void)
     check(buf[0x1b] == 0xca, "state tail byte 0xca");
     check(buf[0x19] == 0x00 && buf[0x1a] == 0x00, "state [0x19]/[0x1a] zero");
 
-    /* Motion fields are u16 LITTLE-endian; gyro rests at 0x7fff. */
+    /* Motion fields are u16 little-endian; gyro rests at 0x7fff. */
     check(buf[0x01] == 0xff && buf[0x02] == 0x7f, "gyro X rests at 0x7fff little-endian");
     check(buf[0x0b] == 0xff && buf[0x0c] == 0x7f, "accel Z rests at 0x7fff little-endian");
 
-    /* Sticks are s16 BIG-endian: -32767 is 0x8001, +32767 is 0x7fff. */
+    /* Sticks are s16 big-endian: -32767 is 0x8001, +32767 is 0x7fff. */
     check(buf[0x11] == 0x80 && buf[0x12] == 0x01, "left X -32767 as 8001 big-endian");
     check(buf[0x13] == 0x7f && buf[0x14] == 0xff, "left Y +32767 as 7fff big-endian");
     check(buf[0x15] == 0x00 && buf[0x16] == 0x01, "right X +1 big-endian");
@@ -72,19 +71,14 @@ static void test_history_events(void)
     n = halyard_input_build_history_payload(&w, &s, buf, sizeof(buf));
     check(n == 3 && buf[0] == 0x80 && buf[1] == 0x88 && buf[2] == 0xff, "cross press 80 88 ff");
 
-    /*
-     * ...and released -> 80 88 00 at the HEAD. The payload is longer than one event because history is
-     * cumulative; what this checks is the newest event's encoding and its position, not the total length.
-     */
+    /* ...and released -> 80 88 00 at the head. History is cumulative, so this checks the newest event's
+     * encoding and position, not the total length. */
     w.previous.buttons = HALYARD_PAD_CROSS;
     s.buttons = 0;
     n = halyard_input_build_history_payload(&w, &s, buf, sizeof(buf));
     check(n >= 3 && buf[0] == 0x80 && buf[1] == 0x88 && buf[2] == 0x00, "cross release 80 88 00 leads");
 
-    /*
-     * 2-byte form: the press is folded into the code as +0x20, with no state byte. cap48 confirmed the
-     * pair directly - 0x8e released and 0xae pressed appeared adjacent in one 4-byte packet.
-     */
+    /* 2-byte form: the press is folded into the code as +0x20, with no state byte. */
     halyard_input_writer_init(&w);
     w.have_previous = 1;
     s.buttons = HALYARD_PAD_PS;
@@ -113,9 +107,8 @@ static void test_history_events(void)
 }
 
 /*
- * History is CUMULATIVE and newest-first, and every packet re-sends the recent events. Leaving that out
- * made input unusable on hardware: a dropped packet loses a transition permanently, so a press whose
- * release never arrives leaves the console holding the button down.
+ * History is cumulative and newest-first, and every packet re-sends the recent events. Otherwise a
+ * dropped packet loses a transition, and a lost release leaves the console holding the button down.
  */
 static void test_history_resend(void)
 {
@@ -141,7 +134,7 @@ static void test_history_resend(void)
     check(buf[1] == 0x88 && buf[2] == 0x00, "newest event (release) is FIRST");
     check(buf[4] == 0x88 && buf[5] == 0xff, "the earlier press follows it");
 
-    /* The list is bounded by bytes (cap48: 100): three-byte events, so the newest 33 are carried. */
+    /* The list is bounded by bytes (100): three-byte events, so the newest 33 are carried. */
     {
         int i;
         for (i = 0; i < 40; i++) {
@@ -157,12 +150,9 @@ static void test_history_resend(void)
 }
 
 /*
- * THE TRIGGERS, which are the one part of the history that is not a boolean.
- *
- * Codes 0x86 and 0x87 carry a LEVEL - cap48 shows them taking 57 and 52 distinct values where every
- * other three-byte code only ever carries 0x00 or 0xff. That makes two things worth pinning: that a
- * mid-travel level survives to the wire rather than being flattened to pressed, and that a front end
- * with only a digital shoulder still works by setting the bit.
+ * The triggers. Codes 0x86 and 0x87 carry a level, where every other three-byte code carries only 0x00
+ * or 0xff. A mid-travel level must survive to the wire, and a front end with only a digital shoulder
+ * must still work by setting the bit.
  */
 static void test_triggers(void)
 {
@@ -196,7 +186,7 @@ static void test_triggers(void)
     check(n >= 3 && buf[1] == 0x86 && buf[2] == 0x00, "release sends level zero");
     w.previous = s;
 
-    /* A digital front end sets the BIT and no level; it must still read as fully pressed. */
+    /* A digital front end sets the bit and no level; it must still read as fully pressed. */
     s.buttons = HALYARD_PAD_R2;
     n = halyard_input_build_history_payload(&w, &s, buf, sizeof(buf));
     check(n >= 3 && buf[1] == 0x87 && buf[2] == 0xff,

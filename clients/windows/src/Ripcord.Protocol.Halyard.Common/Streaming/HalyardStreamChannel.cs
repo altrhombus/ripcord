@@ -1,9 +1,8 @@
 namespace Ripcord.Protocol.Halyard.Common.Streaming;
 
 /// <summary>
-/// The channel/type discriminator carried in byte 0 of every packet on the multiplexed stream port.
-/// Derived from our own capture analysis in docs/protocol/ps5-av-stream.md - the framing is in the
-/// clear; only the trailing payload is encrypted.
+/// The channel/type discriminator in byte 0 of every packet on the multiplexed stream port
+/// (docs/protocol/ps5-av-stream.md). The framing is in the clear; only the trailing payload is encrypted.
 /// </summary>
 public enum HalyardStreamChannel : byte
 {

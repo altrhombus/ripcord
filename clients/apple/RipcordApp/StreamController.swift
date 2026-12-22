@@ -120,8 +120,8 @@ final class StreamController {
         self.controller = controller
         audio?.start()
         claimInput()
-        // A resting console is woken first, as the dotnet client does on connect, and the controller starts
-        // once it answers. An awake console answers the first probe, so this costs one round trip.
+        // A resting console is woken first, and the controller starts once it answers. An awake console
+        // answers the first probe, so this costs one round trip.
         Task { [weak self] in
             let resting = await Task.detached {
                 ((try? LANDiscovery.search(families: [console.family], hosts: [console.host],

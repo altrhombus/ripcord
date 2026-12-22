@@ -76,8 +76,8 @@ size_t halyard_ctrl_build_login_submit(const halyard_control_field *ctx, uint64_
     if (pin_length == 0u || pin_length > HALYARD_SESS_LOGIN_PIN_MAX || pin_length > out_size)
         return 0;
 
-    /* Refuses anything that is not digits - the console will never accept it, so encrypting it would
-     * only spend a counter and produce a rejection that looks like a wrong passcode. */
+    /* Refuses anything that is not digits: the console will never accept it, and encrypting it would
+     * spend a counter. */
     plain_length = halyard_sess_field_login_pin_plaintext(pin, pin_length, out, out_size);
     if (plain_length == 0u)
         return 0;

@@ -4,22 +4,20 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Common.Crypto.V2;
 
 /// <summary>
-/// The v2 <b>RPCS</b> during-stream control channel framing (v2 spec §9, confirmed byte-exact against our own
-/// captures 003/004). After <c>/sess/ctrl</c> the control TCP connection (LAN :9295; the :9303 RUDP association
-/// on the rendezvous route) stays open and carries length-prefixed, GCM-sealed messages:
+/// The v2 RPCS during-stream control channel framing (v2 spec §9, confirmed byte-exact against captures).
+/// After <c>/sess/ctrl</c> the control TCP connection (LAN :9295; the :9303 RUDP association on the rendezvous
+/// route) stays open and carries length-prefixed, GCM-sealed messages:
 ///
 /// <code>wire = "RPCS" ‖ be32(inner_len + 16) ‖ ciphertext ‖ tag16</code>
 ///
-/// <para>Each message is AES-128-GCM under the Path-A control keys (<see cref="IHalyardV2ControlCrypto"/>: client
-/// seals with <c>sk_0x09</c>, the console with <c>sk_0x08</c>), with the 8-byte header as the AAD and the
-/// per-direction connection counter <b>continuing from the ctrl message</b> (which was counter 0 on this
-/// connection), so the first RPCS message in each direction is counter 1. The length field counts the ciphertext
-/// plus the 16-byte tag — i.e. everything after the header — so a reader frames by reading the 8-byte header,
-/// then that many more bytes.</para>
+/// <para>Each message is AES-128-GCM under the control keys of <see cref="IHalyardV2ControlCrypto"/> (the
+/// client seals with <c>sk_0x09</c>, the console with <c>sk_0x08</c>), with the 8-byte header as the AAD. The
+/// per-direction connection counter continues from the ctrl message, which was counter 0, so the first RPCS
+/// message in each direction is counter 1. The length field counts everything after the header: the
+/// ciphertext plus the 16-byte tag.</para>
 ///
-/// <para>This is the transport only: the framing + the GCM envelope + the counter discipline, which are the
-/// confirmed part. The inner message <em>semantics</em> (which RPCS types to send when — keepalive, the probe
-/// report, …) are partly <c>[X]</c> and are modelled by the caller, not here.</para>
+/// <para>This is the transport only. Which RPCS messages to send when is partly <c>[X]</c> and is the
+/// caller's.</para>
 /// </summary>
 public sealed class HalyardRpcsChannel
 {
@@ -37,9 +35,8 @@ public sealed class HalyardRpcsChannel
     private ulong _recvCounter;
 
     /// <summary>
-    /// Wrap an established control crypto. The counters default to 1 — the value that continues from the ctrl
-    /// message's 0 on the same connection — but are overridable for tests and for any path whose ctrl counter
-    /// differs.
+    /// Wraps an established control crypto. The counters default to 1, continuing from the ctrl message's 0 on
+    /// the same connection.
     /// </summary>
     public HalyardRpcsChannel(IHalyardV2ControlCrypto crypto, ulong startSendCounter = 1, ulong startRecvCounter = 1)
     {
@@ -55,8 +52,8 @@ public sealed class HalyardRpcsChannel
     public ulong RecvCounter => _recvCounter;
 
     /// <summary>
-    /// Frame and seal one outgoing (client→console) RPCS message, advancing the send counter. The returned buffer
-    /// is the complete wire frame (header + ciphertext + tag).
+    /// Frames and seals one outgoing RPCS message, advancing the send counter. Returns the complete wire frame
+    /// (header + ciphertext + tag).
     /// </summary>
     public byte[] Seal(ReadOnlySpan<byte> inner)
     {
@@ -71,9 +68,9 @@ public sealed class HalyardRpcsChannel
     }
 
     /// <summary>
-    /// Verify and decrypt one complete incoming (console→client) RPCS frame, advancing the receive counter only on
-    /// success. Returns the inner plaintext, or <see langword="null"/> if the frame is malformed or does not
-    /// authenticate (the counter is then left untouched, so a caller can surface the fault without desyncing).
+    /// Verifies and decrypts one complete incoming RPCS frame. Returns the inner plaintext, or
+    /// <see langword="null"/> if the frame is malformed or does not authenticate. The receive counter advances
+    /// only on success.
     /// </summary>
     public byte[]? Open(ReadOnlySpan<byte> frame)
     {
@@ -90,22 +87,21 @@ public sealed class HalyardRpcsChannel
     }
 
     /// <summary>
-    /// Frame and seal one outgoing RPCS <em>message</em>: build the inner plaintext with <see cref="SendCounter"/>
-    /// as its <c>seq</c> (the value the frame is sealed under), then <see cref="Seal"/> it. The <paramref name="cmd"/>
-    /// and <paramref name="payload"/> come from <see cref="HalyardRpcsCommands"/>; <paramref name="flags"/> is 0 in
-    /// every observed message.
+    /// Frames and seals one outgoing RPCS message: builds the inner plaintext with <see cref="SendCounter"/>
+    /// as its <c>seq</c>, then <see cref="Seal"/>s it. <paramref name="cmd"/> and <paramref name="payload"/>
+    /// come from <see cref="HalyardRpcsCommands"/>; <paramref name="flags"/> is 0 in every observed message.
     /// </summary>
     public byte[] SealMessage(ushort cmd, ReadOnlySpan<byte> payload, ushort flags = 0)
     {
-        // Seal() will use (and advance) _sendCounter; the inner seq must equal that same counter, so read it now.
+        // The inner seq must equal the counter Seal() is about to use and advance.
         var message = new HalyardRpcsMessage(_sendCounter, cmd, flags, payload.ToArray());
         return Seal(message.Encode());
     }
 
     /// <summary>
-    /// Open one incoming RPCS frame and decode its inner message. Returns <see langword="null"/> if the frame is
-    /// malformed, does not authenticate, or carries an inner message whose <c>seq</c> disagrees with the receive
-    /// counter it was sealed under (a desync the GCM alone would not catch, since <c>seq</c> is plaintext).
+    /// Opens one incoming RPCS frame and decodes its inner message. Returns <see langword="null"/> if the frame
+    /// is malformed, does not authenticate, or carries a <c>seq</c> that disagrees with the receive counter it
+    /// was sealed under.
     /// </summary>
     public HalyardRpcsMessage? OpenMessage(ReadOnlySpan<byte> frame)
     {
@@ -119,9 +115,8 @@ public sealed class HalyardRpcsChannel
     }
 
     /// <summary>
-    /// Read an RPCS header and report the full frame length (<see cref="HeaderLength"/> + the declared body), so a
-    /// stream reader knows how many bytes to pull before calling <see cref="Open"/>. Returns <see langword="false"/>
-    /// if the span is too short or does not begin with the <see cref="Magic"/>.
+    /// Reads an RPCS header and reports the full frame length (<see cref="HeaderLength"/> + the declared body).
+    /// Returns <see langword="false"/> if the span is too short or does not begin with the <see cref="Magic"/>.
     /// </summary>
     public static bool TryGetFrameLength(ReadOnlySpan<byte> header, out int frameLength)
     {
@@ -132,8 +127,7 @@ public sealed class HalyardRpcsChannel
         return true;
     }
 
-    // The header's be32 counts the ciphertext + tag (everything after the header). A valid frame carries at least
-    // the 16-byte tag, so a body shorter than that is malformed.
+    // The header's be32 counts the ciphertext + tag, so anything under the 16-byte tag is malformed.
     private static bool TryGetInnerLength(ReadOnlySpan<byte> frameOrHeader, out int innerPlusTag)
     {
         innerPlusTag = 0;

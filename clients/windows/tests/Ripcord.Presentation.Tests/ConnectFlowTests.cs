@@ -6,15 +6,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The connect sequence, off-device.
-///
-/// <para>
-/// The sequence lives outside the page, so none of this needs a window, a GPU or a console. The cases that
-/// matter are the refusals — on hardware, every one of them is a path that can only be exercised by
-/// unplugging something.
-/// </para>
-/// </summary>
+/// <summary>The connect sequence, off-device: no window, GPU or console.</summary>
 public class ConnectFlowTests
 {
     private static PairedConsole Ps5() => new("id", "Living Room PS5", "10.0.0.5", "Ps5", "blob");
@@ -135,8 +127,7 @@ public class ConnectFlowTests
         Assert.Equal(1, video.Calls);
         Assert.Equal(1, wake.Calls);
 
-        // Video is announced before it is prepared, which is the whole reason a stalled device creation is
-        // distinguishable from a network problem.
+        // Video is announced before it is prepared, so a stalled device creation is distinguishable.
         Assert.False(stages.Reported[0].Terminal);
         Assert.Contains("video", stages.Reported[0].Headline, StringComparison.OrdinalIgnoreCase);
 
@@ -174,7 +165,7 @@ public class ConnectFlowTests
         Assert.True(stages.Last!.Terminal);
         Assert.Equal("No compatible decoder on this adapter.", stages.Last.Detail);
 
-        // Nothing past video runs: waking a console we cannot decode for is pure cost.
+        // Nothing past video runs.
         Assert.Equal(0, wake.Calls);
         Assert.Equal(0, sessions.RouteCalls);
     }
@@ -191,8 +182,7 @@ public class ConnectFlowTests
         Assert.True(stages.Last!.Terminal);
         Assert.Equal("interop constants unavailable", stages.Last.Detail);
 
-        // The point of the gate: without the constants the handshake can never complete, so waking the
-        // console would spin it up for a session that cannot happen.
+        // Without the constants the handshake can never complete, so the console is not woken.
         Assert.Equal(0, wake.Calls);
         Assert.Equal(0, sessions.RouteCalls);
     }
@@ -216,8 +206,7 @@ public class ConnectFlowTests
     [InlineData(ConsoleWakeOutcome.AskedRemotely)]
     public async Task EveryOtherWakeOutcome_Proceeds(ConsoleWakeOutcome outcome)
     {
-        // A console that does not answer discovery may still be reachable, and letting the connect surface
-        // that is more useful than refusing to try.
+        // A console that does not answer discovery may still be reachable.
         (ConnectPlan? plan, Stages stages) = await RunAsync(
             new StubSessions(), new StubWake(outcome), new StubVideo(), Ps5());
 
@@ -231,7 +220,7 @@ public class ConnectFlowTests
         (_, Stages stages) = await RunAsync(
             new StubSessions(), new StubWake(progressLines: ["Waking your PS5…"]), new StubVideo(), Ps5());
 
-        // "Waking your PS5…" is the headline; it reads as a phase, not as a footnote under one.
+        // The wake line is the headline, not a detail under one.
         Assert.Contains(stages.Reported, stage => stage.Headline == "Waking your PS5…");
     }
 
@@ -243,13 +232,12 @@ public class ConnectFlowTests
 
         (ConnectPlan? plan, _) = await RunAsync(new StubSessions(), new StubWake(), video, Ps4(), settings);
 
-        // Requesting HEVC makes a PS4 reject the launchSpec silently — no SESSION_REPLY, so no stream.
+        // Requesting HEVC makes a PS4 reject the launchSpec silently: no SESSION_REPLY, so no stream.
         Assert.NotNull(plan);
         Assert.Equal(VideoCodec.H264, plan!.Config.CodecPreference);
         Assert.Equal(DynamicRange.Sdr, plan.Config.RequestedDynamicRange);
 
-        // And the pipeline is built from the same corrected config, because the decoder codec has to match
-        // the launchSpec. This is the assertion that would catch them drifting apart.
+        // The pipeline is built from the same corrected config: the decoder codec has to match the launchSpec.
         Assert.Equal(VideoCodec.H264, video.Received!.CodecPreference);
         Assert.Equal(DynamicRange.Sdr, video.Received.RequestedDynamicRange);
     }
@@ -274,8 +262,7 @@ public class ConnectFlowTests
         (ConnectPlan? plan, _) = await RunAsync(
             new StubSessions(), new StubWake(), new StubVideo(canPresentHdr: false, canToneMapHdr: false), Ps5(), settings);
 
-        // The console's own SDR rather than a driver's tone-map of its HDR. The codec is untouched: HEVC is still
-        // what was asked for and what the decoder was built for.
+        // The console's own SDR, not a driver's tone-map of its HDR. The codec is untouched.
         Assert.NotNull(plan);
         Assert.Equal(DynamicRange.Sdr, plan!.Config.RequestedDynamicRange);
         Assert.Equal(VideoCodec.Hevc, plan.Config.CodecPreference);
@@ -284,8 +271,7 @@ public class ConnectFlowTests
     [Fact]
     public async Task Hdr_IsStillAskedFor_OnAnSdrDisplay_WhenRipcordCanToneMapIt()
     {
-        // The console's SDR stream clips its highlights when its HDR is on (2026-10-02); Ripcord's tone-map of the
-        // HDR stream keeps them, so an SDR display is not a reason to ask for SDR.
+        // The console's SDR clips highlights when its HDR is on. Ripcord's tone-map of the HDR stream keeps them.
         var settings = new RipcordSettings { Codec = VideoCodec.Hevc, RequestHdr = true };
 
         (ConnectPlan? plan, _) = await RunAsync(
@@ -312,8 +298,7 @@ public class ConnectFlowTests
     [InlineData(null)]   // the check itself failed
     public async Task APcThatCannotDecodeHevc_ConnectsWithH264AndSdr(bool? available)
     {
-        // Settings corrects a stored HEVC only when it is opened. The connect must not build an HEVC decoder that
-        // does not exist: the stream would arrive and never display.
+        // Settings corrects a stored HEVC only when it is opened, so the connect must correct it too.
         var video = new StubVideo();
         (ConnectPlan? plan, _) = await RunAsync(
             new StubSessions(), new StubWake(), video, Ps5(), new RipcordSettings { Codec = VideoCodec.Hevc, RequestHdr = true },
@@ -360,8 +345,7 @@ public class ConnectFlowTests
     [Fact]
     public async Task TheVideoPipeline_IsPreparedOnTheCallersContext_AfterTheHevcCheck()
     {
-        // The real preparer builds XAML, which only the UI thread may touch. The HEVC check answers on a worker; a
-        // flow that resumes there fails the connect with RPC_E_WRONG_THREAD.
+        // The real preparer builds XAML, which only the UI thread may touch. The HEVC check answers on a worker.
         var context = new MarkingContext();
         var video = new StubVideo();
         SynchronizationContext? previous = SynchronizationContext.Current;
@@ -383,8 +367,7 @@ public class ConnectFlowTests
     [Fact]
     public async Task AWakeThatThrows_EndsOnAStageThatSaysSo()
     {
-        // The flow runs fire-and-forget from the page: an exception that escapes it leaves "Waking" on screen with
-        // nothing to say why.
+        // The flow runs fire-and-forget from the page, so an escaping exception would leave "Waking" on screen.
         (ConnectPlan? plan, Stages stages) = await RunAsync(
             new StubSessions(), new StubWake(fault: new InvalidOperationException("probe socket closed")), new StubVideo(), Ps5());
 
@@ -416,8 +399,7 @@ public class ConnectFlowTests
             new StubVideo(),
             Ps5());
 
-        // The user left the page. There is no one to read a failure message, and writing one would leave a
-        // terminal overlay on a page that is being torn down.
+        // The user left the page, so no failure stage is written.
         Assert.Null(plan);
         Assert.DoesNotContain(stages.Reported, stage => stage.Terminal);
         Assert.Equal(0, sessions.RouteCalls);
@@ -462,9 +444,7 @@ public class ConnectFlowTests
     [Fact]
     public async Task StagesArriveInOrder_IncludingTheOnesRelayedFromTheWakeCoordinator()
     {
-        // Progress<T> POSTS rather than invoking, so a wake line reported through one can land after the
-        // stage that follows it - leaving "Waking the console" on screen over a session already connecting.
-        // This passed by luck until an unrelated change shifted the timing, so it is pinned here.
+        // Progress<T> posts, so a wake line reported through one can land after the stage that follows it.
         (_, Stages stages) = await RunAsync(
             new StubSessions(),
             new StubWake(progressLines: ["Waking your PS5…"]),
@@ -482,8 +462,7 @@ public class ConnectFlowTests
         (_, Stages stages) = await RunAsync(
             new StubSessions(), new StubWake(progressLines: ["Waking…"]), new StubVideo(), Ps5());
 
-        // The phases only ever move forward, which is what lets the trail be drawn by lighting dashes up to
-        // the current one rather than by tracking each dash separately.
+        // The phases only ever move forward.
         List<ConnectPhase> seen = [.. stages.Reported.Select(stage => stage.Phase)];
         Assert.Equal(seen, [.. seen.Order()]);
 
@@ -495,8 +474,7 @@ public class ConnectFlowTests
     [Fact]
     public async Task AFailureKeepsThePhaseItFailedIn()
     {
-        // Where it stopped is the useful half of what went wrong: a trail that stopped at the second dash
-        // has already told the player the console never came up.
+        // Where it stopped tells the player how far the connect got.
         (_, Stages wake) = await RunAsync(
             new StubSessions(), new StubWake(ConsoleWakeOutcome.TimedOut), new StubVideo(), Ps5());
         Assert.Equal(ConnectPhase.Waking, wake.Last!.Phase);

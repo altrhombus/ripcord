@@ -1,5 +1,4 @@
-// Every controller and the keyboard, merged into the one pad the console sees (the .NET client's
-// MergedInputSource / CompositeControllerSource, in GameController terms).
+// Every controller and the keyboard, merged into the one pad the console sees.
 //
 // GameController objects are not documented as thread-safe, so every callback is delivered on one
 // private queue (handlerQueue), each device's latest state is kept there, and the merged snapshot is

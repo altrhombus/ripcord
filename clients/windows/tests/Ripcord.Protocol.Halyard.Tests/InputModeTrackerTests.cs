@@ -4,7 +4,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The mode hysteresis. The asymmetry is the whole design, so it is what these pin.
+/// The input-mode hysteresis and its asymmetry.
 /// </summary>
 public class InputModeTrackerTests
 {
@@ -16,7 +16,7 @@ public class InputModeTrackerTests
     [Fact]
     public void SwitchingToControllerIsImmediate()
     {
-        // Making someone wait for the prompts they just asked for by pressing a button is exactly backwards.
+        // A button press switches to Controller at once.
         InputModeTracker tracker = Tracker();
 
         tracker.ReportControllerActivity(T0);
@@ -27,8 +27,7 @@ public class InputModeTrackerTests
     [Fact]
     public void SwitchingAwayFromControllerNeedsTheDwell()
     {
-        // The couch case: a pad knocked on the sofa, or a mouse bumped while reaching for a drink, must not
-        // strip the prompts off a session someone is playing with a controller.
+        // A knocked pad or a bumped mouse must not strip the prompts off a session played with a controller.
         InputModeTracker tracker = Tracker(InputMode.Controller);
 
         tracker.ReportPointerActivity(T0);
@@ -44,8 +43,7 @@ public class InputModeTrackerTests
     [Fact]
     public void AControllerSignalDuringTheDwellCancelsIt()
     {
-        // Evidence the user is still on the pad. Without this, a single stray click would eventually win as
-        // long as another one happened to land after the dwell had elapsed.
+        // Pad input in between is evidence the user is still on the pad, and cancels the pending switch.
         InputModeTracker tracker = Tracker(InputMode.Controller);
 
         tracker.ReportPointerActivity(T0);
@@ -75,8 +73,8 @@ public class InputModeTrackerTests
     [Fact]
     public void SwitchingBetweenDeskModesIsImmediate()
     {
-        // The dwell exists to protect a couch session. Between keyboard, pointer and touch a knock costs
-        // nothing and waiting would just feel unresponsive.
+        // The dwell protects a controller session only. Between keyboard, pointer and touch the switch is
+        // immediate.
         InputModeTracker tracker = Tracker(InputMode.Pointer);
 
         tracker.ReportKeyboardActivity(T0);
@@ -92,8 +90,7 @@ public class InputModeTrackerTests
     [Fact]
     public void ModeChanged_FiresOnlyOnRealChanges()
     {
-        // A hint bar redraws on this. Firing per signal rather than per change would rebuild it on every
-        // keystroke.
+        // The event fires per change, not per signal: a hint bar redraws on it.
         InputModeTracker tracker = Tracker();
         List<InputMode> observed = [];
         tracker.ModeChanged += observed.Add;
@@ -109,8 +106,7 @@ public class InputModeTrackerTests
     [Fact]
     public void RepeatedControllerActivityDoesNotStrandAPendingSwitch()
     {
-        // Regression shape: if a pending switch survived a return to the current mode, the app could flip to
-        // Pointer long after the click that requested it, with the pad in active use in between.
+        // A pending switch does not survive a return to the current mode.
         InputModeTracker tracker = Tracker(InputMode.Controller);
 
         tracker.ReportPointerActivity(T0);

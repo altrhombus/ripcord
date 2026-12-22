@@ -1,20 +1,15 @@
 /*
- * ripcord-3ds - offline MVD replay: feed a known-good H.264 file to the decoder, with no console.
+ * ripcord-3ds - offline MVD replay: feeds an H.264 file to the decoder, with no console.
  *
- * Reads video.264 off the SD card - the elementary stream the connect flow writes with `dumpvideo=1` -
- * and drives rc_mvd with it directly. No network, no keys, no session that times out, no packet loss,
- * and EVERY RUN IS IDENTICAL, so a change in the picture is a change in the code rather than a change
- * in what the console happened to be showing.
+ * Reads video.264 off the SD card, the elementary stream the connect flow writes with `dumpvideo=1`,
+ * and drives rc_mvd with it. Every run is identical. For the reference output:
  *
- *     ffmpeg -i video.264 frame%03d.png     # what the decoder is SUPPOSED to produce
+ *     ffmpeg -i video.264 frame%03d.png
  *
- * ACCESS UNITS, NOT NAL UNITS. The stream carries one slice per MTU: the first keyframe in our capture
- * is 21 IDR NAL units, and 2,213 NAL units make only 941 pictures. A picture therefore ends where the
- * next one begins, and the marker for that is `first_mb_in_slice == 0` in a slice header - not the
- * arrival of an SPS, which in this stream appears only 20 times in 941 pictures.
- *
- * first_mb_in_slice is the first field of the slice header and is coded ue(v), so the value is zero
- * precisely when the byte after the NAL header has its top bit set.
+ * The stream is replayed by access unit, not by NAL unit: it carries one slice per MTU, so a picture
+ * ends where the next begins, at a slice header with `first_mb_in_slice == 0`. That field is the first
+ * of the slice header and coded ue(v), so it is zero exactly when the byte after the NAL header has its
+ * top bit set.
  */
 #include "../media/rc_mvd.h"
 #include "util/rc_log.h"
@@ -62,12 +57,8 @@ static int starts_picture(const uint8_t *nal, size_t length)
 }
 
 /*
- * Does this access unit contain an IDR slice (NAL type 5)?
- *
- * rc_mvd_init arms s_awaiting_keyframe, and rc_mvd_decode_frame drops every access unit until one
- * arrives marked as a keyframe. Passing 0 unconditionally skips every unit and leaves the screen
- * blank - no picture and no grey. The connect flow gets this flag from the demuxer; here it has to be
- * read out of the bitstream.
+ * Does this access unit contain an IDR slice (NAL type 5)? rc_mvd_decode_frame drops every access unit
+ * until one is marked as a keyframe, so the flag has to be read out of the bitstream here.
  */
 static int unit_is_keyframe(const uint8_t *unit, size_t length)
 {
@@ -88,15 +79,9 @@ static int unit_is_keyframe(const uint8_t *unit, size_t length)
 }
 
 /*
- * TWO FILES - the CABAC/CAVLC A/B. Which one plays is chosen at startup; see main.
- *
- * The console encodes Main profile with entropy_coding_mode_flag = 1, i.e. CABAC. MVD is a fixed-function
- * block and whether it implements CABAC at all is a property of the silicon, not something this code can
- * configure.
- *
- * video_cavlc.264 is the same pictures re-encoded as Constrained Baseline: CAVLC, level 3.1, refs=1, no
- * B-frames, slices sized near the MTU like the console's. The ONLY meaningful difference is the entropy
- * coder.
+ * Two files, chosen at startup (see main). The console encodes Main profile with CABAC
+ * (entropy_coding_mode_flag = 1). video_cavlc.264 is the same pictures re-encoded as Constrained
+ * Baseline, so the entropy coder is the only meaningful difference:
  *
  *     ffmpeg -i video.264 -c:v libx264 -profile:v baseline -level 3.1 -refs 1 -bf 0 \
  *            -b:v 700k -x264-params slice-max-size=1200 video_cavlc.264
@@ -106,10 +91,8 @@ static int s_stream_index;
 static const char *s_argv0;
 
 /*
- * INTEGRITY CHECK ON LOAD. frame_num increments by one per reference picture; a jump means a picture is
- * missing. A capture written to SD on the receive thread had 332 frame_num discontinuities across 941
- * pictures, because the resulting stall cost 2168 packets. ffmpeg conceals gaps silently, so that
- * capture decoded and looked perfect on a PC.
+ * Integrity check on load: frame_num increments by one per reference picture, so a jump means a picture
+ * is missing. A PC decoder conceals such gaps silently.
  */
 typedef struct { const uint8_t *b; size_t len; size_t pos; } bitreader;
 
@@ -246,14 +229,8 @@ static size_t load_stream(const char *argv0)
     return got;
 }
 
-/*
- * ONE ACCESS UNIT PER CALL, driven from the main loop at vblank rate.
- *
- * Decoding all 941 pictures in one batch and swapping buffers once at the end takes 18.8 seconds with
- * every blit landing in the back buffer, so the screen sits unchanged throughout - which looks like
- * "the decoder produced nothing" when it has produced 940 pictures. Stepping one unit per frame makes
- * this a player: what is on screen is the unit just decoded.
- */
+/* One access unit per call, driven from the main loop at vblank rate, so the screen shows the unit just
+ * decoded. */
 static size_t s_cursor;
 static long s_units, s_pictures;
 static long s_flat_frames, s_first_good = -1;
@@ -364,12 +341,9 @@ int main(int argc, char **argv)
     rc_profile_calibrate();
 
     /*
-     * THE STREAM IS CHOSEN AT STARTUP, NOT SWITCHED AT RUNTIME: hold Y while launching for the second
-     * stream. Swapping files mid-run crashed in both forms - handing a warm decoder a new sequence
-     * parameter set, and tearing MVD down and re-initialising it to avoid that. Four crash dumps share
-     * an identical register context - same PC across builds whose .text differs by ~1.5 KB, lr = 0,
-     * only the faulted data address changing - which is the MVD system module dying, not this program.
-     * One decoder lifetime per process, which is what the block appears to expect.
+     * The stream is chosen at startup: hold Y while launching for the second one. One decoder lifetime
+     * per process: handing a warm decoder a new sequence parameter set, or re-initialising MVD, crashes
+     * the MVD system module.
      */
     hidScanInput();
     if (hidKeysHeld() & KEY_Y)

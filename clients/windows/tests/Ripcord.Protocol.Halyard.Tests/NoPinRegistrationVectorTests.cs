@@ -8,37 +8,27 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The account-based (no-PIN) registration route, checked against cap63 — an off-network capture of the
-/// older vendor client pairing with a PS5 and a PS4 without ever showing a passcode.
+/// The account-based (no-PIN) registration route, checked against a capture of the older vendor client
+/// pairing with a PS5 and a PS4 without a passcode.
 ///
-/// <para>
-/// <b>What cap63 shows, and what the tests assert.</b> The tests assert the body layout in the first item and
-/// the negative in the third; the second is an observation from the capture only.
-/// </para>
 /// <list type="bullet">
-///   <item><description><b>The transport is the account (UDP 9303) route, and the request is unchanged.</b>
-///   No TCP 9295 anywhere in the capture; the request body is the same 480-byte context + 107-byte field our
-///   PIN-route builder produces. So the send-side codec is reusable as-is.</description></item>
-///   <item><description><b>The older client sends no <c>RP-Hmac</c>.</b> cap4 (a newer client) did. In this
-///   capture the request headers are exactly the PIN route's set.</description></item>
+///   <item><description><b>The transport is the account (UDP 9303) route, and the request is unchanged</b>:
+///   the same 480-byte context + 107-byte field our PIN-route builder produces. Asserted.</description></item>
+///   <item><description><b>The older client sends no <c>RP-Hmac</c></b>; a newer client did. Observed in the
+///   capture only, not asserted.</description></item>
 ///   <item><description><b>[X] The body key is NOT any pinless entry from the bundled table.</b> The sweep
-///   below proves it rather than assuming it. So "the account route is the PIN route with passcode 0" is
-///   FALSE. The key the account route does use is pinned by <see cref="LiveAccountKeyPathVectorTests"/>.</description></item>
+///   below proves it. So "the account route is the PIN route with passcode 0" is false. The key the account
+///   route does use is pinned by <see cref="LiveAccountKeyPathVectorTests"/>.</description></item>
 /// </list>
 ///
 /// <para>
-/// <b>Why the negative is conclusive and not just a failed guess.</b> The response is AES-128-CFB, whose
-/// blocks after the first decrypt from the key alone (the property <c>LiveRegistrationVectorTests</c> relies
-/// on to recover credentials through a wrong IV). The registkey lives in those blocks. So a correct key would
-/// be recognisable without knowing the IV — and the fixture records the <c>RP-Registkey</c> the client used
-/// on the following <c>/sess/init</c> as an independent check on any hit. Sweeping all 32 table entries and
-/// getting no parseable pairing record rules out the entire pinless-table-key family in one shot, the same
-/// block-oracle method the RE log used to falsify the equivalent v2 hypothesis.
+/// The response is AES-128-CFB, whose blocks after the first decrypt from the key alone, and the registkey
+/// lives in those blocks, so a correct key is recognisable without the IV. The fixture also records the
+/// <c>RP-Registkey</c> the client used on the following <c>/sess/init</c> as an independent check on a hit.
 /// </para>
 ///
 /// <para>
-/// Fixture: <c>docs/protocol/captures/nopin_registration_vectors.json</c> (gitignored captures folder, generated
-/// from cap63). Skips when absent, so CI and a clean checkout stay green.
+/// Fixture: <c>docs/protocol/captures/nopin_registration_vectors.json</c> (gitignored). Skips when absent.
 /// </para>
 /// </summary>
 public class NoPinRegistrationVectorTests
@@ -48,18 +38,10 @@ public class NoPinRegistrationVectorTests
     [InlineData("ps4")]
     public void NoPinResponse_IsNotDecryptableByAnyPinlessKeyFromTheBundledTable(string platform)
     {
-        // The result is NEGATIVE, and the test is written to prove the negative rather than to hope for a
-        // positive — which is why it sweeps rather than trying one key.
-        //
-        // The response is AES-128-CFB, so its first plaintext block is IV/material-dependent but every block
-        // AFTER it decrypts with the KEY ALONE: P_i = C_i XOR AES-ECB(K, C_{i-1}). The pairing record's
-        // RP-Registkey/RP-Key lines live in those later blocks (this is exactly why
-        // LiveRegistrationVectorTests recovers them even with wrong material). So if any pinless key derived
-        // from the 32-entry table decrypted this response, the tail would parse and carry the registkey the
-        // client went on to use. We try all 32 entries with no passcode folded in. None do.
-        //
-        // This is the same block-oracle method the RE log used to falsify the v2 "reconnect -> passcode 0"
-        // hypothesis, applied here to the older client's account route.
+        // Every block after the first decrypts with the key alone: P_i = C_i XOR AES-ECB(K, C_{i-1}). The
+        // pairing record's RP-Registkey/RP-Key lines live in those blocks, so if any pinless key from the
+        // 32-entry table decrypted this response, the tail would parse and carry the registkey the client
+        // went on to use. All 32 entries are tried with no passcode folded in. None do.
         Vector vector = LoadOrSkip(platform);
         HalyardRegistrationCipher cipher = CipherFor(platform);
 
@@ -92,8 +74,7 @@ public class NoPinRegistrationVectorTests
     [InlineData("ps4")]
     public void NoPinRequest_HasTheSameBodyLayoutAsThePinRoute(string platform)
     {
-        // 480-byte context + 107-byte field is what our PIN-route builder produces. Establishing that the
-        // account route is identical here is what makes the send side reusable rather than a second codec.
+        // 480-byte context + 107-byte field, the same as our PIN-route builder produces.
         Vector vector = LoadOrSkip(platform);
 
         Assert.Equal(HalyardRegistrationCipher.ContextLength, Convert.FromHexString(vector.Context).Length);
@@ -123,10 +104,9 @@ public class NoPinRegistrationVectorTests
     private static byte[] ContextKeyFor(string platform) => BundledOrSkip(platform).ContextKey;
 
     /// <summary>
-    /// Every candidate transport key the account route could be using if it were "the PIN route without the
-    /// fold": all 32 raw table entries, with nothing folded into the last four bytes. Passcode 0 would select
-    /// exactly one of these (via <c>context[selectorOffset] &amp; 0x1f</c>); sweeping all 32 also covers the
-    /// possibility that the account route selects its entry by some other rule.
+    /// All 32 raw table entries, with nothing folded into the last four bytes. Passcode 0 would select one
+    /// of these (via <c>context[selectorOffset] &amp; 0x1f</c>); sweeping all 32 covers any other selection
+    /// rule too.
     /// </summary>
     private static IEnumerable<byte[]> PinlessTableKeys(string platform)
     {

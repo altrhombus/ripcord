@@ -12,20 +12,18 @@ namespace Ripcord.Presentation.Halyard.Pairing;
 /// wrap table, and context key).
 ///
 /// <para>
-/// Resolution is most-explicit-first: <c>RIPCORD_REGIST_FIXTURE</c> → the platform config directory → a walk up
-/// to the dev-tree fixture → the constants bundled with this build
-/// (<see cref="HalyardInteropConstants"/>). So a plain clone can pair, while a developer's own local fixture
-/// still wins. Resolution is per <em>family</em>: a fixture that cannot serve the requested console family (a
-/// PS5-only fixture asked for PS4) is skipped in favour of the bundle rather than failing the pairing. Returns
-/// <see cref="UnavailableRegistrationCipher"/> only if every source fails — including a build made with
-/// <c>-p:BundleInteropConstants=false</c> — so pairing fails cleanly with a clear message rather than crashing.
-/// <c>source</c> always reports which path won, and why a located fixture lost.
+/// Resolution is most-explicit-first: <c>RIPCORD_REGIST_FIXTURE</c>, then the platform config directory, then a
+/// walk up to the dev-tree fixture, then the constants bundled with this build
+/// (<see cref="HalyardInteropConstants"/>). Resolution is per family: a fixture that cannot serve the requested
+/// console family (a PS5-only fixture asked for PS4) is skipped in favour of the bundle. Returns
+/// <see cref="UnavailableRegistrationCipher"/> only if every source fails, including a build made with
+/// <c>-p:BundleInteropConstants=false</c>. <c>source</c> always reports which path won, and why a located
+/// fixture lost.
 /// </para>
 ///
 /// <para>
 /// The resolution order and every <c>source</c> string are user-facing text on a pairing failure, so changing
-/// them is a behaviour change. An instance rather than a static so the pairing flow can be tested against a
-/// fake.
+/// them is a behaviour change.
 /// </para>
 /// </summary>
 public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistrationCipherResolver
@@ -34,10 +32,8 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
     private readonly string? _baseDirectory;
 
     /// <param name="baseDirectory">
-    /// Where the dev-tree walk starts. Defaults to <see cref="AppContext.BaseDirectory"/>, which is the only
-    /// value production ever uses. It is a parameter purely so the resolution *order* can be tested: with the
-    /// walk hardcoded, a machine that happens to have a captures-folder fixture and a machine that does not would
-    /// give different answers, and the test would assert whichever the author's box did.
+    /// Where the dev-tree walk starts. Defaults to <see cref="AppContext.BaseDirectory"/>; a parameter so the
+    /// resolution order can be tested.
     /// </param>
     public HalyardRegistrationCipherResolver(IPlatformPaths? paths = null, string? baseDirectory = null)
     {
@@ -49,8 +45,8 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
     {
         bool ps4 = platform == HalyardConsolePlatform.Ps4;
 
-        // A fixture only wins if it can actually serve *this* family. A PS5-only fixture (every fixture
-        // predating the PS4 registration work) must not mask a bundle that does carry the PS4 tables.
+        // A fixture only wins if it can serve this family: a PS5-only fixture must not mask a bundle that
+        // carries the PS4 tables.
         string? path = Locate();
         string? skipped = null;
         if (path is not null)
@@ -62,8 +58,8 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
             }
         }
 
-        // The constants bundled with this build. Absent when built with -p:BundleInteropConstants=false,
-        // in which case pairing reports unavailable as before.
+        // The constants bundled with this build. Absent when built with -p:BundleInteropConstants=false, in
+        // which case pairing reports unavailable.
         var bundled = HalyardInteropConstants.Registration(platform);
         if (bundled is not null)
         {
@@ -85,7 +81,7 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
 
     /// <summary>
     /// Builds the cipher from <paramref name="path"/>, or returns null with <paramref name="reason"/> set when
-    /// that fixture cannot serve the requested family — the caller then falls back to the bundle.
+    /// that fixture cannot serve the requested family; the caller then falls back to the bundle.
     /// </summary>
     private static HalyardRegistrationCipherResolution? TryLoadFixture(string path, bool ps4, out string? reason)
     {
@@ -122,9 +118,7 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
         }
         catch (Exception ex)
         {
-            // Names the file, like the other three reasons do. This branch is reachable by arbitrary I/O and
-            // parse failures — the least self-explanatory of the four — so it most needs to say which file to
-            // go and look at.
+            // Names the file, as the other three reasons do.
             reason = $"fixture load failed ({path}): {ex.Message}";
             return null;
         }

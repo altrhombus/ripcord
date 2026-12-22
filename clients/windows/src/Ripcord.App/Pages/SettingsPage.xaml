@@ -1,18 +1,10 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    Settings, as SettingsCard rows.
+    Settings, as SettingsCard rows (CommunityToolkit.WinUI.Controls.SettingsControls): Header, Description
+    and a content slot, with the keyboard and screen-reader behaviour supplied.
 
-    Every row is a SettingsCard (CommunityToolkit.WinUI.Controls.SettingsControls): Header, Description and a
-    content slot, with the keyboard and screen-reader behaviour supplied. A hand-rolled grid-in-border per row
-    is a chance per row for a label to sit a pixel off or an AutomationProperties.Name to be forgotten.
-
-    The package costs a trimmed publish nothing: measured, a trimmed Release publish produces the identical 37
-    ILLink warnings with and without it, all of them from CsWinRT's ABI layer, and the published output is the
-    same size to a tenth of a megabyte.
-
-    Group rhythm comes from the containers, not from margins on the headers — one StackPanel per group spacing
-    its rows, an outer one spacing the groups. The headers are the shared RipcordSectionHeaderStyle, which
-    carries no margin.
+    Group rhythm comes from the containers, not from margins on the headers: one StackPanel per group
+    spacing its rows, an outer one spacing the groups.
 -->
 <Page
     x:Class="Ripcord_App.Pages.SettingsPage"
@@ -26,24 +18,14 @@
     mc:Ignorable="d">
 
     <!--
-        RectilinearDistance on the column below, not the default overlap rule. The reason is MEASURED.
-
-        By default XY focus only considers a candidate that geometrically OVERLAPS the focused element on the
-        perpendicular axis. On this page the controls do not line up: the sliders were measured at x 776-996,
-        because their value readout sits to their right and pushes them left, and every ToggleSwitch at
-        x 1008-1080. A twelve-pixel gap, so a slider and a toggle have no overlap at all and are invisible to
-        each other. Under the default rule, Down on a slider steps straight over a toggle below it to the
-        next ComboBox, which is wide enough to overlap.
-
-        Projection does not help: it projects the focused element's bounds along the direction of travel,
-        which still requires perpendicular overlap. RectilinearDistance ranks candidates by distance instead
-        and needs no overlap, which is what "the next control down" means to a person reading a settings list.
-
-        On the container, not as XYFocusUp/Down element references: the alignment that defeats the default
-        rule is the kind of thing markup changes silently, and element references would go stale with it.
+        RectilinearDistance on the column below, not the default overlap rule. By default XY focus only
+        considers a candidate that overlaps the focused element on the perpendicular axis, and here the
+        sliders and the toggles do not overlap, so Down on a slider would step over a toggle below it.
+        RectilinearDistance ranks candidates by distance and needs no overlap. Set on the container, not as
+        XYFocusUp/Down element references, which would go stale.
     -->
     <ScrollViewer Padding="24,16,24,24">
-        <!--  A full-width child, with the column centred inside it. Handed the column directly, the scroller lays it out at its natural width and centres THAT, so a page whose rows are narrower than the column would sit right of the others.  -->
+        <!--  A full-width child with the column centred inside it: handed the column directly, the scroller centres it at its natural width.  -->
         <Grid>
             <StackPanel
                 MaxWidth="{StaticResource RipcordPageColumnWidth}"
@@ -65,10 +47,7 @@
                             x:Uid="SettingsPage_ResolutionFrameRate" />
                     </tk:SettingsCard>
 
-                    <!--
-                        The slider sits in the content slot with its value beside it rather than under a header,
-                        because a number that moves needs to be next to the thing moving it.
-                    -->
+                    <!--  The slider sits in the content slot with its value beside it.  -->
                     <tk:SettingsCard
                         x:Uid="SettingsPage_StartingRateRipcordLowers">
                         <StackPanel
@@ -101,9 +80,8 @@
                     </tk:SettingsCard>
 
                     <!--
-                        HEVC is offered only when a decoder for it exists on this machine, so the option cannot be
-                        selected into a session that then fails to start. The Description is written from the
-                        view-model, because what it says depends on that answer.
+                        HEVC is offered only when a decoder for it exists on this machine. The Description is
+                        written from the view-model, because what it says depends on that answer.
                     -->
                     <tk:SettingsCard x:Uid="SettingsPage_VideoCodec" x:Name="CodecCard">
                         <ComboBox
@@ -113,14 +91,9 @@
                     </tk:SettingsCard>
 
                     <!--
-                        HDR expands, because the readiness checklist is the reason someone opens it. Four things are
-                        needed and only one of them is this toggle, so a user whose picture stays SDR has no way to
-                        tell WHICH is missing from a sentence listing them all. Each row reports its own state and,
-                        when unmet, says what to do.
-
-                        The console row is deliberately neutral rather than a tick or a cross: whether the PS5 sends
-                        HDR cannot be known until a session runs, and a cross for "unknown" reads as a fault the
-                        user should go and fix.
+                        HDR expands into a readiness checklist: each row reports its own state and, when unmet,
+                        says what to do. The console row is neutral, not a tick or a cross: whether the PS5
+                        sends HDR cannot be known until a session runs.
                     -->
                     <tk:SettingsExpander x:Name="HdrExpander" x:Uid="SettingsPage_RequestHdr">
                         <ToggleSwitch x:Uid="SettingsPage_RequestHdr2" x:Name="HdrToggle" />
@@ -144,10 +117,7 @@
                 <StackPanel Spacing="4">
                     <TextBlock x:Uid="SettingsPage_Controls" Style="{StaticResource RipcordSectionHeaderStyle}" />
 
-                    <!--
-                        Keyboard input is off by default: with a pad connected there is no reason for stray typing to
-                        reach the game, and the default layout overlaps ordinary window shortcuts.
-                    -->
+                    <!--  Keyboard input is off by default: the default layout overlaps ordinary window shortcuts.  -->
                     <tk:SettingsCard
                         x:Uid="SettingsPage_OffByDefaultPad">
                         <ToggleSwitch
@@ -155,21 +125,10 @@
                             x:Uid="SettingsPage_SendKeyboardInputConsole" />
                     </tk:SettingsCard>
 
-                    <!--
-                        The live pad readout, here and not on the stream's rung 3.
-
-                        It is a CONTROLLER diagnostic, not a stream one: what it answers is "is this pad reaching
-                        Ripcord, and is that stick centred", and both questions are asked while looking at the
-                        bindings rather than while looking at a game. Rung 3 is twenty instruments about the
-                        picture, on a surface you have to be streaming to open - the one place somebody holding
-                        the pad to test it could not read it.
-                    -->
+                    <!--  The live pad readout: a controller diagnostic, so it is here and not on the stream's rung 3.  -->
                     <tk:SettingsCard x:Uid="SettingsPage_LivePadReadout">
                         <StackPanel MinWidth="260" HorizontalAlignment="Right">
-                            <!--
-                                Says something before the first frame: blank until a pad reports, the row would read as
-                                broken with none connected. The first frame replaces it.
-                            -->
+                            <!--  Placeholder text until a pad reports; the first frame replaces it.  -->
                             <TextBlock
                                 x:Name="PadButtonsText"
                                 x:Uid="SettingsPage_PadReadoutWaiting"
@@ -223,10 +182,7 @@
                         </StackPanel>
                     </tk:SettingsCard>
 
-                    <!--
-                        Windows' own navigation sounds with a pad. A switch because a sound is the one thing a player
-                        can't look away from.
-                    -->
+                    <!--  Windows' own navigation sounds with a pad.  -->
                     <tk:SettingsCard x:Uid="SettingsPage_NavigationSounds">
                         <ToggleSwitch
                             x:Name="NavigationSoundsToggle"
@@ -262,9 +218,8 @@
                     <tk:SettingsCard
                         x:Uid="SettingsPage_FrameRateLatencyPacket">
                         <!--
-                            A picker, not a switch: there are three answers. It is also the only control a
-                            pad-only player has over the HUD, since nothing in the stream layer takes gamepad
-                            input by design, so "which rung" has to be answerable before connecting.
+                            A picker, not a switch: there are three answers. It is the only control a pad-only
+                            player has over the HUD, since nothing in the stream layer takes gamepad input.
                         -->
                         <ComboBox
                             x:Name="DiagnosticsPicker"
@@ -276,14 +231,8 @@
                 <!--
                     ============ Account ============
 
-                    NOT first, though there is a real argument for putting it there: it is the only section
-                    that changes what the others can do - signed in, pairing stops asking for an account ID
-                    and a console off this network can still be woken.
-
-                    That is about capability, not about use. LAN play against a paired console needs none of it,
-                    the README says so outright, and a settings page that opens on a sign-in prompt makes an
-                    optional account read as a prerequisite. Ordering follows what people change; a
-                    cross-cutting enabler does not earn the top by being cross-cutting.
+                    Not first: LAN play against a paired console needs no account, and a page that opens on a
+                    sign-in prompt makes an optional account read as a prerequisite.
                 -->
                 <StackPanel Spacing="4">
                     <TextBlock x:Uid="SettingsPage_Account" Style="{StaticResource RipcordSectionHeaderStyle}" />
@@ -318,22 +267,8 @@
                 </StackPanel>
 
                 <!--  ============ Advanced ============  -->
-                <!--
-                    Collapsed, and last. These are the settings a casual player should never scroll past, and
-                    an expander is the ordinary Windows way to say so - it is a Fluent behaviour, which is the
-                    half of the position the app borrows rather than invents.
-
-                    NO SEARCH BOX, as docs/design.md has it.
-                    Twenty settings on one scrolling page do not need search; it is a Windows Settings
-                    mannerism rather than a Fluent behaviour, and the distinction is exactly the line the
-                    design position draws. A search box would also be the only control here that has to be
-                    taught what every setting is called.
-                -->
-                <!--
-                    A SettingsExpander, like the HDR and account rows above it. A stock Expander draws a different
-                    height, no icon and no description, and nests its rows as cards inside a card, so the one
-                    section a reader opens on purpose would look like it came from another app.
-                -->
+                <!--  Collapsed, and last. No search box, as docs/design.md has it.  -->
+                <!--  A SettingsExpander, like the HDR and account rows above it, so the section matches them.  -->
                 <tk:SettingsExpander x:Uid="SettingsPage_AdvancedExpander">
                     <tk:SettingsExpander.HeaderIcon>
                         <FontIcon Glyph="&#xE9F5;" />
@@ -354,11 +289,9 @@
                         </tk:SettingsCard>
 
                         <!--
-                            Shown only for the "specific GPU" preference — see SettingsViewModel.AdapterPickerVisible.
-
-                            The picker sits under its label, full width, rather than beside it. An adapter's name plus
-                            why it is a poor choice runs to eighty characters, and beside the label it squeezes
-                            "Specific adapter" to a letter a line.
+                            Shown only for the "specific GPU" preference (SettingsViewModel.AdapterPickerVisible).
+                            The picker sits under its label, full width: an adapter's name plus its note runs to
+                            eighty characters.
                         -->
                         <tk:SettingsCard
                             x:Name="AdapterCard"
@@ -386,11 +319,7 @@
                                 IsOpen="False"
                                 Severity="Warning" />
 
-                            <!--
-                                One always-open InfoBar reporting whether pairing credentials are encrypted at rest - a
-                                fact about how the app stores things, which is what this section is for, and not
-                                something a heading of its own would make easier to find.
-                            -->
+                            <!--  One always-open InfoBar reporting whether pairing credentials are encrypted at rest.  -->
                             <InfoBar
                                 x:Name="CredentialProtectionBar"
                                 IsClosable="False"

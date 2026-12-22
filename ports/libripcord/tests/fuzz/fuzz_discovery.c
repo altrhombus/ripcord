@@ -1,9 +1,8 @@
 /*
  * libripcord fuzzing - the LAN discovery reply parser.
  *
- * The first bytes this client ever accepts from the network, and it accepts them from anything on the
- * LAN that answers a broadcast: nothing is authenticated at this point, so every field is attacker-
- * controlled text headed for fixed-size buffers.
+ * The first bytes this client accepts from the network, from anything on the LAN that answers a
+ * broadcast. Nothing is authenticated, and every field is text headed for fixed-size buffers.
  */
 #include "../../discovery/halyard_discovery.h"
 #include "fuzz_input.h"

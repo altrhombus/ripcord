@@ -1,9 +1,8 @@
 /*
- * ripcord-ps3 - see rc_decode_probe.h for what this establishes and why the hashes are the point.
+ * ripcord-ps3 - see rc_decode_probe.h.
  *
- * C++ because openh264's decoder API is a C++ interface (ISVCDecoder is an abstract class with virtual
- * methods, not a C handle). It is the only C++ in this port, it is confined to this file, and everything
- * it exposes is extern "C" so the rest of the port stays C99.
+ * C++ because openh264's decoder API is a C++ interface. It is the only C++ in this port, and
+ * everything it exposes is extern "C".
  */
 #include "rc_decode_probe.h"
 
@@ -21,11 +20,7 @@ extern "C" {
 #define FNV64_OFFSET 0xcbf29ce484222325ULL
 #define FNV64_PRIME  0x100000001b3ULL
 
-/*
- * The stream is read whole. It is ~2 MB and the console has 256 MB; streaming it would add a buffering
- * layer whose bugs would be indistinguishable from decoder bugs, which is the opposite of what a probe
- * is for.
- */
+/* The stream is read whole, up to this many bytes. */
 #define RC_DECODE_PROBE_MAX_BYTES (4u * 1024u * 1024u)
 
 extern "C" uint8_t rc_decode_reference_luma[RC_DECODE_REFERENCE_MAX];
@@ -42,12 +37,8 @@ extern "C" uint64_t rc_decode_probe_hash_plane(const uint8_t *plane, int stride,
     uint64_t h = seed;
     int y;
 
-    /*
-     * ROW BY ROW, width bytes per row, ignoring the stride padding. The decoder hands back planes with
-     * whatever stride suits it; the reference decode on the development machine is a plain file with no
-     * padding at all. Hashing the logical pixels rather than the buffer is what makes the two comparable,
-     * and hashing the padding instead would produce a stable, reproducible, meaningless number.
-     */
+    /* Row by row, width bytes per row, skipping the stride padding, so decoders with different strides
+     * hash the same pixels. */
     for (y = 0; y < height; y++) {
         const uint8_t *row = plane + (size_t)y * (size_t)stride;
         int x;
@@ -98,10 +89,7 @@ extern "C" int rc_decode_probe(const char *path, int max_frames, rc_decode_probe
     }
     out->initialised = 1;
 
-    /*
-     * Our splitter, not openh264's. rc_h264_annexb yields NAL units as pointers into this buffer with no
-     * copying, so each one is handed to the decoder where it lies.
-     */
+    /* rc_h264_annexb yields NAL units as pointers into this buffer, with no copying. */
     rc_h264_annexb_init(&it, buf, len);
 
     while (out->frames_out < max_frames && rc_h264_annexb_next(&it, &nal)) {
@@ -110,14 +98,10 @@ extern "C" int rc_decode_probe(const char *path, int max_frames, rc_decode_probe
         int32_t rc;
 
         /*
-         * openh264 wants the start code; rc_h264_annexb hands back the NAL from its header byte onward,
-         * having stepped over the code. Rather than copy every NAL to prepend one, the pointer is walked
-         * back three bytes to the 0x000001 that is still sitting in the buffer.
-         *
-         * Three is right for both forms. A four-byte 00 00 00 01 backed up by three lands on 00 00 01,
-         * which is an equally valid start code - so this does not need to know which form the splitter
-         * just consumed. The guard is for a buffer that begins mid-stream with no code at all in front
-         * of the first NAL, which rc_h264_annexb explicitly tolerates.
+         * openh264 wants the start code, and rc_h264_annexb hands back the NAL from its header byte
+         * onward. The pointer is walked back three bytes to the 0x000001 still in the buffer; a
+         * four-byte code backed up by three lands on 00 00 01, an equally valid start code. The guard
+         * is for a buffer that begins with no code in front of the first NAL.
          */
         const uint8_t *with_start;
         int32_t feed_len;
@@ -130,11 +114,7 @@ extern "C" int rc_decode_probe(const char *path, int max_frames, rc_decode_probe
 
         memset(&info, 0, sizeof(info));
 
-        /*
-         * The timed region is this call and nothing else. Reading the file, splitting NALs and hashing
-         * are all outside it: the question is what the PPE's H.264 decode costs, not what this probe
-         * costs.
-         */
+        /* The timed region is this call and nothing else. */
         t0 = rc_tick();
         rc = dec->DecodeFrameNoDelay(with_start, feed_len, planes, &info);
         out->decode_ticks += rc_tick() - t0;
@@ -164,8 +144,7 @@ extern "C" int rc_decode_probe(const char *path, int max_frames, rc_decode_probe
             }
             t0 = rc_tick();
 
-            /* Y, then U, then V - the order the reference file stores them in. One running hash across
-             * all three planes, so a mismatch in any of them shows up in one number. */
+            /* Y, then U, then V, the order the reference file stores them in, as one running hash. */
             hash = rc_decode_probe_hash_plane(planes[0], ys, w, h, FNV64_OFFSET);
             hash = rc_decode_probe_hash_plane(planes[1], cs, w / 2, h / 2, hash);
             hash = rc_decode_probe_hash_plane(planes[2], cs, w / 2, h / 2, hash);
@@ -206,10 +185,7 @@ extern "C" int rc_decode_probe(const char *path, int max_frames, rc_decode_probe
 
 /* ---- the live decoder ------------------------------------------------------------------------ */
 
-/*
- * One decoder, held open across frames. See the header: re-creating it per frame would break every
- * inter-frame, because they reference the pictures before them.
- */
+/* One decoder, held open across frames: inter-frames reference the pictures before them. */
 static ISVCDecoder *g_live = 0;
 static rc_decode_picture_fn g_picture_sink = 0;
 static void *g_picture_ctx = 0;
@@ -256,13 +232,10 @@ extern "C" int rc_decode_openh264_feed(const uint8_t *access_unit, size_t length
     stats->frames_in++;
 
     /*
-     * Fed whole, not split into NALs. stream_demux already emits a complete access unit with the video
-     * header prepended where one is needed, and DecodeFrameNoDelay accepts that directly - splitting it
-     * again here would only risk disagreeing with the demuxer about where a picture begins.
-     *
-     * The timed region is this call alone. The question is what the PPE's decode costs, not what the
-     * surrounding bookkeeping costs.
+     * Fed whole, not split into NALs: stream_demux already emits a complete access unit, and
+     * DecodeFrameNoDelay accepts that directly. The timed region is this call alone.
      */
+
     t0 = rc_tick();
     rc = g_live->DecodeFrameNoDelay(access_unit, (int)length, planes, &info);
     stats->decode_ticks += rc_tick() - t0;

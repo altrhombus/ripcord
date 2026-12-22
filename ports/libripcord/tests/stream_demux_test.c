@@ -1,13 +1,11 @@
 /*
  * libripcord - stream_demux self-test.
  *
- * Uses the passthrough crypto seam (stream_demux_passthrough_crypto - identity, matching the .NET
- * reference's own PassthroughHalyardSessionCrypto) so packets can be built directly in plaintext; this
- * exercises framing, frame reassembly, FEC recovery and audio/control routing exactly the way the .NET
- * reference's HalyardStreamDemuxer*Tests.cs files do, end to end against synthetic packets rather than a
- * captured session (no capture in the captures folder pairs A/V traffic with usable stream keys).
+ * Uses the passthrough crypto seam (stream_demux_passthrough_crypto, identity) so packets can be built
+ * in plaintext. Exercises framing, frame reassembly, FEC recovery and audio/control routing end to end
+ * against synthetic packets.
  *
- * THIS BUILDS FOR THE HOST, NOT A CONSOLE - see tests/Makefile.
+ * Builds for the host, not a console. See tests/Makefile.
  */
 #include "../stream/stream_demux.h"
 #include "../stream/fec_galois.h"
@@ -29,8 +27,7 @@ static int g_failed;
     } \
 } while (0)
 
-/* A large static instance rather than a stack local - stream_demux is a few hundred KB (see
- * stream_demux.h), sized for a 3DS's generous RAM but not something to put on any thread's stack. */
+/* Static, not a stack local: stream_demux is a few hundred KB (see stream_demux.h). */
 static stream_demux g_demux;
 
 #define CAPTURE_CAPACITY (256 * 1024)
@@ -135,8 +132,8 @@ static size_t build_video_packet(uint8_t *out, size_t out_capacity, int frame_in
         return 0;
 
     /* Bytes 18..20: the wire's own video prefix (size_extension u16 + stream_variant), sent in the
-     * clear ahead of stream_header_payload_offset() - unused by passthrough crypto, so zero-filled here.
-     * The demuxer's own 2-byte FEC size-extension field (extra_padding) starts only at payload_offset. */
+     * clear ahead of stream_header_payload_offset() and zero-filled here. The demuxer's own 2-byte FEC
+     * size-extension field (extra_padding) starts only at payload_offset. */
     offset = STREAM_HEADER_LENGTH;
     out[offset++] = 0;
     out[offset++] = 0;
@@ -169,7 +166,7 @@ static size_t build_audio_packet(uint8_t *out, size_t out_capacity, int frame_in
         return 0;
 
     /* Bytes 18..19: audio's own wire prefix (an "unknown" byte plus a haptics indicator), sent in the
-     * clear ahead of stream_header_payload_offset() - unused by passthrough crypto, so zero-filled here. */
+     * clear ahead of stream_header_payload_offset() and zero-filled here. */
     if ((size_t)STREAM_HEADER_LENGTH + 2 + payload_length > out_capacity)
         return 0;
     out[STREAM_HEADER_LENGTH] = 0;
@@ -209,14 +206,10 @@ static void test_single_unit_keyframe(void)
 }
 
 /*
- * A FRAME WITH MORE UNITS THAN FEC_MAX_TOTAL_UNITS.
+ * A frame with more units than FEC_MAX_TOTAL_UNITS: a frame may occupy up to
+ * STREAM_DEMUX_MAX_UNITS_PER_FRAME units, which is more than the 64 of FEC_MAX_TOTAL_UNITS.
  *
- * A frame may occupy up to STREAM_DEMUX_MAX_UNITS_PER_FRAME units, which is more than the 64 of
- * FEC_MAX_TOTAL_UNITS. On hardware such frames decoded to black at 15 Mbps (frames of about 90 units)
- * while the same build at 8 Mbps (about 21) was perfect.
- *
- * 96 source units, each carrying a distinct byte pattern, checked back in order. If the assembly walks
- * its units wrongly past 64 this fails on the bytes rather than on the count.
+ * 96 source units, each carrying a distinct byte pattern, checked back in order.
  */
 static void test_frame_with_more_units_than_the_old_cap(void)
 {

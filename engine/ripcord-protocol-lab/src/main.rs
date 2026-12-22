@@ -14,7 +14,7 @@ usage: protocol-lab vectors [--out <dir>] [--os-version <major.minor>]
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    // `vectors` prints file paths and counts only, and its output is unchanged from before the LAN commands.
+    // `vectors` prints file paths and counts only.
     if args.first().map(String::as_str) == Some("vectors") {
         if args.iter().any(|a| a == "--help" || a == "-h") {
             println!("{VECTORS_HELP}");

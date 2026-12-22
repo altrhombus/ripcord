@@ -3,9 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    # Each client versions independently under its own tag namespace: the PS3 port on ps3-v*, the macOS client
-    # on macos-v* (docs/macos-plan.md, step 9), the dotnet client on v*. A tag push runs this whole file;
-    # each release job waits only for the jobs in its own `needs`.
+    # Each client has its own tag namespace: the PS3 port on ps3-v*, the macOS client on macos-v*, the
+    # dotnet client on v*. Each release job waits only for the jobs in its own `needs`.
     tags: ['ps3-v*', 'macos-v*', 'v*']
   pull_request:
   workflow_dispatch:
@@ -18,10 +17,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The real gate: the suites are plain net10.0 and need no console, GPU or native interop. A clean checkout
-  # has no captures folder, so the capture-backed vector tests self-skip by design; a skip count that rises
-  # unexpectedly means a test stopped finding its fixture. They need Rust: Ripcord.Protocol.Halyard.Native
-  # builds the engine (docs/engine-plan.md, Phase 4), and its own suite builds the test-support one.
+  # The .NET suites: plain net10.0, needing no console, GPU or native interop. A clean checkout has no
+  # captures folder, so the capture-backed vector tests skip. Rust is needed because
+  # Ripcord.Protocol.Halyard.Native builds the engine.
   tests:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -30,8 +28,8 @@ jobs:
       matrix:
         os: [windows-latest]
     steps:
-      # fetch-depth: 0 because PublishedTreeSweepTests sweeps every commit message, and the suite fails on a
-      # shallow clone rather than pass having read one commit.
+      # fetch-depth: 0 because PublishedTreeSweepTests sweeps every commit message and fails on a shallow
+      # clone.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -50,7 +48,7 @@ jobs:
         run: dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj -c Release --logger "console;verbosity=normal"
 
   # The full app, including the two C++/WinRT projects, which need MSBuild proper (`dotnet build` cannot
-  # build a vcxproj). Both architectures are first-class targets and either can regress alone.
+  # build a vcxproj).
   app:
     name: App (${{ matrix.platform }})
     runs-on: windows-latest
@@ -65,11 +63,10 @@ jobs:
           dotnet-version: '10.0.x'
       - uses: microsoft/setup-msbuild@v2
         with:
-          # The action defaults to the 32-bit MSBuild.exe, under which any property derived from the process
-          # architecture answers x86. These projects are meant to be driven by a 64-bit MSBuild.
+          # The action defaults to the 32-bit MSBuild.exe; these projects need a 64-bit one.
           msbuild-architecture: x64
-      # The engine, ripcord.dll, is built by cargo as part of the solution, for the matrix's architecture: an
-      # ARM64 build on this x64 runner needs that target installed.
+      # cargo builds the engine as part of the solution, so an ARM64 build on this x64 runner needs that
+      # target installed.
       - name: Rust toolchain
         shell: pwsh
         run: |
@@ -78,12 +75,10 @@ jobs:
           if ('${{ matrix.platform }}' -eq 'ARM64') { rustup target add aarch64-pc-windows-msvc }
           cargo --version
       - name: Build solution
-        # -restore: without it every managed project fails NETSDK1004 for want of a project.assets.json.
-        #
+        # -restore: without it every managed project fails NETSDK1004.
         # -p:RipcordNativePlatform: a solution build hands -p:Platform only to projects that declare
-        # <Platforms>, so on a cross-architecture build (an x64 runner producing ARM64) the AnyCPU managed
-        # consumers (Ripcord.Media, Ripcord.Input) would fall back to the machine's architecture in
-        # Directory.Build.props and look for their native interop in the wrong output directory.
+        # <Platforms>, so on a cross-architecture build the AnyCPU managed consumers would otherwise look
+        # for their native interop under the machine's architecture.
         run: msbuild Ripcord.slnx -restore -p:Platform=${{ matrix.platform }} -p:RipcordNativePlatform=${{ matrix.platform }} -p:Configuration=Release -m
       - name: Native interop landed where the managed projects look for it
         shell: pwsh
@@ -92,16 +87,14 @@ jobs:
           if (-not (Test-Path $dir)) { throw "native interop output missing: $dir" }
           Get-ChildItem $dir -Recurse -Filter *.dll | Select-Object -First 20 Name, Length
 
-      # The release zip, on a v* tag only. dotnet publish makes it self-contained (Ripcord.App.csproj), so it
-      # needs neither .NET nor the Windows App SDK installed, and it carries the licences, the privacy page and
-      # GameInputRedist.msi. The checks below fail the job rather than ship a zip missing any of them.
+      # The self-contained release zip, on a v* tag only. The checks below fail the job rather than ship a
+      # zip missing a required file.
       - name: Publish the release zip
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           # The version comes from the tag: v1.0-rc1 is assembly version 1.0.0 (the numbers only, padded)
-          # and informational version 1.0-rc1, which Settings > About shows. Without it every zip would
-          # report the project's default version.
+          # and informational version 1.0-rc1, which Settings > About shows.
           $tag = "$env:GITHUB_REF_NAME".TrimStart('v')
           $numbers = ($tag -split '-')[0].Split('.')
           while ($numbers.Count -lt 3) { $numbers += '0' }
@@ -113,8 +106,7 @@ jobs:
             if (-not (Test-Path (Join-Path $pub.FullName $f))) { throw "the publish is missing $f" }
           }
           # A self-contained app's resource index must carry WinUI's own resources, or it crashes at start-up
-          # looking for themeresources.xaml. A framework-dependent index left over from the build above lacked
-          # them, and every file check above still passed.
+          # looking for themeresources.xaml.
           $pri = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $pub.FullName 'Ripcord.pri')))
           if (-not $pri.Contains('themeresources')) { throw "Ripcord.pri lacks WinUI's resources: the published app would crash at start-up" }
           # Inside a Ripcord folder, so unzipping gives one folder rather than loose files.
@@ -132,23 +124,21 @@ jobs:
           path: ripcord-*-win-*.zip
           if-no-files-found: error
 
-  # Not a support claim: the dotnet client's UI is Windows-only. This guards one rule, that the portable
-  # projects stay portable. PresentationPortabilityTests polices assembly references, but a Windows-only
-  # *package* would slip past it; compiling the portable set for a non-Windows RID catches that on the
-  # commit that causes it.
+  # Guards one rule: the portable projects stay portable. Compiling them for a non-Windows RID catches a
+  # Windows-only package, which PresentationPortabilityTests (assembly references) would miss. Not a
+  # support claim: the dotnet client's UI is Windows-only.
   portable-core:
     name: Portable core (${{ matrix.rid }})
     runs-on: ${{ matrix.host }}
     strategy:
       fail-fast: false
       matrix:
-        # Linux alone: it proves the portable set builds and runs off Windows, which is the whole claim. No
-        # client runs .NET on macOS.
+        # Linux alone is enough to prove the portable set builds and runs off Windows.
         include:
           - { host: ubuntu-latest, rid: linux-x64 }
     steps:
-      # fetch-depth: 0 because PublishedTreeSweepTests sweeps every commit message, and the suite fails on a
-      # shallow clone rather than pass having read one commit.
+      # fetch-depth: 0 because PublishedTreeSweepTests sweeps every commit message and fails on a shallow
+      # clone.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -183,17 +173,13 @@ jobs:
           dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj -c Release
           dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj -c Release
           dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj -c Release
-      # The leak guard's checker, against a synthetic captures folder. CI has no real one, so the hooks do
-      # nothing here, and this step is what catches a broken checker.
+      # Against a synthetic captures folder: CI has no real one, so the hooks do nothing here.
       - name: The leak guard's checker
         if: runner.os == 'Linux'
         run: python3 tools/leak-guard/test_check.py
 
   # The portable C core's own gates: the host suite, `make compile`, the sanitizers and the fuzz harnesses.
-  # The PS3 job cross-compiles the core but runs none of these.
-  #
-  # Linux only, where the console ports are built. The engine job's ripcord-diff also builds the core under
-  # Apple's clang on macOS.
+  # Linux only. The engine job's ripcord-diff also builds the core under Apple's clang on macOS.
   libripcord:
     name: libripcord (${{ matrix.host }})
     runs-on: ${{ matrix.host }}
@@ -233,10 +219,9 @@ jobs:
             ports/libripcord/tests/build/fuzz/timeout-*
           if-no-files-found: ignore
 
-  # The Rust engine (engine/, docs/engine-plan.md): the whole protocol, which the Apple clients run on.
-  # Four hosts, because each one links the engine differently. The .NET harness runs its checks on each and
-  # prints the per-packet cost, which is informational only on a shared runner. Miri and cargo-fuzz run in
-  # engine-nightly.yml.
+  # The Rust engine (engine/, docs/engine-plan.md) on four hosts, because each one links it differently.
+  # The .NET harness's per-packet cost is informational only on a shared runner. Miri and cargo-fuzz run
+  # in engine-nightly.yml.
   engine:
     name: Rust engine (${{ matrix.host }})
     runs-on: ${{ matrix.host }}
@@ -254,24 +239,8 @@ jobs:
       # The known-answer vectors are generated by the Rust engine, the reference, and never committed.
       - name: Generate the known-answer vectors
         run: cargo run --release --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
-      # The .NET code is the second implementation of every derivation (docs/engine-plan.md, "The reference
-      # implementation"). Its generator draws the same inputs, so identical files mean the two agree on every
-      # vector. Line endings aside: .NET writes the platform's.
-      - name: The .NET generator writes the same vectors
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/net"
-          dotnet run --project clients/windows/tools/Ripcord.ProtocolLab -c Release -- vectors "$RUNNER_TEMP/net/control-crypto.kat"
-          status=0
-          for f in ports/libripcord/tests/vectors/*.kat; do
-            name=$(basename "$f")
-            if ! diff <(tr -d '\r' < "$RUNNER_TEMP/net/$name") "$f"; then
-              echo "::error file=$f::.NET and the engine disagree on $name"; status=1
-            fi
-          done
-          exit $status
-      # ripcord-diff builds the C core with its own Python constants generator and runs it beside the Rust
-      # engine. No job builds the C core with MSVC, so the Windows legs leave that crate out.
+      # ripcord-diff builds the C core and runs it beside the Rust engine. No job builds the C core with
+      # MSVC, so the Windows legs leave that crate out.
       - name: Tests, the vector runner and the differential runs against the C core
         if: runner.os != 'Windows'
         working-directory: engine
@@ -289,8 +258,7 @@ jobs:
           cargo clippy --workspace $exclude --all-targets -- -D warnings
           cargo clippy --workspace $exclude --all-targets --all-features -- -D warnings
           cargo fmt --check
-      # cargo-deny from crates.io at a pinned version rather than a third-party action: the registry every
-      # engine dependency already comes from, and no second publisher to trust.
+      # cargo-deny installed from crates.io at a pinned version, not through a third-party action.
       - name: Dependency policy
         if: runner.os == 'Linux'
         working-directory: engine
@@ -299,10 +267,9 @@ jobs:
         run: dotnet run -c Release --project engine/hosts/dotnet/Ripcord.Engine.Harness
 
   # The macOS client's Xcode project (clients/apple). Its build phase runs cargo, so this job needs a Rust
-  # toolchain. RipcordKitTests checks CryptoKit as the engine's key agreement against the vectors
-  # (EngineKeyAgreementTests) and runs whole sessions against the engine's loopback consoles.
-  #
-  # macos-26 because the deployment target is macOS 26 (docs/macos-plan.md), which needs that SDK.
+  # toolchain. RipcordKitTests checks CryptoKit as the engine's key agreement against the vectors and runs
+  # whole sessions against the engine's loopback consoles. macos-26 because the deployment target is
+  # macOS 26, which needs that SDK.
   mac:
     name: macOS client
     runs-on: macos-26
@@ -321,8 +288,7 @@ jobs:
           for scheme in RipcordLab Ripcord; do
             xcodebuild -project Ripcord.xcodeproj -scheme "$scheme" -configuration Release -derivedDataPath build build
           done
-      # The iPhone, iPad and Apple TV app (docs/ios-plan.md). Device builds are unsigned, since those platforms
-      # refuse an ad hoc signature; this checks they compile and link, not that they install.
+      # Device builds are unsigned: this checks they compile and link, not that they install.
       - name: Build the mobile app for iPhone, iPad and Apple TV
         working-directory: clients/apple
         run: |
@@ -337,8 +303,7 @@ jobs:
           -derivedDataPath build test
       - name: Lab self-check
         run: clients/apple/build/Build/Products/Release/ripcord-lab check
-      # The shipping build must carry none of the test-support exports; the dylib is read because Xcode's nm
-      # cannot read the static archive's Rust bitcode.
+      # Reads the dylib because Xcode's nm cannot read the static archive's Rust bitcode.
       - name: The shipping engine carries no test exports
         run: >-
           ! nm -gU engine/target/shipping/release/libripcord.dylib
@@ -351,7 +316,7 @@ jobs:
       #   MACOS_NOTARY_KEY (base64 .p8), MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER: an App Store Connect API
       #     key for notarytool.
       # The app group stays off (RIPCORD_APP_GROUP = NO): claiming one under a Developer ID needs a
-      # provisioning profile as well. The widget then shows the way into the app.
+      # provisioning profile as well.
       - name: Sign, notarize and staple (macos-v* tags)
         if: startsWith(github.ref, 'refs/tags/macos-v')
         working-directory: clients/apple
@@ -406,24 +371,17 @@ jobs:
           path: clients/apple/dist/*.zip
           if-no-files-found: error
 
-  # The PS3 port's installable package: a Makefile driving a PowerPC cross-compiler and a second one for the
-  # SPEs, outside Ripcord.slnx, so it gets its own job.
-  #
-  # The package, not just the .self: `make pkg` is what installs from the XMB, and it covers more of the
-  # build (make_self_npdrm, the icon, PARAM.SFO and the third-party notices are pkg-only steps).
+  # The PS3 port's installable package, built by a Makefile outside Ripcord.slnx. `make pkg` is what
+  # installs from the XMB, and it covers more of the build than the .self.
   # ports/ripcord-ps3/SETUP.md section 6 covers the packaging faults.
   #
-  # Not path-filtered, deliberately. This build consumes ports/libripcord/** and
-  # engine/data/halyard-v1-constants.json, so a change under engine/ can break it. A
-  # per-job `paths:` would also need its own workflow file or a third-party filter action, which this
-  # repository does not take.
+  # Not path-filtered: this build consumes ports/libripcord/** and engine/data/halyard-v1-constants.json.
   ps3-package:
     name: PS3 package
     runs-on: ubuntu-latest
     env:
       # The toolchain this port is verified against. ports/ripcord-ps3/SETUP.md section 2 names the same
-      # nightly: bump them together, with a hardware run behind the bump. Pinned because ps3dev cuts
-      # nightlies on its own schedule, and a new one must not be what turns this build red.
+      # nightly: bump them together, with a hardware run behind the bump.
       PS3DEV_RELEASE: nightly-2026-07-26
       # The archive's SHA-256, as GitHub records it for that release asset. Bump it with PS3DEV_RELEASE:
       # gh api repos/ps3dev/ps3dev/releases/tags/<tag> reports the digest.
@@ -431,9 +389,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Nothing in the toolchain depends on this repository, so the release tag is the whole cache key. Kept in
-      # $HOME rather than the workspace: the archive is relocatable (SETUP.md section 2), and 577 MB of
-      # untracked files should not sit in the checkout.
+      # The release tag is the whole cache key. Kept in $HOME so the 577 MB archive stays out of the checkout.
       - name: Cache the ps3dev toolchain
         id: ps3dev
         uses: actions/cache@v4
@@ -449,21 +405,16 @@ jobs:
           echo "$PS3DEV_SHA256  $RUNNER_TEMP/ps3dev.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/ps3dev.tar.gz" -C "$HOME"    # the archive's top level is ps3dev/
 
-      # PSL1GHT is $PS3DEV itself, not $PS3DEV/psl1ght: the archive puts ppu_rules, base_rules and data_rules
-      # at the top level beside ppu/ and spu/ (SETUP.md section 2). The Makefiles error on either variable
-      # being unset, but not on a wrong directory.
-      #
-      # PATH is for build-mbedtls.sh, which resolves ${CROSS}gcc with `command -v`; the Makefile addresses
-      # the compilers by absolute path.
+      # PSL1GHT is $PS3DEV itself, not $PS3DEV/psl1ght (SETUP.md section 2); the Makefiles do not catch a
+      # wrong directory. PATH is for build-mbedtls.sh, which resolves ${CROSS}gcc with `command -v`.
       - name: Point the build at the toolchain
         run: |
           echo "PS3DEV=$HOME/ps3dev"  >> "$GITHUB_ENV"
           echo "PSL1GHT=$HOME/ps3dev" >> "$GITHUB_ENV"
           printf '%s\n' "$HOME/ps3dev/bin" "$HOME/ps3dev/ppu/bin" "$HOME/ps3dev/spu/bin" >> "$GITHUB_PATH"
 
-      # openh264, Opus and Mbed TLS are fetched from pinned, hash-verified upstream releases and cross-built;
-      # none is vendored. The key covers the three scripts and the Mbed TLS config header, the only things in
-      # this repository that decide what comes out, plus the toolchain that compiled it.
+      # Fetched from pinned, hash-verified upstream releases and cross-built; none is vendored. The key
+      # covers the three scripts, the Mbed TLS config header and the toolchain.
       - name: Cache the cross-built third-party libraries
         id: thirdparty
         uses: actions/cache@v4
@@ -471,8 +422,7 @@ jobs:
           path: ports/ripcord-ps3/third-party
           key: ps3-thirdparty-${{ env.PS3DEV_RELEASE }}-${{ hashFiles('ports/ripcord-ps3/tools/build-openh264.sh', 'ports/ripcord-ps3/tools/build-opus.sh', 'ports/libripcord/tools/build-mbedtls.sh', 'ports/libripcord/tools/ripcord-mbedtls-config.h') }}
 
-      # Skipped on a cache hit: build-openh264.sh recompiles everything each time it runs, and the cache key
-      # already covers the scripts and the toolchain.
+      # Skipped on a cache hit: build-openh264.sh recompiles everything each time it runs.
       - name: Cross-build openh264, Opus and Mbed TLS
         if: steps.thirdparty.outputs.cache-hit != 'true'
         working-directory: ports/ripcord-ps3
@@ -481,14 +431,12 @@ jobs:
           sh tools/build-opus.sh
           PREFIX="$PWD/third-party/mbedtls" CROSS=powerpc64-ps3-elf- sh ../libripcord/tools/build-mbedtls.sh
 
-      # The build number is the run number. .buildno is gitignored per-machine state, so a runner starts at
-      # zero and every CI package would otherwise call itself b1. The stamp step writes one less than the run
-      # number because the rc_build_id.h rule increments what it reads; the XMB version is that number with a
-      # dot in it (run 432 -> 04.32). The NN.NN field holds to b9999, and run 10000 is not guarded against.
+      # An ordinary build's number is the run number. The stamp step writes one less, because the
+      # rc_build_id.h rule increments what it reads. The NN.NN version field holds to b9999, and run 10000
+      # is not guarded against.
       #
-      # On a tag the package is versioned by the tag and by neither counter. RELEASE_TAG goes into the
-      # environment, where the Makefile's `RELEASE_TAG ?=` reads it, and the developer counter is not
-      # consumed. The Makefile has the reasoning in full.
+      # On a tag the package is versioned by the tag: RELEASE_TAG goes into the environment, where the
+      # Makefile's `RELEASE_TAG ?=` reads it.
       - name: Decide how this build is versioned
         run: |
           case "$GITHUB_REF" in
@@ -503,25 +451,21 @@ jobs:
         if: env.RELEASE_TAG == ''
         run: echo $(( ${{ github.run_number }} - 1 )) > ports/ripcord-ps3/.buildno
 
-      # Both goals in one invocation, so they share a single rc_build_id.h: `pkg` alone depends on
-      # build/ripcord-ps3.ready.elf and never reaches the $(APP).self rule.
-      # BUILD_ORIGIN=ci makes the compiled build id "b35ci", so no CI artifact can be mistaken for a developer
-      # build: this counter is github.run_number, the developer one a gitignored per-machine file.
+      # Both goals in one invocation, so they share a single rc_build_id.h. BUILD_ORIGIN=ci makes the build
+      # id "b35ci", distinct from a developer build's.
       - name: Build the package
         working-directory: ports/ripcord-ps3
         run: make all pkg BUILD_ORIGIN=ci
 
-      # The package must prove it carries the build just made: `make pkg` leaves the previous package in place
-      # when it fails, so a stale one would upload cleanly. This is tools/ship.sh's check. The notices check is
-      # the other half: a .pkg without them is a licence breach, and the Makefile makes them a prerequisite.
+      # `make pkg` leaves the previous package in place when it fails, so this checks the package against
+      # the build just made (tools/ship.sh's check) and that the notices are in it.
       - name: The package carries the build that was just made
         working-directory: ports/ripcord-ps3
         run: |
           sfo_ver=$(strings build/pkg/PARAM.SFO | grep -oE '^[0-9][0-9]\.[0-9][0-9]$' | head -1)
 
           if [ -n "$RELEASE_TAG" ]; then
-            # A release is checked against its tag: the package must claim the version the tag names.
-            # ps3-v1.0 -> 01.00.
+            # A release must claim the version its tag names: ps3-v1.0 -> 01.00.
             expected=$(printf '%s' "$RELEASE_TAG" \
               | sed -n 's/^ps3-v\([0-9][0-9]*\)\.\([0-9][0-9]*\)$/\1 \2/p' \
               | xargs printf '%02d.%02d')
@@ -532,8 +476,6 @@ jobs:
             echo "$RELEASE_TAG, version $sfo_ver - EBOOT, icon and notices all present"
           else
             # [a-z]* tolerates the BUILD_ORIGIN suffix this job passes: the id is "b35ci", not "b35".
-            # Without it the pattern matches nothing and this gate fails every CI build, reporting a
-            # stale package.
             built=$(sed -n 's/.*"b\([0-9]*\)[a-z]*".*/\1/p' build/rc_build_id.h)
             sfo_built=$(printf '%s' "$sfo_ver" | tr -d '.' | sed 's/^0*//')
 
@@ -548,14 +490,8 @@ jobs:
           [ -n "$RELEASE_TAG" ] || echo "b$built, version $sfo_ver - EBOOT, icon and notices all present"
           ls -l ripcord-ps3.gnpdrm.pkg
 
-      # The package and only the package. It installs from the XMB and carries
-      # USRDIR/THIRD-PARTY-NOTICES.txt inside itself, where the licences want it for a binary distribution.
-      #
-      # The .self is not uploaded, for a licence reason: it is a bare executable with no notice text in it,
-      # statically linking openh264, Opus, Mbed TLS, PSL1GHT and FreeType, so publishing it would mean
-      # publishing the notices beside it. Anyone who wants one runs `make`.
-      #
-      # The .gnpdrm one rather than the plain .pkg: it is the package_finalize'd build, what tools/ship.sh
+      # Only the package is uploaded: it carries USRDIR/THIRD-PARTY-NOTICES.txt inside itself, and the bare
+      # .self carries no notice text. The .gnpdrm one is the package_finalize'd build, what tools/ship.sh
       # uploads and what SETUP.md's loop installs.
       - uses: actions/upload-artifact@v4
         with:
@@ -563,18 +499,12 @@ jobs:
           path: ports/ripcord-ps3/ripcord-ps3.gnpdrm.pkg
           if-no-files-found: error
 
-  # The PS3 release. Runs only for a ps3-v* tag, and only after the jobs in `needs` have passed.
-  #
-  # It builds nothing: it publishes the package ps3-package built and verified against the tag, downloaded
-  # as that job's artifact, so the bytes a person installs are the bytes the gates saw.
-  #
-  # A draft, deliberately: a person writes the release notes, saying what this port streams and what it
-  # does not, and publishes it.
+  # The PS3 release, for a ps3-v* tag only. It builds nothing: it publishes the package ps3-package built
+  # and verified against the tag, as a draft for a person to write the notes on and publish.
   ps3-release:
     name: PS3 release
     if: startsWith(github.ref, 'refs/tags/ps3-v')
-    # Deliberately not `dco`: it is pull-request-only, so on a tag it is skipped, and a skipped dependency
-    # skips its dependents.
+    # Not `dco`: it is pull-request-only, and a skipped dependency skips its dependents.
     needs: [tests, app, portable-core, ps3-package]
     runs-on: ubuntu-latest
     permissions:
@@ -586,21 +516,17 @@ jobs:
           name: ripcord-ps3-b${{ github.run_number }}
           path: dist
 
-      # The asset carries the version in its name. The console does not care what the package is called;
-      # only EBOOT.BIN's name matters to NPDRM.
+      # The asset carries the version in its name.
       - name: Publish a draft release with the package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # ${GITHUB_REF_NAME#ps3-} drops the namespace prefix, so ps3-v0.9 gives ripcord-ps3-v0.9.pkg
-          # rather than ripcord-ps3-ps3-v0.9.pkg. The prefix only keeps this tag namespace separate
-          # from the dotnet client's.
+          # ${GITHUB_REF_NAME#ps3-} drops the namespace prefix: ps3-v0.9 gives ripcord-ps3-v0.9.pkg.
           asset="ripcord-ps3-${GITHUB_REF_NAME#ps3-}.pkg"
           mv dist/ripcord-ps3.gnpdrm.pkg "$asset"
           ls -l "$asset"
 
-          # The notes are a placeholder on purpose: what this port streams, and what it does not, is
-          # for a person to write before publishing.
+          # A placeholder: a person writes the notes before publishing.
           cat > notes.md <<'NOTES'
           **Draft — release notes go here before publishing.** What this build runs, streams and pairs
           with, and what it does not do.
@@ -610,10 +536,7 @@ jobs:
           NOTES
           sed -i 's/^          //' notes.md
 
-          # -R, because this job has no checkout and does not want one. Without it `gh` infers the
-          # repository from a git remote and fails with "fatal: not a git repository".
-          # Checking out the source only to satisfy that inference would contradict the job
-          # building nothing.
+          # -R because this job has no checkout; without it `gh` fails with "fatal: not a git repository".
           gh release create "$GITHUB_REF_NAME" "$asset" \
             -R "$GITHUB_REPOSITORY" \
             --draft \
@@ -623,9 +546,8 @@ jobs:
           echo "Draft release $GITHUB_REF_NAME created with $asset attached."
           echo "It is NOT public until somebody publishes it."
 
-  # The dotnet client's release, on the PS3 release's terms (above): only for a v* tag, only after the jobs in
-  # `needs` have passed, publishing the two zips the app job built rather than building anything, and as a
-  # draft for a person to write the notes on and publish.
+  # The dotnet client's release, on the PS3 release's terms: for a v* tag only, publishing the two zips the
+  # app job built, as a draft.
   windows-release:
     name: Windows release
     if: startsWith(github.ref, 'refs/tags/v')
@@ -670,8 +592,7 @@ jobs:
           a fresh install, and what you chose before stays until you change it.
           NOTES
           sed -i 's/^          //' notes.md
-          # A tag with a suffix (v1.0-rc1) is a pre-release, so publishing it never makes it "Latest" over a real
-          # release, the PS3 port's ps3-v1.0 among them.
+          # A tag with a suffix (v1.0-rc1) is a pre-release, so publishing it never makes it "Latest".
           prerelease=()
           case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
           gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt \
@@ -681,9 +602,8 @@ jobs:
             --notes-file notes.md
           echo "Draft release $GITHUB_REF_NAME created. It is NOT public until somebody publishes it."
 
-  # The Mac release, on the PS3 release's terms (above): only for a macos-v* tag, only after the jobs in
-  # `needs` have passed, publishing the notarized zip the mac job built rather than building anything, and as
-  # a draft for a person to write the notes on and publish.
+  # The Mac release, on the PS3 release's terms: for a macos-v* tag only, publishing the notarized zip the
+  # mac job built, as a draft.
   mac-release:
     name: macOS release
     if: startsWith(github.ref, 'refs/tags/macos-v')
@@ -716,13 +636,10 @@ jobs:
             --notes-file notes.md
           echo "Draft release $GITHUB_REF_NAME created. It is NOT public until somebody publishes it."
 
-  # CONTRIBUTING.md section 1 requires every commit to carry a Signed-off-by line matching its author; this
-  # job enforces it. A few lines of git rather than a third-party action: this repository takes only
-  # first-party actions.
+  # Enforces CONTRIBUTING.md section 1: every commit carries a Signed-off-by line matching its author.
   dco:
     name: DCO sign-off
-    # Pull requests only: on a push to main the range worth checking is ambiguous, and the check would be a
-    # report rather than a gate.
+    # Pull requests only: on a push to main the range worth checking is ambiguous.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -736,9 +653,8 @@ jobs:
           base='${{ github.event.pull_request.base.sha }}'
           head='${{ github.event.pull_request.head.sha }}'
 
-          # --no-merges: a merge commit introduces no new work to certify, and the one the forge
-          # writes cannot have been signed in advance. The DCO is asked of commits that carry
-          # authored work.
+          # --no-merges: a merge commit carries no authored work, and the one the forge writes cannot have
+          # been signed in advance.
           commits="$(git rev-list --no-merges "$base..$head")"
           if [ -z "$commits" ]; then
             echo "No non-merge commits in $base..$head - nothing to certify."
@@ -752,8 +668,7 @@ jobs:
             author="$(git log -1 --format='%an <%ae>' "$sha")"
             signoffs="$(git log -1 --format='%B' "$sha" | sed -n 's/^[Ss]igned-off-by:[[:space:]]*//p' | sed 's/[[:space:]]*$//')"
 
-            # -x and -i: the whole line must be the author, not merely contain them, so a sign-off
-            # naming somebody else does not pass simply by being present.
+            # -x and -i: the whole line must be the author, not merely contain them.
             if echo "$signoffs" | grep -qixF "$author"; then
               continue
             fi

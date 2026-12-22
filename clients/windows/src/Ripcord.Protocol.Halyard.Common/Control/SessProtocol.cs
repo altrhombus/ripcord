@@ -6,12 +6,8 @@ namespace Ripcord.Protocol.Halyard.Common.Control;
 /// <summary>
 /// The HTTP/1.x-style session-establishment exchange carried over the control channel
 /// (docs/protocol/ps5-remoteplay-v1-spec.md §2): POST /sess/rgst, GET /sess/init, GET /sess/ctrl,
-/// each a request-line + RP-* headers + optional body. These are HTTP-shaped but hand-built (they
-/// ride a custom transport), so we construct/parse them directly rather than via HttpClient.
-///
-/// The path/header string constants below are required on-wire tokens the console expects, not our
-/// own naming. No captured header *values* (keys/tokens/HMACs) are embedded - those come at runtime
-/// from the crypto seam and credential store.
+/// each a request line, RP-* headers and an optional body, built and parsed by hand. The path and header
+/// constants are required on-wire tokens.
 /// </summary>
 public static class SessProtocol
 {
@@ -20,13 +16,13 @@ public static class SessProtocol
     public const string PathControl = "/sie/ps5/rp/sess/ctrl";
 
     /// <summary>The <c>/sie/{family}/rp/sess/{endpoint}</c> path for a console family. The family segment is a
-    /// required on-wire token (PS4 = <c>ps4</c>, PS5 = <c>ps5</c>; wire-confirmed cap53). <paramref name="endpoint"/>
+    /// required on-wire token (PS4 = <c>ps4</c>, PS5 = <c>ps5</c>; wire-confirmed). <paramref name="endpoint"/>
     /// is <c>rgst</c>/<c>init</c>/<c>ctrl</c>.</summary>
     public static string PathFor(HalyardConsolePlatform platform, string endpoint)
         => $"/sie/{(platform == HalyardConsolePlatform.Ps4 ? "ps4" : "ps5")}/rp/sess/{endpoint}";
 
     /// <summary>The <c>RP-Version</c> a console family expects on <c>/sess/*</c> (PS4 = 10.0, PS5 = 1.0;
-    /// wire-confirmed cap53).</summary>
+    /// wire-confirmed).</summary>
     public static string VersionFor(HalyardConsolePlatform platform)
         => platform == HalyardConsolePlatform.Ps4 ? "10.0" : "1.0";
 
@@ -65,8 +61,8 @@ public static class SessProtocol
     /// <summary>The v1 control path's RP-SupportCmd capability value.</summary>
     public const string DefaultSupportCmd = "130000";
 
-    /// <summary>The v2 control path's RP-SupportCmd capability value (client), on rgst/init/ctrl. Distinct from
-    /// the v1 value; both are confirmed from our captures (the console answers 141000 on the v2 path).</summary>
+    /// <summary>The v2 control path's RP-SupportCmd capability value (client), on rgst/init/ctrl. Both values
+    /// are capture-confirmed; the console answers 141000 on the v2 path.</summary>
     public const string V2SupportCmd = "120000";
 }
 
@@ -138,8 +134,8 @@ public sealed class SessResponse
     public string? Header(string name) => Headers.TryGetValue(name, out var v) ? v : null;
 
     /// <summary>
-    /// Parse a complete response from <paramref name="buffer"/>. Returns false if the header block
-    /// (terminated by a blank line) hasn't fully arrived yet, so a stream reader can wait for more.
+    /// Parses a complete response from <paramref name="buffer"/>. Returns false until the header block and
+    /// body have fully arrived.
     /// </summary>
     public static bool TryParse(ReadOnlyMemory<byte> buffer, out SessResponse? response, out int consumed)
     {

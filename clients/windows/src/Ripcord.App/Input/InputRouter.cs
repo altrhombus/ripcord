@@ -8,26 +8,18 @@ using Ripcord.Input;
 namespace Ripcord_App.Input;
 
 /// <summary>
-/// The app's single reader of the controller, and the arbiter of who gets it.
+/// The app's single reader of the controller, and the arbiter of who gets it. Menu navigation and session
+/// forwarding both read this router's <c>ControllerSourceFactory.Create()</c> composite, which includes the
+/// DualSense raw-HID path.
 ///
 /// <para>
-/// <b>One source for one pad.</b> Menu navigation and session forwarding both read this router's
-/// <c>ControllerSourceFactory.Create()</c> composite. The composite includes the DualSense raw-HID path, so
-/// a DualSense works in the menus as well as in a stream, and each engine has one reader for the whole app.
+/// The remap is applied exactly once, here, and is not idempotent: the session's <c>MergedInputSource</c>
+/// must be constructed with an empty remap.
 /// </para>
 ///
 /// <para>
-/// <b>The remap is applied exactly once, here.</b> This is load-bearing and easy to undo by accident:
-/// <c>MergedInputSource</c> also knows how to apply it, and a remap is <em>not</em> idempotent — running it
-/// twice swaps a button and then swaps it back, or worse, chains A→B→C. So the session's
-/// <c>MergedInputSource</c> must be constructed with an <b>empty</b> remap. If a bound button ever starts
-/// behaving as though it were unbound, this is the first place to look.
-/// </para>
-///
-/// <para>
-/// <b>Cost.</b> The DualSense HID source polls for its device for the life of the app rather than only
-/// during a session — one idle thread at 2 Hz. If it ever shows up on a handheld battery trace the lever is
-/// <see cref="Stop"/>/<see cref="Start"/> on window activation, not a second source.
+/// The DualSense HID source polls for its device at 2 Hz for the life of the app; <see cref="Stop"/> and
+/// <see cref="Start"/> pause it.
 /// </para>
 /// </summary>
 public sealed class InputRouter : IDisposable
@@ -36,15 +28,8 @@ public sealed class InputRouter : IDisposable
     private readonly NavIntentReader _navIntents = new();
 
     /// <summary>
-    /// Which input method is driving. Fed by the shell rather than from <see cref="OnFrame"/>, deliberately:
-    /// frames arrive on a polling thread, and every consumer of the mode is a piece of interface that lives on
-    /// the UI thread. Reporting from the shell keeps the tracker single-threaded and means <c>ModeChanged</c>
-    /// is raised where a surface can act on it directly.
-    ///
-    /// <para>
-    /// Nothing is lost by not reading raw frames: the tracker's contract is <em>deliberate</em> activity, and a
-    /// navigation intent is produced on exactly that — a button edge, or a stick past its deadzone.
-    /// </para>
+    /// Which input method is driving. Fed by the shell on the UI thread, not from <see cref="OnFrame"/> on the
+    /// polling thread, so the tracker stays single-threaded and <c>ModeChanged</c> is raised on the UI thread.
     /// </summary>
     private readonly InputModeTracker _modes = new();
 
@@ -61,10 +46,7 @@ public sealed class InputRouter : IDisposable
     /// <summary>Who owns the pad. Surfaces push and pop; the router only reads the top.</summary>
     public InputScopeStack Scopes { get; } = new();
 
-    /// <summary>
-    /// Every attached pad, as the composite sees them. Exposed so the diagnostics overlay can report which
-    /// engines and devices are live without opening a second source of its own.
-    /// </summary>
+    /// <summary>Connection events for every pad the composite sees. Null before <see cref="Start"/>.</summary>
     public IObservable<ControllerConnectionEvent>? Connections => _source?.Connections;
 
     /// <summary>The engines running, for the diagnostics readout.</summary>
@@ -83,13 +65,8 @@ public sealed class InputRouter : IDisposable
     public event Action<NavIntent>? IntentReceived;
 
     /// <summary>
-    /// Begin reading.
-    ///
-    /// <para>
-    /// <b>Must stay behind window realization.</b> Building a GameInput-backed WinRT component before the
-    /// window content exists was implicated in a native <c>combase</c> <c>E_UNEXPECTED</c> crash on the first
-    /// D-pad press. This is deferred construction on purpose, not laziness.
-    /// </para>
+    /// Begins reading. Call only after the window content exists: building the GameInput-backed component
+    /// earlier was implicated in a native <c>combase</c> <c>E_UNEXPECTED</c> crash on the first D-pad press.
     /// </summary>
     public void Start()
     {
@@ -128,21 +105,13 @@ public sealed class InputRouter : IDisposable
     }
 
     /// <summary>
-    /// Controller ids currently reporting themselves connected. A set rather than a count because sources
-    /// re-announce: a pad that reconnects without a disconnect in between would otherwise leave the count
-    /// permanently one too high.
+    /// Controller ids currently connected. A set, not a count, because sources re-announce a connected pad.
     /// </summary>
     private readonly HashSet<string> _attached = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Whether any pad is attached right now — and unlike <see cref="PadFamily"/>, this IS revoked on
-    /// disconnect, because it answers a different question.
-    ///
-    /// <para>
-    /// <b>Why it cannot be read off <see cref="PadFamily"/>.</b> That has no "none": it is Generic or Vendor,
-    /// and Generic is also what it reports before any pad has identified itself. So a surface asking "is
-    /// there a pad" would get "Generic" whether or not one existed.
-    /// </para>
+    /// Whether any pad is attached right now. Unlike <see cref="PadFamily"/>, which has no "none" value, this
+    /// is revoked on disconnect.
     /// </summary>
     public bool PadAttached { get; private set; }
 
@@ -152,13 +121,13 @@ public sealed class InputRouter : IDisposable
     /// <summary>Which family of pad last connected, for prompt labelling. See <see cref="OnConnection"/>.</summary>
     public PadFamily PadFamily { get; private set; } = PadFamily.Generic;
 
-    /// <summary>Raised off the UI thread — connection events come from the polling engines. Callers must marshal.</summary>
+    /// <summary>Raised off the UI thread, on the polling engines' threads. Callers must marshal.</summary>
     public event Action<PadFamily>? PadFamilyChanged;
 
     /// <summary>How the person is driving the app right now.</summary>
     public InputMode Mode => _modes.Mode;
 
-    /// <summary>Raised on the thread that reported the activity — in practice the UI thread. See <see cref="_modes"/>.</summary>
+    /// <summary>Raised on the thread that reported the activity, in practice the UI thread.</summary>
     public event Action<InputMode>? ModeChanged
     {
         add => _modes.ModeChanged += value;
@@ -171,34 +140,23 @@ public sealed class InputRouter : IDisposable
     /// <summary>A key was pressed.</summary>
     public void ReportKeyboardActivity() => _modes.ReportKeyboardActivity(DateTimeOffset.UtcNow);
 
-    /// <summary>A pointer button went down or the wheel turned — never mere movement.</summary>
+    /// <summary>A pointer button went down or the wheel turned. Never report mere movement.</summary>
     public void ReportPointerActivity() => _modes.ReportPointerActivity(DateTimeOffset.UtcNow);
 
     /// <summary>A touch contact began.</summary>
     public void ReportTouchActivity() => _modes.ReportTouchActivity(DateTimeOffset.UtcNow);
 
-    /// <summary>The deadzone is a user setting and can change while the app runs.</summary>
+    /// <summary>Applies a changed stick-deadzone setting.</summary>
     public void UseDeadzone(double deadzone) => _navIntents.StickDeadzone = deadzone;
 
     /// <summary>
-    /// Which pad's button names the prompts should use.
-    ///
-    /// <para>
-    /// Decided by which engine reported the connection, not by parsing a product name: our raw-HID engine only
-    /// ever binds pads it recognises, so its presence IS the answer.
-    /// </para>
-    ///
-    /// <para>
-    /// Never revoked on disconnect. A pad that goes to sleep should not silently relabel every prompt on
-    /// screen, and the labels are only wrong if a different family is then picked up — which reports and
-    /// corrects it.
-    /// </para>
+    /// Tracks attachment and sets which pad's button names the prompts use. The family comes from which engine
+    /// reported the connection (the raw-HID engine binds only pads it recognises) and is never revoked on
+    /// disconnect, so a sleeping pad does not relabel the prompts.
     /// </summary>
     private void OnConnection(ControllerConnectionEvent evt)
     {
-        // Attachment first, and it tracks both directions. The family below deliberately does not — see the
-        // note above on why a sleeping pad must not relabel the screen — so the two are kept apart rather
-        // than one being inferred from the other.
+        // Attachment tracks both directions; the family does not.
         bool attached;
         lock (_attached)
         {
@@ -229,9 +187,7 @@ public sealed class InputRouter : IDisposable
     }
 
     /// <summary>
-    /// Someone picked up a pad from the other engine. With both attached, the prompts follow the one in use rather
-    /// than the one that connected last. A connection still sets the family too, so a pad that has
-    /// only just been plugged in is named before anyone presses it.
+    /// A pad from the other engine came into use. With both attached, the prompts follow the one in use.
     /// </summary>
     private void OnActiveEngine(string engine) => UseFamilyOf(engine);
 
@@ -252,17 +208,15 @@ public sealed class InputRouter : IDisposable
 
     private void OnFrame(ControllerStateFrame raw)
     {
-        // Once, here. See the class note — MergedInputSource must therefore be given an empty remap.
+        // The one place the remap is applied. See the class note.
         ControllerStateFrame frame =
             ControllerInputMerger.ApplyRemap(raw, _settings.Current.InputBindings.GamepadRemap);
 
         Volatile.Write(ref _lastFrame, frame);
         FrameReceived?.Invoke(frame);
 
-        // A stream owns the pad outright: its frames go to the console, and menu navigation must not also
-        // consume them or B would leave the stream instead of reaching the game. So does a surface that reads
-        // the pad itself (IInputScope.ReadsPad), for the same reason. Reset rather than ignore, so
-        // the buttons held at the moment the stream took over do not read as a fresh press on the way back.
+        // A stream, or a surface that reads the pad itself (IInputScope.ReadsPad), owns the pad: no menu
+        // navigation. Reset, not ignore, so buttons held at the handover do not read as a fresh press later.
         if (Scopes.IsActive(InputScopeKind.Session) || Scopes.Top?.ReadsPad == true)
         {
             _navIntents.Reset(frame);

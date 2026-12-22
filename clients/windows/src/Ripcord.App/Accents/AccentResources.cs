@@ -6,20 +6,9 @@ using Ripcord_App.Services;
 namespace Ripcord_App.Accents;
 
 /// <summary>
-/// Maps a portable <see cref="AccentRole"/> onto this front end's palette.
-///
-/// <para>
-/// The role travels through the app layer as a plain enum; the colour is looked up here, by key, from
-/// <c>Styles/Ripcord.Tokens.xaml</c> — which in turn points at <c>brand/README.md</c>. Resolving by key rather than
-/// holding literals means the palette has exactly one home, and a native macOS or Linux front end supplies
-/// its own version of this file rather than inheriting a Windows brush.
-/// </para>
-///
-/// <para>
-/// One table, two accessors, because XAML needs both forms and cannot convert between them: a
-/// <see cref="Brush"/> for anything that fills or strokes, and a bare <c>Color</c> for gradient stops, which
-/// take colours rather than brushes.
-/// </para>
+/// Maps a portable <see cref="AccentRole"/> onto this front end's palette, by resource key from
+/// <c>Styles/Ripcord.Tokens.xaml</c>: a <see cref="Brush"/> for fills and strokes, a bare <c>Color</c> for
+/// gradient stops.
 /// </summary>
 internal static class AccentResources
 {
@@ -39,24 +28,14 @@ internal static class AccentResources
         _ => "RipcordPlayStationAccentColor",
     };
 
-    /// <summary>
-    /// The vendor accent as a brush.
-    ///
-    /// <para>
-    /// In high contrast this resolves to a system brush instead. That is not a fallback for something missing —
-    /// high contrast is a contract that no colour outside the system palette appears, and these accents are
-    /// decorative by their own definition (they never carry meaning on their own, which is stated where they
-    /// are declared).
-    /// </para>
-    /// </summary>
+    /// <summary>The vendor accent as a brush. In high contrast this is a system brush instead.</summary>
     public static Brush Brush(AccentRole role) => AppEffects.HighContrast
         ? (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"]
         : (Brush)Application.Current.Resources[BrushKey(role)];
 
     /// <summary>
-    /// The same accent as a bare colour, for gradient stops (which cannot take a brush). High contrast is
-    /// handled by the wash opacity going to zero rather than here — a gradient stop has to be a colour, and a
-    /// transparent one is the honest way to say "no decoration" without inventing a substitute hue.
+    /// The same accent as a bare colour, for gradient stops. High contrast is handled by the wash opacity going
+    /// to zero, not here.
     /// </summary>
     public static Windows.UI.Color Color(AccentRole role)
         => (Windows.UI.Color)Application.Current.Resources[ColorKey(role)];

@@ -6,14 +6,7 @@ using Ripcord.Protocol.Halyard.Common.Control;
 
 namespace Ripcord.Protocol.Halyard.Transport;
 
-/// <summary>
-/// The datagrams this channel needs to send and receive, as a seam.
-///
-/// <para>
-/// <see cref="UdpChannel"/> is a concrete class over a real socket, so a test could otherwise only exercise
-/// this channel by binding a port and talking to itself.
-/// </para>
-/// </summary>
+/// <summary>The datagrams this channel needs to send and receive, as a seam a test can script.</summary>
 public interface IHalyardDatagramTransport : IDisposable
 {
     ValueTask SendAsync(ReadOnlyMemory<byte> datagram, CancellationToken cancellationToken);
@@ -41,13 +34,9 @@ public sealed class HalyardUdpDatagramTransport : IHalyardDatagramTransport
     }
 
     /// <summary>
-    /// Run over a socket somebody else owns.
-    ///
-    /// <para>
-    /// The A/V leg needs this: its socket has to exist before the candidate exchange, because the port it
-    /// binds is what gets advertised, and it has to survive afterwards because the same socket carries the
-    /// prelude and then every Takion datagram. Disposing it here would close the stream.
-    /// </para>
+    /// Run over a socket somebody else owns, and never dispose it. The A/V leg needs this: its socket must
+    /// exist before the candidate exchange, because the port it binds is what gets advertised, and the same
+    /// socket then carries the prelude and every Takion datagram.
     /// </summary>
     public HalyardUdpDatagramTransport(UdpChannel channel, IPEndPoint remote)
     {
@@ -61,9 +50,8 @@ public sealed class HalyardUdpDatagramTransport : IHalyardDatagramTransport
 
     /// <summary>
     /// The next datagram from the console. Anything from another address is dropped: on the account route this
-    /// socket sits on a hole-punched public port, and taking a datagram from anyone as the console's would let
-    /// an injected close end the session as the console ending it. The address only, not the port: whether
-    /// the console's NAT can answer from a remapped port is unchecked [X].
+    /// socket sits on a hole-punched public port, and an injected close must not end the session. The address
+    /// only, not the port: whether the console's NAT can answer from a remapped port is unchecked [X].
     /// </summary>
     public async ValueTask<ReadOnlyMemory<byte>> ReceiveAsync(CancellationToken cancellationToken)
     {
@@ -94,37 +82,21 @@ public sealed class HalyardDatagramControlOptions
     public TimeSpan ReceiveTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// How long to keep trying at each stage. The prelude is lossy by nature — on a WAN path it doubles as the
-    /// hole-punch and early probes are expected to be dropped.
+    /// How long to keep trying at each stage. On a WAN path the prelude doubles as the hole-punch, and early
+    /// probes are expected to be dropped.
     /// </summary>
     public TimeSpan StageTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// How long to listen before opening the prelude ourselves. <b>Zero by default: we initiate.</b>
-    ///
-    /// <para>
-    /// A same-LAN capture of the vendor settles this — its client sends the opening Init and the console
-    /// answers, and the client then opens the chunk connection. Waiting first loses the race to the console,
-    /// which reacts to our ACCEPT; that puts us in the responder role, and the console then never opens a
-    /// chunk connection at all.
-    /// </para>
-    ///
-    /// <para>
-    /// Kept as a knob because the association handles either role, and a path where the peer gets there first
-    /// is one this transport should survive.
-    /// </para>
+    /// How long to listen before opening the prelude ourselves. Zero by default: we initiate, as the vendor
+    /// client does. Waiting first puts us in the responder role, and the console then never opens a chunk
+    /// connection. The association handles either role.
     /// </summary>
     public TimeSpan ListenBeforeOpening { get; init; } = TimeSpan.Zero;
 
     /// <summary>
-    /// How the hello we send addresses the console. Defaults to the shape every capture carries.
-    ///
-    /// <para>
-    /// A knob because the alternative is a live experiment, not a preference: the console has ignored every
-    /// <see cref="HalyardControlAddressing.PortPair"/> hello Ripcord has sent, in silence, which is what its
-    /// library does on a port-lookup miss. <see cref="HalyardControlAddressing.PeerAddressOnly"/> is matched
-    /// on the peer address instead and so reaches a different lookup.
-    /// </para>
+    /// How the hello we send addresses the console. Defaults to the shape the vendor client sends.
+    /// <see cref="HalyardControlAddressing.PeerAddressOnly"/> is matched on the peer address instead.
     /// </summary>
     public HalyardControlAddressing HelloAddressing { get; init; } = HalyardControlAddressing.PortPair;
 
@@ -133,18 +105,9 @@ public sealed class HalyardDatagramControlOptions
 }
 
 /// <summary>
-/// Drives a <see cref="HalyardControlAssociation"/> over a real socket.
-///
-/// <para>
-/// <b>This class holds no protocol knowledge.</b> It pumps datagrams in, puts whatever the association returns
-/// on the wire, and waits for the events a caller asked for. Every decision about what the protocol does next
-/// lives in the association, which has no I/O and can therefore be driven from a capture in either role.
-/// </para>
-///
-/// <para>
-/// Keep it that way: interleaving protocol decisions with socket awaits makes each new observation about the
-/// wire (that the console may open the prelude, that both sides echo) a restructuring of the control flow.
-/// </para>
+/// Drives a <see cref="HalyardControlAssociation"/> over a real socket. This class holds no protocol knowledge:
+/// it pumps datagrams in, puts whatever the association returns on the wire, and waits for the events a caller
+/// asked for. Protocol decisions belong in the association, which has no I/O.
 /// </summary>
 public sealed class HalyardDatagramControlChannel : IAsyncDisposable
 {
@@ -153,9 +116,8 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
     private readonly HalyardDatagramControlOptions _options;
 
     /// <param name="peer">
-    /// The console endpoint this channel sends to. Needed as <em>data</em>, not read back off the socket: the
-    /// prelude's echo reflects the peer's own address and port to it, and a channel that cannot name them
-    /// sends an echo the console cannot validate the path from.
+    /// The console endpoint this channel sends to. The prelude's echo reflects the peer's own address and port
+    /// to it, so the channel has to be told them.
     /// </param>
     public HalyardDatagramControlChannel(
         IHalyardDatagramTransport transport,
@@ -177,7 +139,7 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
             random ?? RandomNumberGenerator.GetBytes);
     }
 
-    /// <summary>How far the association has got — for a caller that wants to report progress.</summary>
+    /// <summary>How far the association has got, for a caller that reports progress.</summary>
     public HalyardControlPhase Phase => _association.Phase;
 
     /// <summary>
@@ -195,15 +157,9 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Put our opening Init on the wire and return, without waiting for an answer.
-    ///
-    /// <para>
-    /// Separate from <see cref="EstablishAsync"/> because of an ordering the protocol forces: the console
-    /// cannot answer a prelude until signaling has told it our candidate, and it opens an association of its
-    /// own the moment our ACCEPT arrives. So the opening Init has to go out <em>between</em> those two — after
-    /// our OFFER, before our ACCEPT — and blocking there would stall the very signaling that makes an answer
-    /// possible.
-    /// </para>
+    /// Put our opening Init on the wire and return, without waiting for an answer. It has to go out after our
+    /// OFFER and before our ACCEPT: the console cannot answer a prelude until signaling has told it our
+    /// candidate, and it opens an association of its own the moment our ACCEPT arrives.
     /// </summary>
     public Task BeginAsync(CancellationToken cancellationToken)
     {
@@ -211,13 +167,9 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Complete the prelude, in whichever role the peer leaves us.
-    ///
-    /// <para>
-    /// We open it ourselves <em>and</em> answer anything the peer opens, because either may happen and which
-    /// one does depends on the path: on a WAN path the client must punch out first, and on a shared LAN the
-    /// console opens it as soon as signaling has handed it our candidate.
-    /// </para>
+    /// Complete the prelude, in whichever role the peer leaves us: we open it ourselves and answer anything
+    /// the peer opens. On a WAN path the client must punch out first; on a shared LAN the console opens it as
+    /// soon as signaling has handed it our candidate.
     /// </summary>
     public async Task EstablishAsync(CancellationToken cancellationToken)
     {
@@ -240,7 +192,7 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
 
     /// <summary>
     /// Wait briefly for the peer to open the association. Returns true when something arrived and was fed to
-    /// the state machine — which, for an Init, makes us the responder.
+    /// the state machine, which for an Init makes us the responder.
     /// </summary>
     private async Task<bool> ListenForPeerAsync(CancellationToken cancellationToken)
     {
@@ -262,13 +214,10 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Open a chunk-layer connection - or accept the one the peer opens.
-    ///
-    /// <para>
-    /// Public because a session needs several: the console closes each connection once it has answered, and
-    /// the captured client runs <c>rgst</c>, <c>init</c> and <c>ctrl</c> as three connections over a single
-    /// prelude. Establishing the association first is idempotent, so a caller may just call this again.
-    /// </para>
+    /// Open a chunk-layer connection, or accept the one the peer opens. A session needs several: the console
+    /// closes each connection once it has answered, and <c>rgst</c>, <c>init</c> and <c>ctrl</c> run as three
+    /// connections over a single prelude. Establishing the association first is idempotent, so a caller may
+    /// call this again.
     /// </summary>
     public async Task OpenConnectionAsync(CancellationToken cancellationToken)
     {
@@ -276,11 +225,9 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
             _association.OpenConnection(_options.HelloAddressing), cancellationToken).ConfigureAwait(false);
         Log($"hello sent, addressed {_options.HelloAddressing}");
 
-        // Re-sent while we wait. In the captured LAN pairing the client's first hello goes unanswered and its
-        // second, about a second later, is the one the console replies to.
-        // Wait for CONNECTED specifically, not merely "left Established". The peer's teardown of the previous
-        // connection routinely arrives after the next hello has gone out, and treating that Closed as the end
-        // of the wait returns a connection that was never opened.
+        // Re-sent while we wait: the console can leave the first hello unanswered.
+        // Wait for Connected specifically, not merely "left Established". The peer's teardown of the previous
+        // connection can arrive after the next hello has gone out, and that Closed is not the end of the wait.
         await PumpUntilAsync(
             () => _association.Phase is HalyardControlPhase.Connected,
             onQuiet: () => _association.ReopenConnection(),
@@ -314,22 +261,15 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
         => ApplyAsync(_association.Send(payload), cancellationToken);
 
     /// <summary>
-    /// Wait for the next bytes to arrive on the open connection, or null when the peer closes it.
-    ///
-    /// <para>
-    /// Returns <em>deltas</em>. The association accumulates a connection's payload so that a caller waiting
-    /// for one complete message can test the whole of it, so this takes what has accumulated and clears it -
-    /// leaving the reassembly to whoever knows the message framing. A caller that wants "the whole HTTP
-    /// response" should use <see cref="ExchangeAsync"/>, which does exactly that.
-    /// </para>
+    /// Wait for the next bytes to arrive on the open connection, or null when the peer closes it. Returns
+    /// deltas: it takes what the association has accumulated and clears it, leaving reassembly to the caller.
+    /// For a whole HTTP response use <see cref="ExchangeAsync"/>.
     ///
     /// <para>
     /// <paramref name="timeout"/> is how long to wait before giving up with <see cref="TimeoutException"/>:
-    /// the stage timeout by default, which suits a request waiting for its answer.
-    /// <see cref="Timeout.InfiniteTimeSpan"/> waits until the peer closes or the token is cancelled, which is
-    /// what a running control channel needs: the console may say nothing for a while, and silence there is not
-    /// a failure. A stage deadline on the running channel would stop its keep-alive loop answering heartbeats
-    /// while the session carried on. The C pipe and the Rust engine have no deadline once the channel runs.
+    /// the stage timeout by default. <see cref="Timeout.InfiniteTimeSpan"/> waits until the peer closes or the
+    /// token is cancelled, which is what a running control channel needs: silence there is not a failure, and
+    /// a deadline would stop its keep-alive loop answering heartbeats.
     /// </para>
     /// </summary>
     public async Task<byte[]?> ReceiveBytesAsync(CancellationToken cancellationToken, TimeSpan? timeout = null)
@@ -421,8 +361,7 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // Quiet for one receive window. Normal during a hole-punch, so re-send and keep waiting until
-                // the stage deadline says otherwise.
+                // Quiet for one receive window. Normal during a hole-punch, so re-send and keep waiting.
                 if (onQuiet is not null)
                 {
                     await ApplyAsync(onQuiet(), cancellationToken).ConfigureAwait(false);
@@ -435,8 +374,7 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
 
             foreach (HalyardControlEvent raised in action.Events)
             {
-                // Named, always, including what the association ignored: otherwise a stall on this transport
-                // is silent.
+                // Log every event, including what the association ignored, so a stall is not silent.
                 Log(raised is HalyardControlEvent.Unhandled unhandled
                     ? $"ignored a datagram: {unhandled.Reason} ({unhandled.Datagram.Length} bytes)"
                     : raised.GetType().Name);
@@ -458,7 +396,7 @@ public sealed class HalyardDatagramControlChannel : IAsyncDisposable
 
     /// <summary>
     /// Whether an HTTP message is complete, judged by <c>Content-Length</c> against what follows the header
-    /// terminator — a datagram boundary says nothing about a message boundary.
+    /// terminator. A datagram boundary is not a message boundary.
     /// </summary>
     private static bool IsCompleteHttpMessage(ReadOnlySpan<byte> message)
     {

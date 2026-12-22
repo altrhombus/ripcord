@@ -6,7 +6,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The token provider under concurrency: callers share one refresh rather than each spending the rotating
+/// The token provider under concurrency: callers share one refresh instead of each spending the rotating
 /// refresh token, and a sign-out leaves the provider unseeded even with a refresh in flight.
 /// </summary>
 public class HalyardTokenProviderTests

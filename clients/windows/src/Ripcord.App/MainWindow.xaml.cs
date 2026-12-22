@@ -30,46 +30,29 @@ namespace Ripcord_App;
 
 /// <summary>
 /// The application shell: navigation chrome, the stream layer above it, and gamepad-driven focus movement.
-///
-/// <para>
-/// It implements <see cref="IShellNavigator"/> so that pages ask the portable seam for window-level operations
-/// rather than casting a static back to this class, and a page does not know which window it is inside.
-/// </para>
+/// Pages reach window-level operations through <see cref="IShellNavigator"/>, not by casting to this class.
 /// </summary>
 public sealed partial class MainWindow : Window, IShellNavigator
 {
     private readonly DispatcherQueue _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
     private readonly ISettingsStore _settingsStore = App.Services.Settings;
 
-    /// <summary>
-    /// The app's one reader of the controller. The menus and the session page share it, so a pad that works in
-    /// a stream works in the menus.
-    /// </summary>
+    /// <summary>The app's one reader of the controller, shared by the menus and the session page.</summary>
     private readonly InputRouter _input = App.Input;
 
     /// <summary>
     /// The chrome's claim on the pad, pushed for the life of the window. A stream pushes a Session scope over
-    /// it; a dialog pushes a Modal scope over that.
-    ///
-    /// <para>
-    /// Its activation edge re-seeds focus, which is what makes returning from a stream land somewhere.
-    /// </para>
+    /// it; a dialog pushes a Modal scope over that. Its activation edge re-seeds focus.
     /// </summary>
     private readonly ShellInputScope _chromeScope;
 
-    /// <summary>
-    /// Turns intents into focus movement, activation, scrolling and context menus. Takes the content root as a
-    /// callback rather than the window itself, so it does not depend on which root it is pointed at.
-    /// </summary>
+    /// <summary>Turns intents into focus movement, activation, scrolling and context menus.</summary>
     private readonly FocusPilot _focus;
 
-    /// <summary>Re-seeds focus whenever it goes missing. See <see cref="FocusWatchdog"/> for why it is central.</summary>
+    /// <summary>Re-seeds focus whenever it goes missing.</summary>
     private readonly FocusWatchdog _focusWatchdog;
 
-    /// <summary>
-    /// Controller text entry. Owned by the window rather than by each surface that has a text field: it is a
-    /// property of the input method, not of the page, and one instance is what keeps two from ever being up.
-    /// </summary>
+    /// <summary>Controller text entry. One instance for the window, so two are never up.</summary>
     private readonly SoftKeyboardOverlay _softKeyboard = new();
 
     public MainWindow()
@@ -79,17 +62,13 @@ public sealed partial class MainWindow : Window, IShellNavigator
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
 
-        // The TitleBar must not be a focus target itself. Directional focus otherwise picks the control rather
-        // than the Settings/About buttons inside its RightHeader; it draws no focus visual and offers nothing to
-        // activate, so pressing Up off the console grid looks like focus vanishing, and the two commands are
-        // unreachable by pad. Its children stay focusable; only the container stops volunteering.
+        // The TitleBar must not be a focus target: directional focus would pick it over the buttons inside its
+        // RightHeader, and it draws no focus visual. Its children stay focusable.
         AppTitleBar.IsTabStop = false;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         ApplyAppIcon();
 
-        // The backdrop is declared in markup, which cannot ask whether the user permits transparency — so the
-        // first thing done with it is to re-decide it. Without this, someone who has turned transparency off
-        // still gets Mica until the first time they close a stream.
+        // The backdrop is declared in markup, which cannot ask whether the user permits transparency.
         RestoreBackdrop();
         AppEffects.Changed += OnEffectsChanged;
 
@@ -127,19 +106,14 @@ public sealed partial class MainWindow : Window, IShellNavigator
                 DispatcherQueuePriority.Low, FocusFirstContentElement),
             focusRoot: () => Content?.XamlRoot);
 
-        // The standing guarantee that something is always focused. The other seeds — window activation,
-        // navigation, the first pad press — each cover one situation; this one covers the rest.
-        // needsSeed is the SHELL's question, not the pilot's: asking the pilot directly would skip the modal
-        // guard and make the watchdog the one seeding path with nothing in front of it. See ModalOwnsFocus.
+        // Keeps something focused when the other seeds (activation, navigation, the first pad press) miss.
+        // needsSeed is the shell's question, not the pilot's, so the modal guard applies. See ModalOwnsFocus.
         _focusWatchdog = new FocusWatchdog(
             _dispatcherQueue,
             needsSeed: ShellShouldSeedFocus,
             seed: FocusFirstContentElement);
 
-        // Focus is seeded on every navigation, not only when the chrome scope activates. Going to the pair flow
-        // and back otherwise leaves nothing focused, and a pad user has to press a direction just to get the
-        // caret back onto the console list — the new page has no idea the old one's focused element went away
-        // with it.
+        // Seed focus on every navigation: the old page's focused element went away with it.
         ChromeFrame.Navigated += (_, _) =>
         {
             _arrivalSeedPending = true;
@@ -152,24 +126,20 @@ public sealed partial class MainWindow : Window, IShellNavigator
         HintBar.SizeChanged += (_, _) => PushBottomInset();
         HintBar.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => PushBottomInset());
 
-        // Deferred to Loaded rather than run in the constructor: creating a GameInput-backed WinRT component
-        // before the window content is realized was implicated in an early native crash (combase.dll,
-        // E_UNEXPECTED) on the first D-pad press.
+        // Deferred to Loaded: creating a GameInput-backed WinRT component before the window content is realized
+        // can crash natively.
         ChromeFrame.Loaded += (_, _) =>
         {
             _input.IntentReceived += OnNavIntent;
             _input.Start();
 
-            // Pushing the chrome scope is what seeds initial focus, via its activation edge. Focus has to be
-            // somewhere before a pad can move: FindNextElement works relative to whatever already has focus,
-            // and with nothing focused directional input silently does nothing. (A hardware arrow key goes
-            // through a different WinUI path that picks its own initial target; this one has no such fallback.)
+            // Pushing the chrome scope seeds initial focus, via its activation edge. With nothing focused,
+            // directional pad input does nothing.
             _input.Scopes.Push(_chromeScope);
             _focusWatchdog.Start();
 
-            // The bar draws whatever the top scope declares and redraws on the two edges that can change it:
-            // a different scope taking over, and the user picking up a different input device. It is never
-            // told about pages.
+            // The bar draws whatever the top scope declares, and redraws when the top scope or the input device
+            // changes.
             HintBar.SetPadFamily(_input.PadFamily);
             HintBar.SetPadAttached(_input.PadAttached);
             HintBar.SetMode(_input.Mode);
@@ -189,7 +159,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
             // A's verb follows focus: "Play" on a card, "Toggle" on a switch, "Type" in a field.
             FocusManager.GotFocus += (_, e) => HintBar.SetAcceptVerb(AcceptVerbFor(e.NewFocusedElement));
 
-            // Connection events arrive on a polling thread, hence the marshal — the router says so.
+            // Connection events arrive on a polling thread, hence the marshal.
             _input.PadFamilyChanged += family =>
                 Post(() => HintBar.SetPadFamily(family));
 
@@ -197,11 +167,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
                 Post(() => HintBar.SetPadAttached(attached));
         };
 
-        // What the other two input methods look like, for the mode tracker. Handled events count too: a click
-        // that a button consumes is still the user reaching for a mouse, and a mode that ignored consumed input
-        // would only ever notice presses that hit nothing. Pointer MOVEMENT is deliberately not reported — a
-        // window appearing under a stationary cursor generates it, which is the least intentional signal there
-        // is.
+        // Pointer and keyboard activity, for the mode tracker. Handled events count too. Pointer movement is
+        // not reported: a window appearing under a stationary cursor generates it.
         if (Content is UIElement contentRoot)
         {
             contentRoot.AddHandler(
@@ -227,9 +194,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
         AddAccelerators();
 
-        // Coming back from another app, focus is often gone — WinUI does not restore it, and a pad user is then
-        // looking at a window with no caret, pressing a direction that has nothing to move from. Re-seeded on
-        // activation, at low priority so the visual tree has settled first.
+        // WinUI does not restore focus when the window is reactivated. Re-seed at low priority, so the visual
+        // tree has settled first.
         Activated += (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated)
@@ -240,14 +206,9 @@ public sealed partial class MainWindow : Window, IShellNavigator
             }
         };
 
-        // Closing mid-stream has to end the session before the process goes.
-        //
-        // The session page's teardown is deliberately not awaited on the UI thread — doing that can freeze the
-        // window on exit — so on an ordinary "leave the stream" it simply completes while the window
-        // lives on. At shutdown there is no window to live on: the task is dropped, the process exits, and the
-        // teardown's last acts never happen. Those acts are the control-channel close and, on the account
-        // route, an HTTPS call leaving the cloud session, which is what tells PSN and the console we are gone.
-        // Without it the console can be left holding a session nobody is in.
+        // Closing mid-stream has to end the session before the process goes. The session page's teardown is not
+        // awaited on the UI thread, so at shutdown it would be dropped, and with it the control-channel close
+        // and, on the account route, the HTTPS call that leaves the cloud session.
         AppWindow.Closing += OnAppWindowClosing;
         AppWindow.Changed += OnAppWindowChanged;
 
@@ -255,9 +216,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
         {
             AppWindow.Changed -= OnAppWindowChanged;
 
-            // First, so no focus check queued before the close runs against the closed window. Such a check reads
-            // Window.Content from a released native window and faults with an access violation, which no catch
-            // can stop.
+            // First, so no queued focus check runs against the closed window: reading Window.Content from a
+            // released native window is an access violation, which no catch can stop.
             _focusWatchdog.Dispose();
             _closed = true;
             _focusTrace?.Dispose();
@@ -274,11 +234,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
     public bool IsStreaming => StreamFrame.Visibility == Visibility.Visible;
 
     /// <summary>
-    /// Tell the session page how much of the bottom of the window the button prompts cover, 0 while they are
-    /// hidden. The prompts sit over the stream layer rather than in a row of their own (see MainWindow.xaml), and
-    /// the page lifts its bottom band clear of them. Pushed from here, as OnReturnedFromStream is, because the
-    /// prompts belong to the window. Both of the bar's edges call it, since a bar going away collapses without
-    /// reliably reporting a size change.
+    /// Tells the session page how much of the bottom of the window the button prompts cover, 0 while they are
+    /// hidden. The prompts sit over the stream layer, and the page lifts its bottom band clear of them.
     /// </summary>
     private void PushBottomInset()
     {
@@ -289,9 +246,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
             page.SetBottomInset(inset);
         }
 
-        // The chrome pages too, which the prompts cover the same way: without the margin "Add another console"
-        // sits under them. The page's bottom moves up while the prompts show; that beats a control nobody can
-        // see.
+        // The prompts cover the chrome pages the same way.
         ChromeFrame.Margin = new Thickness(0, 0, 0, inset);
     }
 
@@ -299,8 +254,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
     public bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
 
     /// <summary>
-    /// Show the stream layer for <paramref name="console"/>. Navigation into it is a window-level operation
-    /// rather than a Frame navigation, because the stream is a separate layer above the chrome.
+    /// Shows the stream layer for <paramref name="console"/>. The stream is a separate layer above the chrome,
+    /// not a Frame navigation.
     /// </summary>
     public void ShowStream(PairedConsole console)
     {
@@ -308,9 +263,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
         StreamFrame.Visibility = Visibility.Visible;
         PushBottomInset();
 
-        // Drop the backdrop for the duration. The window is about to be covered by opaque video, so Mica would
-        // be blurring the wallpaper behind it every frame for something nobody can see — invisible on screen,
-        // measurable in power, and this app's whole point is running on a handheld.
+        // No backdrop while opaque video covers the window: Mica would cost power for nothing visible.
         SystemBackdrop = null;
 
         // Hide the chrome underneath so nothing renders behind the video.
@@ -318,33 +271,20 @@ public sealed partial class MainWindow : Window, IShellNavigator
         ApplyStreamChrome();
     }
 
-    /// <summary>
-    /// Set once the close has been allowed through, so the second <c>Close()</c> is not intercepted again.
-    /// </summary>
+    /// <summary>Set once the close has been allowed through, so the second <c>Close()</c> passes.</summary>
     private bool _closeAllowed;
 
     /// <summary>Set in <c>Closed</c>. Work posted before the close finds it set when it runs.</summary>
     private bool _closed;
 
-    /// <summary>
-    /// Traces the whole window's focus moves, on ordinary pages as well as in dialogs, when
-    /// <c>RIPCORD_TRACE_FOCUS</c> asks for them.
-    /// </summary>
+    /// <summary>Traces the whole window's focus moves when <c>RIPCORD_TRACE_FOCUS</c> asks for them.</summary>
     private readonly FocusTrace? _focusTrace = FocusTrace.StartIfEnabled("shell");
 
     /// <summary>
-    /// Queue work for the UI thread, to be dropped if the window has closed by the time it runs.
-    ///
-    /// <para>
-    /// Every callback this window queues goes through here, because the dispatcher drains its queue while the
-    /// app shuts down, after the window has closed. Queued work that touches the window then throws (a focus
-    /// seed reading <c>ChromeFrame.Content</c> threw <c>E_UNEXPECTED</c>; dump of 2026-09-30, closing the app),
-    /// and an exception out of a dispatcher callback is a fail-fast.
-    /// </para>
-    ///
-    /// <para>
-    /// The check is made when the work runs, not when it is queued.
-    /// </para>
+    /// Queues work for the UI thread, dropped if the window has closed by the time it runs. Every callback this
+    /// window queues goes through here: the dispatcher drains its queue during shutdown, after the window has
+    /// closed, and an exception out of a dispatcher callback is a fail-fast. The check is made when the work
+    /// runs, not when it is queued.
     /// </summary>
     private bool Post(DispatcherQueueHandler work) => Post(DispatcherQueuePriority.Normal, work);
 
@@ -358,10 +298,9 @@ public sealed partial class MainWindow : Window, IShellNavigator
         });
 
     /// <summary>
-    /// In full screen, keep the content flush with the top of the display (<see cref="ContentBridge"/>). Posted at
-    /// low priority because the presenter change sizes the window after this event, and the content host is
-    /// placed one pixel down as part of that; pinning here would be undone at once. Again on every size change
-    /// while full screen, since a display or scale change places the host afresh.
+    /// In full screen, keeps the content flush with the top of the display (<see cref="ContentBridge"/>). Posted
+    /// at low priority because the presenter change places the content host after this event. Repeated on every
+    /// size change while full screen.
     /// </summary>
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
@@ -391,11 +330,9 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// The window's icon, which is also the taskbar's for the zip build: the tile normally, and the one-colour
-    /// mark under a contrast theme, white on the dark ones and black on the light one, the way Windows' inbox apps
-    /// change theirs. The packaged build's Start and taskbar tiles switch by themselves through
-    /// their contrast-qualified assets; the zip build has no resource system, so it is done here, and again when
-    /// contrast is turned on or off while the app is open.
+    /// Sets the window's icon, which is also the taskbar's for the zip build: the tile normally, and the
+    /// one-colour mark under a contrast theme, white on dark themes and black on the light one. The packaged
+    /// build's tiles switch through their contrast-qualified assets.
     /// </summary>
     private void ApplyAppIcon()
     {
@@ -414,8 +351,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
     /// <summary>
     /// What the accept button does on <paramref name="focused"/>, for the hint bar, or null for the scope's own
-    /// "Select". Only where "Select" undersells it (showcase plan, part 6): a console card says its own action,
-    /// which is the difference between expecting a stream and expecting a wait.
+    /// "Select".
     /// </summary>
     private static string? AcceptVerbFor(object? focused) => focused switch
     {
@@ -428,10 +364,9 @@ public sealed partial class MainWindow : Window, IShellNavigator
     };
 
     /// <summary>
-    /// Windows' own navigation sounds, while a pad is in use and never otherwise: the convention the Xbox shell
-    /// set, where moving and pressing click and a mouse stays silent (showcase plan, decision D).
-    /// ElementSoundPlayer plays only for its own controls' gestures, so FocusPilot plays the moves and
-    /// presses the pad makes through it. Settings can turn them off.
+    /// Windows' own navigation sounds, on while a pad is in use and the setting allows them, off otherwise.
+    /// ElementSoundPlayer plays only for its own controls' gestures, so FocusPilot plays the pad's moves and
+    /// presses through it.
     /// </summary>
     private void UseNavigationSounds(InputMode mode)
         => ElementSoundPlayer.State = mode == InputMode.Controller && _settingsStore.Current.NavigationSounds
@@ -440,8 +375,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
     /// <summary>
     /// The smallest the window may be made, in effective pixels. Below it the console card's play mark is cut
-    /// off, the one thing the home page exists for. 640 is also where the console grid
-    /// drops to one column (<c>CardMetrics.SingleColumnWidth</c>), so the two rules meet.
+    /// off. 640 is also where the console grid drops to one column (<c>CardMetrics.SingleColumnWidth</c>).
     /// </summary>
     private const double MinimumWidth = 640;
 
@@ -449,8 +383,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
     private const double MinimumHeight = 480;
 
     /// <summary>
-    /// Hold the window to <see cref="MinimumWidth"/> × <see cref="MinimumHeight"/>. The presenter takes physical
-    /// pixels, so this runs again whenever the scale changes, and whenever the presenter is replaced.
+    /// Holds the window to <see cref="MinimumWidth"/> × <see cref="MinimumHeight"/>. The presenter takes physical
+    /// pixels, so this runs again whenever the scale changes or the presenter is replaced.
     /// </summary>
     private void ApplyMinimumSize()
     {
@@ -478,20 +412,14 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// End the session, then close for real.
-    ///
-    /// <para>
-    /// <b>Bounded, because a hang here is worse than an unclean exit.</b> The teardown's own cloud call carries
-    /// a three-second timeout, so four is enough for the whole of it and still short enough that a user who
-    /// clicked the X is not left wondering. If it overruns we close anyway, rather than leave a window that
-    /// will not shut.
-    /// </para>
+    /// Ends the session, then closes for real. Waits at most four seconds for the teardown, whose own cloud call
+    /// has a three-second timeout, then closes anyway.
     /// </summary>
     private async Task CloseWhenSessionHasEndedAsync(SessionPage page)
     {
         try
         {
-            // Unloads the page, which is what starts the teardown and sets its task.
+            // Unloads the page, which starts the teardown and sets its task.
             CloseStream();
 
             if (page.Teardown is { } teardown)
@@ -511,10 +439,9 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// Tear the stream layer down and restore normal navigation. <paramref name="closedConsoleHost"/> and
+    /// Tears the stream layer down and restores normal navigation. <paramref name="closedConsoleHost"/> and
     /// <paramref name="restRequested"/> carry the just-ended session's console and whether it was asked to rest,
-    /// so the consoles list can re-probe on return (its own <c>Loaded</c> only fires once) and show a
-    /// rest-requested console settling.
+    /// so the consoles list can re-probe on return and show a rest-requested console settling.
     /// </summary>
     public void CloseStream(string? closedConsoleHost = null, bool restRequested = false)
     {
@@ -523,9 +450,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
         StreamFrame.Visibility = Visibility.Collapsed;
 
-        // Clearing the content unloads SessionPage, which is what triggers its async teardown. The navigation
-        // stacks are cleared too, so repeated sessions don't accumulate history in a frame that is only ever
-        // navigated forwards.
+        // Clearing the content unloads SessionPage, which triggers its async teardown. The stacks are cleared
+        // so repeated sessions do not accumulate history.
         StreamFrame.Content = null;
         StreamFrame.BackStack.Clear();
         StreamFrame.ForwardStack.Clear();
@@ -536,9 +462,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
         TitleBarCommands.Visibility = Visibility.Visible;
         AppTitleBar.IsBackButtonVisible = ChromeFrame.CanGoBack;
 
-        // The consoles list is the page revealed underneath after a stream (nothing else navigates during one),
-        // and returning to it never re-fired Loaded — so a just-rested console kept its stale "Online" dot.
-        // Nudge it to re-probe now, handing over the rest intent so it can watch that console settle.
+        // Returning to the consoles list does not re-fire its Loaded, so tell it to re-probe.
         if (ChromeFrame.Content is ConsolesPage consolesPage)
         {
             consolesPage.OnReturnedFromStream(closedConsoleHost, restRequested);
@@ -546,32 +470,17 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// Put the backdrop back after a stream, honouring the transparency setting.
-    ///
-    /// <para>
-    /// Mica is a transparency effect, so a user who has turned those off should not get one — that setting is
-    /// frequently chosen because the effect makes text harder to read, and the chrome is perfectly legible on a
-    /// solid surface. Re-read rather than remembered, because it can change while a stream is running.
-    /// </para>
+    /// Puts the backdrop back, honouring the transparency setting. Re-read each time, because the setting can
+    /// change while a stream is running.
     /// </summary>
     private void RestoreBackdrop()
         => SystemBackdrop = AppEffects.TransparencyEnabled ? new MicaBackdrop() : null;
 
     /// <summary>
-    /// Colour the minimise, maximise and close buttons for the theme the window is actually in.
-    ///
-    /// <para>
-    /// Left to the platform, turning High Contrast off restores the page but not the caption buttons, which
-    /// keep a light background in a dark window until relaunch. So they are painted
-    /// here on every theme or contrast change. In High Contrast every colour is cleared, which hands the
-    /// buttons back to the system's contrast theme.
-    /// </para>
-    ///
-    /// <para>
-    /// The values are Windows 11's own caption-button fills: transparent at rest, the subtle fill on hover,
-    /// a fainter one pressed, the primary text colour for the glyphs and the disabled text colour when the
-    /// window is inactive.
-    /// </para>
+    /// Colours the minimise, maximise and close buttons for the theme the window is in, on every theme or
+    /// contrast change: left to the platform they keep a light background in a dark window after High Contrast
+    /// is turned off. In High Contrast every colour is cleared, handing the buttons back to the system. The
+    /// values are Windows 11's own caption-button fills.
     /// </summary>
     private void PaintCaptionButtons()
     {
@@ -606,25 +515,21 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
     /// <summary>
     /// Transparency or high contrast changed while running: repaint the caption buttons, pick the icon again and,
-    /// outside a stream, re-decide the backdrop. The accent wash and the family marks resolve through
-    /// <c>AccentResources</c> on each binding pass, so they follow on the next render without anything being told.
+    /// outside a stream, re-decide the backdrop.
     /// </summary>
     private void OnEffectsChanged()
     {
         PaintCaptionButtons();
         ApplyAppIcon();
 
-        // Not while streaming: the backdrop is deliberately off for the duration, and putting one back under
-        // opaque video would undo the reason it was dropped.
+        // Not while streaming: the backdrop is off for the duration.
         if (!IsStreaming)
         {
             RestoreBackdrop();
         }
     }
 
-    /// <summary>
-    /// Enter or leave fullscreen. Owned here because the presenter belongs to the window, not to a page.
-    /// </summary>
+    /// <summary>Enters or leaves fullscreen.</summary>
     public void SetFullScreen(bool fullScreen)
     {
         if (fullScreen == IsFullScreen)
@@ -641,8 +546,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// Chrome for the stream layer. Fullscreen covers the title bar row entirely; windowed keeps the title bar
-    /// visible so the window can still be moved, resized and closed while the stream keeps running.
+    /// Chrome for the stream layer. Fullscreen covers the title bar row; windowed keeps the title bar so the
+    /// window can still be moved, resized and closed.
     /// </summary>
     private void ApplyStreamChrome()
     {
@@ -651,10 +556,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
         TitleBarRow.Height = fullScreen ? new GridLength(0) : new GridLength(48);
         AppTitleBar.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
 
-        // The title bar itself stays in windowed mode — it carries the window controls and the drag region, and
-        // taking those away would trap the user in a window they cannot move or close. Its COMMANDS go, because
-        // they navigate the chrome frame, which is collapsed behind opaque video: left up they are visible,
-        // clickable and completely inert, which is worse than absent.
+        // The title bar's commands go: they navigate the chrome frame, which is collapsed behind the video.
         TitleBarCommands.Visibility = Visibility.Collapsed;
         AppTitleBar.IsBackButtonVisible = false;
 
@@ -663,9 +565,9 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// Full screen has no title bar, but the window keeps a caption strip across its top, so a press there moves the
-    /// window: the stream's diagnostics panel sits in it, and dragging it by its header would drag Ripcord instead.
-    /// Cleared while full screen; the title bar sets its own again when it is back.
+    /// Clears the caption strip the window keeps across its top in full screen, where a press would move the
+    /// window instead of reaching the stream's diagnostics panel. The title bar sets its own again when it is
+    /// back.
     /// </summary>
     private void ClearCaptionRegion()
     {
@@ -676,23 +578,17 @@ public sealed partial class MainWindow : Window, IShellNavigator
         }
         catch (Exception)
         {
-            // Only a drag that lands on the window instead; nothing to recover.
+            // The cost is a drag that moves the window; nothing to recover.
         }
     }
 
     private void TitleBar_BackRequested(TitleBar sender, object args) => GoBack();
 
     /// <summary>
-    /// A plain arrow key nothing else used moves focus through <see cref="FocusPilot"/>, the pad's path, rather
-    /// than WinUI's own arrow-key navigation.
-    ///
-    /// <para>
-    /// WinUI's search (the root grid's <c>XYFocusKeyboardNavigation</c>) gives up on "Add another console" once
-    /// focus has come from the title bar, and the pad's straight-line fallback lives in FocusPilot, so on WinUI's
-    /// path the arrow keys stick where the pad does not. Routing them here makes the two one path.
-    /// A key only arrives here unhandled, so text boxes, sliders and the GridView's own item navigation keep
-    /// their arrows; a dialog's keys never reach the window's root.
-    /// </para>
+    /// Moves focus for a plain arrow key through <see cref="FocusPilot"/>, the pad's path, instead of WinUI's
+    /// own arrow-key navigation, so the two behave the same. A key only arrives here unhandled, so text boxes,
+    /// sliders and the GridView's own item navigation keep their arrows; a dialog's keys never reach the
+    /// window's root.
     /// </summary>
     private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -724,18 +620,9 @@ public sealed partial class MainWindow : Window, IShellNavigator
         => InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
 
     /// <summary>
-    /// Window-level keyboard shortcuts.
-    ///
-    /// <para>
-    /// In code rather than markup because <c>VirtualKey</c> has no name for the comma, so <c>Ctrl+,</c> — the
-    /// shortcut every Windows app uses for settings — can only be written as its numeric code; the other
-    /// accelerators sit beside it rather than split across two files.
-    /// </para>
-    ///
-    /// <para>
-    /// Deliberately no <c>TabIndex</c> anywhere in this app: tab order follows declaration order. Where the
-    /// order is wrong, the markup moves.
-    /// </para>
+    /// Window-level keyboard shortcuts. In code because <c>VirtualKey</c> has no name for the comma, so
+    /// <c>Ctrl+,</c> can only be written as its numeric code. The app sets no <c>TabIndex</c>: tab order follows
+    /// declaration order.
     /// </summary>
     private void AddAccelerators()
     {
@@ -744,13 +631,12 @@ public sealed partial class MainWindow : Window, IShellNavigator
             return;
         }
 
-        // No tooltip for these. WinUI shows an element's first accelerator as a tooltip by default, and on the
-        // window's root that is every pixel of the window: "Alt+Left" would come up wherever the pointer rests.
+        // Hidden, or WinUI shows the root's first accelerator as a tooltip anywhere in the window.
         root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
         root.KeyDown += OnRootKeyDown;
 
-        // Alt+Left/Right — the platform's back and forward, and what a browser-shaped muscle memory reaches for.
+        // Alt+Left/Right: back and forward.
         Add(Windows.System.VirtualKey.Left, Windows.System.VirtualKeyModifiers.Menu, GoBack);
         Add(Windows.System.VirtualKey.Right, Windows.System.VirtualKeyModifiers.Menu, () =>
         {
@@ -760,7 +646,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
             }
         });
 
-        // Ctrl+, for settings, Ctrl+N for the thing this app is for.
+        // Ctrl+, for settings, Ctrl+N to add a console.
         Add((Windows.System.VirtualKey)188, Windows.System.VirtualKeyModifiers.Control, () => NavigateToUtility(typeof(SettingsPage)));
         Add(Windows.System.VirtualKey.N, Windows.System.VirtualKeyModifiers.Control, () =>
         {
@@ -770,12 +656,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
             }
         });
 
-        // Escape goes back. Only outside a stream: in a session Escape belongs to the session (leave the
-        // stream), and that reservation is why it is not a bindable key.
-        //
-        // Declining rather than doing nothing is the whole point here. This accelerator sits on the window
-        // root and therefore sees Escape before the session page's own does, so swallowing it while streaming
-        // would leave Escape dead in a session.
+        // Escape goes back, outside a stream only. This accelerator sees Escape before the session page's own
+        // does, so while streaming it must decline, not swallow.
         AddIf(Windows.System.VirtualKey.Escape, Windows.System.VirtualKeyModifiers.None, () =>
         {
             if (Shell().IsStreaming)
@@ -787,15 +669,11 @@ public sealed partial class MainWindow : Window, IShellNavigator
             return true;
         });
 
-        // F6 cycles between the window's two focus regions — the title-bar commands and the page. There are
-        // only two, which is exactly what makes F6 worth having: there is no other key that reaches the title
-        // bar.
+        // F6 cycles between the window's two focus regions: the title-bar commands and the page.
         Add(Windows.System.VirtualKey.F6, Windows.System.VirtualKeyModifiers.None, CycleRegion);
 
-        // Two shapes on purpose. Most of these always act, and say so by taking an Action. One does not — and
-        // an accelerator that may decline has to report that, because marking the event handled is what stops
-        // it reaching anything else. Doing it unconditionally and then deciding inside is the bug this shape
-        // exists to make unrepresentable: the key is consumed either way, and a handler further in never runs.
+        // AddIf is for an accelerator that may decline: marking the event handled stops it reaching anything
+        // else, so the handler reports whether it acted.
         void Add(Windows.System.VirtualKey key, Windows.System.VirtualKeyModifiers modifiers, Action invoke)
             => AddIf(key, modifiers, () =>
             {
@@ -816,12 +694,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
     private IShellNavigator Shell() => this;
 
     /// <summary>
-    /// Move focus between the title bar's commands and the page content.
-    ///
-    /// <para>
-    /// Asks where focus is rather than remembering where it was put, so it stays correct when something else
-    /// moves focus — a dialog closing, the watchdog re-seeding — which a toggle field would not.
-    /// </para>
+    /// Moves focus between the title bar's commands and the page content, from where focus is now, not from
+    /// where it was last put.
     /// </summary>
     private void CycleRegion()
     {
@@ -856,9 +730,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// The consoles, or the first-run setup when this install hasn't finished one (SetupFlow.ScopeFor). Not when
-    /// the app was started to play a console (a shortcut or the jump list): that asked to play, and the setup can
-    /// wait for the next ordinary start.
+    /// Navigates to the consoles, or to the first-run setup when this install has not finished one
+    /// (SetupFlow.ScopeFor). Never the setup when the app was started to play a console.
     /// </summary>
     private void NavigateToFirstPage()
     {
@@ -889,19 +762,18 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// The single back route. Every gesture that means "back" — the title-bar chevron, Alt+Left, Escape and the
-    /// pad's East button outside a stream — comes through here, so they cannot disagree about what back does.
+    /// The single back route: the title-bar chevron, Alt+Left, Escape and the pad's East button outside a stream
+    /// all come through here.
     /// </summary>
     private void GoBack()
     {
-        // Closing what is on top comes first. Otherwise Back with a context menu open navigates the page
-        // underneath it, which is both surprising and leaves the menu on screen.
+        // Close what is on top first, such as an open context menu.
         if (_focus.TryDismissPopup())
         {
             return;
         }
 
-        // Then a page's own steps, so Back on the setup's third step goes to its second rather than out.
+        // Then a page's own steps.
         if (ChromeFrame.Content is IStepBack steps && steps.TryStepBack())
         {
             return;
@@ -918,30 +790,17 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
     private void OnAboutClick(object sender, RoutedEventArgs e) => NavigateToUtility(typeof(AboutPage));
 
-    /// <summary>
-    /// <see cref="IShellNavigator.ShowSettings"/>. The same route the gear button takes, carrying where the
-    /// caller wanted somebody to end up.
-    /// </summary>
+    /// <summary><see cref="IShellNavigator.ShowSettings"/>. The same route the gear button takes.</summary>
     public void ShowSettings(SettingsDestination destination = SettingsDestination.Top)
         => NavigateToUtility(typeof(SettingsPage), destination);
 
     /// <summary>
-    /// Open one of the two utilities.
-    ///
-    /// <para>
-    /// Navigation rather than a pane selection: opening Settings pushes onto the back stack, so the chevron and
-    /// B both return you to what you were doing.
-    /// </para>
-    ///
-    /// <para>
-    /// Re-entry without a parameter is ignored so that pressing the same command twice does not stack duplicates
-    /// behind you.
-    /// </para>
+    /// Opens one of the two utilities by navigation, so Back returns to what was there. Re-entry without a
+    /// parameter is ignored, so pressing the same command twice does not stack duplicates.
     /// </summary>
     private void NavigateToUtility(Type pageType, object? parameter = null)
     {
-        // Re-navigated when a parameter is carried, even if the page is already up: "take me to the account"
-        // has to be honoured by a page that happens to be showing already, or the second press does nothing.
+        // A carried parameter re-navigates even when the page is already showing.
         if (ChromeFrame.Content?.GetType() != pageType || parameter is not null)
         {
             ChromeFrame.Navigate(pageType, parameter);
@@ -949,29 +808,21 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// Act on one navigation intent. Reached only while a non-Session scope owns the pad — the router does
-    /// that arbitration, so this does not have to know what is in the stream layer or ask a page for a bool.
+    /// Acts on one navigation intent. Reached only while a non-Session scope owns the pad; the router does that
+    /// arbitration.
     /// </summary>
     private void OnNavIntent(NavIntent intent)
     {
         Post(() =>
         {
-            // A background input-polling handler must never be able to take the whole process down.
+            // An exception here must not take the process down.
             try
             {
-                // Reported here rather than from the router's frame handler so the tracker stays on one
-                // thread — and an intent is precisely the "deliberate activity" its contract asks for.
+                // Reported here, not from the router's frame handler, so the tracker stays on one thread.
                 _input.ReportControllerActivity();
 
-                // Nothing focused: directional movement is relative to whatever has focus, so this press first
-                // seeds the caret.
-                //
-                // Seeding does not swallow the press outright: anything that disturbs focus (a tooltip appearing
-                // under the mouse is enough) would then cost two presses for one action.
-                //
-                // A DIRECTION after seeding is safe and is what was asked for, so it runs. An ACTIVATION is
-                // not: pressing Select would act on whatever the seed happened to land on, which the user has
-                // not seen. So those, and only those, cost a press.
+                // Nothing focused: this press first seeds focus. A direction then still runs. An activation
+                // does not, because it would act on whatever the seed landed on.
                 if (SeedFocusIfNothingHasIt() && (intent.Accept || intent.Context || intent.Back))
                 {
                     return;
@@ -999,13 +850,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
                 if (intent.Back)
                 {
-                    // On the stream layer Back leaves it, as its own "Back to consoles" does; going back in the
-                    // collapsed chrome frame underneath does nothing visible. A pad only gets here while no stream
-                    // is live (the session scope keeps its presses), so this is a connect, or a connect that failed.
-                    //
-                    // Or a prompt over a live stream, which is why a dialog closes first: the disconnect prompt
-                    // is the stream asking to leave, and asking to leave again is ignored by the page while it
-                    // waits for the answer, so B has to close the prompt itself.
+                    // A popup or dialog closes first, the disconnect prompt over a live stream included. On the
+                    // stream layer (a connect, or one that failed) Back leaves it. Otherwise the chrome goes back.
                     if (_focus.TryDismissPopup())
                     {
                         // Closed what was on top.
@@ -1028,13 +874,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// Put the soft keyboard up for a text field, and report whether it went.
-    ///
-    /// <para>
-    /// Only in Controller mode. With a keyboard or a mouse in hand the user has a better way to type than
-    /// aiming at glyphs, and an overlay covering the form they are filling in would be an obstruction rather
-    /// than a help — the same reason the hint bar hides outside Controller mode.
-    /// </para>
+    /// Puts the soft keyboard up for a text field, and reports whether it opened. Only in Controller mode.
     /// </summary>
     private bool OpenSoftKeyboard(Control target)
     {
@@ -1043,40 +883,26 @@ public sealed partial class MainWindow : Window, IShellNavigator
             return false;
         }
 
-        // Returns what actually happened, so a keyboard that did not open — for any reason, an exception
-        // included — is not reported to the caller as a handled press.
         return _softKeyboard.TryOpen(target);
     }
 
     /// <summary>
-    /// True while a modal owns focus, in which case the shell must keep its hands off.
-    ///
-    /// <para>
-    /// The PSN sign-in dialog hosts a WebView2, which is a native child HWND. Click into an HTML text box and
-    /// Win32 focus goes there, but XAML focus goes nowhere: <c>FocusManager.GetFocusedElement</c> returns null,
-    /// <see cref="FocusPilot.NeedsFocusSeed"/> reads that as "nothing has focus", and the shell would put focus
-    /// back into the dialog, deselecting the password box the instant it was clicked.
-    /// </para>
-    ///
-    /// <para>
-    /// The guard covers every modal, not only the web view: <see cref="FocusFirstContentElement"/> focuses the
-    /// page inside <c>ChromeFrame</c>, which while a modal is up is the content BEHIND it, and that is never
-    /// right. A modal keeps focus for as long as it is showing: <c>ContentDialog</c> seeds and traps its own.
-    /// </para>
+    /// True while a modal owns focus, when the shell must not seed focus. The sign-in dialog hosts a WebView2, a
+    /// native child HWND: with Win32 focus inside it <c>FocusManager.GetFocusedElement</c> returns null, which
+    /// <see cref="FocusPilot.NeedsFocusSeed"/> reads as nothing focused. For any modal,
+    /// <see cref="FocusFirstContentElement"/> would focus the page behind it.
     /// </summary>
     private bool ModalOwnsFocus => _input.Scopes.Top?.Kind == InputScopeKind.Modal;
 
     /// <summary>
-    /// Whether the shell should put focus into the page — the question every seeding path has to ask, the focus
-    /// watchdog included: <see cref="FocusPilot.NeedsFocusSeed"/> on its own has no <see cref="ModalOwnsFocus"/>
-    /// guard, and without one the sign-in box is unusable.
+    /// Whether the shell should put focus into the page. Every seeding path asks this, the focus watchdog
+    /// included: <see cref="FocusPilot.NeedsFocusSeed"/> alone has no <see cref="ModalOwnsFocus"/> guard.
     /// </summary>
     private bool ShellShouldSeedFocus() => !ModalOwnsFocus && _focus.NeedsFocusSeed();
 
     /// <summary>
-    /// Put focus somewhere if it is nowhere. Returns true when it had to act, so a caller can treat the press
-    /// that prompted it as spent — which is also why the modal case returns false rather than swallowing the
-    /// press: nothing moved, so nothing was spent.
+    /// Puts focus somewhere if it is nowhere. Returns true when it had to act, so a caller can treat the press
+    /// that prompted it as spent. False while a modal owns focus.
     /// </summary>
     private bool SeedFocusIfNothingHasIt()
     {
@@ -1089,42 +915,27 @@ public sealed partial class MainWindow : Window, IShellNavigator
         return true;
     }
 
-    /// <summary>
-    /// Seed focus inside the page content.
-    ///
-    /// <para>
-    /// Content, not chrome: the first thing focused is the first thing on the page — which on the console list
-    /// is a console — so a player with a pad in hand does not have to travel out of the furniture first.
-    /// </para>
-    /// </summary>
+    /// <summary>Seeds focus inside the page content, not the chrome.</summary>
     private void FocusFirstContentElement()
     {
-        // The chokepoint. Every other seeding path leads here — window activation, navigation, chrome scope
-        // activation, a pad direction with nothing focused, the watchdog, region cycling — so guarding them
-        // one at a time is how one gets missed.
-        // Focusing the page behind a modal is wrong in all of them. Nor is there a page to focus once the
-        // window has closed: ChromeFrame.Content throws then.
+        // Every seeding path leads here, so the guard is here. Never focus the page behind a modal, and once
+        // the window has closed ChromeFrame.Content throws.
         if (_closed || ModalOwnsFocus)
         {
             return;
         }
 
-        // The layer on screen. While the stream layer is up the chrome frame is collapsed, and seeding into it
-        // focuses nothing: on a connect that failed, every press would be spent seeding and none would reach
-        // Try again.
+        // The layer on screen: while the stream layer is up the chrome frame is collapsed, and seeding into it
+        // focuses nothing.
         if ((IsStreaming ? StreamFrame.Content : ChromeFrame.Content) is not FrameworkElement content)
         {
             return;
         }
 
-        // FocusState.Keyboard everywhere below, never Programmatic — see the note in MoveFocus. Seeding focus
-        // programmatically draws no focus visual, so the app's initial focus would be invisible.
+        // FocusState.Keyboard everywhere below, never Programmatic, which draws no focus visual.
 
-        // The page's own answer first: it knows which element is the point of the page, and tree order does
-        // not. On the console list that is a console rather than the "Add console" button above it.
-        // Focus() reports whether it landed. A GridView that has not realised any items yet accepts the call
-        // and focuses nothing, which would otherwise leave the app with no focus at all — worse than the
-        // fallback, because directional input needs an anchor to move from.
+        // The page's own answer first. Focus() reports whether it landed: a GridView with no realised items
+        // accepts the call and focuses nothing.
         if (content is IInitialFocusTarget target
             && target.InitialFocus is { } preferred
             && preferred.Focus(FocusState.Keyboard))
@@ -1133,11 +944,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
             return;
         }
 
-        // Descend past containers. FindFirstFocusableElement happily returns a ScrollViewer — one is focusable
-        // whenever it can scroll — and focusing a container is a TRAP, not merely untidy: directional search
-        // starts from the focused element, and a container that ENCLOSES every candidate has nothing above,
-        // below or beside it, so every direction finds nothing and focus can never leave. The settings page is
-        // one whose first focusable element is such a container.
+        // Descend past containers. FindFirstFocusableElement can return a ScrollViewer, and directional search
+        // from a container that encloses every candidate finds nothing, so focus could never leave it.
         DependencyObject scope = content;
         for (int depth = 0; depth < 8; depth++)
         {
@@ -1163,9 +971,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
         }
 
         // Nothing focusable on the page: it may still be populating. Ask again shortly, for up to half a
-        // second, before settling for the chrome. Without the wait a page that fills itself in after navigating -
-        // Keyboard controls builds its rows that way - opens every time with focus on the title-bar gear, so a
-        // pad user starts in the window's furniture instead of the first row.
+        // second, before settling for the chrome.
         if (_seedRetries < SeedRetryLimit)
         {
             _seedRetries++;
@@ -1174,7 +980,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
             return;
         }
 
-        // The title-bar commands are always there, so focus is at least somewhere a pad can move from.
+        // The title-bar commands are always there, so a pad has somewhere to move from.
         _seedRetries = 0;
         _arrivalSeedPending = false;
         SettingsButton.Focus(FocusState.Keyboard);
@@ -1188,13 +994,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
 
     /// <summary>
     /// Whether focus, just after a page change, has ended up outside the new page: on the title bar, where Windows
-    /// puts it when the control that held it leaves with the old page.
-    ///
-    /// <para>
-    /// That fallback can come after the seed, and a seeding path that takes any focused control as placed leaves
-    /// Keyboard controls open on the title bar's Back, or About on the About button: one press of A from a pad
-    /// and the player goes back, or nowhere.
-    /// </para>
+    /// puts it when the control that held it leaves with the old page. That can happen after the seed.
     /// </summary>
     private bool ArrivalFocusStrayed()
     {
@@ -1217,8 +1017,8 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// After an arrival seed lands, look once more when the next layout has run, and seed again if focus has
-    /// strayed out of the page. One layout pass is too short for a person to have moved it themselves.
+    /// After an arrival seed lands, looks once more when the next layout has run, and seeds again if focus has
+    /// strayed out of the page.
     /// </summary>
     private void RecheckArrival(FrameworkElement content)
     {
@@ -1254,8 +1054,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
         timer.Interval = TimeSpan.FromMilliseconds(50);
         timer.IsRepeating = false;
 
-        // Only if nothing has claimed focus in the meantime (the user may already have moved), and never behind a
-        // modal: ShellShouldSeedFocus is the guarded question every seeding path asks.
+        // Only if nothing has claimed focus in the meantime, and never behind a modal.
         timer.Tick += (_, _) =>
         {
             if (ShellShouldSeedFocus() || ArrivalFocusStrayed())

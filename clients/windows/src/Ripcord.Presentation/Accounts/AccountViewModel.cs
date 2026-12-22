@@ -7,18 +7,12 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Accounts;
 
 /// <summary>
-/// The account surface: sign in, stay signed in, sign out, and list the account's consoles.
+/// The account surface: sign in, stay signed in, sign out, and list the account's consoles. One instance is
+/// shared by every surface that shows or reads the account.
 ///
 /// <para>
-/// One view-model shared by every surface that cares who is signed in — the settings page shows it, the pairing
-/// flow reads its account id, and the console picker merges its console list. Two surfaces fetching the account
-/// separately could disagree about who is signed in.
-/// </para>
-///
-/// <para>
-/// <b>Freshness is decided synchronously.</b> Every asynchronous entry point here captures its own generation
-/// before awaiting and compares it after, on the calling continuation, never inside a posted <c>Mutate</c>
-/// closure. A sign-out that lands while a restore is in flight must not have the restore's result overwrite it.
+/// Freshness is decided synchronously: each asynchronous entry point captures its generation before awaiting
+/// and compares it after, on the continuation, never inside a posted <c>Mutate</c> closure.
 /// </para>
 /// </summary>
 public sealed class AccountViewModel : ObservableState<AccountViewState>
@@ -26,9 +20,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     private readonly IAccountSession _session;
 
     /// <summary>
-    /// The paired-console store, so that loading the account's console list can repair stored consoles that
-    /// predate the cloud id. Optional: a surface that only wants to show who is signed in supplies nothing and
-    /// the repair simply does not happen.
+    /// The paired-console store, used to backfill cloud ids when the console list loads. Null skips the repair.
     /// </summary>
     private readonly IPairedConsoleStore? _consoles;
 
@@ -39,9 +31,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     private bool _consolesLoaded;
 
     /// <summary>
-    /// Bumped by every operation that replaces the session, so a result arriving from a superseded one is
-    /// discarded rather than applied. A counter rather than a CancellationTokenSource because the operations are
-    /// short and the question is "is this answer still wanted", not "stop doing that".
+    /// Bumped by every operation that replaces the session, so a result from a superseded one is discarded.
     /// </summary>
     private int _generation;
 
@@ -57,17 +47,16 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     }
 
     /// <summary>
-    /// Raised on the dispatcher whenever the signed-in account changes, including to null on sign-out. The
-    /// pairing flow listens so its account id follows a sign-in that happens while it is open.
+    /// Raised on the dispatcher whenever the signed-in account changes, including to null on sign-out.
     /// </summary>
     public event Action<AccountIdentity?>? IdentityChanged;
 
-    /// <summary>The signed-in account's id, or empty. The value pairing uses instead of asking the user.</summary>
+    /// <summary>The signed-in account's id, or empty.</summary>
     public string AccountId => _identity?.AccountId ?? string.Empty;
 
     /// <summary>
-    /// Restore a stored session at startup. Safe to call when nothing is stored or when the build has no
-    /// credential — both are ordinary and return without touching the network.
+    /// Restores a stored session at startup. Returns without touching the network when nothing is stored or
+    /// the build has no credential.
     /// </summary>
     public async Task RestoreAsync(CancellationToken cancellationToken = default)
     {
@@ -82,7 +71,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         {
             AccountIdentity? identity = await _session.RestoreAsync(cancellationToken).ConfigureAwait(false);
 
-            // Judged here, synchronously, before any Mutate — see the class remarks.
+            // Judged here, synchronously, before any Mutate.
             if (generation != _generation)
             {
                 return;
@@ -101,17 +90,13 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         {
             if (generation == _generation)
             {
-                // A failed restore is not a failed sign-in: the user did nothing and there is nothing for them
-                // to fix, so it reports as signed out with the reason available rather than as an error state.
+                // A failed restore reports as signed out, with the reason.
                 Settle(null, string.Format(Strings.Account_RestoreFailed, ex.Message));
             }
         }
     }
 
-    /// <summary>
-    /// The URL the front end should open. Returns null when sign-in is unavailable, so a caller does not have to
-    /// pre-check and then handle the throw as well.
-    /// </summary>
+    /// <summary>The URL the front end should open, or null when sign-in is unavailable.</summary>
     public string? BeginSignIn()
     {
         if (!_session.CanSignIn)
@@ -119,8 +104,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
             return null;
         }
 
-        // The generation bump matters here: it abandons any restore still in flight, so its result cannot land
-        // on top of the sign-in the user has just started.
+        // The generation bump abandons any restore still in flight.
         BeginWork();
         return _session.BeginSignIn();
     }
@@ -130,8 +114,8 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         => _session.CanSignIn && _session.IsCompletionRedirect(navigated);
 
     /// <summary>
-    /// Finish sign-in with the redirect the front end caught. Reports failure through the state rather than
-    /// throwing: the caller is a web-view event handler, and an exception escaping one goes to the message loop.
+    /// Finishes sign-in with the redirect the front end caught. Failure is reported through the state, not
+    /// thrown: the caller is a web-view event handler.
     /// </summary>
     public async Task CompleteSignInAsync(Uri redirected, CancellationToken cancellationToken = default)
     {
@@ -167,8 +151,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     }
 
     /// <summary>
-    /// Load the account's consoles. A failure leaves whatever was already loaded in place and reports the reason:
-    /// a transient cloud error should not empty a list the user is looking at.
+    /// Loads the account's consoles. A failure keeps whatever was already loaded and reports the reason.
     /// </summary>
     public async Task LoadConsolesAsync(CancellationToken cancellationToken = default)
     {
@@ -190,8 +173,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
                 return;
             }
 
-            // Before publishing: this is the only moment the app holds the account's console list and the
-            // stored pairings at the same time, which is what the match needs.
+            // Repair before publishing, while both the account's list and the stored pairings are in hand.
             RepairStoredConsoles(consoles);
 
             Mutate(() =>
@@ -210,7 +192,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         }
     }
 
-    /// <summary>Sign out, destroying the stored credential.</summary>
+    /// <summary>Signs out, destroying the stored credential.</summary>
     public void SignOut()
     {
         BeginWork();
@@ -219,13 +201,8 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     }
 
     /// <summary>
-    /// Stamp the account service's id onto stored consoles paired before that id was recorded, so remote wake
-    /// works for them without the user re-pairing.
-    ///
-    /// <para>
-    /// Never throws outward. A store that cannot be written is a real problem, but not one worth failing a
-    /// console list over — the only thing lost is a remote wake, and the repair runs again on the next load.
-    /// </para>
+    /// Stamps the account service's id onto stored consoles that lack one, so remote wake works without
+    /// re-pairing. Never throws; the repair runs again on the next load.
     /// </summary>
     private void RepairStoredConsoles(IReadOnlyList<CloudConsole> cloudConsoles)
     {
@@ -243,7 +220,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         }
     }
 
-    /// <summary>Take ownership of the surface's state for a new operation, abandoning any in flight.</summary>
+    /// <summary>Starts a new operation, abandoning any in flight. Returns its generation.</summary>
     private int BeginWork()
     {
         int generation = ++_generation;
@@ -256,8 +233,8 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     }
 
     /// <summary>
-    /// Land on a final identity. One place so that clearing the console list on identity change cannot be
-    /// forgotten — showing the previous account's consoles to the next one would be a genuine leak.
+    /// Lands on a final identity. Clears the console list when the account changes, so one account's consoles
+    /// are never shown to the next.
     /// </summary>
     private void Settle(AccountIdentity? identity, string? error)
     {
@@ -330,9 +307,8 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     }
 
     /// <summary>
-    /// The account's region as a person would say it, or null when there is nothing to say. The service reports
-    /// a lowercase country code, and printing it verbatim would give "Signed in — us.".
-    /// Anything that is not a recognisable country code says nothing rather than something cryptic.
+    /// The account's region as a display name, or null when <paramref name="code"/> is not a recognisable
+    /// two-letter country code. The service reports the code in lowercase.
     /// </summary>
     internal static string? RegionName(string code)
     {

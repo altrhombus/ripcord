@@ -35,11 +35,9 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
         _services = App.Services;
         InitializeComponent();
 
-        // Choosing a picture is the step's whole question, so a choice pressed goes on: a click, Space, or a pad's
-        // A, the last through FocusPilot. Continue stays for anyone who would rather look first. The Checked
-        // handlers have recorded the choice by the time the command runs.
-        // Only from the picture step: a pad's A can arrive here twice for one press (the peer's select can click as
-        // well as FocusPilot running the command), and a second Next would go past the console step.
+        // A picture choice pressed goes on to the next step: a click, Space, or a pad's A through FocusPilot. The
+        // Checked handlers have recorded the choice by the time the command runs. Only from the picture step: a
+        // pad's A can arrive twice for one press, and a second Next would go past the console step.
         var chooseAndGoOn = new ContinueCommand(() =>
         {
             if (_flow?.State.Step == SetupStep.Picture)
@@ -50,12 +48,10 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
         BestRadio.Command = chooseAndGoOn;
         CompatibleRadio.Command = chooseAndGoOn;
 
-        // The router outlives every page: attached while the page is on screen, and again when it comes back from
-        // the add-console page, which this page is cached across.
+        // Attached while the page is on screen, and again on return from the add-console page (the page is cached).
         Loaded += (_, _) => AttachPad();
 
-        // The first render runs before the page is loaded, when FocusForStep has to wait; this is its turn, so a
-        // first run opens with "Get started" focused and the mark assembling.
+        // The first render runs before the page is loaded, when FocusForStep has to wait. This is its turn.
         Loaded += (_, _) =>
         {
             if (_flow is not null)
@@ -101,7 +97,7 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
         _ = CheckGameInputAsync(_flow);
     }
 
-    /// <summary>Is GameInput installed? Native work, so off the UI thread, as the About page asks it.</summary>
+    /// <summary>Reports whether GameInput is installed. Native work, so off the UI thread.</summary>
     private static async Task CheckGameInputAsync(SetupFlow flow)
     {
         try
@@ -110,7 +106,7 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
         }
         catch (Exception)
         {
-            // Unknown says nothing, which is better than a warning that may be wrong.
+            // Left unknown: no note is better than a warning that may be wrong.
         }
     }
 
@@ -159,17 +155,15 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
         CompatibleLabelText.Text = s.CompatibleLabel;
         CompatibleDetailText.Text = s.CompatibleDetail;
 
-        // Named for a screen reader. Their content is a panel of text, which a RadioButton does not read as its
-        // name, so Narrator would say "radio button, 1 of 2" and nothing else. The label is
-        // the name, the pill joins it when shown, and the detail line is the help text.
+        // A RadioButton does not read a panel of text as its name, so name it for a screen reader: the label, the
+        // pill when shown, and the detail line as help text.
         AutomationProperties.SetName(
             BestRadio, s.BestPictureAvailable ? $"{s.BestPictureLabel}, {s.RecommendedLabel}" : s.BestPictureLabel);
         AutomationProperties.SetHelpText(BestRadio, s.BestPictureDetail);
         AutomationProperties.SetName(CompatibleRadio, s.CompatibleLabel);
         AutomationProperties.SetHelpText(CompatibleRadio, s.CompatibleDetail);
-        // Live during the check, so focus has somewhere to land and a quick mover is not held up; see SetupFlowState.Checking.
-        // When the check finds no HEVC under a focused "Best picture", focus goes to the other choice rather than
-        // falling out of the page with the control that held it.
+        // Enabled during the check, so focus has somewhere to land; see SetupFlowState.Checking. If the check then
+        // disables a focused "Best picture", focus moves to the other choice.
         bool bestHadFocus = BestRadio.FocusState != FocusState.Unfocused;
         BestRadio.IsEnabled = s.Checking || s.BestPictureAvailable;
         CompatibleRadio.IsEnabled = true;
@@ -233,8 +227,7 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
             return;
         }
 
-        // Welcome can render before the page loads, when the assembly cannot start; keep the lockup hidden
-        // until it does rather than paint it finished and take it away again.
+        // Welcome can render before the page loads, when the assembly cannot start: keep the lockup hidden until then.
         if (!IsLoaded)
         {
             if (s.Step == SetupStep.Welcome && AppMotion.Enabled)
@@ -253,8 +246,8 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
             _ => PrimaryButton,
         };
 
-        // Focusing a disabled control fails and focus falls to the gear. The picture choices stay live during
-        // the decoder check; should a target be disabled, the step is seeded by the render that enables it.
+        // Focusing a disabled control fails and focus falls to the gear. A disabled target is seeded by the render
+        // that enables it.
         if (!target.IsEnabled)
         {
             return;
@@ -270,20 +263,13 @@ public sealed partial class SetupPage : Page, IInitialFocusTarget, IStepBack
     }
 
     /// <summary>
-    /// Put focus on a step's control, and keep it there through the step change.
-    ///
-    /// <para>
-    /// The step that was showing collapses with focus inside it, and Windows then moves focus to the next control it
-    /// finds, which is the gear in the title bar. Focusing the new step only from a queued callback loses that race
-    /// now and then. So focus moves at once, and again
-    /// after the layout that processes the collapse if it is anywhere but the target: the fallback lands inside the
-    /// page too ("Continue", in an automated run), and one layout pass is too short for anyone to have moved it.
-    /// </para>
+    /// Puts focus on a step's control and keeps it there through the step change. The previous step collapses
+    /// with focus inside it and Windows then moves focus to the title bar's gear, so focus is set at once and
+    /// again after the layout pass that processes the collapse.
     /// </summary>
     private void SeedFocus(Control target)
     {
-        // Keyboard, never Programmatic, as everywhere else that seeds focus: Programmatic draws no focus ring, and a
-        // pad would go through every step not seeing where it is.
+        // Keyboard, never Programmatic: Programmatic draws no focus ring.
         target.Focus(FocusState.Keyboard);
 
         void Recheck(object? sender, object e)

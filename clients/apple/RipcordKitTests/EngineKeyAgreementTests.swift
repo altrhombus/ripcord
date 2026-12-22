@@ -1,4 +1,4 @@
-// CryptoKit as the Rust engine's key agreement, checked against the .NET vectors on this platform
+// CryptoKit as the Rust engine's key agreement, checked against the known-answer vectors on this platform
 // (docs/engine-plan.md: every backend passes session-crypto.kat on its own platform before it is used
 // there). The vectors are generated, never committed, so a checkout without them skips.
 

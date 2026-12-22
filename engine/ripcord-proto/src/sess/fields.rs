@@ -1,5 +1,4 @@
-//! The encrypted /sess/ctrl header fields: their plaintexts and their counters. Ported from
-//! `ports/libripcord/session/halyard_sess_fields.c` (`HalyardSessCtrlFields.cs`).
+//! The encrypted /sess/ctrl header fields: their plaintexts and their counters.
 //!
 //! One counter per connection: RP-Auth 0, RP-Did 1, RP-OSType 2, RP-StartBitrate 3, and on PS5 only
 //! RP-StreamingType 4. Anything encrypted later on the same connection, the login passcode first, continues
@@ -30,7 +29,7 @@ pub fn auth_plaintext(registration_key: &[u8]) -> [u8; 16] {
 const DEVICE_ID_HEADER: [u8; 10] = [0x00, 0x18, 0x00, 0x00, 0x00, 0x07, 0x00, 0x40, 0x00, 0x80];
 
 /// RP-Did: be16(24) and four u16 BE header words (0, 7, 0x40, 0x80), up to 16 bytes of device id, zero
-/// padding to 32. From our own binary (`FUN_101e0d20`); `HalyardSessCtrlFields.cs` has the detail.
+/// padding to 32. From our own binary (`FUN_101e0d20`).
 pub fn did_plaintext(device_id: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     out[..10].copy_from_slice(&DEVICE_ID_HEADER);

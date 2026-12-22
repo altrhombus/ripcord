@@ -1,15 +1,13 @@
 /*
- * ripcord host tests - a console's side of the UDP 9303 association, scripted, for the runners that need
- * one: control_pipe_test (in-process, no sockets) and rendezvous_test (over loopback UDP, in a thread).
+ * ripcord host tests - a console's side of the UDP 9303 association, scripted, for control_pipe_test
+ * (in-process, no sockets) and rendezvous_test (over loopback UDP, in a thread).
  *
- * The same shapes dgram_test.c's scripted console answers with - which reproduces the .NET suites'
- * (HalyardDatagramControlChannelTests, HalyardDatagramSessionControlChannelTests) - grown by what a
- * session needs: /sess/init is answered with an RP-Nonce and the connection closed, /sess/ctrl with a 200
- * and the connection KEPT for the binary frames, and every non-HTTP payload after that is recorded as one
- * control frame. It answers; it never originates, except through fake_console_push/close, so a client that
- * sent its steps out of order stalls rather than passing by accident.
+ * /sess/init is answered with an RP-Nonce and the connection closed, /sess/ctrl with a 200 and the
+ * connection kept for the binary frames, and every non-HTTP payload after that is recorded as one control
+ * frame. It answers; it never originates, except through fake_console_push/close, so a client that sends
+ * its steps out of order stalls.
  *
- * Header-only (static functions) because two runners use it and neither links the other.
+ * Header-only (static functions): two runners use it and neither links the other.
  */
 #ifndef FAKE_DGRAM_CONSOLE_H
 #define FAKE_DGRAM_CONSOLE_H
@@ -143,7 +141,7 @@ static void fake_on_http(fake_console *fc, const char *text, size_t length)
         fake_console_push(fc, (const uint8_t *)fc->other_reply, strlen(fc->other_reply));
     else
         fake_console_push(fc, (const uint8_t *)plain_reply, sizeof(plain_reply) - 1u);
-    /* ...and tear the connection down, which is what makes the next request need a new one. */
+    /* Then tear the connection down, so the next request needs a new one. */
     fake_console_close(fc);
 }
 
@@ -177,9 +175,7 @@ static void fake_console_on_datagram(fake_console *fc, const uint8_t *datagram, 
             n = halyard_dgram_chunk_write(wire, sizeof(wire), HALYARD_DGRAM_CHUNK_COOKIE, 0x00, cookie, 42, 3);
             fc->emit(fc->emit_ctx, wire, n);
         } else if (chunk.type == HALYARD_DGRAM_CHUNK_HELLO_ECHO) {
-            /* A body too short to hold the sequence is read as zero rather than past the chunk: found by
-             * engine/ripcord-diff, where the Rust port of this console disagreed with bytes that were
-             * never part of the datagram. */
+            /* A body too short to hold the sequence is read as zero, never past the chunk. */
             uint16_t hello_seq = (uint16_t)(chunk.body_length >= 2u
                                                 ? ((chunk.body[0] << 8) | chunk.body[1]) : 0);
             uint8_t accept[12] = { 0 };

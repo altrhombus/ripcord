@@ -43,7 +43,7 @@ enum EngineRecords {
         case RIPCORD_REGIST_NO_REPLY: "the console connected, then said nothing"
         case RIPCORD_REGIST_MALFORMED: "the console's answer was not one this understands"
         case RIPCORD_REGIST_REFUSED: "the console refused"
-        case RIPCORD_REGIST_BAD_RECORD: "the answer did not decrypt: a wrong PIN, or a wrong seed"
+        case RIPCORD_REGIST_BAD_RECORD: "the answer did not decrypt to a pairing record"
         case RIPCORD_REGIST_TRANSPORT: "the 9303 exchange failed"
         default: "status \(status)"
         }

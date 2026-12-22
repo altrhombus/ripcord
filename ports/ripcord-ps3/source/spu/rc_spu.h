@@ -1,15 +1,9 @@
 /*
  * ripcord-ps3 - running a job on an SPE, and measuring what it costs to ask.
  *
- * Step 6 of BRINGUP.md's order of work. This is the PPU half; spu/rc_spu_probe.c is the program that
- * actually runs on the SPE, and it explains why the job is a memory copy rather than anything useful.
- *
- * WHAT THIS IS FOR. The number wanted is the cost of handing an SPE a unit of work: a large per-job
- * overhead forces work to be batched coarsely; a small one allows a fine-grained pipeline. It has to be
- * measured on a console, and DECODE.md section 3 records the result.
- *
- * NOT A JOB MODEL. One thread group, one SPE, one job, synchronous. rc_spu_yuv.c is the code that keeps
- * several SPEs running and hands them work by mailbox; this is the baseline it is compared against.
+ * The PPU half of the probe; spu/rc_spu_probe.c is the program that runs on the SPE. It measures the
+ * cost of handing an SPE one unit of work (DECODE.md section 3 has the result). One thread group, one
+ * SPE, one synchronous job: not a job model. rc_spu_yuv.c is the code that keeps SPEs running.
  */
 #ifndef RC_SPU_H
 #define RC_SPU_H
@@ -18,38 +12,27 @@
 #include <stdint.h>
 
 /*
- * Brings up the SPU subsystem and imports the embedded probe image. Returns 1 on success, 0 on failure -
- * the same convention as rc_random_init, and deliberately NOT the 0-on-success lv2 convention.
- *
- * Call once. Safe to call again; the second call is a no-op that reports the first call's result.
+ * Brings up the SPU subsystem and imports the embedded probe image. Returns 1 on success, 0 on failure
+ * (not lv2's 0-on-success convention). A second call is a no-op that reports the first call's result.
  */
 int rc_spu_init(void);
 
 /*
  * Runs one job on one SPE: copy `size` bytes from `src` to `dst`, then signal completion.
  *
- * `size` must be a multiple of 16 and `src`/`dst` must be 128-byte aligned - the MFC requires it and
- * this function does not check, because every caller here is in the same file that allocates them.
- * A size of 0 is legitimate and measures the overhead alone, which is the whole point of the first run.
+ * `size` must be a multiple of 16 and `src`/`dst` must be 128-byte aligned; neither is checked. A size
+ * of 0 measures the overhead alone.
  *
- * On success writes the elapsed time in rc_tick() units to *ticks: measured from immediately before the
- * thread group is started to the moment the SPE's completion flag is observed. That interval is what a
- * caller handing out work would actually pay, so it includes thread start and teardown rather than
- * pretending the DMA happens in isolation.
+ * On success writes the elapsed time in rc_tick() units to *ticks, measured from just before the thread
+ * group starts to the moment the completion flag is observed, so it includes thread start and teardown.
  *
- * Returns 1 on success, 0 on failure - and on failure the three out-parameters are what the caller
- * reports, because a bring-up program's job is to turn a non-result into a finding:
+ * Returns 1 on success, 0 on failure. These are filled either way:
  *
- *   *phase       the last progress value the SPE managed to write. spu/rc_spu_phase.h says what each
- *                one rules in and out; the short version is that NOTHING and ENTERED point at
- *                completely different bugs.
+ *   *phase       the last progress value the SPE wrote; see spu/rc_spu_phase.h.
  *   *join_cause  lv2's account of how the thread group ended.
  *   *join_status the thread's own exit status.
  *
- * All three are also filled in on success, where they are less interesting but cost nothing.
- *
- * THIS CALL CANNOT HANG. It gives up after a fixed deadline and reports; an indefinite wait produces a
- * blank screen and a power cycle, and destroys the log that would have said something.
+ * Does not hang: it gives up after a fixed deadline and reports.
  */
 int rc_spu_run(const void *src, void *dst, size_t size, uint64_t *ticks,
                uint32_t *phase, uint32_t *heartbeat, uint64_t *spu_args,
@@ -62,10 +45,9 @@ uint64_t rc_spu_done_ea(void);
 uint64_t rc_spu_job_ea(void);
 
 /*
- * What lv2 made of the embedded image, and what the linker actually built. Valid after rc_spu_init.
- * REPORTING ONLY - see the implementation. PSL1GHT's sysSpuImage declaration does not match what lv2
- * writes on a 64-bit process, so these values are fragments of the real structure and must not be used
- * to conclude anything. They are logged because raw numbers are worth keeping.
+ * What lv2 made of the embedded image, and what the linker built. Valid after rc_spu_init. For
+ * reporting only: PSL1GHT's sysSpuImage declaration does not match what lv2 writes on a 64-bit process,
+ * so these values are fragments and must not be relied on.
  */
 void rc_spu_image_info(uint32_t *entry, uint32_t *segments, uint32_t *expected_entry);
 

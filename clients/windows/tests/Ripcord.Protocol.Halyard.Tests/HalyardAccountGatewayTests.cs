@@ -92,8 +92,8 @@ public class HalyardAccountGatewayTests
     }
 
     /// <summary>
-    /// Only invalid_grant says the token is dead. A 401 from a token endpoint is the application's credential being
-    /// refused, and another 400 is a malformed request; neither may cost the user their stored sign-in.
+    /// Only invalid_grant says the token is dead. A 401 from the token endpoint is the application's credential
+    /// being refused, and another 400 is a malformed request; neither clears the stored sign-in.
     /// </summary>
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, "{\"error\":\"invalid_client\"}")]
@@ -109,8 +109,8 @@ public class HalyardAccountGatewayTests
     }
 
     /// <summary>
-    /// The token rotated, then the network dropped during the account lookup. That threw past the fallback, which
-    /// only knew the cloud client's own error, and left the spent token on disk.
+    /// The token rotated, then the network dropped during the account lookup: the new token is stored and the
+    /// cached identity is returned.
     /// </summary>
     [Fact]
     public async Task ANetworkDropAfterTheRefresh_StillStoresTheNewToken()
@@ -125,8 +125,8 @@ public class HalyardAccountGatewayTests
     }
 
     /// <summary>
-    /// Settings restored on every visit, beside the connect path's own restore. Two at once spent one token twice,
-    /// and the loser's rejection cleared the winner's sign-in. Now they share one restore and one grant.
+    /// Two restores at once share one restore and one grant. Separate grants would spend one token twice, and
+    /// the loser's rejection would clear the winner's sign-in.
     /// </summary>
     [Fact]
     public async Task OverlappingRestores_SpendTheTokenOnce()
@@ -150,7 +150,7 @@ public class HalyardAccountGatewayTests
         Assert.Equal("refresh-1", store.Load()?.RefreshToken);
     }
 
-    /// <summary>A sign-out while a restore is in flight is final: the restore's later save put the account back.</summary>
+    /// <summary>A sign-out while a restore is in flight is final: the restore's later save does not put the account back.</summary>
     [Fact]
     public async Task SigningOutDuringARestore_StaysSignedOut()
     {
@@ -181,8 +181,7 @@ public class HalyardAccountGatewayTests
     }
 
     /// <summary>
-    /// A sign-in whose account lookup fails must not half-succeed: the provider stayed seeded, so every cloud call
-    /// after the "sign-in failed" message went out as that account anyway.
+    /// A sign-in whose account lookup fails must not half-succeed: the provider is not left seeded.
     /// </summary>
     [Fact]
     public async Task AFailedSignIn_LeavesNothingSignedIn()
@@ -222,16 +221,15 @@ public class HalyardAccountGatewayTests
     }
 
     /// <summary>
-    /// The heart of it: a refresh made later in the session, when the access token expires, spends the stored
-    /// refresh token, so the new one has to reach the store or the next launch is signed out.
+    /// A refresh made later in the session spends the stored refresh token, so the new one must reach the
+    /// store or the next launch is signed out.
     /// </summary>
     [Fact]
     public async Task ABackgroundRefresh_IsStored()
     {
         var store = SignedIn("refresh-0");
-        // Every grant expires at once (inside the provider's one-minute margin), so each access-token request
-        // refreshes. The restore makes two (its own, then the account lookup's); the third, after the restore has
-        // finished, can reach the store only through the provider's refresh callback.
+        // Every grant expires inside the provider's one-minute margin, so each access-token request refreshes.
+        // The restore makes two; the third can reach the store only through the provider's refresh callback.
         var cloud = new Cloud(Grant("refresh-1", 30), Grant("refresh-2", 30), Grant("refresh-3", 30));
         var gateway = Gateway(cloud, store);
 

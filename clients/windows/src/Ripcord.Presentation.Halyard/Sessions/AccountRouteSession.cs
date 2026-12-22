@@ -3,16 +3,10 @@ using Ripcord.Core.Sessions;
 namespace Ripcord.Presentation.Halyard.Sessions;
 
 /// <summary>
-/// A session opened through the account rendezvous, wrapped so that it owns the machinery the rendezvous
-/// leaves running.
-///
-/// <para>
-/// The account route's whole control plane rides an association that was opened before the session existed,
-/// and the cloud session it belongs to must stay joined for as long as the stream runs — leaving it early
-/// ends the session the console joined, and the console tears the association down with it. This wrapper
-/// holds both and disposes them, in the right order, with the stream, so <see cref="IStreamingSession"/>
-/// keeps its promise and no caller has to know which route produced the session it holds.
-/// </para>
+/// A session opened through the account rendezvous, wrapped so that it owns what the rendezvous leaves running:
+/// the association the control plane rides, and the cloud session, which must stay joined for as long as the
+/// stream runs (leaving it early makes the console tear the association down). Both are disposed with the
+/// stream.
 /// </summary>
 internal sealed class AccountRouteSession : IStreamingSession
 {
@@ -55,10 +49,8 @@ internal sealed class AccountRouteSession : IStreamingSession
     public void RequestKeyFrame() => _inner.RequestKeyFrame();
 
     /// <summary>
-    /// Session first, then the association it rode on — that order matters. The session's own teardown speaks
-    /// to the console over the association (the rest-on-disconnect frame among other things), so releasing the
-    /// association first would silently drop the goodbye and leave the console believing a session is still
-    /// live.
+    /// Session first, then the association it rode on: the session's own teardown speaks to the console over the
+    /// association (the rest-on-disconnect frame among other things).
     /// </summary>
     public async ValueTask DisposeAsync()
     {

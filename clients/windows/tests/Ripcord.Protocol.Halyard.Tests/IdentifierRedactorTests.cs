@@ -7,8 +7,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// <see cref="IdentifierRedactor"/>: what a harness prints must already be safe to paste into a record.
 ///
-/// <para>The identifying inputs are assembled at runtime rather than written down, so this file holds no value
-/// shaped like a real address, key or account id, and the published-tree sweep has nothing to allowlist.</para>
+/// <para>The identifying inputs are assembled at run time, so this file holds no value shaped like a real
+/// address, key or account id, and the published-tree sweep has nothing to allowlist.</para>
 /// </summary>
 public class IdentifierRedactorTests
 {
@@ -49,8 +49,8 @@ public class IdentifierRedactorTests
         Assert.Equal("key <redacted>", r.Redact($"key {key}f"));   // an odd length
         Assert.Equal("mac <redacted> and <redacted>", r.Redact($"mac {colons} and {mac}"));
 
-        // The trade, stated: twelve or more DECIMAL digits with no separator pass, because that is a count or a
-        // timestamp far more often than an id. A real MAC is all-decimal about 0.35% of the time.
+        // Twelve or more decimal digits with no separator pass: that is a count or a timestamp far more
+        // often than an id. A real MAC is all-decimal about 0.35% of the time.
         Assert.Equal("202122232425", r.Redact("202122232425"));
     }
 

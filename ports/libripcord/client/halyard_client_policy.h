@@ -1,14 +1,8 @@
 /*
  * libripcord - the connect sequence's timing and bookkeeping, as pure functions.
  *
- * Separate from halyard_client.c so they can be tested without sockets or a console. Each decision -
- * when to ask for a keyframe again, when an input STATE packet is owed, what a zero in the config means -
- * has a hardware finding behind it:
- *
- *   the IDR latch            b124 (asking once per loss starves the decoder) and b141 (armed at start,
- *                            because a loss-free stream otherwise never asks at all)
- *   the input cadence        cap48: state every 15 ms; history on a transition, repeated every 200 ms
- *   the config defaults      each one named, with the side of the PS3/.NET disagreement it follows
+ * Config defaults, the IDR latch, periodic timers and the input cadence, testable without sockets or a
+ * console.
  *
  * Internal to ports/libripcord/client: a host includes halyard_client.h, not this.
  */
@@ -21,34 +15,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ---- The defaults, one place, each with its source. See halyard_client_config in halyard_client.h. ---- */
+/* ---- The defaults. See halyard_client_config in halyard_client.h. ---- */
 
-/* The PS3's 20 s (b36: a console just woken took 12.3 s merely to answer a SRCH). .NET's 1 s rests on
- * cap50's 60 ms prompt, which was measured on a console already awake. */
+/* Long, because a console just woken is slow to answer. */
 #define HALYARD_CLIENT_DEFAULT_SIGNIN_WINDOW_MS 20000u
-/* .NET's senkusha budget: 20 attempts at 300 ms, inside the 8 s box below. */
 #define HALYARD_CLIENT_DEFAULT_SENKUSHA_ATTEMPTS 20u
-/* .NET's stream budget, matched to the vendor client persisting ~100 tries / ~30 s under loss (cap55).
- * The PS3 uses 20, against a console on a clean wire. */
+/* About 30 s at the interval below, to persist under loss. */
 #define HALYARD_CLIENT_DEFAULT_STREAM_ATTEMPTS 100u
 #define HALYARD_CLIENT_DEFAULT_ATTEMPT_INTERVAL_MS 300u
-/* .NET's ask. The granted size is reported: the PS3's lv2 capped a 1 MB ask at 124,800 bytes (b128). */
+/* The size asked for. The platform may grant less; the granted size is reported. */
 #define HALYARD_CLIENT_DEFAULT_RCVBUF (4 * 1024 * 1024)
-/* .NET's launch-spec defaults (HalyardStreamingSession.BuildLaunchSpecJson). A port whose decoder needs
- * less, as the PS3's 720p cap does, sets its own in the config. */
+/* The launch-spec defaults. A port whose decoder needs less sets its own in the config. */
 #define HALYARD_CLIENT_DEFAULT_WIDTH 1280
 #define HALYARD_CLIENT_DEFAULT_HEIGHT 720
 #define HALYARD_CLIENT_DEFAULT_FPS 60
 #define HALYARD_CLIENT_DEFAULT_BITRATE_KBPS 10000
 
-/*
- * The rendezvous route's, each from the .NET class that owns the wait:
- *   signin window   HalyardStreamingSession.LoginPromptWindow - see halyard_client_config for why the LAN's
- *                   20 s would be wrong here
- *   media offer     HalyardAccountPairingOptions.OfferTimeout, the wait for the console's next OFFER
- *   9303 stages     HalyardDatagramControlOptions' StageTimeout and ReceiveTimeout
- *   STUN            StunClient's per-attempt timeout and attempts per server
- */
+/* The rendezvous route's: the sign-in window, the wait for the console's next OFFER, the 9303 stage and
+ * receive timeouts, and STUN's attempts per server and per-attempt timeout. */
 #define HALYARD_CLIENT_DEFAULT_RENDEZVOUS_SIGNIN_WINDOW_MS 1000u
 #define HALYARD_CLIENT_DEFAULT_MEDIA_OFFER_TIMEOUT_MS 30000u
 #define HALYARD_CLIENT_DEFAULT_DGRAM_STAGE_TIMEOUT_MS 30000u
@@ -59,29 +43,22 @@
 /*
  * Fills every 0 in `in` with its default and normalises the rest, into `out` (which may be `in`).
  *
- * fps: anything above 30 becomes 60 and anything else 30, because the only two rates either reference
- * implementation asks for are 30 and 60 and the console's answer to a third is unknown [X].
- * width/height: if either is 0 both take the default, since half a resolution is not one.
- * require_session_ready: 0 is the default, which is 1 (wait); a NEGATIVE value is the explicit "do not
- * wait". The header's "Default 1" and its "0 takes the default" could not both hold for a flag
- * otherwise, and a zero-initialised config is how every host starts.
+ * fps: anything above 30 becomes 60 and anything else 30. The console's answer to a third rate is
+ * unknown [X].
+ * width/height: if either is 0 both take the default.
+ * require_session_ready: 0 is the default, which is 1 (wait); a negative value means do not wait.
  * rcvbuf_bytes: 0 is the default ask; negative asks for nothing and keeps the platform's size.
- * route: 0 is LOCAL. The signin window's default depends on the route (see above); the rendezvous fields
- * are defaulted on either route, and read only on RENDEZVOUS.
+ * route: 0 is LOCAL. The signin window's default depends on the route; the rendezvous fields are
+ * defaulted on either route, and read only on RENDEZVOUS.
  */
 void halyard_client_config_resolve(const halyard_client_config *in, halyard_client_config *out);
 
 /* ---- The IDR latch ---------------------------------------------------------------------------------- */
 
 /*
- * "We are blind until a keyframe arrives." ARMED AT THE START of streaming (b141: 890 frames, no
- * keyframe, no request sent, because loss was the only thing that armed it and that stream had
- * none), re-armed by loss and by the host's KEYFRAME command, and cleared only when a
- * keyframe is actually delivered - a request that produced nothing has fixed nothing (b124: one request
- * per loss event, 2 keyframes in thirty seconds, 835 of 857 frames undecodable).
- *
- * While armed, a request is due at most every HALYARD_CLIENT_IDR_MIN_MS: one IDR repairs the whole
- * chain, so asking while the answer is in flight spends upstream bandwidth on a repair already coming.
+ * "We are blind until a keyframe arrives." Armed at the start of streaming, re-armed by loss and by the
+ * host's KEYFRAME command, and cleared only when a keyframe is delivered. While armed, a request is due
+ * at most every HALYARD_CLIENT_IDR_MIN_MS.
  */
 #define HALYARD_CLIENT_IDR_MIN_MS 200u
 
@@ -105,9 +82,8 @@ uint32_t halyard_client_idr_wait_ms(const halyard_client_idr_latch *latch, uint6
 /* ---- Periodic timers -------------------------------------------------------------------------------- */
 
 /*
- * 1 when `now` has reached `*next`, which then moves to now + interval. From now rather than from the
- * old deadline, as the PS3's send_periodic does: a late pump should not be followed by a burst of
- * catch-up reports.
+ * 1 when `now` has reached `*next`, which then moves to now + interval (from now, not from the old
+ * deadline, so a late pump is not followed by a burst).
  */
 int halyard_client_timer_due(uint64_t *next_ms, uint64_t now_ms, uint32_t interval_ms);
 
@@ -116,11 +92,11 @@ uint32_t halyard_client_timer_wait_ms(uint64_t next_ms, uint64_t now_ms);
 
 /* ---- Input cadence ---------------------------------------------------------------------------------- */
 
-#define HALYARD_CLIENT_INPUT_POLL_MS           4u    /* rc_connect.c RC_INPUT_POLL_INTERVAL_MS */
-#define HALYARD_CLIENT_INPUT_STATE_MS          15u   /* cap48: state every 15 ms */
-#define HALYARD_CLIENT_INPUT_HISTORY_REPEAT_MS 200u  /* cap48: unchanged history every 200 ms */
+#define HALYARD_CLIENT_INPUT_POLL_MS           4u
+#define HALYARD_CLIENT_INPUT_STATE_MS          15u   /* state every 15 ms */
+#define HALYARD_CLIENT_INPUT_HISTORY_REPEAT_MS 200u  /* unchanged history every 200 ms */
 
-/* The two packet types, spec 6.3 via HalyardInputPacketWriter.cs. */
+/* The two packet types (spec 6.3). */
 #define HALYARD_CLIENT_INPUT_TYPE_HISTORY 0x01u
 #define HALYARD_CLIENT_INPUT_TYPE_STATE   0x06u
 
@@ -130,7 +106,7 @@ typedef struct {
     uint64_t last_history_ms;
 } halyard_client_input_cadence;
 
-/* Up to two packets, header written, payload built, NOT sealed. A length of 0 means "nothing owed". */
+/* Up to two packets, header written, payload built, not sealed. A length of 0 means nothing is owed. */
 typedef struct {
     uint8_t history[HALYARD_INPUT_MAX_PACKET];
     size_t history_length;
@@ -139,21 +115,18 @@ typedef struct {
 } halyard_client_input_packets;
 
 /*
- * One input poll's worth of decisions, the cadence cap48 shows. A HISTORY packet when a button or
- * trigger transitioned, or the unchanged history again once HALYARD_CLIENT_INPUT_HISTORY_REPEAT_MS have
- * passed; a STATE packet on the first poll and every HALYARD_CLIENT_INPUT_STATE_MS after, changed or not.
+ * One input poll's worth of decisions. A HISTORY packet when a button or trigger transitioned, or the
+ * unchanged history again once HALYARD_CLIENT_INPUT_HISTORY_REPEAT_MS have passed; a STATE packet on the
+ * first poll and every HALYARD_CLIENT_INPUT_STATE_MS after, changed or not.
  *
- * `writer->previous` and `have_previous` are updated here, once both packets are built - both decisions
- * are against the SAME previous frame, as in send_input (rc_connect.c). Sequence numbers
- * advance only for packets actually produced.
- *
- * Compared field by field, never with memcmp: the struct has padding, and padding is not copied
- * reliably by assignment.
+ * `writer->previous` and `have_previous` are updated here, once both packets are built, so both
+ * decisions are against the same previous frame. Sequence numbers advance only for packets produced.
  */
 void halyard_client_input_step(halyard_client_input_cadence *cadence, halyard_input_writer *writer,
                                const halyard_input_state *state, uint64_t now_ms,
                                halyard_client_input_packets *out);
 
+/* Field-by-field equality (the struct has padding, so memcmp is not reliable). */
 int halyard_client_input_equal(const halyard_input_state *a, const halyard_input_state *b);
 
 /* ---- Statistics ------------------------------------------------------------------------------------- */

@@ -1,36 +1,29 @@
 /*
  * libripcord - Takion transport: the DATA chunk.
  *
- * Ported from Ripcord.Protocol.Halyard.Takion.TakionDataChunk. Carries SESSION_REQUEST/REPLY,
- * STREAMINFO and input reliably (acked by SACK, see takion_sack_chunk.h) - the unreliable A/V/input/
- * loss-report base types never use DATA chunks at all; they rely on FEC instead, which lives entirely
- * in the A/V demux/reassembly layer (stream/), not here.
+ * Carries SESSION_REQUEST/REPLY, STREAMINFO and input reliably (acked by SACK, see takion_sack_chunk.h).
+ * The unreliable A/V, input and loss-report base types never use DATA chunks.
  *
- * WIRE FORMAT, chunk header (SCTP-standard shape):
+ * Chunk header (SCTP-standard shape):
  *   offset 0, 1 byte : chunk type = TAKION_CHUNK_DATA (0x00)
  *   offset 1, 1 byte : flags - only bit 0x01 is used, the "ending" bit (this chunk completes the message)
  *   offset 2, 2 bytes: chunk length, big-endian, = 4 + the value length below
  *
- * Chunk VALUE, first (or only) fragment - confirmed byte-for-byte against three captured DATA chunks in
- * tests/takion_test.c:
+ * Chunk value, first (or only) fragment:
  *   offset 0, 4 bytes: sequence number (TSN), big-endian
  *   offset 4, 2 bytes: channel - the per-message-class stream id (see the TAKION_CHANNEL_* constants)
  *   offset 6, 3 bytes: reserved
  *   offset 9         : payload
  *
- * Chunk VALUE, continuation fragment (a message too large for one chunk). "Which fragment is 'first'" is
- * NOT a wire bit - a receiver decides from its own reassembly state - which is why parsing first vs.
- * continuation fragments are two separate entry points below rather than one auto-detecting parser:
+ * Chunk value, continuation fragment (a message too large for one chunk):
  *   offset 0, 4 bytes: sequence number (TSN), big-endian
- *   offset 4, 2 bytes: channel - THE SAME FIELD AS IN A FIRST FRAGMENT, at the same offset
+ *   offset 4, 2 bytes: channel - the same field as in a first fragment
  *   offset 6, 2 bytes: reserved (zero)
  *   offset 8         : payload
  *
- * THE CHANNEL IS PRESENT IN CONTINUATIONS. Only the reserved region differs between the two fragment
- * shapes - 3 bytes in a first fragment, 2 in a continuation - so the payload lands at 9 vs 8, as
- * TakionDataChunk.Build writes it. Zero-filling offset 4..8 of a continuation labels it channel 0, the
- * channel the CONSOLE sends on: the 1716-byte SESSION_REQUEST then reaches Takion ESTABLISHED and gets
- * silence.
+ * No wire bit says which fragment is first: the receiver decides from its own reassembly state, so
+ * there are two parse entry points. A continuation must carry the message's channel. One that says
+ * channel 0 is ignored by the console.
  */
 #ifndef TAKION_DATA_CHUNK_H
 #define TAKION_DATA_CHUNK_H
@@ -56,8 +49,8 @@ size_t takion_data_build_first(uint32_t seq_num, unsigned channel, int ending,
                                uint8_t *buf, size_t buf_size);
 
 /*
- * Builds a continuation-fragment DATA chunk. `channel` must be the SAME channel as the first fragment -
- * see the header comment on why passing 0 here is a real bug rather than a harmless default.
+ * Builds a continuation-fragment DATA chunk. `channel` must be the same channel as the first fragment,
+ * never 0 by default.
  */
 size_t takion_data_build_continuation(uint32_t seq_num, unsigned channel, int ending,
                                       const uint8_t *payload, size_t payload_length,
@@ -65,7 +58,7 @@ size_t takion_data_build_continuation(uint32_t seq_num, unsigned channel, int en
 
 /*
  * Parses a first-fragment DATA chunk. Returns 1 and fills the out-params on success (out_payload points
- * INTO data, not a copy), 0 if data is not a well-formed first-fragment DATA chunk.
+ * into data, not a copy), 0 if data is not a well-formed first-fragment DATA chunk.
  */
 int takion_data_parse_first(const uint8_t *data, size_t length, uint32_t *out_seq_num,
                             unsigned *out_channel, int *out_ending,

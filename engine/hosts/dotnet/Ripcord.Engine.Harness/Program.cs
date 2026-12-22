@@ -46,8 +46,8 @@ static unsafe class Checks
     }
 
     /// <summary>
-    /// engine-plan.md rule 4: compare the library's view of every crossing struct with ours. The list is
-    /// NativeEngine's, the same check the dotnet client makes before it uses the engine.
+    /// engine-plan.md rule 4: compare the library's view of every crossing struct with ours, using
+    /// NativeEngine's list.
     /// </summary>
     public static int Layout()
     {
@@ -148,9 +148,9 @@ static unsafe class Checks
         ((Collected)GCHandle.FromIntPtr((nint)user).Target!).Losses.Add((first, last));
 
     /// <summary>
-    /// The demuxer hosted from .NET: <c>[UnmanagedCallersOnly]</c> statics with a GCHandle as
-    /// the user pointer. The packets are sealed by the managed engine, so this is also a differential
-    /// check of the native demuxer's crypto seam against the managed crypto.
+    /// The demuxer hosted from .NET: <c>[UnmanagedCallersOnly]</c> statics with a GCHandle as the user pointer.
+    /// The packets are sealed by the managed engine, so this also checks the native demuxer's crypto against
+    /// the managed crypto.
     /// </summary>
     public static int DemuxThroughCallbacks()
     {
@@ -224,8 +224,7 @@ static unsafe class Checks
 
     /// <summary>
     /// The platform's key agreement (CNG on Windows) through the engine, against session-crypto.kat, and
-    /// against RustCrypto on the same vectors: engine-plan.md's condition for using a backend on its
-    /// platform. Skips when the vectors have not been generated.
+    /// against RustCrypto on the same vectors. Skips when the vectors have not been generated.
     /// </summary>
     public static int PlatformKeyAgreement()
     {

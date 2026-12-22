@@ -6,10 +6,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Tests for the Takion transport foundation: the 13-byte common header, the SCTP handshake framing
-/// (INIT / INIT_ACK / COOKIE_ECHO), and the generated control-plane protobuf. The INIT byte-for-byte
-/// vector is the client's own structural packet (a connection tag + the observed constants), cross-checked
-/// against the wire-validated handshake in <c>rudp_control_setup.pcapng</c>.
+/// The Takion transport foundation: the 13-byte common header, the SCTP handshake framing (INIT / INIT_ACK /
+/// COOKIE_ECHO), and the generated control-plane protobuf. The INIT vector is the client's own structural
+/// packet (a connection tag + the observed constants).
 /// </summary>
 public class TakionTests
 {
@@ -30,9 +29,9 @@ public class TakionTests
     [Fact]
     public void BuildInit_MatchesWireStructure()
     {
-        // The exact INIT a client emits for connection tag 0x00004823: 13-byte header (all-zero: unknown
-        // server tag, no GMAC/keystream_offset yet) + a 20-byte INIT chunk { tag, a_rwnd=0x19000, streams=0x64/0x64,
-        // initial_tsn=tag }. Verified byte-for-byte against the wire-validated handshake capture.
+        // The INIT a client emits for connection tag 0x00004823, as captured: 13-byte header (all-zero: unknown
+        // server tag, no GMAC/keystream_offset yet) + a 20-byte INIT chunk { tag, a_rwnd=0x19000,
+        // streams=0x64/0x64, initial_tsn=tag }.
         var handshake = new TakionHandshake();
         byte[] init = handshake.BuildInit(0x00004823);
 

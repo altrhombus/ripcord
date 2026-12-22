@@ -12,10 +12,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
 /// End-to-end stream key agreement over loopback: the real <see cref="TakionSessionNegotiator"/> drives
-/// SESSION_REQUEST/SESSION_REPLY against a mock console that mirrors the ECDH. The decisive assertion is
-/// that the keys the client establishes actually match the server's - proven by having the mock seal an A/V
-/// packet with the server->client keys and confirming the client decrypts it through the crypto seam. This
-/// is the transport-meets-crypto "first picture" path exercised without a real console.
+/// SESSION_REQUEST/SESSION_REPLY against a mock console that mirrors the ECDH. The mock seals an A/V packet with
+/// the server->client keys and the client must decrypt it through the crypto seam.
 /// </summary>
 public class TakionSessionNegotiatorTests
 {
@@ -58,9 +56,8 @@ public class TakionSessionNegotiatorTests
         Assert.True(result.Success, result.FailureReason);
         Assert.True(crypto.IsStreamEstablished);
 
-        // A version is agreed before a session is asked for, and the console's answer is what gets spoken --
-        // not the version the caller requested. Skipping this exchange is how a console ends up agreeing its
-        // own lowest version and returning a SESSION_REPLY with no ECDH material in it.
+        // A version is agreed before a session is asked for, and the console's answer is the version spoken, not
+        // the one the caller requested.
         Assert.Contains(MockConsoleVersion, await offeredVersions.Task.WaitAsync(cts.Token));
         Assert.Equal(MockConsoleVersion, await clientVersions.Task.WaitAsync(cts.Token));
 
@@ -85,8 +82,8 @@ public class TakionSessionNegotiatorTests
     };
 
     /// <summary>
-    /// The keyless senkusha SESSION_REQUEST carries encryptedKey present and empty, the vendor's `22 00` in every
-    /// instance in cap53 and cap54. Four zero bytes in its place would not match the wire.
+    /// The keyless senkusha SESSION_REQUEST carries encryptedKey present and empty (`22 00` on the wire). Four
+    /// zero bytes in its place would not match the wire.
     /// </summary>
     [Fact]
     public void TheKeylessSenkushaRequest_CarriesEncryptedKeyPresentAndEmpty()
@@ -133,8 +130,7 @@ public class TakionSessionNegotiatorTests
     }
 
     /// <summary>
-    /// Unset proto2 bytes read as empty, not null, so the old null checks let a reply with no ECDH material
-    /// through to verification.
+    /// Unset proto2 bytes read as empty, not null: a reply with no ECDH material must not reach verification.
     /// </summary>
     [Fact]
     public void ReplyProblem_MissingEcdhMaterial_IsRejected()
@@ -159,11 +155,8 @@ public class TakionSessionNegotiatorTests
     }
 
     /// <summary>
-    /// The version the mock console picks: 17 (0x11), the one our own capture negotiated.
-    ///
-    /// <para><c>CurveForVersion</c> throws for any version it does not recognise, so the mock has to name a
-    /// version that means something. With 17, this whole end-to-end path — negotiate, agree an ECDH key,
-    /// derive stream keys, decrypt a server packet — runs on the curve real hardware uses.</para>
+    /// The version the mock console picks: 17 (0x11), the one our own capture negotiated. <c>CurveForVersion</c>
+    /// throws for a version it does not recognise.
     /// </summary>
     private const uint MockConsoleVersion = 17;
 
@@ -184,9 +177,8 @@ public class TakionSessionNegotiatorTests
         {
             var reassembler = new TakionMessageReassembler();
 
-            // Each message this console sends needs its own sequence. It only ever sent one before, so a
-            // constant was harmless; now that a version ack precedes the reply, reusing it makes the client's
-            // reliable channel discard the second as a duplicate -- which surfaces as "no SESSION_REPLY".
+            // Each message this console sends needs its own sequence, or the client's reliable channel discards
+            // the second as a duplicate.
             uint outboundSeq = ServerTag;
             while (!ct.IsCancellationRequested)
             {
@@ -207,15 +199,13 @@ public class TakionSessionNegotiatorTests
 
                 var message = ControlMessage.Parser.ParseFrom(complete);
 
-                // Agree a version first, the way a console does: it picks one of the offered versions and the
-                // client speaks that. Without this the negotiator never gets as far as SESSION_REQUEST.
+                // Agree a version first: the console picks one of the offered versions and the client speaks that.
                 if (message.Type == ControlMessage.Types.MessageType.ProtocolVersionRequest)
                 {
                     offeredVersions.TrySetResult([.. message.ProtocolVersionRequest.SupportedVersions]);
 
-                    // This console answers 9 — the lowest on offer, and a P-256 version, which is the curve its
-                    // key pair is on. A client that ignored the answer and used its own highest offer would put
-                    // a P-521 key on the wire and the shared secret below would not derive at all.
+                    // This console answers MockConsoleVersion, a P-521 version, which is the curve its key pair
+                    // is on. The client must speak the answer, not its own offer.
                     var versionAck = new ControlMessage
                     {
                         Type = ControlMessage.Types.MessageType.ProtocolVersionAck,

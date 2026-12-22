@@ -5,15 +5,15 @@ using Ripcord.ProtocolLab;
 //
 // Cloud commands read the OAuth client credential from the environment (RIPCORD_CLIENT_ID,
 // RIPCORD_CLIENT_SECRET, RIPCORD_REDIRECT_URI), from client.json in the config directory, or from the
-// credential this build bundles (NOTICE), in that order. `signin` stores a refresh token in the same account.json the app reads, so
-// signing in here signs the app in too; RIPCORD_REFRESH_TOKEN still works for a token obtained
-// out of band.
+// credential this build bundles (NOTICE), in that order. `signin` stores a refresh token in the same
+// account.json the app reads, so signing in here signs the app in too; RIPCORD_REFRESH_TOKEN works for a
+// token obtained out of band.
 
 // Console names, addresses, account ids, MACs and keys print as placeholders unless --show-identifiers is given
-// (LabOutput), so what a hardware run prints is already safe to copy into a record.
+// (LabOutput).
 args = LabOutput.Install(args);
 
-// --engine managed|native (LabEngine): the app's RIPCORD_ENGINE, for the commands that have both.
+// --engine native|managed (LabEngine), for the commands that have both. Native is the default.
 if (LabEngine.Install(args) is not { } rest)
 {
     return 1;
@@ -49,7 +49,6 @@ try
         "wanconnect" => await LabCommands.WanConnectAsync(args),
         "connect" => await LabCommands.ConnectAsync(args),
         "mediademo" => await LabCommands.MediaDemoAsync(),
-        "vectors" => LabVectors.Emit(args),
         _ => Unknown(args[0]),
     };
 }
@@ -87,7 +86,6 @@ static void PrintUsage()
           wanconnect <duid>              full rendezvous: session -> wake -> STUN -> OFFER -> read console candidates
           connect <ip> [ctrlPort] [strmPort]   run the direct /sess handshake (stub crypto; MAC will be rejected)
           mediademo                      wire synthetic stream -> demux -> decode pipeline, and a controller frame -> input packet (Stage 6)
-          vectors [outPath]              emit control-crypto known-answer vectors for the ripcord-3ds port
 
         Options:
         """);

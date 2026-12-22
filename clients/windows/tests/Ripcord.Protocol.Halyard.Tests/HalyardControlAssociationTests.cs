@@ -6,31 +6,22 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The control association's state machine.
-///
-/// <para>
-/// Every test here is synchronous and deterministic, which is the reason the machine has no I/O: the
-/// protocol's awkward part is <em>who does what when</em>, and here it is asserted.
-/// </para>
-///
-/// <para>
-/// The random source is injected and counts up, so a whole exchange is reproducible and the bytes the
-/// association emits can be predicted rather than merely shaped.
-/// </para>
+/// The control association's state machine. It has no I/O, so every test is synchronous, and the random
+/// source is an injected counter, so the emitted bytes are predictable.
 /// </summary>
 public class HalyardControlAssociationTests
 {
     private static readonly byte[] OurId = [.. Enumerable.Range(1, 20).Select(i => (byte)i)];
     private static readonly byte[] PeerId = [.. Enumerable.Range(101, 20).Select(i => (byte)i)];
 
-    /// <summary>Deterministic "random": a counter, so every generated value is predictable and distinct.</summary>
+    /// <summary>Deterministic "random": a counter.</summary>
     private static Func<int, byte[]> Counter()
     {
         byte next = 0x40;
         return count => [.. Enumerable.Range(0, count).Select(_ => next++)];
     }
 
-    /// <summary>The console endpoint these tests pretend to be talking to — 10.0.0.7:9303.</summary>
+    /// <summary>The console endpoint these tests pretend to be talking to.</summary>
     private static readonly byte[] PeerAddress = [192, 0, 2, 104];
     private const ushort PeerPort = 9303;
 
@@ -100,8 +91,7 @@ public class HalyardControlAssociationTests
     [Fact]
     public void AsResponder_WeAnswerWithTheTagPairExchangedAndAZeroRequestWord()
     {
-        // The two roles differ in exactly these two fields, which is why a wrongly-shaped answer is ignored
-        // rather than refused — a live console re-sent its Init fourteen times over one.
+        // The two roles differ in exactly these two fields. A wrongly-shaped answer is ignored, not refused.
         HalyardControlAssociation association = New();
 
         HalyardControlAction action = association.OnDatagram(PeerInit(0x00017777, token: 0x11223344));
@@ -118,7 +108,7 @@ public class HalyardControlAssociationTests
     [Fact]
     public void AsResponder_WeAlsoEchoTheirToken_BecauseBothSidesEcho()
     {
-        // Answering with only an Init leaves the peer re-sending its own indefinitely.
+        // Answering with only an Init leaves the peer re-sending its own.
         HalyardControlAssociation association = New();
 
         HalyardControlAction action = association.OnDatagram(PeerInit(0x00017777, token: 0x11223344));
@@ -144,7 +134,7 @@ public class HalyardControlAssociationTests
     [Fact]
     public void EitherRole_ReachesTheSamePlace()
     {
-        // The property the whole design exists for: which side opened is not a mode this type is built in.
+        // Which side opened is not a mode the type is built in.
         HalyardControlAssociation initiator = New();
         HalyardControlPrelude ours = ParsePrelude(Assert.Single(initiator.Open().Send));
         initiator.OnDatagram(PeerInit(SwapHalves(ours.TagPair), 0xAABBCCDD));
@@ -161,9 +151,9 @@ public class HalyardControlAssociationTests
     [Fact]
     public void EveryPeerInit_IsEchoed_NotJustTheFirst()
     {
-        // A repeated echo is not noise: the peer probes for as long as the association lives — every half
-        // second, each probe carrying a fresh timestamp — and the captured client answers every one. A live
-        // console gives up after ten seconds on a client that echoes once and goes quiet.
+        // The peer probes every half second for as long as the association lives, each probe carrying a fresh
+        // timestamp, and every one is answered. A console gives up after ten seconds on a client that echoes
+        // once and goes quiet.
         HalyardControlAssociation association = New();
         association.OnDatagram(PeerInit(0x00017777, 0x11223344));
 
@@ -171,14 +161,13 @@ public class HalyardControlAssociationTests
 
         HalyardControlPrelude echo = Assert.Single(
             again.Send.Select(ParsePrelude), p => p.Type == HalyardControlPrelude.CookieEcho);
-        Assert.Equal(0x11229999u, echo.Token);   // the LATEST probe's timestamp, not the first
+        Assert.Equal(0x11229999u, echo.Token);   // the latest probe's timestamp, not the first
     }
 
     [Fact]
     public void AnEchoedProbe_DoesNotReopenTheAssociation()
     {
-        // Answering every probe must not mean re-answering with an Init each time, which would look like a
-        // fresh association attempt.
+        // A probe is answered with an echo only, never a fresh Init.
         HalyardControlAssociation association = New();
         association.OnDatagram(PeerInit(0x00017777, 0x11223344));
 
@@ -230,9 +219,8 @@ public class HalyardControlAssociationTests
         HalyardControlChunk echo = ParseChunk(Assert.Single(action.Send));
         Assert.Equal(HalyardControlChunkType.HelloEcho, echo.Type);
         Assert.Equal(hello.Body.ToArray(), echo.Body[..hello.Body.Length].ToArray());
-        // The cookie's first 8 bytes are a fixed header the peer does not want back — the captured client
-        // answers a 42-byte cookie body with 34 bytes, and a console that cookies us rejects an echo that
-        // returns all 42.
+        // The cookie's first 8 bytes are a fixed header that is not returned: a 42-byte cookie body is
+        // answered with 34 bytes, and a console rejects an echo that returns all 42.
         Assert.Equal(cookieBody[8..], echo.Body[hello.Body.Length..].ToArray());
     }
 
@@ -256,9 +244,8 @@ public class HalyardControlAssociationTests
     [Fact]
     public void AsConnectionResponder_AHelloIsAnsweredWithACookie_AndAnEchoOpensTheConnection()
     {
-        // No capture shows this side of the chunk handshake — every recording we hold has the client opening
-        // one — so this pins the shape we send rather than claiming it is confirmed. See the [X] in the
-        // association.
+        // No capture shows this side of the chunk handshake, so this pins the shape we send without claiming
+        // it is confirmed. See the [X] in the association.
         HalyardControlAssociation association = Established();
 
         byte[] peerHello = new byte[14];
@@ -339,8 +326,7 @@ public class HalyardControlAssociationTests
     [Fact]
     public void Rubbish_IsReportedRatherThanDropped()
     {
-        // The reason this event exists: the first live runs of this transport could only report "the console
-        // sent nothing", which said nothing about what it had sent.
+        // The event reports what the console sent, not only that nothing usable arrived.
         HalyardControlAssociation association = Established();
 
         HalyardControlAction action = association.OnDatagram([1, 2, 3, 4]);
@@ -374,9 +360,8 @@ public class HalyardControlAssociationTests
         Assert.Equal(1, hello.WordCount);
         Assert.Equal(HalyardControlChunkType.Hello, hello.Type);
 
-        // Only the addressing changes: the body is the same size as the paired shape's, and the whole chunk
-        // is exactly the two dropped port words shorter. A console that answers this one is answering the
-        // same hello, not a different message.
+        // Only the addressing changes: the body is the same size as the paired shape's, and the chunk is
+        // exactly the two dropped port words shorter.
         byte[] pairedWire = Assert.Single(
             Established().OpenConnection(HalyardControlAddressing.PortPair).Send);
         Assert.Equal(ParseChunk(pairedWire).Body.Length, hello.Body.Length);
@@ -386,8 +371,7 @@ public class HalyardControlAssociationTests
     [Fact]
     public void ReopenConnection_RepeatsTheAddressingOfTheHelloItRetransmits()
     {
-        // A retransmission addressed differently from the hello it repeats is a second connection attempt
-        // aimed at a different lookup, which is not what a retransmission is for.
+        // A retransmission is addressed the same way as the hello it repeats.
         HalyardControlAssociation association = Established();
         byte[] first = Assert.Single(
             association.OpenConnection(HalyardControlAddressing.PeerAddressOnly).Send);
@@ -414,8 +398,7 @@ public class HalyardControlAssociationTests
     [Fact]
     public void AsConnectionResponder_RepliesMirrorHowThePeerAddressedUs()
     {
-        // Answering in a shape the peer did not use would aim our reply at a different lookup than the one
-        // its hello arrived through.
+        // The reply uses the shape the peer's hello arrived in.
         HalyardControlAssociation association = Established();
 
         HalyardControlAction action = association.OnDatagram(HalyardControlChunkCodec.Encode(
@@ -429,9 +412,8 @@ public class HalyardControlAssociationTests
     [Fact]
     public void OurEcho_ReflectsThePeersOwnEndpoint_RatherThanAZeroTail()
     {
-        // The console validates the path from this: it learns which address it is actually reachable on from
-        // the echo we send. Ripcord sent zeroes here for the whole of the account route's life, completed the
-        // prelude anyway, and then had every chunk it sent ignored.
+        // The console validates the path from the echo: it learns which address it is reachable on. With
+        // zeroes here the prelude still completes, and then every chunk sent is ignored.
         HalyardControlAssociation association = New();
 
         HalyardControlAction action = association.OnDatagram(PeerInit(0x00017777, 0x11223344));
@@ -448,8 +430,7 @@ public class HalyardControlAssociationTests
     [Fact]
     public void OurInit_CarriesNoReflectedEndpoint()
     {
-        // Only the echo reflects. An Init cannot: at that point the sender has been told nothing, so anything
-        // it put here would be its own guess rather than an observation.
+        // Only the echo reflects. An Init is sent before anything has been observed.
         HalyardControlAssociation association = New();
 
         HalyardControlPrelude init = ParsePrelude(Assert.Single(association.Open().Send));
@@ -470,16 +451,14 @@ public class HalyardControlAssociationTests
     [Fact]
     public void EachPayload_GetsItsOwnSequence()
     {
-        // The bug this guards was invisible above this layer and cost a route. Every chunk we sent on a
-        // connection carried the sequence the console handed us in its accept, so the console took the first
-        // payload -- the HTTP request -- and discarded every one after it as a duplicate. Request/response
-        // still worked, because each of those opens a fresh connection and sends exactly one payload on it;
-        // what silently vanished was the persistent control channel that follows.
+        // Each chunk on a connection must advance the sequence. If every chunk carries the sequence from the
+        // console's accept, the console takes the first payload and discards the rest as duplicates:
+        // request/response still works, and the persistent control channel silently vanishes.
         HalyardControlAssociation association = Connected();
 
         ushort SequenceOfPayload(HalyardControlAction action)
         {
-            // The datagram is an acknowledgement chunk followed by the payload chunk; we want the latter.
+            // The datagram is an acknowledgement chunk followed by the payload chunk.
             HalyardControlChunk data = HalyardControlChunkCodec.ReadAll(action.Send[0])
                 .Single(c => c.Type == HalyardControlChunkType.Data);
             return BinaryPrimitives.ReadUInt16BigEndian(data.Body.Span);

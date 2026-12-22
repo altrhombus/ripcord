@@ -1,8 +1,7 @@
 //! v2-control.kat: the v2 control plane (`docs/protocol/ps5-v2-control-plane.md`). The registration
 //! `RP-Hmac`, the token roll and the init choice, `RP-Hmac` over a control key, the control key schedule
 //! and the GCM envelope in both directions, RPCS messages and frames, the init, init2 and ctrl requests,
-//! and the v2 A/V and client-to-console packet sealing. Ported line for line by `LabV2Vectors.cs`, which
-//! answers each through the .NET v2 code; the C core has no v2 and never reads this file.
+//! and the v2 A/V and client-to-console packet sealing. The C core has no v2 and never reads this file.
 
 use ripcord_proto::crypto::ecdh::{Curve, RustCryptoEcdh};
 use ripcord_proto::halyard::rpcs::{self, Channel, Message};
@@ -288,7 +287,7 @@ fn requests(k: &mut Kat, s: &mut DerivedBytes) -> Result<usize, String> {
 }
 
 /// A v2 A/V packet's plaintext: derived bytes with the type at 0, the tag region zero and the keystream
-/// offset at 22. The same few writes in both generators.
+/// offset at 22.
 fn plain_av(s: &mut DerivedBytes, packet_type: u8, keystream_offset: u32, length: usize) -> Vec<u8> {
     let mut p = s.next(length);
     p[0] = packet_type;
@@ -371,8 +370,7 @@ mod tests {
     use super::*;
     use ripcord_proto::crypto::ecdh::Ecdh;
 
-    /// The v2 path's console public key must round-trip through RustCrypto as .NET's would: a sanity
-    /// check that the pair helper draws what `derive_key_pair` draws.
+    /// A sanity check that the pair helper draws what `derive_key_pair` draws.
     #[test]
     fn pairs_are_reproducible() {
         if !super::super::constants_bundled() {

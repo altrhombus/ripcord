@@ -326,6 +326,16 @@
     <value>Couldn't reach PlayStation Network — check your internet connection and try again.</value>
     <comment>Shown when a network-level error (push channel, STUN, or the registration socket) interrupts account pairing. These are usually transient, so the message invites a retry.</comment>
   </data>
+  <data name="Engine_Unavailable_Title" xml:space="preserve">
+    <value>Ripcord can't start</value>
+    <comment>Title of the message box shown at start-up when the engine library (ripcord_engine.dll) is missing or does not match this build.</comment>
+  </data>
+  <data name="Engine_Unavailable_Message" xml:space="preserve">
+    <value>A file Ripcord needs is missing or doesn't match this version. Unzip Ripcord again into a new folder, keeping all its files together, and start it from there.
+
+Details: {0}</value>
+    <comment>Body of the start-up message box when the engine library can't load. {0} is the technical reason, for a bug report.</comment>
+  </data>
   <data name="Pairing_HintAccountRoute" xml:space="preserve">
     <value>Nothing to do here — the console is confirming this PC with your account, which can take a moment.</value>
     <comment>Reassurance during account-route pairing, which asks nothing of the user.</comment>

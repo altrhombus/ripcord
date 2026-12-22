@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    The first-run setup: the picture, a console, a controller. Shaped like the add-console page on purpose (title,
-    the mark's three dashes, one panel per step, a footer of buttons), because the console step IS that page, and
-    going from one to the other should not feel like changing apps.
+    The first-run setup: the picture, a console, a controller. Shaped like the add-console page (title, the
+    mark's three dashes, one panel per step, a footer of buttons), because the console step is that page.
 
-    Every word here comes from SetupFlow's state, in the catalogue, where it is tested. This page sets text and
-    visibility and turns clicks back into flow calls.
+    Every word comes from SetupFlow's state, in the catalogue. This page sets text and visibility and turns
+    clicks back into flow calls.
 -->
 <Page
     x:Class="Ripcord_App.Pages.SetupPage"
@@ -19,8 +18,8 @@
     mc:Ignorable="d">
 
     <!--
-        Cached, so going to the add-console page and back returns to the same setup rather than a new one that has
-        forgotten the picture choice. A fresh navigation (not Back) starts a fresh flow; see OnNavigatedTo.
+        Cached, so returning from the add-console page resumes the same setup. A fresh navigation (not Back)
+        starts a fresh flow; see OnNavigatedTo.
     -->
     <Grid
         Padding="24,16,24,20"
@@ -60,7 +59,7 @@
         </StackPanel>
 
         <!--  ============ Steps ============  -->
-        <!--  The scroller gets a full-width child and the column centres inside it. Handed the 820 column directly, it draws it against the right edge (its own placement for content narrower than itself), and the steps sit off to the right of the title.  -->
+        <!--  The scroller gets a full-width child and the column centres inside it: handed the 820 column directly, it draws it against the right edge.  -->
         <ScrollViewer
             x:Name="StepsScroller"
             Grid.Row="1"
@@ -101,7 +100,7 @@
                                 TextWrapping="Wrap" />
                         </Grid>
 
-                        <!--  Two choices, each a name and a line on what it means: a choice nobody can explain is a guess.  -->
+                        <!--  Two choices, each a name and a line on what it means.  -->
                         <StackPanel Spacing="12">
                             <RadioButton
                                 x:Name="BestRadio"
@@ -160,9 +159,8 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap" />
                         <!--
-                            What to switch on at the console, as numbered steps at body size with each menu path set
-                            under it, not a paragraph of caption text: it is the thing most likely to stop a first
-                            pairing. The steps are built in code from the flow's state; see BuildPreflight.
+                            What to switch on at the console, as numbered steps with each menu path set under
+                            it. The steps are built in code from the flow's state; see BuildPreflight.
                         -->
                         <StackPanel Spacing="8">
                             <TextBlock x:Name="ConsolePreflightText" TextWrapping="Wrap" />
@@ -279,14 +277,10 @@
         <!--
             ============ Welcome ============
 
-            The identity room (docs/design.md: personality has three rooms, and first run is one).
-
-            A composition of its own, over the whole page, centred: the lockup, which assembles when the
-            step appears; one sentence; and one way on, the wedge button, because starting Ripcord is a launch.
-            Skipping is beside it and quiet. The page's header, steps and footer are hidden while it shows, and the
-            step dashes only begin once you are past it: Welcome is the door, not step zero.
-
-            The wordmark is here and on no other task screen.
+            A composition of its own over the whole page, centred: the lockup, which assembles when the step
+            appears; one sentence; the wedge button as the one way on; and a quiet Skip beside it. The page's
+            header, steps and footer are hidden while it shows, and the step dashes begin only once past it.
+            The wordmark is here and on no other task screen (docs/design.md).
         -->
         <StackPanel
             x:Name="WelcomeView"

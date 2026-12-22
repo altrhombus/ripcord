@@ -10,32 +10,16 @@ using Ripcord.Presentation.Accounts;
 namespace Ripcord_App.Dialogs;
 
 /// <summary>
-/// Hosts the account web sign-in and catches the authorization code out of the redirect.
-///
-/// <para>
-/// <b>Why an embedded web view rather than the system browser.</b> The OAuth redirect goes to a URL on Sony's
-/// own domain, not to a loopback address this process could listen on, so there is no way to receive the code
-/// out of band — something has to watch the navigation. A web view we own can do that; the user's default
-/// browser cannot hand it back.
-/// </para>
-///
-/// <para>
-/// Everything decided here is mechanical — navigate, watch, close. Which URL to open and what the code means
-/// belong to <see cref="IAccountSession"/>, and this dialog asks it both questions rather than knowing either.
-/// </para>
-///
-/// <para>
-/// The dialog closes itself the moment the redirect appears, so the user never sees the blank page it lands on.
-/// </para>
+/// Hosts the account web sign-in and catches the authorization code out of the redirect. An embedded web view,
+/// because the OAuth redirect goes to a URL on Sony's own domain, not a loopback address, so something has to
+/// watch the navigation. Which URL to open and what the code means belong to <see cref="IAccountSession"/>.
+/// The dialog closes itself when the redirect appears.
 /// </summary>
 public sealed partial class AccountSignInDialog : ContentDialog
 {
     private readonly AccountViewModel _account;
 
-    /// <summary>
-    /// Null unless <c>RIPCORD_TRACE_FOCUS=1</c>. A web view takes Win32 focus while XAML focus reads as nowhere,
-    /// so this is a surface worth being able to switch a trace on for.
-    /// </summary>
+    /// <summary>Null unless <c>RIPCORD_TRACE_FOCUS=1</c>.</summary>
     private FocusTrace? _focusTrace;
 
     private bool _completed;
@@ -55,24 +39,22 @@ public sealed partial class AccountSignInDialog : ContentDialog
     }
 
     /// <summary>
-    /// The redirect the flow completed on, or null if the user cancelled. The caller hands this to the
-    /// view-model — this dialog deliberately does not complete the sign-in itself, so that a dialog which has
-    /// already closed is never the thing awaiting a network call.
+    /// The redirect the flow completed on, or null if the user cancelled. The caller hands it to the view-model;
+    /// this dialog does not complete the sign-in itself.
     /// </summary>
     public Uri? CompletedRedirect { get; private set; }
 
-    /// <summary>Set when the web view could not start at all, so the caller can say why rather than "cancelled".</summary>
+    /// <summary>Set when the web view could not start, so the caller can say why.</summary>
     public string? Failure { get; private set; }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // Before the web view exists, so the trace covers the dialog opening as well as everything after it.
+        // Before the web view exists, so the trace covers the dialog opening.
         _focusTrace = FocusTrace.StartIfEnabled("account sign-in");
 
         try
         {
-            // Explicit rather than implicit-on-first-navigate, so a missing or broken WebView2 runtime surfaces
-            // here as a sentence we can show instead of an empty dialog the user stares at.
+            // Explicit, so a missing or broken WebView2 runtime surfaces here as a message, not an empty dialog.
             await Browser.EnsureCoreWebView2Async();
 
             string? url = _account.BeginSignIn();
@@ -82,24 +64,18 @@ public sealed partial class AccountSignInDialog : ContentDialog
                 return;
             }
 
-            // A private, throwaway profile would be ideal so a sign-in never inherits a stale session; the
-            // WebView2 profile API is per-environment rather than per-control, so instead the sign-in request
-            // itself carries prompt=always, which makes the page re-authenticate regardless of what is cached.
+            // The WebView2 profile is per-environment, not per-control, so the sign-in request itself carries
+            // prompt=always, which makes the page re-authenticate regardless of what is cached.
             Browser.Source = new Uri(url);
 
-            // Hand XAML focus to the web view and leave it there.
-            //
-            // A WebView2 is a native child HWND, so once its content has focus XAML focus reads as NOWHERE -
-            // FocusManager.GetFocusedElement returns null. Anything that treats that as "focus needs
-            // seeding" pulls focus back out, and the symptom is a password box that deselects the instant it
-            // is clicked. The shell's own seeding is barred while a modal is up; this is the other half,
-            // so nothing in the dialog is holding focus for the platform to snap back to either.
+            // Hand XAML focus to the web view and leave it there. A WebView2 is a native child HWND, so with focus
+            // in its content FocusManager.GetFocusedElement returns null, and anything that re-seeds focus on that
+            // deselects the field being typed in. The shell's own seeding is barred while a modal is up.
             _ = Browser.Focus(FocusState.Programmatic);
         }
         catch (Exception ex)
         {
-            // Most often a missing WebView2 runtime. Naming it is worth doing: it is installed with Windows on
-            // any current build, so its absence is unusual enough that a user would otherwise have no idea.
+            // Most often a missing WebView2 runtime.
             Debug.WriteLine($"[Ripcord] sign-in web view failed: {ex}");
             Fail("Couldn't open the sign-in page. Ripcord needs the Microsoft Edge WebView2 runtime, which is "
                  + "normally part of Windows.");
@@ -107,13 +83,8 @@ public sealed partial class AccountSignInDialog : ContentDialog
     }
 
     /// <summary>
-    /// Watches every navigation for the redirect carrying the code.
-    ///
-    /// <para>
-    /// <c>NavigationStarting</c> rather than <c>NavigationCompleted</c>, and cancelled once matched: the
-    /// redirect target is a page on Sony's site that has nothing to do with us, and letting it load means a
-    /// visible flash of someone else's content and a pointless request.
-    /// </para>
+    /// Watches every navigation for the redirect carrying the code. <c>NavigationStarting</c>, cancelled once
+    /// matched, so the redirect target on Sony's site never loads.
     /// </summary>
     private void OnNavigationStarting(WebView2 sender, CoreWebView2NavigationStartingEventArgs args)
     {

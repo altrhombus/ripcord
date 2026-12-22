@@ -6,17 +6,12 @@
  * base64-encoded (rc_base64_encode) for the HTTP header. Field order fixes each counter:
  * RP-Auth=0, RP-Did=1, RP-OSType=2, RP-StartBitrate=3, RP-StreamingType=4.
  *
- * THE COUNTER IS ONE RUNNING PER-CONNECTION VALUE, NOT PER-FIELD-TYPE. The login passcode submitted
- * later on the binary control channel continues the SAME counter at 5 (the sixth field-encrypt on this
- * connection) - callers must never reset it back to 0 for a later message on an already-established
- * connection, or they reuse an IV.
+ * The counter is one running per-connection value. The login passcode submitted later on the binary
+ * control channel continues it; never reset it on an established connection, or an IV is reused.
  *
- * Ported from Ripcord.Protocol.Halyard.Common.Control.HalyardSessCtrlFields.
- *
- * CONFIDENCE LEVELS carry over unchanged: the registkey zero-padding, the RP-Did fixed-structure shape
- * and the "WinX.Y" string are wire-confirmed [V]. RP-StartBitrate/RP-StreamingType's little-endian 4-byte
- * encoding is tentative [X] - it does not appear in any verified vector on either the C or the .NET
- * side, only in what both send; only a live capture would resolve it.
+ * Confidence: the registkey zero-padding, the RP-Did fixed-structure shape and the "WinX.Y" string are
+ * wire-confirmed [V]. RP-StartBitrate/RP-StreamingType's little-endian 4-byte encoding is tentative
+ * [X]: it appears in no verified vector, only in what the clients send.
  */
 #ifndef HALYARD_SESS_FIELDS_H
 #define HALYARD_SESS_FIELDS_H
@@ -32,14 +27,11 @@
 #define HALYARD_SESS_COUNTER_LOGIN_PIN_START  5u
 
 /*
- * WHICH COUNTER THE LOGIN PASSCODE IS ENCRYPTED AT, by family - 5 for a PS5, 4 for a PS4.
+ * The counter the login passcode is encrypted at: 5 for a PS5, 4 for a PS4.
  *
- * A PS5's /sess/ctrl carries five encrypted headers (RP-Auth..RP-StreamingType, counters 0-4), so the
- * passcode is 5. A PS4's carries only four (RP-StreamingType is not a PS4 header; it is a binary frame
- * sent after the passcode), so the passcode is 4. Both are wire facts from a Frida capture of the vendor
- * client and were confirmed on hardware - a PS4 refuses the passcode at 5 (b469/b470), accepts it at 4
- * (b473). This mirrors the .NET HalyardSessCtrlFields.LoginPinCounter. A named rule rather than an inline
- * conditional so the two families' counts have one home and a test can pin them.
+ * A PS5's /sess/ctrl carries five encrypted headers (RP-Auth..RP-StreamingType, counters 0-4). A PS4's
+ * carries four: RP-StreamingType is not a PS4 header, it is a binary frame sent after the passcode.
+ * Confirmed on hardware: a PS4 refuses the passcode at 5 and accepts it at 4.
  */
 static inline uint64_t halyard_sess_login_pin_counter(int is_ps5)
 {
@@ -47,15 +39,9 @@ static inline uint64_t halyard_sess_login_pin_counter(int is_ps5)
 }
 
 /*
- * THE CONSOLE'S OWN COUNTER, which is a separate sequence from the five above.
- *
- * The control-field cipher's counter is per-connection and shared across a whole DIRECTION, so each side
- * counts independently. Ours spends 0-4 on the /sess/ctrl request fields, which is why a login passcode
- * is 5. The console's spends 0 on its /sess/ctrl response, so the next frame it encrypts is 1.
- *
- * Only payload-carrying frames spend a counter; heartbeats and the login prompt carry nothing and spend
- * nothing. Confirmed on the .NET side with a known-plaintext oracle - the session-id frame decrypts at
- * counter 2 to a length-prefixed "InvalidSessionId", and at no other counter to anything at all.
+ * The console's own counter. Each direction counts independently: ours spends 0-4 on the /sess/ctrl
+ * request fields, and the console's spends 0 on its /sess/ctrl response, so the next frame it encrypts
+ * is 1. Only payload-carrying frames spend a counter; heartbeats and the login prompt spend nothing.
  */
 #define HALYARD_SESS_COUNTER_CONSOLE_START    1u
 
@@ -68,26 +54,20 @@ void halyard_sess_field_auth_plaintext(const uint8_t *registration_key, size_t r
                                        uint8_t out[HALYARD_SESS_AUTH_PLAINTEXT_SIZE]);
 
 /*
- * RP-Did plaintext: a fixed 32-byte structure, NOT length-prefixed - a 10-byte marker prefix (read from
- * the vendor wire), then up to 16 identifying bytes (a device id - the .NET side uses the Windows
- * MachineGuid; this core has no equivalent stable id, so the caller supplies whatever bytes it has),
- * then 6 zero bytes. The console treats the middle as an opaque client id.
+ * RP-Did plaintext: a fixed 32-byte structure, not length-prefixed. A 10-byte marker prefix, then up to
+ * 16 identifying bytes supplied by the caller (a device id), then 6 zero bytes. The console treats the
+ * middle as an opaque client id.
  */
 void halyard_sess_field_did_plaintext(const uint8_t *device_id, size_t device_id_length,
                                       uint8_t out[HALYARD_SESS_DID_PLAINTEXT_SIZE]);
 
 /*
- * RP-OSType plaintext: the ASCII string "Win{major}.{minor}" with a trailing NUL - e.g. major=10,
+ * RP-OSType plaintext: the ASCII string "Win{major}.{minor}" with a trailing NUL, e.g. major=10,
  * minor=0 gives "Win10.0\0" (8 bytes). Returns the plaintext length (including the trailing NUL), or 0
  * if buf_size is too small.
  *
- * THE "Win" IS NOT OURS TO CHANGE. **[V]** The console VALIDATES both this field and the plaintext
- * `User-Agent: remoteplay Windows` header: a value it does not recognise is rejected and the session
- * does not open. (Found on hardware by setting each to another value, to see which one names the
- * session as a PC in the console's remote-play list.)
- *
- * So the device name the console shows is selected from a set it already knows; showing anything other
- * than a PC would mean finding a value in that set, not inventing one.
+ * **[V]** The console validates both this field and the plaintext `User-Agent: remoteplay Windows`
+ * header: a value it does not recognise is rejected and the session does not open. Do not change "Win".
  */
 size_t halyard_sess_field_os_type_plaintext(int major, int minor, char *buf, size_t buf_size);
 
@@ -95,17 +75,14 @@ size_t halyard_sess_field_os_type_plaintext(int major, int minor, char *buf, siz
 void halyard_sess_field_int32le_plaintext(int32_t value, uint8_t out[4]);
 
 /*
- * A BOUND THIS CORE SET, NOT ONE THE PROTOCOL STATES. The plaintext is simply the digits, so nothing in
- * the wire format caps their number, and no capture we hold shows the console refusing a length. C
- * callers need a buffer size, though, and the alternative - every caller inventing one - is how a
- * truncated passcode ends up being reported as a wrong passcode. Generous on purpose: if a console
- * asks for more than this, raise it here rather than at a call site.
+ * A bound this core sets, not one the protocol states: the plaintext is just the digits, and nothing in
+ * the wire format caps their number. If a console asks for more, raise it here.
  */
 #define HALYARD_SESS_LOGIN_PIN_MAX 32u
 
 /* The login passcode plaintext: its digits as ASCII characters, nothing more (e.g. "1234" -> 31 32 33
  * 34). Returns the plaintext length (equal to pin_length), or 0 if pin contains a non-digit or
- * buf_size is too small - the console will never accept anything else, so this refuses to encrypt it. */
+ * buf_size is too small. */
 size_t halyard_sess_field_login_pin_plaintext(const char *pin, size_t pin_length, uint8_t *buf, size_t buf_size);
 
 #endif /* HALYARD_SESS_FIELDS_H */

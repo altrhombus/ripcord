@@ -1,31 +1,10 @@
 /*
- * ripcord-ps3 - the platform seam, PSL1GHT side.
+ * ripcord-ps3 - the platform seam, PSL1GHT side. See ports/libripcord/platform/rc_platform.h for what
+ * each function promises.
  *
- * Everything the portable core (libripcord) needs from an OS, for the PlayStation 3. See
- * ports/libripcord/platform/rc_platform.h for what each function promises; this file only says how the PPE
- * delivers it.
- *
- * *** COMPILED, RUN, AND MEASURED ON A CONSOLE. *** What the console settled, on 2026-09-11 and in the
- * runs after it:
- *
- *   - THE TIME BASE IS 79,800,986 Hz, measured, against the 79,800,000 this file expects - 12 parts per
- *     million. It is not asserted: rc_tick_hz() asks lv2, and the constant is kept as
- *     rc_ps3_timebase_hz_expected() for main.c to cross-check the kernel's answer against.
- *   - SLEEP TAKES MICROSECONDS under the sysUsleep spelling, which is the one genuine unit risk here.
- *   - THE CSPRNG returns what the seam promises, every branch of the check exercised rather than only
- *     the passing one.
- *
- * THE SDK SURFACE IS DELIBERATELY SMALL. rc_time_ms() and rc_tick() read the PowerPC time base with one
- * instruction, `mftb`, which is an architectural fact about the CPU rather than a name in somebody's
- * header. The seam's exposure to PSL1GHT is one sleep call and one frequency syscall; the XMB-quit
- * watch at the foot of the file adds one sysutil callback.
- *
- * ONE CLOCK, NOT TWO. rc_platform.h is explicit that rc_time_ms() must never go backwards, because the
- * core is written as `while (rc_time_ms() - start <= timeout)` and on unsigned arithmetic a backwards
- * clock turns that into a near-infinite loop rather than an early exit. A wall clock cannot promise
- * that: the PS3 has a user-settable date and an internet time sync, and both step it. So rc_time_ms()
- * is derived from the same time base rc_tick() reads, which counts up from power-on, at the cost of one
- * division.
+ * rc_time_ms() and rc_tick() read the PowerPC time base with `mftb`. rc_time_ms() must never go
+ * backwards, so it is derived from the time base and not from the wall clock, which the user's date
+ * setting and the internet time sync both step.
  */
 
 #include <stdint.h>
@@ -39,28 +18,17 @@
 #include "rc_platform_ps3.h"
 
 /*
- * THE TIME BASE FREQUENCY IS ASKED FOR, NOT ASSUMED. sysGetTimebaseFrequency() is syscall 147, declared
- * in <sys/systime.h>, returning the rate as a u64.
+ * The expected time base frequency: 79,800,000 Hz, 3.2 GHz divided by 40. The live figure comes from
+ * sysGetTimebaseFrequency(), syscall 147, declared in <sys/systime.h>. This constant is the fallback
+ * if that returns something unusable, and the figure source/app/main.c cross-checks the kernel's
+ * answer against. A wrong frequency scales every timeout in the core.
  *
- * The constant below is the EXPECTED value - 79,800,000 Hz, the documented figure for every retail PS3
- * (3.2 GHz divided by 40) - kept for two jobs: as the fallback if the syscall ever returns something
- * unusable, and as the figure source/app/main.c cross-checks the kernel's answer against. A wrong
- * frequency corrupts silently: every timeout in the core scales by the ratio, so a 5-second handshake
- * deadline becomes 4 or 6.
- *
- * With the frequency coming from the kernel, main.c's measurement of the tick with a sleep isolates
- * sysUsleep's units instead of testing two unknowns at once. See main.c.
- *
- * [X] The syscall number and the unit are the SDK's, not ours, and neither has been run on a console.
+ * [X] The syscall number and the unit are the SDK's, not ours.
  */
 #define RC_PS3_TIMEBASE_HZ_EXPECTED 79800000ULL
 
-/*
- * Cached because rc_time_ms() calls this on every timeout check in the core, and a syscall per check is
- * a poor trade for a value that cannot change while the machine is on. Not thread-safe by construction,
- * and it does not need to be: the worst a race can do is make two threads each perform the same syscall
- * and store the same answer.
- */
+/* Cached: rc_time_ms() calls this on every timeout check. Not thread-safe, and a race only repeats the
+ * same syscall and stores the same answer. */
 static uint64_t rc_ps3_timebase_hz(void)
 {
     static uint64_t cached;
@@ -68,23 +36,16 @@ static uint64_t rc_ps3_timebase_hz(void)
     if (cached == 0ULL) {
         uint64_t hz = sysGetTimebaseFrequency();
 
-        /* A frequency under 1 kHz is not a slow clock, it is a failed call - and rc_time_ms() divides
-         * by hz/1000, so taking it at face value would divide by zero. Fall back rather than trust it.
-         * Anything else, including a figure that disagrees with the expected one, is believed: the
-         * kernel knows this machine's clock and this file does not. main.c reports the disagreement. */
+        /* Under 1 kHz is a failed call, and rc_time_ms() divides by hz/1000, so fall back. Any other
+         * figure is believed, including one that disagrees with the expected value. */
         cached = (hz >= 1000ULL) ? hz : RC_PS3_TIMEBASE_HZ_EXPECTED;
     }
     return cached;
 }
 
 /*
- * The time base, read with one instruction.
- *
- * On 64-bit PowerPC `mftb` yields the whole 64-bit counter in a single move, and the PPE runs this port
- * as 64-bit code, so the read-high/read-low/re-read-high loop that 32-bit PowerPC needs does not apply
- * and is deliberately not written.
- *
- * At 79.8 MHz a 64-bit counter wraps after roughly seven thousand years, so no wrap handling is needed.
+ * The time base. On 64-bit PowerPC `mftb` yields the whole 64-bit counter in one move. At 79.8 MHz it
+ * wraps after roughly seven thousand years, so there is no wrap handling.
  */
 static inline uint64_t rc_ps3_timebase(void)
 {
@@ -95,22 +56,14 @@ static inline uint64_t rc_ps3_timebase(void)
 
 uint64_t rc_time_ms(void)
 {
-    /* Milliseconds since power-on. The epoch is unspecified by the seam and only differences are
-     * meaningful, so counting from an arbitrary point costs nothing and buys monotonicity outright. */
+    /* Milliseconds since power-on. Only differences are meaningful. */
     return rc_ps3_timebase() / (rc_ps3_timebase_hz() / 1000ULL);
 }
 
 void rc_sleep_ms(uint32_t ms)
 {
-    /* [X] sysUsleep() takes MICROseconds. This is the units trap the seam exists to contain - libctru's
-     * svcSleepThread wanted nanoseconds and the three original call sites each wrote the conversion out
-     * by hand - so the multiply happens once, here, and nowhere else in the port.
-     *
-     * VERIFIED, and it was worth asking. The name resolves and the unit is microseconds: main.c times a
-     * known interval against lv2's own frequency and the two agree. A wrong unit would not have failed
-     * loudly - a factor of a thousand shows up as a port that either spins or hangs, and both look like
-     * a network fault from the outside - which is why it was checked before anything depended on it. If
-     * the spelling ever disappears, the lv2 call beneath it is sys_timer_usleep, same units. */
+    /* [X] sysUsleep() takes microseconds. main.c checks the unit by timing a known interval against
+     * lv2's own frequency. The lv2 call beneath it is sys_timer_usleep, same units. */
     sysUsleep(ms * 1000u);
 }
 
@@ -126,20 +79,14 @@ uint64_t rc_tick_hz(void)
 
 uint64_t rc_ps3_timebase_hz_expected(void)
 {
-    /* Not the seam - see rc_platform_ps3.h. This is here so main.c can cross-check lv2's answer without
-     * a second copy of the number existing anywhere. */
+    /* Not part of the seam. See rc_platform_ps3.h. */
     return RC_PS3_TIMEBASE_HZ_EXPECTED;
 }
 
-/*
- * rc_random_bytes() IS NOT HERE, AND THAT IS DELIBERATE. It is implemented in
- * source/platform/rc_random_ps3.c - sysGetRandomNumber, from sysPrxForUser, confirmed on 2026-09-11 -
- * because the argument about why entropy fails silently belongs in a file about entropy, not in one
- * about clocks. That file carries the argument, what was confirmed and how, and the two things about
- * the call that are still [X].
- */
+/* rc_random_bytes() is in source/platform/rc_random_ps3.c, with the two things about the call that
+ * are still [X]. */
 
-/* See the header: an XMB quit that nothing answers is a force-termination, not a clean exit. */
+/* The XMB-quit watch. See rc_platform_ps3.h. */
 
 static volatile int s_exit_requested;
 
@@ -155,11 +102,7 @@ void rc_ps3_exit_watch(void)
 {
     s32 rc = sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT1, ps3_sysutil_event, NULL);
 
-    /*
-     * Reported rather than checked: a console that will not let us hear about the quit still runs, and
-     * an XMB quit then force-terminates the program as the header describes. Saying so is what stops
-     * the next person diagnosing the reboot from scratch.
-     */
+    /* Reported, not fatal: the program still runs, and an XMB quit then force-terminates it. */
     if (rc != 0)
         rc_log("plat:  sysUtilRegisterCallback refused (0x%08X) - an XMB quit will not be clean\n",
                (unsigned)rc);

@@ -1,8 +1,6 @@
 //! The candidates of an internet (account-route) connect: which of ours we offer, and which of the
-//! console's we talk to. Ported from `ports/libripcord/session/halyard_wan_candidates.c`, whose references are
-//! `HalyardAccountPairing.OurCandidates`/`PreferredCandidate` and
-//! `HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface`. Getting either wrong fails
-//! silently: packets still leave, and the peer was never told where to send.
+//! console's we talk to. Getting either wrong fails silently: packets still leave, and the peer was never
+//! told where to send.
 
 /// The account route's control port, where a console advertises its candidates.
 pub const CONTROL_PORT: u16 = 9303;
@@ -23,11 +21,9 @@ pub struct Interface {
     pub netmask: [u8; 4],
 }
 
-/// Strict dotted-quad IPv4: four decimal parts of one to three digits, each at most 255, nothing else.
-/// Deliberately narrower than .NET's `IPAddress.TryParse` (which reads "10" as 0.0.0.10 and accepts
-/// octal- and hex-looking parts): a candidate address arrives from the network by way of the cloud, and
-/// only the form a console has ever sent is read. Anything else is skipped, as .NET skips an address that
-/// does not parse.
+/// Strict dotted-quad IPv4: four decimal parts of one to three digits, each at most 255, nothing else. A
+/// candidate address arrives from the network by way of the cloud, and only the form a console has ever
+/// sent is read. Anything else is skipped.
 pub fn parse_ipv4(text: &str) -> Option<[u8; 4]> {
     let mut out = [0u8; 4];
     let mut parts = text.split('.');
@@ -45,8 +41,8 @@ pub fn format_ipv4(a: [u8; 4]) -> String {
     format!("{}.{}.{}.{}", a[0], a[1], a[2], a[3])
 }
 
-/// Whether `address` sits on a network this host is attached to, asked of each interface's own mask
-/// rather than guessed from private ranges. A zero mask never matches.
+/// Whether `address` sits on a network this host is attached to, asked of each interface's own mask. A
+/// zero mask never matches.
 pub fn shares_subnet(address: [u8; 4], interfaces: &[Interface]) -> bool {
     interfaces.iter().any(|nic| {
         nic.netmask != [0; 4]

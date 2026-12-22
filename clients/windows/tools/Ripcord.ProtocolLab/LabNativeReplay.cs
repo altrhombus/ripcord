@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using Ripcord.Engine.Native;
 
 // The demux sink's video callback takes a bool, which an [UnmanagedCallersOnly] method may do only with runtime
-// marshalling off, as in the Native project and the harness. The lab declares no P/Invokes of its own.
+// marshalling off. The lab declares no P/Invokes of its own.
 [assembly: DisableRuntimeMarshalling]
 
 namespace Ripcord.ProtocolLab;
@@ -13,9 +13,9 @@ internal readonly record struct ReplayCounts(int Video, int Audio, int Control);
 
 /// <summary>
 /// <c>replay --engine native</c>: the packets through the engine's passthrough demuxer
-/// (<c>ripcord_stream_demux_new_passthrough</c>), hosted the way docs/engine-plan.md's Phase 4 hosts a session:
-/// <c>[UnmanagedCallersOnly]</c> statics, with a <see cref="GCHandle"/> to the counts as the user pointer. One
-/// thread, and the demuxer is freed before the handle.
+/// (<c>ripcord_stream_demux_new_passthrough</c>), hosted as <c>[UnmanagedCallersOnly]</c> statics with a
+/// <see cref="GCHandle"/> to the counts as the user pointer. One thread, and the demuxer is freed before the
+/// handle.
 /// </summary>
 internal static unsafe class LabNativeReplay
 {

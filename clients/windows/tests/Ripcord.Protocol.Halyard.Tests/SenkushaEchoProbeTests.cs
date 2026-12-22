@@ -5,18 +5,13 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The senkusha echo (ping) packet, checked against the bytes a real vendor client put on the wire.
-///
-/// <para>
-/// Source of truth: <c>docs/protocol/captures/session8-wireshark.pcapng</c>, frames 155-175 — ten pings, each
-/// returned by the console byte-identically. With the timestamp field zeroed, the entire 548-byte payload is
-/// <c>[0] = 0x03</c>, <c>[6] = 0xFF</c>, <c>[9] = 0xFF</c>, the sequence at <c>[5]</c>, and zero everywhere else.
-/// These tests encode that observation so a change to the layout has to be deliberate.
-/// </para>
+/// The senkusha echo (ping) packet, as observed from a vendor client. With the timestamp field zeroed, the
+/// 548-byte payload is <c>[0] = 0x03</c>, <c>[6] = 0xFF</c>, <c>[9] = 0xFF</c>, the sequence at <c>[5]</c>, and
+/// zero everywhere else.
 /// </summary>
 public class SenkushaEchoProbeTests
 {
-    // Offsets that carried a non-zero value in the capture, excluding the sequence and the timestamp.
+    // Offsets that carry a non-zero value, excluding the sequence and the timestamp.
     private const int BaseTypeOffset = 0;
     private const int SequenceOffset = 5;
     private const int FirstMarkerOffset = 6;
@@ -26,16 +21,14 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void ThePayloadIsTheLengthTheVendorSends()
     {
-        // 548 here, 556 on the wire once the UDP header is counted — the classic IPv4 minimum-MTU-safe size, which
-        // is presumably why it was chosen for a probe that has to survive any path.
+        // 548 here, 556 on the wire once the UDP header is counted.
         Assert.Equal(548, SenkushaEchoProbe.Build(0, 0).Length);
     }
 
     [Fact]
     public void OnlyTheObservedFieldsAreNonZero()
     {
-        // The strongest form of this assertion: with the timestamp zeroed, EVERY other byte is accounted for. If a
-        // field is ever added, this fails rather than silently sending something the console has never seen.
+        // With the timestamp zeroed, every other byte is accounted for.
         byte[] packet = SenkushaEchoProbe.Build(sequence: 0, microseconds: 0);
 
         for (int i = 0; i < packet.Length; i++)
@@ -55,7 +48,7 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void TheSequenceGoesWhereTheCaptureShowsIt()
     {
-        // Byte 5 counted 0..9 across the vendor's ten pings.
+        // Byte 5 counts 0..9 across ten pings.
         for (byte sequence = 0; sequence < 10; sequence++)
         {
             Assert.Equal(sequence, SenkushaEchoProbe.Build(sequence, 0)[SequenceOffset]);
@@ -65,8 +58,7 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void TheTimestampIsWrittenBigEndianAcrossTheObservedFiveBytes()
     {
-        // Five bytes wide, matching the capture: a 32-bit microsecond counter wraps in ~71 minutes, and the
-        // captured high byte was clearly the top of a wider value.
+        // The timestamp field is five bytes wide.
         const long micros = 0x12_3456_789AL;
         byte[] packet = SenkushaEchoProbe.Build(0, micros);
 
@@ -77,7 +69,7 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void ATimestampWiderThanTheFieldIsTruncatedNotOverflowed()
     {
-        // Writing past the field would corrupt the bytes after it. Verified by checking the following byte stays 0.
+        // Writing past the field would corrupt the bytes after it.
         byte[] packet = SenkushaEchoProbe.Build(0, long.MaxValue);
         Assert.Equal(0x00, packet[TimestampOffset + 5]);
     }
@@ -85,17 +77,14 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void TheRttPingTailIsZeroAndTheMtuProbeTailIsNot()
     {
-        // Observed identically in TWO independent captures (session8 frame 187 and cap47): the 548-byte ping has an
-        // all-zero tail, while the 1226-byte MTU probe is filled with 0x47 from offset 27. The asymmetry is the
-        // point — zero-filled payloads are compressible, so a link that compresses one would let an MTU test pass at
-        // a size the path cannot actually deliver.
+        // The 548-byte ping has an all-zero tail; the 1226-byte MTU probe is filled with 0x47 from offset 27.
         byte[] ping = SenkushaEchoProbe.Build(0, 0);
         Assert.All(ping[SenkushaEchoProbe.PaddingOffset..], b => Assert.Equal(0x00, b));
 
         byte[] mtuProbe = SenkushaEchoProbe.Build(
             0, 0, SenkushaEchoProbe.PayloadForMtu(1254), SenkushaEchoProbe.MtuPaddingByte);
 
-        Assert.Equal(1226, mtuProbe.Length);   // 1254 - 28, matching both captures
+        Assert.Equal(1226, mtuProbe.Length);   // 1254 - 28
         Assert.All(
             mtuProbe[SenkushaEchoProbe.PaddingOffset..],
             b => Assert.Equal(SenkushaEchoProbe.MtuPaddingByte, b));
@@ -104,8 +93,7 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void PaddingNeverOverwritesTheHeaderOrTimestamp()
     {
-        // The fill starts after the fields, so a padded packet must still be recognisable and still carry its
-        // sequence and timestamp intact.
+        // A padded packet still carries its sequence and timestamp.
         byte[] packet = SenkushaEchoProbe.Build(
             5, 0x99, SenkushaEchoProbe.PayloadForMtu(1254), SenkushaEchoProbe.MtuPaddingByte);
 
@@ -129,8 +117,7 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void ControlAndMtuPacketsAreNotMistakenForEchoes()
     {
-        // The receive loop sees every datagram on the socket, so a control packet or the console's own MTU probe
-        // must not be credited as a ping reply — that would report a round trip that never happened.
+        // A control packet or the console's own MTU probe must not be credited as a ping reply.
         byte[] packet = SenkushaEchoProbe.Build(0, 0);
 
         packet[BaseTypeOffset] = TakionMessageHeader.BaseTypeControl;
@@ -143,8 +130,7 @@ public class SenkushaEchoProbeTests
     [Fact]
     public void AMissingMarkerByteIsRejected()
     {
-        // Both 0xFF markers were constant across every observed ping and both observed sizes, so they are structural
-        // and worth checking rather than ignoring.
+        // Both 0xFF markers are constant across pings and sizes.
         foreach (int offset in (int[])[FirstMarkerOffset, SecondMarkerOffset])
         {
             byte[] packet = SenkushaEchoProbe.Build(0, 0);

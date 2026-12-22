@@ -10,14 +10,14 @@ public enum InputScopeKind
     Session,
 
     /// <summary>
-    /// Something over the top of whatever is underneath — a dialog, a keyboard overlay. It can cover a Session
+    /// Something over the top of whatever is underneath: a dialog, a keyboard overlay. It can cover a Session
     /// as well as a page.
     /// </summary>
     Modal,
 }
 
 /// <summary>
-/// One claim on the controller. Implementations add whatever their front end needs — a focus root, prompts —
+/// One claim on the controller. Implementations add whatever their front end needs (a focus root, prompts),
 /// but the arbiter only ever sees this.
 /// </summary>
 public interface IInputScope
@@ -25,54 +25,32 @@ public interface IInputScope
     InputScopeKind Kind { get; }
 
     /// <summary>
-    /// What this surface offers the user right now, for the hint bar to draw.
-    ///
-    /// <para>
-    /// Declared on the claim itself rather than pushed to the bar by each page, so "who owns the pad" and
-    /// "what does the pad do" are one object and cannot drift apart.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>The Enter/Escape contract, shared by all three inputs.</b> The South button, Enter, and a primary
-    /// click all mean <em>activate what has focus</em>. The East button and Escape both mean <em>undo the
-    /// last thing that took over the screen</em> — dismiss a popup if one is up, else leave the current page,
-    /// else nothing. Neither ever means "commit a form", which is why no surface in this app has a default
-    /// button that a mis-timed press can fire.
-    /// </para>
+    /// What this surface offers the user right now, for the hint bar to draw. The contract shared by all three
+    /// inputs: the South button, Enter and a primary click activate what has focus; the East button and Escape
+    /// undo the last thing that took over the screen (dismiss a popup if one is up, else leave the current page,
+    /// else nothing). Neither ever commits a form.
     /// </summary>
     IReadOnlyList<InputPrompt> Prompts => ButtonLabels.DefaultFor(Kind);
 
     /// <summary>
     /// True when the surface reads the pad's buttons itself, so they must not also move focus. The login
-    /// passcode prompt is the case: its digits are the d-pad and shoulders, which would otherwise navigate.
+    /// passcode prompt is the case.
     /// </summary>
     bool ReadsPad => false;
 
-    /// <summary>
-    /// This scope now owns the pad. Raised on push, and again when a scope above it is popped.
-    /// </summary>
+    /// <summary>This scope now owns the pad. Raised on push, and again when a scope above it is popped.</summary>
     void OnActivated();
 
     /// <summary>
-    /// This scope no longer owns the pad. Raised when something is pushed over it, and when it is popped.
-    ///
-    /// <para>
-    /// A Session scope uses this edge to stop forwarding and release whatever is physically held — which is
-    /// what stops the buttons that opened a dialog staying down inside the game underneath.
-    /// </para>
+    /// This scope no longer owns the pad. Raised when something is pushed over it, and when it is popped. A
+    /// Session scope stops forwarding here and releases whatever is held.
     /// </summary>
     void OnDeactivated();
 }
 
 /// <summary>
-/// Decides who owns the controller, as a stack.
-///
-/// <para>
-/// Push and pop are <b>edges</b>, raised by whoever changed the state, rather than a condition re-evaluated by
-/// an observer. A modal pushed over a session therefore takes the pad from it: ownership polled from the
-/// stream page would stay true during modals, so a controller-only user could not reach a dialog opened
-/// mid-stream. The window also needs no knowledge of the page's type.
-/// </para>
+/// Decides who owns the controller, as a stack. Push and pop are edges raised by whoever changed the state,
+/// not a condition polled by an observer, so a modal pushed over a session takes the pad from it.
 /// </summary>
 public sealed class InputScopeStack
 {
@@ -82,8 +60,7 @@ public sealed class InputScopeStack
     public IInputScope? Top => Volatile.Read(ref _top);
 
     // The top, published whole after every change. Push and Pop run on the UI thread, but Top is read from the
-    // pad's input threads too (InputRouter, the passcode prompt), and reading the list there would check its count
-    // and then index it: a pop in between throws on a thread-pool timer, which ends the process.
+    // pad's input threads too, which must not index the list.
     private IInputScope? _top;
 
     /// <summary>How many claims are outstanding. Exposed for assertions and diagnostics.</summary>
@@ -93,8 +70,7 @@ public sealed class InputScopeStack
     public event Action<IInputScope?>? TopChanged;
 
     /// <summary>
-    /// Claim the pad. The previous top is deactivated first, so at no point do two scopes both believe they own
-    /// it — which matters because a Session's deactivate releases held buttons into the console.
+    /// Claim the pad. The previous top is deactivated first, so two scopes never both believe they own it.
     /// </summary>
     public void Push(IInputScope scope)
     {
@@ -117,13 +93,8 @@ public sealed class InputScopeStack
     }
 
     /// <summary>
-    /// Release a claim.
-    ///
-    /// <para>
-    /// Takes the scope rather than popping blindly, and tolerates it not being on top. Page teardown order is
-    /// not something a surface controls — a dialog can outlive the page that opened it during a fast exit — and
-    /// blind popping in that situation removes the wrong claim, which is far worse than removing none.
-    /// </para>
+    /// Release a claim. Takes the scope and tolerates it not being on top: teardown order is not guaranteed (a
+    /// dialog can outlive the page that opened it), and a blind pop would remove the wrong claim.
     /// </summary>
     /// <returns>True if the scope was on the stack.</returns>
     public bool Pop(IInputScope scope)
@@ -142,8 +113,7 @@ public sealed class InputScopeStack
 
         if (!wasTop)
         {
-            // Removed from underneath: whoever is on top never stopped owning the pad, so no edges fire and
-            // nothing observable changes.
+            // Removed from underneath: the top never stopped owning the pad, so no edges fire.
             return true;
         }
 
@@ -153,6 +123,6 @@ public sealed class InputScopeStack
         return true;
     }
 
-    /// <summary>True when the top scope is of this kind. The question most callers actually have.</summary>
+    /// <summary>True when the top scope is of this kind.</summary>
     public bool IsActive(InputScopeKind kind) => Top?.Kind == kind;
 }

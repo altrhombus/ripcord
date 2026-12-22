@@ -4,9 +4,8 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// The account route's progress, in plain words. The lines here are the route's own, as written to the pairing
-/// trace on hardware (2026-12-17, with addresses and ids replaced), so a change of wording there that breaks a
-/// match fails here.
+/// The account route's progress, in plain words. The lines here are the route's own, with addresses and ids
+/// replaced, so a change of wording there that breaks a match fails here.
 /// </summary>
 public class ConnectProgressCopyTests
 {

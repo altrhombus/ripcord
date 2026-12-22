@@ -1,8 +1,4 @@
-/*
- * See halyard_control_session.h. With default options this puts on the wire what
- * ports/ripcord-3ds/source/session/main.c ran successfully against a real PS5 - the same header set,
- * in the same order, with the same arm-probe timing.
- */
+/* See halyard_control_session.h. */
 
 #include "halyard_control_session.h"
 
@@ -29,13 +25,7 @@
 
 #define SESS_RESPONSE_TIMEOUT_MS 5000u
 
-/*
- * ---- The TCP pipe -------------------------------------------------------------------------------------
- *
- * The four call sites this file always had, moved behind halyard_control_pipe with nothing else changed:
- * the connect and non-blocking switch run_sess_init/run_sess_ctrl made, the send halyard_control_session_send
- * made, the recv and errno reading buffer_fill made, and the close. Same calls, same order, same results.
- */
+/* ---- The TCP pipe ------------------------------------------------------------------------------------ */
 static int tcp_open(void *ctx, const char *host, unsigned short port)
 {
     int sock;
@@ -157,14 +147,12 @@ static size_t wait_for_response(halyard_control_session *s, halyard_sess_respons
 }
 
 /*
- * The console does not hold TCP 9295 open continuously; a 4-byte UDP probe opens it briefly. Best-effort
- * by design: sending the probe is what arms it, so a lost reply is not fatal and we proceed regardless.
- * One probe covers both the /sess/init and /sess/ctrl connections.
+ * The console does not hold TCP 9295 open continuously; a 4-byte UDP probe opens it briefly. Best-effort:
+ * sending the probe is what arms it, so a lost reply is not fatal. One probe covers both the /sess/init
+ * and /sess/ctrl connections.
  */
 static void arm_control_listener(const char *host, int is_ps5)
 {
-    /* The probe itself moved to halyard_control_arm.c when registration turned out to need the same
-     * one - see the note there on why it is not optional for either path. */
     if (halyard_control_arm_probe(host, is_ps5))
         rc_log("control listener armed (got %s)\n", is_ps5 ? "RES3" : "RES2");
 }
@@ -225,15 +213,15 @@ static int run_sess_init(halyard_control_session *s, const halyard_pairing_recor
     ok = 1;
 
 done:
-    /* /sess/init is served Connection: close - the console has already closed its end either way, which is
-     * also why this close is not the polite kind on a datagram pipe: .NET sends no Close for it. */
+    /* /sess/init is served Connection: close. The console has already closed its end, so this is not the
+     * polite close, on a datagram pipe either. */
     pipe_close(s, 0);
     s->sock = -1;
     s->buffered = 0;
     return ok;
 }
 
-/* /sess/ctrl on a FRESH connection, carrying the five encrypted fields. Leaves the socket open. */
+/* /sess/ctrl on a fresh connection, carrying the five encrypted fields. Leaves the socket open. */
 static int run_sess_ctrl(halyard_control_session *s, const halyard_pairing_record *rec,
                          const halyard_control_open_options *o)
 {
@@ -293,15 +281,10 @@ static int run_sess_ctrl(halyard_control_session *s, const halyard_pairing_recor
         halyard_sess_request_add_header(&req, "RP-StartBitrate", bitrate_b64);
 
         /*
-         * RP-StreamingType IS PS5-ONLY, and this is a capture fact rather than a guess. A Frida hook on
-         * our own vendor client's field cipher (5.5.0.08250) shows the console-direction encrypts in
-         * order: on PS5 the fifth /sess/ctrl header is a 4-byte StreamingType at counter 4 and the login
-         * passcode is counter 5; on PS4 there are only FOUR headers (Auth, Did, OSType, StartBitrate at
-         * 0-3), the login passcode is counter 4, and the 16-byte field that would have been the fifth
-         * header is sent AFTER the passcode as a binary frame - so it is not a /sess/ctrl header at all.
-         *
-         * So on PS4 the field is not sent and counter 4 is left for the passcode: sending it there had a
-         * correct PS4 passcode refused at counter 5 (b469/b470).
+         * RP-StreamingType is PS5-only. On PS5 the fifth /sess/ctrl header is a 4-byte StreamingType at
+         * counter 4 and the login passcode is counter 5. On PS4 there are only four headers (Auth, Did,
+         * OSType, StartBitrate at 0-3), the login passcode is counter 4, and the 16-byte field that would
+         * have been the fifth header is sent after the passcode as a binary frame.
          */
         if (rec->is_ps5) {
             halyard_sess_field_int32le_plaintext(rec->streaming_type, plain4);
@@ -385,9 +368,8 @@ int halyard_control_session_open_with(const halyard_pairing_record *record,
         return 0;
 
     version_selector = record->is_ps5 ? HALYARD_VERSION_SELECTOR_PS5 : HALYARD_VERSION_SELECTOR_PS4;
-    /* Codec selector 2 is the value this project's own captures resolve to; the full RP-KeyType ->
-     * selector mapping is not derived here. Confirmed correct against a real console on 2026-08-12 -
-     * /sess/ctrl would have rejected the fields otherwise. */
+    /* Codec selector 2 is the value our captures resolve to, confirmed against a real console. The full
+     * RP-KeyType -> selector mapping is not derived here. */
     if (halyard_control_field_init(&out->ctrl, nonce, record->companion, 2, version_selector) != 0) {
         rc_log("\x1b[31mFAIL\x1b[0m control-field KDF failed\n");
         memset(nonce, 0, sizeof(nonce));
@@ -400,12 +382,8 @@ int halyard_control_session_open_with(const halyard_pairing_record *record,
         return 0;
     }
 
-    /*
-     * WHERE THE NEXT ENCRYPT STARTS, and it differs by family because the header count does. PS5 sent
-     * five headers (counters 0-4), so the next frame - the login passcode - is 5. PS4 sent four (0-3),
-     * so its passcode is 4, the slot PS5's StreamingType would have taken. Both are the count of headers
-     * actually encrypted above; see the RP-StreamingType note and the header's warning on restarting.
-     */
+    /* The next encrypt starts at the count of headers encrypted above: 5 on PS5, 4 on PS4. That counter
+     * carries the login passcode. See the header's warning on restarting it. */
     out->next_counter = halyard_sess_login_pin_counter(record->is_ps5);
     out->recv_counter = HALYARD_SESS_COUNTER_CONSOLE_START;
     return 1;
@@ -461,12 +439,8 @@ static void record_frame(halyard_control_session *s, unsigned type, size_t paylo
 }
 
 /*
- * Names the message that under-consumed, which is what the desync's cause turns on.
- *
- * Called BEFORE the recovered frame is recorded, so `recent` still holds only frames that preceded the
- * junk - recent[0] is the prime suspect. The discarded bytes go out as hex too: if they turn out to be
- * the tail of the previous message rather than the head of the next, that is visible here and nowhere
- * else. The counters alone do not explain it; the bytes are the evidence.
+ * Logs a resync: the frames that preceded the junk, and the discarded bytes as hex. Call before the
+ * recovered frame is recorded, so recent[0] is the frame parsed just before the junk.
  */
 static void report_resync(const halyard_control_session *s, size_t discarded)
 {
@@ -510,25 +484,14 @@ int halyard_control_session_service(halyard_control_session *session, halyard_co
                                           &type, &payload, &payload_length);
 
     /*
-     * RESYNCHRONISE RATHER THAN WAIT FOREVER FOR A FRAME THAT CANNOT EXIST.
-     *
-     * Seen on hardware: 8 bytes of high-entropy junk at the head of the buffer, followed by valid
-     * heartbeat frames -
-     *
-     *     <8 bytes, encrypted-frame tail> | 00 00 00 00 00 fe 00 00 | 00 00 00 00 00 fe 00 00
-     *
-     * (The junk is the tail of an encrypted frame and is not reproduced: it is session-keyed.) The parser
-     * reads its first four bytes as a payload length of around four gigabytes and waits for data that
-     * will never arrive, while the console's heartbeats stack up behind it. We stop replying, and it
-     * drops the session ~38 s later.
-     *
-     * The root cause is unknown: something under-consumed an earlier message by exactly one header's
-     * worth of bytes, and identifying which message needs a capture. The frames behind the junk are
-     * readable, and resynchronising keeps the session alive.
+     * Resynchronise when the head of the buffer cannot be a frame. Seen on hardware: 8 bytes of junk (the
+     * tail of an encrypted frame) ahead of valid heartbeat frames. Read as a header, its length is about
+     * four gigabytes, and waiting for it stalls the heartbeat replies until the console drops the session
+     * about 38 s later. The root cause is unknown.
      *
      * The scan looks for the frame shape the wire has: reserved bytes zero at offset 6..7, and a payload
-     * length small enough to be real. That is weak evidence per byte, so the resync is LOGGED with what
-     * it discarded rather than recovering silently.
+     * length small enough to be real. That is weak evidence per byte, so each resync is logged with what
+     * it discarded.
      */
     if (consumed == 0 && session->buffered >= HALYARD_CTRL_HEADER_SIZE) {
         uint32_t claimed = ((uint32_t)session->buffer[0] << 24) | ((uint32_t)session->buffer[1] << 16)
@@ -576,15 +539,9 @@ int halyard_control_session_service(halyard_control_session *session, halyard_co
     out_event->payload_length = payload_length;
 
     /*
-     * SPEND THE CONSOLE'S COUNTER FOR EVERY PAYLOAD-CARRYING FRAME, decrypt where we can.
-     *
-     * The increment is unconditional on there being a payload: the counter tracks what the CONSOLE
-     * encrypted at, not what we managed to read. Skipping it for a frame we did not decrypt (too large,
-     * or unwanted) would shift every later frame onto the wrong counter, which decrypts to plausible
-     * garbage rather than failing.
-     *
-     * Empty payloads spend nothing. Heartbeats and the login prompt, the two most frequent frames on
-     * this channel, are both empty.
+     * The console's counter is spent for every payload-carrying frame, whether or not it is decrypted
+     * here: skipping one would shift every later frame onto the wrong counter. Empty payloads (heartbeats,
+     * the login prompt) spend nothing.
      */
     out_event->counter = session->recv_counter;
     if (payload_length > 0u) {
@@ -598,14 +555,13 @@ int halyard_control_session_service(halyard_control_session *session, halyard_co
         }
     }
 
-    /* Every frame, not just interesting ones - the under-consuming message is by definition one that
-     * looks correctly handled, so filtering here would hide it. */
+    /* Every frame, not just interesting ones: the under-consuming message is one that looks correctly
+     * handled. */
     record_frame(session, type, payload_length, consumed);
 
     if (type == HALYARD_CTRL_TYPE_HEARTBEAT_REQ) {
-        /* Answered here rather than by the caller on purpose: forgetting it is what makes a console
-         * reset the session 15-30 s in, and a caller busy with the stream bring-up is exactly the caller
-         * most likely to forget. */
+        /* Answered here, not by the caller: an unanswered heartbeat makes the console reset the session
+         * 15-30 s in. */
         if (!halyard_control_session_send(session, HALYARD_CTRL_TYPE_HEARTBEAT_REP, NULL, 0))
             session->heartbeat_send_failures++;
         out_event->kind = HALYARD_CONTROL_EVENT_MESSAGE;
@@ -616,9 +572,8 @@ int halyard_control_session_service(halyard_control_session *session, halyard_co
         out_event->kind = HALYARD_CONTROL_EVENT_MESSAGE;
     }
 
-    /* The payload pointer above aims into the buffer we are about to shift, so the caller must use it
-     * before the next service() call - which the header states. Consuming here rather than on the next
-     * call keeps the buffer from filling with already-handled frames. */
+    /* The payload pointer aims into the buffer about to shift, so the caller must use it before the next
+     * service() call. */
     buffer_consume(session, consumed);
     return 1;
 }
@@ -626,11 +581,7 @@ int halyard_control_session_service(halyard_control_session *session, halyard_co
 int halyard_control_session_submit_login(halyard_control_session *session,
                                          const char *pin, size_t pin_length)
 {
-    /*
-     * Sized from the field encoding rather than from the longest passcode anyone expects: the plaintext
-     * builder is the authority on how much it needs, and a buffer chosen from a guess about PIN length
-     * is a truncation waiting for a console that asks for more digits.
-     */
+    /* Sized from the field encoding, not from an expected passcode length. */
     uint8_t plain[HALYARD_SESS_LOGIN_PIN_MAX];
     size_t plain_length;
     uint64_t counter;
@@ -638,10 +589,8 @@ int halyard_control_session_submit_login(halyard_control_session *session,
     if (session == NULL || session->sock < 0 || pin == NULL)
         return 0;
 
-    /*
-     * Take the counter and advance it in the same breath, so a retry cannot reuse one even if the caller
-     * loops. See the header: a repeated counter is a repeated IV under the same key.
-     */
+    /* Take the counter and advance it together, so a retry cannot reuse one: a repeated counter is a
+     * repeated IV under the same key. */
     counter = session->next_counter++;
 
     plain_length = halyard_ctrl_build_login_submit(&session->ctrl, counter, pin, pin_length,

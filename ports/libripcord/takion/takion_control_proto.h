@@ -3,33 +3,19 @@
  * ControlMessage types the client builds or reads (DISCONNECT, STREAM_INFO, the protocol-version pair,
  * the bandwidth-probe commands, CONNECTION_QUALITY).
  *
- * Ported from docs/protocol/stream_control.proto and docs/protocol/bandwidth_probe.proto. The session
- * pair is as consumed by Ripcord.Protocol.Halyard.Takion.TakionSessionNegotiator; it rides the Takion
- * reliable channel (TAKION_CHANNEL_SESSION, 0x0001) after the SCTP handshake completes and before GMAC
- * sealing is switched on - see takion_session_negotiator.h for the sequence.
+ * Hand-written from docs/protocol/stream_control.proto and docs/protocol/bandwidth_probe.proto, which
+ * are the authority for field numbers and wire types. The session pair rides the Takion reliable channel
+ * (TAKION_CHANNEL_SESSION, 0x0001) after the SCTP handshake and before GMAC sealing is switched on; see
+ * takion_session_negotiator.h for the sequence.
  *
- * HAND-ROLLED RATHER THAN GENERATED. The .NET side compiles the whole 41-message schema with
- * Google.Protobuf + Grpc.Tools; this core needs a few messages, has no malloc anywhere, and a code
- * generator in a cross-compiled C makefile would cost more than the code below. The wire contract is
- * fixed: field numbers and wire types are interoperability facts (protobuf transmits numbers, never
- * names), and the numbers here are read straight from the committed .proto, which is the authority.
- * Field *names* in this file follow that .proto's own descriptive naming, which is Ripcord's, not the
- * vendor's.
+ * Wire types 0 (varint), 1 (64-bit), 2 (length-delimited) and 5 (32-bit) are understood. Parsing skips
+ * unknown field numbers. Groups (wire types 3/4) are rejected.
  *
- * WIRE SUBSET IMPLEMENTED. Only wire types 0 (varint), 2 (length-delimited), 1 (64-bit) and 5 (32-bit)
- * are understood; parsing skips unknown field numbers, so a console that sends more than we model is
- * not a parse failure. Groups (wire types 3/4, deprecated in proto2 and absent from this schema) are
- * rejected rather than skipped: skipping one correctly requires matching END_GROUP tags and there is
- * nothing here to test that against.
+ * Proto2 `required` is enforced both ways: building emits every required field, and parsing fails if
+ * one is missing.
  *
- * PROTO2 `required` IS ENFORCED ON BOTH SIDES. Building emits every required field; parsing fails if one
- * is missing. `launchSpecJson` is required, and it is the only channel through which the console learns
- * the handshakeKey that authenticates the ECDH exchange (spec sec4.3/sec5.1), so a SESSION_REQUEST that
- * omits it is unusable.
- *
- * STRINGS AND BYTES ARE NOT COPIED ON PARSE. Every out-pointer points INTO the caller's buffer and is
- * NOT NUL-terminated, the convention takion_data_chunk.h uses for payloads. Copy what you need to keep
- * before the receive buffer is reused.
+ * Strings and bytes are not copied on parse. Every out-pointer points into the caller's buffer and is
+ * not NUL-terminated. Copy what you need to keep before the receive buffer is reused.
  */
 #ifndef TAKION_CONTROL_PROTO_H
 #define TAKION_CONTROL_PROTO_H
@@ -38,8 +24,8 @@
 #include <stdint.h>
 
 /*
- * ControlMessage.MessageType. Only the values this port acts on are named; the enum is much larger (34
- * values) and parsing reports the raw number for anything else rather than pretending it is unknown.
+ * ControlMessage.MessageType. Only the values this port acts on are named; parsing reports the raw
+ * number for anything else.
  */
 #define TAKION_CONTROL_SESSION_REQUEST 0u
 #define TAKION_CONTROL_SESSION_REPLY   1u
@@ -63,13 +49,12 @@
 /*
  * SESSION_REQUEST inputs. Pointer fields are borrowed for the duration of the build call only.
  *
- * `launch_spec_json` is the ALREADY-ENCRYPTED, ALREADY-BASE64 launch spec, not plaintext JSON - the
- * AES-128-OFB("out1") pass belongs to the control plane (halyard_control_streaminfo_crypt) and happens
- * before this struct is filled. The field name is the vendor-facing wire name; do not let it mislead you
- * into passing raw JSON.
+ * `launch_spec_json` is the already-encrypted, already-base64 launch spec, not plaintext JSON
+ * (halyard_control_streaminfo_crypt does the encryption). It is required: it is the only channel through
+ * which the console learns the handshakeKey that authenticates the ECDH exchange (spec sec4.3/sec5.1).
  *
- * `ecdh_public_key`/`ecdh_signature` are proto2-optional and may be left NULL/0 to omit them, which is
- * only useful for testing the envelope - a real request carries both.
+ * `ecdh_public_key`/`ecdh_signature` are proto2-optional and may be NULL/0 to omit them, for tests. A
+ * real request carries both.
  */
 typedef struct {
     uint32_t client_version;
@@ -88,9 +73,7 @@ typedef struct {
 /*
  * SESSION_REPLY, as parsed. Every pointer aims into the buffer passed to the parser.
  *
- * `has_ecdh` distinguishes "the console accepted us but sent no key" from "the key was 133 zero bytes",
- * which a length check alone cannot: both ecdh fields are optional in the schema, and a reply without
- * them means the exchange cannot proceed rather than that it proceeded with an empty key.
+ * `has_ecdh` is clear when the reply carried no ECDH fields, in which case the exchange cannot proceed.
  */
 typedef struct {
     uint32_t server_version;
@@ -109,11 +92,11 @@ typedef struct {
 } takion_session_reply;
 
 /*
- * Builds a complete ControlMessage{type=SESSION_REQUEST, sessionRequestPayload=...}.
+ * Builds a complete ControlMessage{type=SESSION_REQUEST, sessionRequestPayload=...}, fields in
+ * field-number order.
  *
  * Returns the number of bytes written, or 0 if `req` is incomplete (a required field is NULL) or the
- * buffer is too small. Fields are emitted in field-number order, which is what Google.Protobuf does on
- * the .NET side and therefore what the cross-language vectors compare against.
+ * buffer is too small.
  */
 size_t takion_control_build_session_request(const takion_session_request *req,
                                             uint8_t *buf, size_t buf_size);
@@ -134,31 +117,26 @@ int takion_control_parse_session_reply(const uint8_t *data, size_t length,
                                        takion_session_reply *out_reply);
 
 /*
- * Extracts DISCONNECT's reason string. Returns 1 and points *out_reason INTO `data` on success.
- *
- * A console that hangs up says why (a rejected launch spec produces a 70-odd-byte DISCONNECT), so log
- * the reason rather than only "type 8".
+ * Extracts DISCONNECT's reason string. Returns 1 and points *out_reason into `data` on success. The
+ * reason says why the console hung up, so log it.
  */
 int takion_control_parse_disconnect(const uint8_t *data, size_t length,
                                     const char **out_reason, size_t *out_reason_length);
 
 /*
- * Walks every field of a ControlMessage without interpreting it, returning 1 if the whole message is
- * well-formed protobuf and 0 otherwise.
- *
- * For checking hand-written literals, such as the senkusha PROTOCOL_VERSION_REQUEST in
- * client/halyard_client.c. Field 31 length-delimited is (31 << 3) | 2 = 250, which needs a TWO-byte varint
- * tag; a one-byte tag leaves the first field readable and the remainder garbage, so peeking the type is
- * not a check. This walks to the end.
+ * Walks every field of a ControlMessage without interpreting it. Returns 1 if the whole message is
+ * well-formed protobuf, 0 otherwise. For checking hand-written literals, where peeking the type is not
+ * enough: field 31 length-delimited needs a two-byte tag, and a one-byte tag leaves the first field
+ * readable and the rest garbage.
  */
 int takion_control_validate(const uint8_t *data, size_t length);
 
 /*
  * STREAM_INFO, as parsed. Pointers aim into the caller's buffer.
  *
- * `video_header` is the SPS/PPS parameter-set blob from the FIRST resolution entry. Those parameter sets
- * are NOT present in the video stream itself, so stream_demux takes them separately and re-prepends
- * them. The console sends this unprompted once the session is sealed; the client only acks.
+ * `video_header` is the SPS/PPS parameter-set blob from the first resolution entry. The parameter sets
+ * are not in the video stream itself; hand them to stream_demux_set_video_header. The console sends
+ * STREAM_INFO unprompted once the session is sealed; the client only acks.
  */
 typedef struct {
     uint32_t width;
@@ -173,25 +151,22 @@ typedef struct {
 /*
  * Parses a ControlMessage{type=STREAM_INFO, streamInfoPayload=...}. Returns 1 on success, 0 if the
  * message is malformed or is not a STREAM_INFO. A message with no resolution entry parses successfully
- * with has_resolution clear - the audio header can still be useful on its own.
+ * with has_resolution clear.
  */
 int takion_control_parse_stream_info(const uint8_t *data, size_t length,
                                      takion_stream_info *out_info);
 
 /*
- * Builds a bare ControlMessage carrying only `type` and no payload - the shape HEARTBEAT and the
- * STREAM_INFO_ACK-style acknowledgements use. Returns bytes written, or 0 if the buffer is too small.
+ * Builds a bare ControlMessage carrying only `type` and no payload, the shape HEARTBEAT and the
+ * acknowledgements use. Returns bytes written, or 0 if the buffer is too small.
  */
 size_t takion_control_build_bare(uint32_t type, uint8_t *buf, size_t buf_size);
 
 /*
- * THE GRACEFUL GOODBYE the vendor's client sends at the end of a session. It is not a bare message:
- * DisconnectPayload.reason is a REQUIRED string, so a DISCONNECT with no payload is not valid. An empty
- * reason is still a present field - two bytes inside a two-byte sub-message - which is what the
- * reference sends and what this builds when `reason` is NULL or empty.
+ * Builds the DISCONNECT that ends a session. DisconnectPayload.reason is a required string, so the
+ * payload is always present; a NULL or empty `reason` builds an empty reason field.
  *
- * cap52 (a rest-off disconnect diffed against a rest-on one): the DISCONNECT is byte-identical either
- * way and does NOT carry the rest bit. Resting the console is a separate frame on the binary control
+ * DISCONNECT does not carry the rest bit. Resting the console is a separate frame on the binary control
  * channel (HALYARD_CTRL_TYPE_REST_MODE).
  *
  * Returns bytes written, or 0 if the buffer is too small or the reason will not fit.
@@ -201,45 +176,41 @@ size_t takion_control_build_disconnect(const char *reason, uint8_t *buf, size_t 
 /*
  * PROTOCOL_VERSION_REQUEST carrying the versions we are willing to speak, highest last.
  *
- * The CURVE the session's ECDH runs on is chosen from the NEGOTIATED version, not the one we asked for,
- * so read the answer (takion_control_parse_protocol_version_ack) before generating a key: a wrong curve
- * does not surface until the peer's point is rejected, after a signature over it has verified.
+ * The curve the session's ECDH runs on follows the negotiated version, not the requested one, so read
+ * the answer (takion_control_parse_protocol_version_ack) before generating a key.
  */
 size_t takion_control_build_protocol_version_request(const uint32_t *versions, size_t version_count,
                                                      uint8_t *buf, size_t buf_size);
 
 /*
  * Reads the version the console chose out of a PROTOCOL_VERSION_ACK. Returns 1 if the field was present.
- * A missing field is not an error at this layer - the caller falls back to what it requested, which is
- * what the .NET reference does.
+ * When it is absent the caller falls back to the version it requested.
  */
 int takion_control_parse_protocol_version_ack(const uint8_t *data, size_t length, uint32_t *out_version);
 
 /*
  * Builds ControlMessage{type=BANDWIDTH_PROBE, bandwidthProbePayload={command=ECHO_COMMAND,
- * echoCommand={state}}} - the message that puts the console into echo mode and takes it back out.
- *
- * Field numbers from docs/protocol/bandwidth_probe.proto: BandwidthProbePayload.command = 1 (ECHO_COMMAND
- * = 0), .echoCommand = 2, EchoCommand.state = 1. The payload hangs off ControlMessage field 14. Goes on
+ * echoCommand={state}}}, which puts the console into echo mode and takes it back out. Send it on
  * TAKION_CHANNEL_BANDWIDTH (0x0008), not the session channel.
  *
- * `command` is `required` in the schema, so it is emitted even though ECHO_COMMAND is zero and proto2
- * would otherwise let it be omitted - a required field the peer expects to find is not a default to
- * elide. Returns bytes written, or 0 if the buffer is too small.
+ * Field numbers from docs/protocol/bandwidth_probe.proto: BandwidthProbePayload.command = 1 (ECHO_COMMAND
+ * = 0), .echoCommand = 2, EchoCommand.state = 1. The payload hangs off ControlMessage field 14.
+ * `command` is required, so it is emitted even though its value is zero.
+ *
+ * Returns bytes written, or 0 if the buffer is too small.
  */
 size_t takion_control_build_echo_command(int enabled, uint8_t *buf, size_t buf_size);
 
 /*
  * The two MTU legs, spec 6.4's MTU-in and MTU-out. Both go on TAKION_CHANNEL_BANDWIDTH.
  *
- * DOWNSTREAM: MTU_COMMAND{id, mtuReq, num} asks the console to send `num` datagrams of `mtuReq` bytes.
- * Their ARRIVAL is the entire result - a datagram of that size reaching us intact is what "this MTU
- * works" means, so the contents are never inspected. The console's reply reports what it SENT, which is
- * not the same question.
+ * Downstream: MTU_COMMAND{id, mtuReq, num} asks the console to send `num` datagrams of `mtuReq` bytes.
+ * Their arrival intact is the result; the contents are not inspected. The console's reply reports what
+ * it sent, not what arrived.
  *
- * UPSTREAM: CLIENT_MTU_COMMAND{id, mtuReq, state} puts the console into echo mode for one large packet;
- * we send it in the echo format at that size and it comes back. state=false closes the test, and MUST be
- * sent on every exit path - a console left in client-MTU mode has no other way to be cleared.
+ * Upstream: CLIENT_MTU_COMMAND{id, mtuReq, state} puts the console into echo mode for one large packet;
+ * we send it in the echo format at that size and it comes back. state=false closes the test and must be
+ * sent on every exit path: nothing else takes the console out of client-MTU mode.
  *
  * Field numbers from docs/protocol/bandwidth_probe.proto: MtuCommand{id=1, mtuReq=2, num=4} under
  * BandwidthProbePayload field 3; ClientMtuCommand{id=1, mtuReq=2, state=3, mtuDown=4} under field 5.
@@ -247,19 +218,13 @@ size_t takion_control_build_echo_command(int enabled, uint8_t *buf, size_t buf_s
 size_t takion_control_build_mtu_command(uint32_t id, uint32_t mtu_req, uint32_t num,
                                         uint8_t *buf, size_t buf_size);
 /*
- * CONNECTION_QUALITY (type 16) - the client to server half of rate control.
+ * CONNECTION_QUALITY (type 16): tells the console the rate the client wants.
  *
- * Loss reports tell the console's encoder what was lost; this tells it the rate the client wants.
- * HalyardTakionStream.SendConnectionQualityAsync builds the same three fields - targetBitrate (1,
- * varint), rtt (5, double) and lossPercent (7, double) - inside ConnectionQualityPayload at field 17.
+ * Three fields inside ConnectionQualityPayload at field 17: targetBitrate (1, varint), rtt (5, double)
+ * and lossPercent (7, double). The doubles are IEEE-754, written little-endian.
  *
- * `rtt_ms` and `loss_percent` are IEEE-754 doubles, written little-endian as protobuf requires, through
- * a shift loop rather than a memcpy because the target may be big-endian.
- *
- * [X] THE UNITS OF targetBitrate ARE NOT CONFIRMED. kbps is sent to match the launch spec's bwKbpsSent,
- * and bps is equally plausible; being wrong by 1000x would have the console pick an absurd rate. The
- * .NET side carries the same caveat and gates the feature behind an opt-in for it, and callers here
- * should do the same.
+ * [X] The units of targetBitrate are not confirmed. kbps is sent to match the launch spec's bwKbpsSent;
+ * bps is equally plausible. Callers should gate this behind an opt-in.
  */
 size_t takion_control_build_connection_quality(uint32_t target_bitrate_kbps,
                                                double rtt_ms, double loss_percent,

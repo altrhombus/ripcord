@@ -13,15 +13,8 @@ public enum AddConsoleStep
 }
 
 /// <summary>
-/// How to prove to the console that this PC may connect.
-///
-/// <para>
-/// Two genuinely different acts, which is why the user picks rather than the app guessing: one is walking to
-/// the console and reading a code off it, the other is the console confirming this PC through the signed-in
-/// account with nobody getting up. Both remain available wherever both can work — the account route is not
-/// always possible (a console the account has never seen, a build with no credential), and someone may simply
-/// prefer the code.
-/// </para>
+/// How to prove to the console that this PC may connect. The user picks; both are offered wherever both can
+/// work.
 /// </summary>
 public enum PairingRoute
 {
@@ -32,9 +25,7 @@ public enum PairingRoute
     Code,
 }
 
-/// <summary>
-/// Everything the add-console flow currently shows, as one immutable value.
-/// </summary>
+/// <summary>Everything the add-console flow currently shows, as one immutable value.</summary>
 public sealed record AddConsoleFlowState(
     AddConsoleStep Step,
     int ReachedDash,
@@ -52,49 +43,29 @@ public sealed record AddConsoleFlowState(
     string AccountPairingNote,
 
     /// <summary>
-    /// What the note above means, as a tone rather than a colour.
-    ///
-    /// <para>
-    /// <b>It follows the note, not <see cref="CanPairWithAccount"/>.</b> The route can be available
-    /// <em>with a condition attached</em>, and a green Success bar reading "turn the console on first" tells
-    /// the reader the opposite of what the sentence says.
-    /// </para>
-    ///
-    /// <para>
-    /// Nothing here is Critical, deliberately, for the same reason <see cref="StatusTone.Neutral"/> exists:
-    /// remote play switched off is a setting, not a fault, and colouring a setting like a failure cries wolf.
-    /// </para>
+    /// The tone of the note above. It follows the note, not <see cref="CanPairWithAccount"/>: the route can
+    /// be available with a condition attached. Never an error tone.
     /// </summary>
     StatusTone AccountPairingNoteTone,
 
     /// <summary>
-    /// Which route the link step is set up for. Everything below follows from it: showing both routes at
-    /// once — "no code needed", then how to find a code, then a box asking for one — would contradict itself
-    /// and leave two commit buttons with nothing to say which belongs to what.
+    /// Which route the link step is set up for. The step shows one route at a time.
     /// </summary>
     PairingRoute Route,
 
     /// <summary>
-    /// Whether to offer the choice at all. False when only one route can work, in which case the step shows
-    /// that one without asking a question that has one answer.
+    /// Whether to offer the choice of route. False when only one route can work.
     /// </summary>
     bool RouteChoiceOffered,
 
     /// <summary>
-    /// What the quiet link to the other route says, named for what it gets the player rather than for
-    /// the mechanism behind it. Empty when there is only one route.
+    /// What the link to the other route says. Empty when there is only one route.
     /// </summary>
     string SwitchRouteLabel,
 
     /// <summary>
-    /// What signing in would save this user, or empty when it would save nothing — because they already have,
-    /// or because this build has no account credential and cannot.
-    ///
-    /// <para>
-    /// An invitation rather than a requirement. The code route works without it and is offered regardless;
-    /// this only says what the other route would spare them, which for a first-time user is finding their
-    /// account id by hand.
-    /// </para>
+    /// What signing in would save this user. Empty when they are signed in already, or when this build has no
+    /// account credential. An invitation: the code route works without it.
     /// </summary>
     string SignInInvitation,
 
@@ -102,24 +73,17 @@ public sealed record AddConsoleFlowState(
     string SignInActionLabel,
 
     /// <summary>
-    /// Sign-in is being offered ahead of the code form, because it is genuinely less work.
-    ///
-    /// <para>
-    /// The code route looks like the low-friction one and is not: it wants the player at the console, through
-    /// its menus, reading an 8-digit code, and holding a numeric account id almost nobody knows. Signing in
-    /// wants a password they already have. When this is true the form is not drawn and the offer is the
+    /// Sign-in is being offered ahead of the code form. When true the form is not drawn and the offer is the
     /// step's content; <see cref="CodeRouteLabel"/> is the way past it.
-    /// </para>
     /// </summary>
     bool SignInLeads,
 
     /// <summary>
-    /// Why a sign-in started from this step could not run, or empty. Empty after a cancelled sign-in too —
-    /// the user closing a window they opened is not a failure to report.
+    /// Why a sign-in started from this step could not run, or empty. Empty after a cancelled sign-in too.
     /// </summary>
     string SignInError,
 
-    /// <summary>The way to the code form for somebody who would rather not connect an account.</summary>
+    /// <summary>The label of the way to the code form, past the sign-in offer.</summary>
     string CodeRouteLabel,
 
     /// <summary>What the lead offer says. Empty unless <see cref="SignInLeads"/>.</summary>
@@ -131,13 +95,8 @@ public sealed record AddConsoleFlowState(
     string PairActionLabel,
 
     /// <summary>
-    /// The way out of the celebration, beside Play now — and deliberately not a save button.
-    ///
-    /// <para>
-    /// Composed here, from the string catalogue, so it is localisable. Not "Save": the record has been on
-    /// disk since the console registered, and a step that announces "Paired." and then offers to save reads
-    /// as though the first claim were conditional on the second.
-    /// </para>
+    /// The label for leaving the last step, beside Play now. Not "Save": the record has been on disk since
+    /// the console registered.
     /// </summary>
     string DoneActionLabel,
     bool AccountIdIsAutomatic,
@@ -150,8 +109,7 @@ public sealed record AddConsoleFlowState(
 
     /// <summary>
     /// Whether going back stays in the flow, at an earlier step. False on the first step, where back means
-    /// leaving, which is the title bar's job; the page draws its own Back only when this is true, so the first
-    /// step does not show two Backs.
+    /// leaving, which is the title bar's job. The page draws its own Back only when this is true.
     /// </summary>
     bool HasPreviousStep,
     string SuggestedName,
@@ -171,7 +129,7 @@ public sealed record AddConsoleFlowState(
     /// </summary>
     string FindChecks = "")
 {
-    /// <summary>True while a step change should not be interrupted — the pairing exchange.</summary>
+    /// <summary>True during the pairing exchange, when a step change should not be interrupted.</summary>
     public bool IsPairing => Step == AddConsoleStep.Pairing;
 }
 
@@ -181,20 +139,16 @@ public sealed record AddConsoleCompletion(Ripcord.Core.Consoles.PairedConsole Co
 /// <summary>The flow's tunables, each with a default.</summary>
 public sealed class AddConsoleFlowOptions
 {
-    /// <summary>
-    /// Long enough for a resting console, which answers more slowly than an awake one. Generous because results
-    /// stream in as they arrive rather than appearing all at once when the window closes.
-    /// </summary>
+    /// <summary>How long a scan runs. Long enough for a resting console, which answers slowly.</summary>
     public TimeSpan SearchWindow { get; init; } = TimeSpan.FromSeconds(4);
 
     /// <summary>How long to give the console to answer a registration request before giving up.</summary>
     public TimeSpan RegistrationTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// How long to give the account route, which is a longer exchange than the code route by construction: a
-    /// WebSocket upgrade, a session create, a command to the console, the console generating and publishing the
-    /// seed, and only then the same registration POST the code route makes. Generous rather than tight, because
-    /// the console's own step is the slow one and giving up early costs the user another walk through the flow.
+    /// How long to give the account route, which is a longer exchange than the code route: a WebSocket
+    /// upgrade, a session create, a command to the console, the console generating and publishing the seed,
+    /// and then the same registration POST the code route makes.
     /// </summary>
     public TimeSpan AccountPairingTimeout { get; init; } = TimeSpan.FromSeconds(75);
 

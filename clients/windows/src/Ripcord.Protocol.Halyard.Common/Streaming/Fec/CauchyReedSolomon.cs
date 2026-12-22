@@ -5,20 +5,17 @@ namespace Ripcord.Protocol.Halyard.Common.Streaming.Fec;
 /// video (spec §6.2): <c>k</c> source units followed by <c>m</c> parity units, parity unit <c>i</c> being
 /// <c>Σ_j C[i][j] · source_j</c> with <c>C[i][j] = 1 / (i XOR (m + j))</c>.
 ///
-/// <para>Units are laid out the way the console lays them out: one contiguous span, unit <c>u</c> at
-/// <c>u * codedLength</c>, every unit exactly <c>codedLength</c> bytes. Coding is per byte position.</para>
+/// <para>Units sit in one contiguous span, unit <c>u</c> at <c>u * codedLength</c>, every unit exactly
+/// <c>codedLength</c> bytes. Coding is per byte position.</para>
 ///
-/// <para>Recovery works on the erased source units only. With <c>e</c> source units missing, take any <c>e</c>
-/// parity units that arrived, remove the arrived source units' share from each (what is left depends only on
-/// the missing ones), and solve the <c>e × e</c> system given by those parity rows and the missing columns of
-/// <c>C</c>. Every square submatrix of a Cauchy matrix is invertible, so the system always has a solution
-/// when <c>e</c> parity units arrived.</para>
+/// <para>Recovery rebuilds the erased source units only. With <c>e</c> source units missing, it takes <c>e</c>
+/// parity units that arrived, removes the arrived source units' share from each, and solves the
+/// <c>e × e</c> system given by those parity rows and the missing columns of <c>C</c>. Every square submatrix
+/// of a Cauchy matrix is invertible.</para>
 ///
-/// <para>Provenance: the matrix form is <b>[C]</b> from our own decompilation (the console builds each element
-/// as <c>table[((m + j) XOR i) | 0x100]</c>, the field-inverse row), the field polynomial <b>[V]</b> 0x11d from a
-/// runtime dump of the vendor client's own table, and the coded length <b>[C][W]</b>. The linear algebra is
-/// ours. <c>i &lt; m &lt;= m + j</c> for every valid <c>i, j</c>, so <c>i XOR (m + j)</c> is never zero and
-/// the inverse is always defined.</para>
+/// <para>The matrix form is <b>[C]</b>, the field polynomial 0x11d <b>[V]</b>, and the coded length
+/// <b>[C][W]</b>. <c>i &lt; m &lt;= m + j</c> for every valid <c>i, j</c>, so <c>i XOR (m + j)</c> is never zero
+/// and the inverse is always defined.</para>
 /// </summary>
 internal static class CauchyReedSolomon
 {
@@ -41,8 +38,8 @@ internal static class CauchyReedSolomon
         => GaloisField256.Inverse((byte)(parityRow ^ (parityCount + sourceColumn)));
 
     /// <summary>
-    /// Compute the <paramref name="parityCount"/> parity units from the source units, in place. For fixtures and
-    /// tests; the client only ever recovers.
+    /// Computes the <paramref name="parityCount"/> parity units from the source units, in place. For tests; the
+    /// client only recovers.
     /// </summary>
     public static void Encode(Span<byte> units, int codedLength, int sourceCount, int parityCount)
     {
@@ -58,7 +55,7 @@ internal static class CauchyReedSolomon
     }
 
     /// <summary>
-    /// Rebuild the source units that did not arrive (<c>arrived[u] == false</c>, <c>u &lt; sourceCount</c>) in
+    /// Rebuilds the source units that did not arrive (<c>arrived[u] == false</c>, <c>u &lt; sourceCount</c>) in
     /// place. Returns false when fewer parity units arrived than source units are missing; arrived units are
     /// never written.
     /// </summary>
@@ -87,8 +84,7 @@ internal static class CauchyReedSolomon
 
         int e = missing.Count;
 
-        // What each chosen parity unit owes to the missing source units alone: the parity unit minus the share
-        // of every source unit that did arrive.
+        // Each chosen parity unit minus the share of every source unit that arrived.
         byte[] remainder = new byte[e * codedLength];
         for (int r = 0; r < e; r++)
         {
@@ -111,7 +107,7 @@ internal static class CauchyReedSolomon
 
         byte[]? inverse = Invert(system, e);
         if (inverse is null)
-            return false; // unreachable for a Cauchy submatrix; kept so a bad table fails closed
+            return false; // unreachable for a Cauchy submatrix
 
         for (int c = 0; c < e; c++)
         {

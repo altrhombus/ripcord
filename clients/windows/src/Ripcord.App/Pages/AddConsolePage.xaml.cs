@@ -16,13 +16,8 @@ using Ripcord_App.Services;
 namespace Ripcord_App.Pages;
 
 /// <summary>
-/// The add-a-console flow, as a page rather than a dialog.
-///
-/// <para>
-/// Presentation only. The state machine — which step, what was found, whether Pair is offered, what the console
-/// said — lives in <see cref="AddConsoleFlow"/>, where it is unit-tested. This class turns one immutable
-/// <see cref="AddConsoleFlowState"/> into control properties, and turns clicks back into flow calls.
-/// </para>
+/// The add-a-console page. Presentation only: the state machine lives in <see cref="AddConsoleFlow"/>, and
+/// this class projects one <see cref="AddConsoleFlowState"/> onto controls and turns clicks into flow calls.
 /// </summary>
 public sealed partial class AddConsolePage : Page, IStepBack
 {
@@ -34,17 +29,14 @@ public sealed partial class AddConsolePage : Page, IStepBack
 
     private readonly RipcordAppServices _services;
 
-    // Built in OnNavigatedTo, not the constructor: whether the page is the setup's console step is its navigation
-    // parameter, which only arrives there. OnNavigatedTo runs before Loaded, which starts the flow.
+    // Built in OnNavigatedTo, where the navigation parameter arrives. OnNavigatedTo runs before Loaded, which
+    // starts the flow.
     private AddConsoleFlow _flow = null!;
 
     // The step last drawn, so the celebration assembles once, on arrival, not on every state change after it.
     private AddConsoleStep? _renderedStep;
 
-    /// <summary>
-    /// A view-model of this page's own over the shared account session, used only to run a sign-in from here.
-    /// The flow reads the session itself; this is the surface half.
-    /// </summary>
+    /// <summary>This page's view-model over the shared account session, used only to run a sign-in from here.</summary>
     private readonly AccountViewModel _account;
 
     // Guards against a second navigation if Completed were ever raised twice.
@@ -64,17 +56,13 @@ public sealed partial class AddConsolePage : Page, IStepBack
 
     public AddConsolePage()
     {
-        // Resolved BEFORE InitializeComponent — see ConsolesPage. The scanner, the registrar and the store come
-        // from the graph rather than being named here, so pairing can be pointed at something other than the
-        // real network.
+        // Resolved before InitializeComponent; see ConsolesPage.
         _services = App.Services;
         _account = _services.CreateAccountViewModel();
 
         InitializeComponent();
 
-        // Look first, ask second. The flow opens on the scan, so this is what gets it going - from
-        // Loaded rather than here, because the scan is asynchronous and results arriving before the page has
-        // finished building would have nowhere to land.
+        // Started from Loaded: the scan is asynchronous and results must not arrive before the page is built.
         Loaded += (_, _) => _ = StartFlowAsync();
 
         // A contrast theme switched on or off while the page is up repaints the step trail; see StepDashPainter.
@@ -84,9 +72,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
         BuildFamilyCard(Ps5Button, ConsoleFamily.Ps5);
         BuildFamilyCard(Ps4Button, ConsoleFamily.Ps4);
         BuildFamilyCard(XboxButton, ConsoleFamily.Xbox);
-        // Hidden, not disabled. A greyed Xbox button tells somebody deciding whether this app is for them
-        // that Xbox is supported and then that it is not, in the same breath. The column collapses with it
-        // so the two that remain fill the row.
+        // Hidden, not disabled, when unsupported. The column collapses with it so the other two fill the row.
         XboxButton.Visibility = Vis(ConsoleFamily.Xbox.IsSelectable);
         XboxColumn.Width = ConsoleFamily.Xbox.IsSelectable
             ? new GridLength(1, GridUnitType.Star)
@@ -105,8 +91,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
         DiscoveredList.ItemsSource = _flow.Discovered;
         AccountList.ItemsSource = _flow.OnAccount;
 
-        // The discovery list inserts sorted, so a console answering late can land ABOVE the focused row and
-        // slide the caret onto a neighbour. See FocusAnchor — this is the page that motivated it.
+        // The list inserts sorted, so a late answer can land above the focused row; the anchor keeps the caret.
         _discoveryAnchor = new FocusAnchor(DiscoveredList, DispatcherQueue);
         _discoveryAnchor.Watch(_flow.Discovered);
 
@@ -117,15 +102,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
     }
 
     /// <summary>
-    /// The first console to answer takes focus, if the user is still where the page put them.
-    ///
-    /// <para>
-    /// Otherwise an arrival never moves focus, because a console landing under a thumb must not eat the next
-    /// press. The exception is for somebody waiting: arriving on an empty list, a pad user sits on "Search
-    /// again" with their console appearing above it, and the next press would act on the wrong thing.
-    /// So focus moves to the first result only while it is still on the seed and has never left it. Anyone who
-    /// has moved, even away and back, keeps their place; the FocusAnchor still protects them.
-    /// </para>
+    /// The first console to answer takes focus, but only while focus is still on the seed and has never left
+    /// it. Otherwise an arrival never moves focus.
     /// </summary>
     private void OnDiscoveredChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -136,15 +114,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
     }
 
     /// <summary>
-    /// Hand focus to the first result once it can take it. Also started by the seed itself: a console can answer
-    /// before the seed runs, in which case the seed finds an item but nothing to focus, falls back to Rescan, and
-    /// the Add that would have started this has already passed.
-    ///
-    /// <para>
-    /// Polled briefly rather than checked once. The container exists as soon as the item does, but the button
-    /// inside it is still loading and arriving under the list's add transition, and until it has loaded nothing
-    /// in the container is focusable. A single look finds the container and nothing to focus.
-    /// </para>
+    /// Hands focus to the first result once it can take it. Also started by the seed, since a console can
+    /// answer before the seed runs. Polled: the container exists before the button inside it is focusable.
     /// </summary>
     private void QueueHandOffToFirstResult()
     {
@@ -162,8 +133,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
 
     private void OnHandOffTick(DispatcherQueueTimer timer, object args)
     {
-        // A second of waiting is far longer than a button takes to load; past it, something else is wrong and
-        // focus stays where it is.
+        // Give up after a second (20 ticks); focus stays where it is.
         if (TryHandOffToFirstResult() || ++_handOffAttempts >= 20)
         {
             timer.Stop();
@@ -199,12 +169,10 @@ public sealed partial class AddConsolePage : Page, IStepBack
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
-        // Cancels an in-flight scan AND an in-flight pairing, so walking out mid-pairing does not leave the
-        // exchange running with its result landing on a page that has gone.
+        // Cancels an in-flight scan and an in-flight pairing.
         _ = _flow.DisposeAsync();
 
-        // The anchor holds handlers on the list and on the flow's collection; the flow outlives this call by
-        // however long its disposal takes, so leaving it subscribed would keep answering for a dead page.
+        // The flow outlives this call while it disposes, so release the anchor's handlers now.
         _discoveryAnchor?.Dispose();
         _discoveryAnchor = null;
 
@@ -220,10 +188,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
     // Render
     // ----------------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Project the whole state onto the controls. One method rather than per-property handlers, because the state
-    /// arrives as one value — there is no way for half of it to be applied.
-    /// </summary>
+    /// <summary>Projects the whole state onto the controls in one pass.</summary>
     private void Render(AddConsoleFlowState s)
     {
         FamilyPanel.Visibility = Vis(s.Step == AddConsoleStep.Family);
@@ -242,10 +207,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
         FindHeading.Text = s.FindHeading;
         FindSubheading.Text = s.FindSubheading;
         ScanProgress.Visibility = Vis(s.IsScanning);
-        // Enabled while scanning, too. Disabled, a page opened mid-scan has nowhere safe to seed focus and the
-        // shell's fallback puts it on "Enter an address instead": a pad user pressing A to get going is sent
-        // to type an IP address. Pressing it mid-scan restarts the scan, which is harmless; the progress bar is
-        // what says a scan is running.
+        // Enabled while scanning too, so a page opened mid-scan has somewhere safe to seed focus. Pressing it
+        // mid-scan restarts the scan.
         RescanButton.IsEnabled = true;
         ManualEntryPanel.Visibility = Vis(s.ManualEntryOpen);
 
@@ -259,18 +222,11 @@ public sealed partial class AddConsolePage : Page, IStepBack
         LinkHeading.Text = s.LinkHeading;
         ConsoleStepsText.Text = s.ConsoleStepsText;
 
-        // Signed in, the account ID is already known and the box comes out entirely.
-        // The account-id box belongs to the code route as well: signed in, the id is known, and the account
-        // route does not ask for it at all.
+        // The account-id box belongs to the code route; signed in, the id is known and the box is hidden.
         AccountEntryPanel.Visibility = Vis(!s.AccountIdIsAutomatic && s.CodeEntryShown);
 
-        // Shown only when there genuinely are two routes. The app has already taken one; this is the way to
-        // the other, named for what it is rather than for the mechanism behind it.
-        // Composed portably, including whether it should appear at all: the flow knows whether this build
-        // has an account tier and whether anybody is signed into it, and neither is this page's to judge.
-        // Two offers, never both. The lead one is the step's content while the form waits to be asked for;
-        // the quiet one sits by the account-id field once somebody has chosen the code route anyway. They
-        // say different things because they sit in different places.
+        // Two sign-in offers, never both: the lead one while the form waits to be asked for, the quiet one by
+        // the account-id field on the code route. The flow decides whether either appears.
         SignInLeadPanel.Visibility = Vis(s.SignInLeads);
         SignInLeadText.Text = s.SignInLeadText;
         SignInLeadButton.Content = s.SignInActionLabel;
@@ -292,17 +248,12 @@ public sealed partial class AddConsolePage : Page, IStepBack
         AccountKnownNote.Message = s.AccountIdNote;
         AccountKnownNote.IsOpen = s.AccountIdIsAutomatic;
 
-        // Success when the button below it will work, informational when it is explaining why it will not. The
-        // text itself is composed portably — this page only chooses the tone, which is the layer's rule about
-        // what may cross the boundary (a StatusTone, never a Brush).
-        // Shown only with something to say. On the code route with nothing wrong the note is empty by design
-        // (AddConsoleFlow), and opening it on AccountPairingOffered alone drew an empty blue bar (2026-12-17).
+        // This page only chooses the tone (a StatusTone crosses the boundary, never a Brush). Shown only with
+        // something to say: on the code route with nothing wrong the note is empty by design.
         bool accountNoteShown = s.AccountPairingOffered && s.AccountPairingNote.Length > 0;
         AccountPairingNote.Visibility = Vis(accountNoteShown);
         AccountPairingNote.Message = s.AccountPairingNote;
-        // The note's own tone, not whether the route is available. Those agreed while the note only ever
-        // said one of two things; they stop agreeing when the route is available WITH a condition, and a
-        // green bar reading "turn the console on first" reads as the opposite of its own sentence.
+        // The note's own tone, not whether the route is available: the route can be available with a condition.
         AccountPairingNote.Severity = s.AccountPairingNoteTone switch
         {
             StatusTone.Positive => InfoBarSeverity.Success,
@@ -343,8 +294,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
         PairingHint.Text = s.PairingHint;
         DoneSubtext.Text = s.DoneSubtext;
 
-        // Prefill once, and only while empty: Render runs on every state change, including the ones the user's
-        // own keystrokes cause, so assigning Text unconditionally would fight their typing.
+        // Prefill once, and only while empty: Render also runs on the user's own keystrokes.
         if (s.Step == AddConsoleStep.Done && NameBox.Text.Length == 0 && s.SuggestedName.Length > 0)
         {
             NameBox.Text = s.SuggestedName;
@@ -353,14 +303,13 @@ public sealed partial class AddConsolePage : Page, IStepBack
         BackButton.Visibility = Vis(s.HasPreviousStep);
         BackButton.IsEnabled = s.CanGoBack;
 
-        // Nothing to pair while the form is still an offer: Pair would sit there permanently disabled under
-        // a proposition, which reads as a dead end rather than a choice.
+        // Hidden while the form is still an offer: there is nothing to pair yet.
         PrimaryButton.Visibility = Vis(s.Step is AddConsoleStep.Link or AddConsoleStep.Done && !s.SignInLeads);
-        // Composed portably, including at Done, so the one string the celebration turns on is in the catalogue.
+        // Composed portably, including at Done.
         PrimaryButton.Content = s.PairActionLabel;
 
-        // "Play now" is a launch, so at the celebration it is the wedge (design.md; showcase plan, part 4). From
-        // setup the same button goes back to setup, which launches nothing, and stays an accent button.
+        // "Play now" is a launch, so at Done it is the wedge (design.md). From setup the button returns to
+        // setup, launches nothing, and stays an accent button.
         bool launches = s.Step == AddConsoleStep.Done && !_flow.IsPartOfSetup;
         PrimaryButton.Style = (Style)Application.Current.Resources[launches ? "RipcordWedgeButtonStyle" : "AccentButtonStyle"];
 
@@ -372,9 +321,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
         _renderedStep = s.Step;
         PrimaryButton.IsEnabled = s.Step == AddConsoleStep.Done || s.CanPair;
 
-        // One commit action, naming the route the step is set up for. The choice of route is made in the step;
-        // the button follows it.
-        // From the setup, the one way on is back to it: the primary button says so, and there is no second.
+        // From setup the primary button is the only way on, so there is no second.
         SecondaryButton.Visibility = Vis(s.Step == AddConsoleStep.Done && !_flow.IsPartOfSetup);
         SecondaryButton.Content = s.DoneActionLabel;
         SecondaryButton.IsEnabled = true;
@@ -392,9 +339,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
     private void OnEffectsChanged() => PaintDashes();
 
     /// <summary>
-    /// Seed focus for a step that has just become visible, so a controller or keyboard always has somewhere to
-    /// be. Only on a step change: re-focusing on every state change would pull the caret out of a text box while
-    /// the user is typing in it.
+    /// Seeds focus for a step that has just become visible. Only on a step change, so the caret is not pulled
+    /// out of a text box mid-typing.
     /// </summary>
     private void FocusForStep(AddConsoleFlowState s)
     {
@@ -402,41 +348,26 @@ public sealed partial class AddConsolePage : Page, IStepBack
 
         Control? target = step switch
         {
-            // The one step the step alone does not decide. A signed-in player whose console the account knows
-            // never types a code, so seeding the code box would put the caret in a field they will not use; the
-            // primary button takes it. Signed out, the offer to sign in leads, and the code box is hidden.
+            // On the link step the state decides: the sign-in offer when it leads, the primary button when
+            // the account route can pair, otherwise the code box.
             AddConsoleStep.Link when s.SignInLeads => SignInLeadButton,
             AddConsoleStep.Link when s.Route == PairingRoute.Account && s.CanPairWithAccount => PrimaryButton,
             AddConsoleStep.Family => Ps5Button,
             AddConsoleStep.Link => PasscodeBox,
 
-            // Play now, NOT the name box.
-            //
-            // Focusing a TextBox opens the soft keyboard on a handheld, so the celebration would arrive with
-            // half the screen covered by a keyboard for a field nobody has to fill in - the console is already
-            // paired and already named. Renaming is a flourish somebody can reach for; the thing they came for
-            // holds focus.
+            // Play now, not the name box: focusing a TextBox opens the soft keyboard on a handheld.
             AddConsoleStep.Done => PrimaryButton,
 
-            // The list if it already has something in it, otherwise Rescan — which is always present, so there
-            // is always somewhere to land. Deliberately NOT re-run when results arrive later: a console
-            // answering the broadcast while the user is reading must not pull the caret across the page, and
-            // one landing under their thumb must not eat the next press. Arriving at an empty list and arrowing
-            // up into it once it fills is the predictable behaviour.
-            //
-            // The container of an ItemsControl item is a ContentPresenter, which is not a Control; the button
-            // the template draws is inside it. Testing the container itself never matches, and would always
-            // fall through to Rescan even with a console on screen.
+            // The first result if there is one, otherwise Rescan, which is always present. Not re-run when
+            // results arrive later. An item's container is a ContentPresenter, not a Control, so look for the
+            // focusable button inside it.
             AddConsoleStep.Find => (DiscoveredList.Items.Count > 0
                     && DiscoveredList.ContainerFromIndex(0) is DependencyObject first
                     ? FocusManager.FindFirstFocusableElement(first) as Control
                     : null) ?? RescanButton,
 
-            // Nothing to seed, and that is correct rather than an omission: the panel is a progress readout
-            // with no control on it, so there is genuinely nowhere for focus to go. Focus is left on the Link
-            // step's controls, which have just been collapsed — WinUI drops focus off a collapsed element, and
-            // the watchdog is what puts it somewhere sane. Named here so the next reader does not add a focus
-            // call to a step that has nothing to focus.
+            // The pairing panel has no control, so nothing is seeded. Focus drops off the collapsed Link
+            // controls and the watchdog recovers it. Do not add a focus call here.
             _ => null,
         };
 
@@ -446,10 +377,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
             return;
         }
 
-        // Recorded only once focus has actually landed. The first render runs from OnNavigatedTo, before the
-        // page is in the tree, where Focus() returns false; marking the step seeded then would mean it is never
-        // seeded at all, and a pad arrives on the Find step with focus nowhere. The flow starts on Loaded, so
-        // the next render comes promptly and tries again.
+        // Recorded only once focus has landed. The first render runs from OnNavigatedTo, before the page is
+        // in the tree, where Focus() returns false; the next render retries.
         if (target is null || target.Focus(FocusState.Keyboard))
         {
             _focusedStep = step;
@@ -466,9 +395,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
     }
 
     /// <summary>
-    /// Whether the player has started typing into a field, which a change on the link step must not pull them
-    /// out of: the account lookup landing while somebody types the code would otherwise move them to "Pair with
-    /// my account" mid-code.
+    /// Whether the player has started typing into a field. A change on the link step must not move focus
+    /// out of it.
     /// </summary>
     private bool IsTypingInto()
         => XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) switch
@@ -482,10 +410,7 @@ public sealed partial class AddConsolePage : Page, IStepBack
     // 1. Which console
     // ----------------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Builds a family's card. Done here rather than three times in markup — the three differ only in their
-    /// data, and a copy each is how they drift apart.
-    /// </summary>
+    /// <summary>Builds a family's card; the three differ only in their data.</summary>
     private static void BuildFamilyCard(Button button, ConsoleFamily family)
     {
         var panel = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
@@ -562,13 +487,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
         => _flow.SetLinkInput(PasscodeBox.Text, AccountBox.Text);
 
     /// <summary>
-    /// Kick the first scan.
-    ///
-    /// <para>
-    /// async void by way of a task-returning helper, and guarded, because this is a fire-and-forget from an
-    /// event handler: a scanner that throws on the way in must leave the page usable - somebody can still
-    /// type an address - rather than taking the window with it.
-    /// </para>
+    /// Starts the first scan. Fire-and-forget from an event handler, so it must not throw: a failing scanner
+    /// leaves the page usable for a typed address.
     /// </summary>
     private async Task StartFlowAsync()
     {
@@ -579,37 +499,23 @@ public sealed partial class AddConsolePage : Page, IStepBack
         }
         catch (Exception)
         {
-            // The flow reports a failed scan through its own subheading; there is nothing to add here, and
-            // the typed-address path does not depend on the scan having worked.
+            // The flow reports a failed scan through its own subheading.
         }
     }
 
-    /// <summary>
-    /// Sign in without leaving the flow.
-    ///
-    /// <para>
-    /// Sign-in is a modal over whatever asked for it, so the step the user was on is still the step they are
-    /// on. Navigating to the settings page instead would abandon pairing behind them.
-    /// </para>
-    /// </summary>
+    /// <summary>Signs in through a modal, without leaving the flow or the current step.</summary>
     private async void OnSignInClick(object sender, RoutedEventArgs e)
     {
         AccountSignInResult result = await AccountSignIn.RunAsync(_account, XamlRoot);
 
-        // Told either way. Success starts the console-list lookup that decides whether this console even needs
-        // a code; failure is a sentence on this step rather than one the user has to go somewhere to read.
+        // Reported either way: success starts the console-list lookup, failure is shown on this step.
         _flow.AccountSignInFinished(result.Failure);
     }
 
-    /// <summary>
-    /// Show the code form. Not a fallback being grudgingly allowed - local pairing is a legitimate choice,
-    /// and somebody who does not want an account connected should reach it in one press and without argument.
-    /// </summary>
+    /// <summary>Shows the code form.</summary>
     private void OnUseCodeClick(object sender, RoutedEventArgs e) => _flow.RevealCodeRoute();
 
-    /// <summary>
-    /// Take the other route. The one quiet way out of a decision the app made on the player's behalf.
-    /// </summary>
+    /// <summary>Switches to the other pairing route.</summary>
     private void OnSwitchRoute(object sender, RoutedEventArgs e)
         => _flow.SelectRoute(_flow.State.Route == PairingRoute.Account ? PairingRoute.Code : PairingRoute.Account);
 
@@ -638,9 +544,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
     }
 
     /// <summary>
-    /// The shell's Back (the title bar, Esc, the pad's B) walks the flow's steps before it leaves the page, as it
-    /// does in setup: leaving from any step would have B on the code form throw away the search the player has
-    /// just waited for. During the pairing exchange it is held, as the footer's Back is.
+    /// The shell's Back (title bar, Esc, the pad's B) walks the flow's steps before it leaves the page. Held
+    /// during the pairing exchange.
     /// </summary>
     bool IStepBack.TryStepBack()
     {
@@ -686,8 +591,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
             Frame.GoBack();
         }
 
-        // Back on the list, its card takes focus: the console just added, or the one an "Added" row led to.
-        // The list isn't cached, so this is a new page that builds its cards when it loads, after this.
+        // Back on the list, the added console's card takes focus. The list isn't cached: it is a new page
+        // that builds its cards when it loads, after this.
         if (Frame.Content is ConsolesPage list)
         {
             list.FocusConsoleWhenShown(completion.Console.Id);

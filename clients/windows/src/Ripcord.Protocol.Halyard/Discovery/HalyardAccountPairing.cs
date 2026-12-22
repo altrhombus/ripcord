@@ -10,20 +10,19 @@ namespace Ripcord.Protocol.Halyard.Discovery;
 
 /// <summary>What identifies the console and account for an account ("web"/no-PIN) pairing.</summary>
 /// <param name="ConsoleId">The stored console id (for the pairing record).</param>
-/// <param name="ConsoleHost">The console's reachable host — from LAN discovery or a WAN rendezvous candidate —
-/// for the direct <c>/sess/rgst</c> POST.</param>
+/// <param name="ConsoleHost">The console's reachable host, from LAN discovery or a WAN rendezvous candidate, for
+/// the direct <c>/sess/rgst</c> POST.</param>
 /// <param name="ConsoleDuid">The console's device unique id (from the cloud console list).</param>
 /// <param name="AccountId">The signed-in account id.</param>
 /// <param name="ClientDeviceId">This device's id (the RP-Did material).</param>
 /// <param name="LocalEndpoint">
-/// The address and UDP port our control transport will speak from, advertised as our <c>LOCAL</c> candidate.
-/// The vendor's OFFER lists the very port its 9303 traffic then originates from, so the console can correlate
-/// the peer that offered with the peer that opens a transport. Null omits the candidate.
+/// The address and UDP port our control transport speaks from, advertised as our <c>LOCAL</c> candidate. Null
+/// omits the candidate.
 /// </param>
 /// <param name="LocalHashedId">
-/// Our own 20-byte signaling id. Published in our OFFER and re-asserted in the 9303 control prelude, which is
-/// why it belongs to the whole flow rather than to the transport alone — the two must agree. Empty falls back
-/// to the TCP registration path, i.e. the PIN route's transport, which an account console refuses.
+/// Our own 20-byte signaling id, published in our OFFER and repeated in the 9303 control prelude; the two must
+/// agree. Empty falls back to the TCP registration path (the PIN route's transport), which an account console
+/// refuses.
 /// </param>
 public sealed record HalyardAccountPairingRequest(
     string ConsoleId,
@@ -38,13 +37,11 @@ public sealed record HalyardAccountPairingRequest(
     (string Address, int Port)? ReflexiveEndpoint = null,
     string? OnlineId = null);
 
-/// <summary>
-/// What the account route's transport needs, known only once the console has offered.
-/// </summary>
-/// <param name="ConsoleOffer">The console's OFFER, in full — its candidates and the id it names itself by.</param>
+/// <summary>What the account route's transport needs, known only once the console has offered.</summary>
+/// <param name="ConsoleOffer">The console's OFFER in full: its candidates and the id it names itself by.</param>
 /// <param name="ConsoleHost">
-/// The address the caller already had for the console, from LAN discovery. Preferred over a candidate when
-/// the two agree, because it is the one we know is reachable from here.
+/// The address the caller already had for the console, from LAN discovery. Preferred over a candidate when the
+/// two agree.
 /// </param>
 /// <param name="LocalHashedId">Our own signaling id, as announced in our OFFER.</param>
 /// <param name="ConsoleHashedId">The console's, from its OFFER.</param>
@@ -56,13 +53,8 @@ public sealed record HalyardAccountTransportContext(
 
 /// <summary>
 /// What the shared rendezvous hands to whatever finishes it: the negotiated context, the seed if one was
-/// required, the cloud session it all runs in, and a way to await the console's <em>next</em> OFFER.
-///
-/// <para>
-/// The last of those is the media leg: the console offers a second connection, on its own sid, once the
-/// control plane is up. Passed as a callback rather than a collection because it is awaited long after the
-/// rendezvous returns -- the session asks for it while it is starting the stream.
-/// </para>
+/// required, the cloud session it runs in, and a way to await the console's next OFFER. That next OFFER is the
+/// media leg: the console offers a second connection, on its own sid, once the control plane is up.
 /// </summary>
 public sealed record RendezvousOutcome(
     HalyardAccountTransportContext Context,
@@ -77,11 +69,8 @@ public sealed record HalyardMediaEndpoint(string Address, int Port, byte[] Conso
 
 /// <summary>
 /// A live account-route association, ready for the session control plane, or the reason there is not one.
-///
-/// <para>
-/// <see cref="Channel"/> is the association the whole session runs on -- <c>/sess/init</c>, <c>/sess/ctrl</c>
-/// and the control frames after them. The caller owns it: disposing it ends the session.
-/// </para>
+/// <see cref="Channel"/> carries <c>/sess/init</c>, <c>/sess/ctrl</c> and the control frames after them. The
+/// caller owns it: disposing it ends the session.
 /// </summary>
 public sealed record HalyardAccountConnection(
     HalyardDatagramControlChannel? Channel,
@@ -118,29 +107,26 @@ public sealed class HalyardAccountPairingOptions
     public TimeSpan SeedTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// How long to wait for the console's OFFER after it joins. Separate from the seed wait because they are
-    /// separate events — the console publishes the seed and offers its candidates independently, and either
-    /// can arrive first.
+    /// How long to wait for the console's OFFER after it joins. The seed and the OFFER arrive independently, in
+    /// either order.
     /// </summary>
     public TimeSpan OfferTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// How the registration transport's hello addresses the console — passed straight through to
-    /// <c>HalyardDatagramControlOptions.HelloAddressing</c>. Here because the harness needs to vary it, and
-    /// this is the options object the harness already builds.
+    /// How the registration transport's hello addresses the console; passed through to
+    /// <c>HalyardDatagramControlOptions.HelloAddressing</c>.
     /// </summary>
     public HalyardControlAddressing HelloAddressing { get; init; } = HalyardControlAddressing.PortPair;
 
     /// <summary>
     /// How often to read the session back while waiting for the session service to list the console as a member,
-    /// before messaging it. Two seconds is the vendor client's own rhythm in our captures (ps-rendezvous: its
-    /// session reads at 0.1, 2.0 and 4.0 s).
+    /// before messaging it. Two seconds is the vendor client's own rhythm.
     /// </summary>
     public TimeSpan MembershipPollInterval { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// How long to wait for that before messaging the console anyway. The vendor's first message follows the
-    /// console's OFFER by 3 to 9 s in every captured session.
+    /// console's OFFER by 3 to 9 s.
     /// </summary>
     public TimeSpan MembershipTimeout { get; init; } = TimeSpan.FromSeconds(12);
 
@@ -150,14 +136,11 @@ public sealed class HalyardAccountPairingOptions
 
 /// <summary>
 /// Drives account ("web"/no-PIN) pairing end to end: the console delivers the registration seed encrypted over
-/// the cloud, and this coordinates receiving it and turning it into a pairing record.
+/// the cloud, and this receives it and turns it into a pairing record.
 ///
-/// <para>
-/// The sequence — the whole point of this type:
-/// </para>
 /// <list type="number">
 ///   <item><description>Generate ephemeral <c>data1</c>/<c>data2</c> (the seed-delivery key/material).</description></item>
-///   <item><description>Start the push channel and subscribe to <c>customData1</c> <b>before</b> triggering the
+///   <item><description>Start the push channel and subscribe to <c>customData1</c> before triggering the
 ///   console, so the seed cannot arrive unheard.</description></item>
 ///   <item><description>Create the session and send the connect command carrying <c>data1</c>/<c>data2</c>.</description></item>
 ///   <item><description>The console field-encrypts the seed with them and publishes it as <c>customData1</c>;
@@ -167,16 +150,13 @@ public sealed class HalyardAccountPairingOptions
 /// </list>
 ///
 /// <para>
-/// The push channel is passed in before it is started (the caller built it over a real or fake WebSocket), which is
-/// what lets the whole flow be driven from captured/scripted frames in tests. Its socket remains the caller's
-/// to dispose; this type only runs and then stops the receive loop.
+/// The push channel is passed in before it is started. Its socket stays the caller's to dispose; this type only
+/// runs and then stops the receive loop.
 /// </para>
 /// </summary>
 /// <param name="registration">
-/// Builds the registration client for the console once its OFFER has told us where it is and what it calls
-/// itself. A factory rather than a ready-made client because the account route's transport cannot be
-/// constructed until then: the 9303 prelude names both peers by their signaling ids, so the console's
-/// <c>localHashedId</c> — which arrives only in its OFFER — is an input to the transport, not to the request.
+/// Builds the registration client once the console's OFFER has arrived: the 9303 prelude names both peers by
+/// their signaling ids, and the console's <c>localHashedId</c> arrives only in its OFFER.
 /// </param>
 public sealed class HalyardAccountPairing(
     IHalyardSignalingClient signaling,
@@ -240,19 +220,12 @@ public sealed class HalyardAccountPairing(
     }
 
     /// <summary>
-    /// Reach an already-paired console over the account route, and hand back the open association.
-    ///
-    /// <para>
-    /// The same rendezvous as pairing, minus the seed: the console serves <c>/sess/init</c> and
-    /// <c>/sess/ctrl</c> on the association that would have carried <c>/sess/rgst</c>, so what a caller
-    /// wants back is the live association rather than a pairing record. The caller owns it from here, and
-    /// disposing it ends the session.
-    /// </para>
+    /// Reach an already-paired console over the account route and hand back the open association. The same
+    /// rendezvous as pairing, minus the seed: the console serves <c>/sess/init</c> and <c>/sess/ctrl</c> on the
+    /// association that would have carried <c>/sess/rgst</c>. The caller owns the association, and disposing it
+    /// ends the session.
     /// </summary>
-    /// <param name="transportFactory">
-    /// Builds the association for the console the OFFER named. Injected for the same reason the
-    /// registration is: the endpoint is not known until the console has offered.
-    /// </param>
+    /// <param name="transportFactory">Builds the association for the console the OFFER named.</param>
     public Task<HalyardAccountConnection> ConnectAsync(
         HalyardAccountPairingRequest request,
         HalyardPushChannel pushChannel,
@@ -268,9 +241,7 @@ public sealed class HalyardAccountPairing(
         HalyardDatagramRegistrationTransport? transport = null;
         return RunAsync(
             // The seed is required exactly when we intend to register. The console publishes a customData1 on
-            // every account-route session, connects included, which is what suggests registration is part of
-            // each one rather than a one-time pairing -- and both captures show rgst, init and ctrl on a
-            // single association.
+            // every account-route session, connects included, and rgst, init and ctrl share one association.
             request, pushChannel, pushServer, accessToken,
             requireSeed: registerFirst is not null, keepSessionOpen: true,
             openAssociation: (context, ct) =>
@@ -326,21 +297,18 @@ public sealed class HalyardAccountPairing(
                 return null;
             }
 
-            // No fallback for the media leg: which port the console would serve A/V on at its known host is
-            // not something to guess, so an offer with no usable candidate is reported as no media path.
+            // No fallback for the media leg: an offer with no usable candidate is reported as no media path.
             HalyardSignalingCandidate? path = HalyardConsoleCandidates.Choose(mediaOffer.Candidates);
             if (path is null || request.LocalEndpoint is not { } local)
             {
                 return null;
             }
 
-            // Answered exactly as the control leg was: our own OFFER, then an ACCEPT naming the
-            // console's stream id. Our sid and reqId count on from the control connection's, as the
-            // captured client's do for its second stream. The sid is the half that matters: the
-            // console takes our id for this leg from the OFFER, not the ACCEPT, and offering stream 1
-            // again made its second connection collide with its first (preluded, then never served).
-            // All three candidates again: the A/V leg is a connection of its own on a port of its
-            // own. Offering only the local one left the media prelude unanswered off-network.
+            // Answered as the control leg was: our own OFFER, then an ACCEPT naming the console's stream id.
+            // Our sid and reqId count on from the control connection's. The sid matters: the console takes our
+            // id for this leg from the OFFER, and offering stream 1 again collides with its first connection.
+            // All three candidates again: the A/V leg is a connection of its own on a port of its own, and the
+            // local candidate alone is unreachable off-network.
             await _signaling.SendOfferAsync(
                 outcome.SessionId, request.AccountId, outcome.ConsoleDuid,
                 OurCandidates((local.Address, localPort), mediaReflexive),
@@ -361,11 +329,10 @@ public sealed class HalyardAccountPairing(
     }
 
     /// <summary>
-    /// The account route's rendezvous for a connect whose association is not the managed one: the Rust engine's,
-    /// under <c>RIPCORD_ENGINE=rust</c> (seam 4). The same sequence as <see cref="ConnectAsync"/>, but
-    /// <paramref name="openAssociation"/> opens the association itself and owns it, so what comes back is the
-    /// negotiated context, the cloud session's lifetime (the caller owns it, and must keep it for the stream's
-    /// life) and the A/V leg's negotiation.
+    /// The account route's rendezvous for a connect whose association is not the managed one: the Rust engine's.
+    /// The same sequence as <see cref="ConnectAsync"/>, but <paramref name="openAssociation"/> opens the
+    /// association itself and owns it. Returns the negotiated context, the cloud session's lifetime (the caller
+    /// owns it and must keep it for the stream's life) and the A/V leg's negotiation.
     /// </summary>
     public Task<HalyardAccountRendezvous> RendezvousAsync(
         HalyardAccountPairingRequest request,
@@ -407,19 +374,12 @@ public sealed class HalyardAccountPairing(
     }
 
     /// <summary>
-    /// The account route's rendezvous, shared by pairing and connecting.
-    ///
-    /// <para>
-    /// Everything up to "the control association is open" is identical for both: who offers first, where our
-    /// Init sits relative to our OFFER and ACCEPT, which messages must be acknowledged. The two differ only in
-    /// <paramref name="openAssociation"/> (what to build the association with), <paramref name="finish"/>
-    /// (what to do once it is open) and whether the registration seed is required.
-    /// </para>
+    /// The account route's rendezvous, shared by pairing and connecting. The two differ only in
+    /// <paramref name="openAssociation"/> (what to build the association with), <paramref name="finish"/> (what
+    /// to do once it is open) and whether the registration seed is required.
     /// </summary>
     /// <param name="openAssociation">
-    /// Opens the association. Called at one exact point -- after our OFFER, before our ACCEPT -- because that
-    /// is where the captured client's Init sits and both neighbouring orderings are falsified against
-    /// hardware.
+    /// Opens the association. Called after our OFFER and before our ACCEPT; the order matters.
     /// </param>
     private async Task<T> RunAsync<T>(
         HalyardAccountPairingRequest request,
@@ -439,21 +399,18 @@ public sealed class HalyardAccountPairing(
 
         (byte[] data1, byte[] data2) = HalyardAccountSeedDelivery.GenerateEphemeralKeyMaterial();
 
-        // Set as soon as the session exists, so the teardown below can leave whatever we joined — including on
-        // the failure paths, which is where it matters.
+        // Set as soon as the session exists, so the teardown can leave it on the failure paths too.
         string? joinedSessionId = null;
 
         // Not a `using`: when a connect takes ownership this outlives the call, and the lifetime object
-        // disposes it instead.
+        // disposes it.
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        // Completed by the first customData1 that decrypts under our data1/data2. A foreign or malformed one is
-        // ignored so a stray frame cannot resolve the wait with garbage.
+        // Completed by the first customData1 that decrypts under our data1/data2. Any other is ignored.
         var seed = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // Counted so a timeout can tell two faults apart. A seed that arrived and did not open means our key
-        // material, our context key or our encoding is wrong; a seed that never arrived means the console
-        // never got as far as publishing one.
+        // Counted so a timeout can tell a seed that arrived and did not open (our key material, context key or
+        // encoding is wrong) from one that never arrived.
         int customDataSeen = 0;
         int customDataUnreadable = 0;
 
@@ -467,12 +424,12 @@ public sealed class HalyardAccountPairing(
             }
             catch (FormatException)
             {
-                // Not a valid double-base64 customData1 for us — keep waiting.
+                // Not a valid double-base64 customData1 for us: keep waiting.
                 Interlocked.Increment(ref customDataUnreadable);
             }
             catch (ArgumentException)
             {
-                // Wrong length after decode — keep waiting.
+                // Wrong length after decode: keep waiting.
                 Interlocked.Increment(ref customDataUnreadable);
             }
         }
@@ -481,32 +438,25 @@ public sealed class HalyardAccountPairing(
         var offer = new TaskCompletionSource<HalyardSignalingMessage>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // Acknowledging the console takes the session id, which does not exist until further down; the
-        // handler is registered before that, so it reads this rather than capturing a value that is still null.
+        // Read by the ack handler, which is registered before the session id exists.
         string? liveSessionId = null;
 
-        // Whom every message is addressed to. Known up front for a console on the account's list; a
+        // Whom every message is addressed to. Known up front for a console on the account's list. A
         // previous-generation console is woken by a call that names no console, so its id is learned from the
-        // member that joins (ConsoleIsListedAsync), before any message is sent to it.
+        // member that joins (ConsoleIsListedAsync).
         string consoleDuid = request.ConsoleDuid;
         bool wakesLegacy = request.Platform == HalyardConsolePlatform.Ps4;
         var acked = new HashSet<(string Action, int ReqId)>();
         var ackLock = new object();
 
-        // On the route that messages the console, our acks wait with everything else until the session service
-        // lists it (WaitForConsoleMembershipAsync): sent the moment the console's OFFER arrived, the ack 404'd
-        // "Member not joined session." (2026-10-10). The vendor's own ack for that OFFER comes seconds later.
+        // On the route that messages the console, our acks are held until the session service lists it
+        // (WaitForConsoleMembershipAsync): sent earlier, an ack gets a 404 "Member not joined session."
         bool holdAcks = !request.LocalHashedId.IsEmpty;
         var heldAcks = new List<HalyardSignalingMessage>();
 
-        // Ask the session service who is in the session, independently of the push channel.
-        //
-        // "The console never joined" is only what our push channel failed to hear. If the service lists it as
-        // a member, the command worked and our subscription missed the announcement, which is our bug. If the
-        // service lists only us, the cloud accepted the command and the console never acted on it, which is
-        // a console or account problem.
-        //
-        // Diagnostic only: it never changes what the flow does, and it cannot fail the pairing.
+        // Logs who the session service lists in the session, independently of the push channel. If the console
+        // is listed, our subscription missed its join; if only we are, the console never acted on the command.
+        // Diagnostic only: it never changes the flow and cannot fail the pairing.
         async Task LogMembershipAsync(string when)
         {
             if (_options.Log is null || liveSessionId is null)
@@ -530,9 +480,8 @@ public sealed class HalyardAccountPairing(
 
                 HalyardSessionMember[] members = mine.Members ?? [];
 
-                // Identified by the duid we commanded, which is the only unambiguous test. Having a
-                // deviceUniqueId at all is not one: we create the session with deviceUniqueId "me" and the
-                // service resolves it, so this client has one too.
+                // Identified by the duid we commanded. Having a deviceUniqueId at all is no test: we create the
+                // session with deviceUniqueId "me" and the service resolves it, so this client has one too.
                 bool consoleIsAMember = members.Any(
                     m => string.Equals(m.DeviceUniqueId, consoleDuid, StringComparison.Ordinal));
 
@@ -554,15 +503,9 @@ public sealed class HalyardAccountPairing(
             }
         }
 
-        // Answer every signaling message the console sends with a RESULT carrying its reqId.
-        //
-        // Every one, not just the OFFER. Five mitmproxy captures of the vendor client (ps-rendezvous/cap71,
-        // cap72, cap96, cap99, cap107) show it acking the console's ACCEPT too, in every session, within
-        // ~1.5s. Without that ack the console sent its ACCEPT, waited, and then TERMINATE-d in every live run.
-        //
-        // Fired from the handler rather than awaited later in the flow: by the time the ACCEPT arrives the
-        // flow has moved on to the transport, and the console gives up about a second later. Deduplicated on
-        // (action, reqId) because the push channel delivers duplicates routinely (each OFFER arrives twice).
+        // Answers every signaling message the console sends, its ACCEPT included, with a RESULT carrying its
+        // reqId. A console whose ACCEPT goes unacked TERMINATEs about a second later, so this fires from the
+        // handler. Deduplicated on (action, reqId): the push channel delivers duplicates routinely.
         void Ack(HalyardSignalingMessage message)
         {
             if (liveSessionId is not { } id)
@@ -650,13 +593,12 @@ public sealed class HalyardAccountPairing(
                 || (!string.IsNullOrEmpty(m.Platform) && m.Platform != "REMOTE_PLAY"));
         }
 
-        // **Message the console only once the session service lists it.** The push channel's join, and the
-        // console's own OFFER after it, come before the service will take a message for the console: sent then,
-        // our OFFER 404'd "Member not joined session." in every run from a hotspot with the console woken from
-        // rest (2026-10-10), and the route ended. In our captures the vendor client reads its session back on a
-        // two-second rhythm and sends its first message 3 to 9 s after the console's OFFER, never a 404 in about
-        // 150 (captures folder, away-2026-10-10/NOTES.md). That it waits for exactly this read is inferred from
-        // the timing and the read's size, [X]. Bounded: past MembershipTimeout it messages the console anyway.
+        // Message the console only once the session service lists it. The push channel's join and the console's
+        // own OFFER both come before the service will take a message for the console; sent then, our OFFER gets
+        // a 404 "Member not joined session." and the route ends. The vendor client reads its session back every
+        // two seconds and sends its first message 3 to 9 s after the console's OFFER. That it waits for exactly
+        // this read is inferred from the timing and the read's size, [X]. Bounded: past MembershipTimeout it
+        // messages the console anyway.
         async Task WaitForConsoleMembershipAsync()
         {
             var waited = System.Diagnostics.Stopwatch.StartNew();
@@ -687,8 +629,8 @@ public sealed class HalyardAccountPairing(
             }
         }
 
-        // The console offers the media connection separately, on its own sid, once the control plane is up --
-        // so a second OFFER is not a duplicate to be ignored but the A/V leg arriving.
+        // The console offers the media connection separately, on its own sid, once the control plane is up, so
+        // a second OFFER is the A/V leg and not a duplicate.
         var mediaOffers = System.Threading.Channels.Channel.CreateUnbounded<HalyardSignalingMessage>();
         bool sawFirstOffer = false;
 
@@ -699,8 +641,7 @@ public sealed class HalyardAccountPairing(
                 Ack(message);
             }
 
-            // Its own OFFER, not an answer to ours and not one of the RESULTs that follow: the exchange is
-            // symmetric, so both sides OFFER and the console's is the one carrying its candidates.
+            // The console's own OFFER, the one carrying its candidates. Both sides OFFER.
             if (message.Action == "OFFER" && message.LocalHashedId is { Length: > 0 })
             {
                 if (offer.TrySetResult(message))
@@ -709,7 +650,7 @@ public sealed class HalyardAccountPairing(
                     return;
                 }
 
-                // A repeat of the first is just the push channel delivering it twice; a new sid is the media
+                // A repeat of the first is the push channel delivering it twice; a new sid is the media
                 // connection being offered.
                 if (sawFirstOffer && message.Sid != offer.Task.Result.Sid)
                 {
@@ -718,11 +659,9 @@ public sealed class HalyardAccountPairing(
             }
         }
 
-        // Which session each push frame is about. Every frame names one (body.data.sessionId, in our captures of
-        // the vendor client), and a join or an OFFER from another of the account's sessions must not count as
-        // ours: from a hotspot the console "joined" and offered, yet the service never listed it in our session
-        // and refused every message to it as not a member (2026-10-10). Diagnostic only: says whether the frame
-        // is ours, never the id itself.
+        // Logs which session each push frame is about (body.data.sessionId): a join or an OFFER from another of
+        // the account's sessions must not count as ours. Diagnostic only: says whether the frame is ours, never
+        // the id itself.
         void OnFrame(string frame)
         {
             if (_options.Log is null)
@@ -757,8 +696,7 @@ public sealed class HalyardAccountPairing(
             }
         }
 
-        // The console joining is the earliest moment we may message it, and the moment before it starts its
-        // own control association. Everything the client wants to get in early hangs off this.
+        // The console joining is the earliest moment we may message it.
         var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnJoined() => joined.TrySetResult();
 
@@ -778,8 +716,7 @@ public sealed class HalyardAccountPairing(
         try
         {
             // The session's message channel binds to the live push connection at create time, so the push
-            // WebSocket must be up before the session is created (mirrors the vendor ordering). A failed upgrade
-            // surfaces here.
+            // WebSocket must be up before the session is created. A failed upgrade surfaces here.
             await pushChannel.Connected.WaitAsync(cancellationToken).ConfigureAwait(false);
             Log("push channel connected");
 
@@ -795,7 +732,7 @@ public sealed class HalyardAccountPairing(
 
             if (wakesLegacy)
             {
-                // A PS4 is woken by its own call, with the same data1/data2 (cap65). It names no console.
+                // A PS4 is woken by its own call, with the same data1/data2. It names no console.
                 if (string.IsNullOrEmpty(request.OnlineId))
                 {
                     return fail("Waking a PS4 through the account needs the account's online ID, and there was none.");
@@ -816,12 +753,11 @@ public sealed class HalyardAccountPairing(
                 Log("connect command sent (data1/data2)");
             }
 
-            // The console joining is the first moment it can be messaged at all — a sessionMessage only
-            // reaches a member. It is NOT the moment to offer: on this route the console initiates the
-            // signaling (its OFFER arrives unprompted, with its own reqId) and we are the responder. Offering
-            // first, tried live, got a TERMINATE and no control association at all.
-            // False both when nothing waited and when the wait ran out, because the second returns at once:
-            // a failure message below can only claim a join it saw.
+            // The console joining is the first moment it can be messaged: a sessionMessage only reaches a
+            // member. It is not the moment to offer: on this route the console initiates the signaling and we
+            // respond. Offering first gets a TERMINATE and no control association.
+            // False both when nothing waited and when the wait ran out: a failure message below can only claim
+            // a join it saw.
             bool consoleJoined = false;
 
             if (!request.LocalHashedId.IsEmpty)
@@ -837,18 +773,14 @@ public sealed class HalyardAccountPairing(
                     Log("the console never joined the session");
                     await LogMembershipAsync("after the join wait").ConfigureAwait(false);
 
-                    // **Stop here, not after the seed wait too.** A console that never joined can't publish a
-                    // seed or an OFFER, so waiting for either only added 30 s to a failure already known. On
-                    // hardware (2026-12-17, a PS5 from a hotspot) the first connect after a session or a pairing
-                    // had just ended went unjoined three times out of three, and the retry, with a new session,
-                    // joined in under a second each time. Failing fast is what makes that retry quick.
+                    // Stop here: a console that never joined cannot publish a seed or an OFFER, and failing
+                    // fast keeps the caller's retry quick.
                     return fail(NeverJoinedReason);
                 }
             }
 
-            // Only registration needs the seed. A connect still sends data1/data2 in the command (the console
-            // publishes a customData1 either way, and the vendor's client sends them on both routes), but it
-            // has a pairing record already and must not stall waiting for a value it will not use.
+            // Only registration needs the seed. A connect still sends data1/data2 in the command, but must not
+            // wait for a value it will not use.
             byte[] recoveredSeed = [];
             if (requireSeed)
             {
@@ -899,8 +831,7 @@ public sealed class HalyardAccountPairing(
             {
                 await WaitForConsoleMembershipAsync().ConfigureAwait(false);
 
-                // Nothing can be sent to a console nobody has named, so a woken console the service never
-                // listed ends the route here rather than in a string of refused messages.
+                // A woken console the service never listed has no id to message, so the route ends here.
                 if (consoleDuid.Length == 0)
                 {
                     return fail("The console joined the session, but the session service never listed it, so it "
@@ -911,7 +842,7 @@ public sealed class HalyardAccountPairing(
             }
 
             // A PS4 woken without being named may not be the one that was chosen, when the account has two [X].
-            // Said in the trace, not refused: which addresses a console offers is not known to be all of its own.
+            // Logged, not refused: which addresses a console offers is not known to be all of its own.
             if (wakesLegacy && request.ConsoleHost.Length > 0
                 && !consoleOffer.Candidates.Any(c => string.Equals(c.Address, request.ConsoleHost, StringComparison.Ordinal)))
             {
@@ -923,21 +854,15 @@ public sealed class HalyardAccountPairing(
                 consoleOffer, request.ConsoleHost, request.LocalHashedId, consoleOffer.LocalHashedId!);
 
 
-            // Announce ourselves — now, and not a moment earlier. A sessionMessage may only be sent to a
-            // member, so this 404s until the console has joined. (Observed as a live 404 when this was sent
-            // right after the command.) The console's OFFER is not proof enough of that: from rest it 404'd
-            // after the OFFER too, which is what the membership wait above is for. It must still precede the
-            // prelude: the console has to have seen the id and port we are about to speak from.
+            // Announce ourselves. A sessionMessage sent before the console is a member gets a 404, which is
+            // what the membership wait above is for. It must still precede the prelude: the console has to
+            // have seen the id and port we are about to speak from.
             if (!request.LocalHashedId.IsEmpty)
             {
-                // The negotiation is a real offer/accept, not two independent advertisements — the capture
-                // shows every message acknowledged by a RESULT carrying the sender's reqId, and the client
-                // answering the console's OFFER with an ACCEPT that names the console's stream id. Stopping
-                // after our own OFFER leaves the console waiting, and it never opens its side (observed live
-                // as five unanswered preludes).
-                // The local candidate alone is enough only when the console is on this network; anywhere
-                // else it is a private address the console cannot reach, observed as our Init leaving every
-                // five seconds with silence back.
+                // A real offer/accept: every message is acknowledged by a RESULT carrying the sender's reqId,
+                // and we answer the console's OFFER with an ACCEPT naming its stream id. Without the ACCEPT the
+                // console never opens its side.
+                // The local candidate alone is enough only when the console is on this network.
                 IReadOnlyList<HalyardCandidate> ours =
                     OurCandidates(request.LocalEndpoint, request.ReflexiveEndpoint);
 
@@ -945,20 +870,11 @@ public sealed class HalyardAccountPairing(
                     sessionId, request.AccountId, consoleDuid, ours, cancellationToken,
                     request.LocalHashedId).ConfigureAwait(false);
 
-                // Our Init goes out HERE: after our OFFER, before our ACCEPT.
-                //
-                // The side that opens the association is the side that may open connections on it. Both
-                // neighbouring orderings are falsified against hardware. Before the OFFER: the console has
-                // not seen our localHashedId yet, discards the Init, and opens an association of its own
-                // (shown by the tag pair: a console that accepts an Init answers with the sender's own pair
-                // with its halves exchanged, and against an early Init it always announced a pair of its own
-                // invention). After the whole exchange: our three signaling POSTs take about two seconds, and
-                // the console initiates within ~200ms of our OFFER, so it is already retrying.
-                //
-                // This position is where the captured vendor client's Init actually sits, measured from its
-                // TLS streams: one POST at t+18.85, its Init at t+20.33, two more POSTs at t+20.34. Its
-                // console then answered by adopting its tag pair 148ms later and never raced it. **[X]** why
-                // the console tolerates the wait there and not here is unexplained.
+                // Our Init goes out here: after our OFFER, before our ACCEPT, where the vendor client's sits.
+                // Before the OFFER, the console has not seen our localHashedId, discards the Init and opens an
+                // association of its own. After the whole exchange, the console is already retrying: it
+                // initiates within about 200 ms of our OFFER. **[X]** why the console tolerates the wait in
+                // the vendor's exchange and not in ours is unexplained.
                 try
                 {
                     await openAssociation(context, cancellationToken).ConfigureAwait(false);
@@ -985,8 +901,7 @@ public sealed class HalyardAccountPairing(
                     + "every console message is acked as it arrives");
             }
 
-            // Handed to the caller so a connect can hold the session open for the life of the stream. Pairing
-            // ignores it and the finally below does the same work.
+            // Lets a connect hold the session open for the life of the stream. Pairing ignores it.
             var sessionLifetime = new AccountSessionLifetime(
                 this, joinedSessionId, lifetime, pushLoop, pushChannel, OnCustomData1, OnSignaling, OnJoined);
 
@@ -1018,10 +933,8 @@ public sealed class HalyardAccountPairing(
         }
         finally
         {
-            // Only when we still own them. A handed-off connect must keep ACKING: the console goes on sending
-            // signaling for the life of the session, and one it does not get a RESULT for is one it gives up
-            // on -- observed live as an ACCEPT, then a TERMINATE, then a control connection that never opened.
-            // The lifetime object unsubscribes instead.
+            // A handed-off connect must keep acking: the console sends signaling for the life of the session
+            // and gives up on any message that gets no RESULT. The lifetime object unsubscribes instead.
             pushChannel.FrameReceived -= OnFrame;
 
             if (!handedOff)
@@ -1031,12 +944,8 @@ public sealed class HalyardAccountPairing(
                 pushChannel.ConsoleJoined -= OnJoined;
             }
 
-            // Leave the session we created, always — success or failure, and before the push channel goes down
-            // so the leave is announced on a live connection like the vendor's is (its last frame is a
-            // members:deleted for itself).
-            //
-            // Not leaving would hold a member in an empty session, one per attempt, and pairing is retried. An
-            // account already sitting in stale sessions is a plausible reason for a console to refuse a new one.
+            // Always leave the session we created, before the push channel goes down so the leave is announced
+            // on a live connection. Not leaving holds a member in an empty session, one per attempt.
             if (!handedOff)
             {
                 if (joinedSessionId is not null)
@@ -1052,13 +961,8 @@ public sealed class HalyardAccountPairing(
 
     /// <summary>
     /// The cloud half of a connect: the session membership and the push loop, kept alive for as long as the
-    /// stream runs.
-    ///
-    /// <para>
-    /// A connect cannot do what pairing does and leave as soon as the association is open. Leaving ends the
-    /// session the console joined, and the console tears the association down with it -- observed live as a
-    /// control connection that timed out immediately after a rendezvous that had otherwise gone perfectly.
-    /// </para>
+    /// stream runs. Leaving ends the session the console joined, and the console tears the association down
+    /// with it.
     /// </summary>
     private sealed class AccountSessionLifetime(
         HalyardAccountPairing owner,
@@ -1076,8 +980,7 @@ public sealed class HalyardAccountPairing(
             pushChannel.SignalingReceived -= onSignaling;
             pushChannel.ConsoleJoined -= onJoined;
 
-            // Leave before the push channel goes down, so the leave is announced on a live connection --
-            // the vendor's last frame is a members:deleted for itself.
+            // Leave before the push channel goes down, so the leave is announced on a live connection.
             if (sessionId is not null)
             {
                 await owner.LeaveQuietlyAsync(sessionId).ConfigureAwait(false);
@@ -1090,28 +993,10 @@ public sealed class HalyardAccountPairing(
     }
 
     /// <summary>
-    /// Our stream id for the control connection, and below it the request ids of our OFFER and ACCEPT. The
-    /// captured client uses 1 and 2 for its first connection and counts up when it negotiates a second stream
-    /// for the media port; the media leg here does the same (stream id + 1, request ids + 2).
-    /// </summary>
-    /// <summary>
-    /// Why a rendezvous ends when the console never joins the session.
-    ///
-    /// <para>
-    /// A console signed out of the account service is one such cause, and an invisible one. Five runs (2026-09-24)
-    /// against a console signed out of PSN after the account's security options changed: it answered LAN discovery
-    /// under its own name throughout, the console list still reported remote play enabled and both standby wake
-    /// modes, and every command was accepted with a commandId in ~150 ms. Signing in on the console fixed it from
-    /// rest mode, first attempt, no restart. Nothing in the console list reports it (the fields are name,
-    /// language, wakeupEnabledPowerModes, enabledFeatures, updatedDateTime, duid, platform, with no presence or
-    /// online flag), so a client cannot check for it and can only name it among the things to look at.
-    /// </para>
-    ///
-    /// <para>
-    /// The other cause seen is timing: a console asked again moments after a session or a pairing ended can
-    /// ignore the command, and the next attempt joins at once (2026-12-17). The session controller's retry covers
-    /// that one.
-    /// </para>
+    /// Why a rendezvous ends when the console never joins the session. Two causes are known. A console signed
+    /// out of the account service still answers LAN discovery, the cloud still accepts commands for it, and
+    /// nothing in the console list reports it, so a client cannot check for it. A console asked again moments
+    /// after a session or a pairing ended can ignore the command; the session controller's retry covers that.
     /// </summary>
     internal const string NeverJoinedReason =
         "The console never joined the session, so it never got as far as publishing a registration seed. It has "
@@ -1119,6 +1004,11 @@ public sealed class HalyardAccountPairing(
         + "signed in to PlayStation Network — a console that is signed out still answers on your network and "
         + "still looks available here.";
 
+    /// <summary>
+    /// Our stream id for the control connection, and below it the request ids of our OFFER and ACCEPT. The
+    /// media leg counts up from them (stream id + 1, request ids + 2), as the vendor client does for its
+    /// second stream.
+    /// </summary>
     private const int OurStreamId = 1;
 
     private const int OurOfferReqId = 1;
@@ -1126,25 +1016,13 @@ public sealed class HalyardAccountPairing(
     private const int OurAcceptReqId = 2;
 
     /// <summary>
-    /// The candidates we offer for one connection, in the order and with the labels the captured client uses.
-    ///
-    /// <para>
-    /// Three, not two:
-    /// </para>
+    /// The candidates we offer for one connection, in the order and with the labels the vendor client uses.
     /// <list type="bullet">
-    /// <item><c>STUN</c> — the public address <b>and the port the NAT actually assigned</b>, as a STUN server
-    /// reported it. This is the mapping that demonstrably exists.</item>
-    /// <item><c>STATIC</c> — the same public address with <b>our own local port</b>. A guess, and a good one:
-    /// many NATs preserve the port, and where they do this is reachable even if the STUN mapping has since
-    /// expired or was taken for a different destination.</item>
-    /// <item><c>LOCAL</c> — our address on this network, which is the only one that works when the peer turns
-    /// out to be on it.</item>
+    /// <item><c>STUN</c>: the public address and the port the NAT assigned, as a STUN server reported it.</item>
+    /// <item><c>STATIC</c>: the same public address with our own local port, a guess that holds where the NAT
+    /// preserves the port. It is the fallback behind a NAT that maps per destination.</item>
+    /// <item><c>LOCAL</c>: our address on this network, for a peer that is on it.</item>
     /// </list>
-    ///
-    /// <para>
-    /// The guess matters behind a NAT that maps per destination: the mapping a STUN server sees is then not
-    /// the one the console would get, and the STUN candidate alone leaves nothing to fall back on.
-    /// </para>
     /// </summary>
     internal static IReadOnlyList<HalyardCandidate> OurCandidates(
         (string Address, int Port)? local, (string Address, int Port)? reflexive)
@@ -1155,8 +1033,7 @@ public sealed class HalyardAccountPairing(
         {
             candidates.Add(new HalyardCandidate("STUN", seen.Address, seen.Port));
 
-            // Only when it differs: a port-preserving NAT makes the guess identical to the mapping, and two
-            // byte-identical candidates say nothing the first did not.
+            // Only when it differs: a port-preserving NAT makes the guess identical to the mapping.
             if (local is { } mine && seen.Port != mine.Port)
             {
                 candidates.Add(new HalyardCandidate("STATIC", seen.Address, mine.Port));
@@ -1175,8 +1052,6 @@ public sealed class HalyardAccountPairing(
 
     /// <summary>
     /// Records why the route ended, then lets the exception go on unchanged (an exception filter that returns false).
-    /// A first try from a hotspot ended half a second after the console's OFFER with nothing in the trace to say why
-    /// (2026-10-10).
     /// </summary>
     private bool LogFailure(Exception ex)
     {
@@ -1190,9 +1065,8 @@ public sealed class HalyardAccountPairing(
             : string.Empty;
 
     /// <summary>
-    /// Leave the session without letting the attempt's outcome depend on it. Uses a fresh token rather than the
-    /// caller's: teardown runs on the cancellation path too, and a leave that is skipped because the operation
-    /// was cancelled is precisely the leak this exists to prevent.
+    /// Leaves the session without letting the attempt's outcome depend on it. Uses its own token, not the
+    /// caller's: teardown runs on the cancellation path too, and the leave must still happen.
     /// </summary>
     private async Task LeaveQuietlyAsync(string sessionId)
     {
@@ -1205,8 +1079,7 @@ public sealed class HalyardAccountPairing(
         }
         catch (Exception ex)
         {
-            // Reported, not thrown: the pairing result is about the pairing, and a session PSN will expire on
-            // its own must not turn a success into a failure.
+            // Reported, not thrown: a session PSN will expire on its own must not turn a success into a failure.
             Log($"could not leave session {sessionId}: {ex.Message}");
         }
     }

@@ -3,18 +3,15 @@
 // The snapshot is a plain value so the mapping to the wire can be tested without a controller attached.
 // Two conventions differ between Apple's framework and the console, and both are handled here, once:
 //
-//   - Stick Y. GameController reports up as positive; the wire has up NEGATIVE (the engine's input
-//     writer, ported from ports/libripcord/input/; established in capture cap48, where full up drove left-Y to
-//     -32767).
+//   - Stick Y. GameController reports up as positive; the wire has up negative (full up is -32767).
 //   - Triggers. GameController gives 0...1; the wire carries a level of 0...255 and a pressed bit.
 //
-// Face buttons map by POSITION, not by label: GameController's buttonA is the south button on every pad
+// Face buttons map by position, not by label: GameController's buttonA is the south button on every pad
 // (cross on a DualSense, A on an Xbox pad), which is where cross is. The touchpad click is absent on
-// purpose: the .NET writer's code for it is unconfirmed by any capture, and the core leaves it out.
+// purpose: its code is unconfirmed by any capture.
 //
-// This stops at the wire state. When to send it, the history of transitions and the previous frame that
-// history is diffed against all belong to the core's connect sequence, which pulls this state; a second
-// copy of that cadence here would drift from the one the ports use.
+// This stops at the wire state. When to send it, and the history of transitions, belong to the engine's
+// connect sequence, which pulls this state.
 
 internal import CRipcordEngine
 import GameController
@@ -42,7 +39,7 @@ public struct PadButtons: OptionSet, Sendable, Hashable {
     public static let r3        = PadButtons(rawValue: UInt32(RIPCORD_PAD_R3))
 }
 
-/// One instant of a pad, in GameController's own units: sticks -1...1 with up POSITIVE, triggers 0...1.
+/// One instant of a pad, in GameController's own units: sticks -1...1 with up positive, triggers 0...1.
 public struct PadSnapshot: Sendable, Equatable {
     public var buttons: PadButtons = []
     public var leftStick: SIMD2<Float> = .zero

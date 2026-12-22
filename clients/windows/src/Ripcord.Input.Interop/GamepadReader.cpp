@@ -11,9 +11,7 @@ namespace winrt::Ripcord::Input::Interop::implementation
 {
     GamepadReader::GamepadReader()
     {
-        // Intentionally not checking the HRESULT beyond this: no gamepad being present, or the GameInput runtime
-        // being unavailable, is a normal condition (no hardware attached to a dev/CI machine) -
-        // GetConnectedStates() below reports no pads rather than throwing.
+        // A failure here is normal (no pad, or no GameInput runtime): GetConnectedStates() then reports no pads.
         if (FAILED(GameInputCreate(m_gameInput.GetAddressOf())) || !m_gameInput)
         {
             m_gameInput.Reset();
@@ -100,8 +98,7 @@ namespace winrt::Ripcord::Input::Interop::implementation
             return winrt::single_threaded_vector(std::move(states)).GetView();
         }
 
-        // Copy the list out rather than reading under the lock, so a connect arriving mid-poll never waits on
-        // the reads below.
+        // Copy the list out, so a connect arriving mid-poll never waits on the reads below.
         std::vector<TrackedDevice> devices;
         {
             std::lock_guard lock{ m_lock };
@@ -110,10 +107,8 @@ namespace winrt::Ripcord::Input::Interop::implementation
 
         for (const TrackedDevice& tracked : devices)
         {
-            // Asked every poll rather than left to the disconnect callback. A pad whose battery was pulled with a
-            // button held stayed in the list, and GetCurrentReading kept returning its last reading - the button
-            // held - while the pad, back on, was tracked a second time beside it (2026-09-30). A pad GameInput
-            // no longer calls connected is skipped, and the reading it last gave goes with it.
+            // Asked every poll, not left to the disconnect callback: a pad that lost power with a button held
+            // can stay listed and keep returning that last reading.
             if ((tracked.Device->GetDeviceStatus() & GameInputDeviceConnected) == 0)
             {
                 continue;

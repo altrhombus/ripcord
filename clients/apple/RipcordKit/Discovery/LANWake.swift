@@ -1,15 +1,13 @@
 // Waking a resting console on the LAN, and waiting for it.
 //
 // The datagram is the engine's (ripcord_wake_payload derives the credential from the pairing's
-// registration key and builds the payload); this is the socket, ported from the PS3's send_wakeup
-// (rc_connect.c), which is hardware-verified. Two of its lessons are kept exactly:
+// registration key and builds the payload); this is the socket.
 //
 //   - The source port. A sleeping console may only honour a wake that comes from the vendor's own
-//     source port, so it is bound where possible and falls back to ephemeral rather than failing: a
-//     wake from the wrong port is more likely to work than no wake at all.
+//     source port, so it is bound where possible and falls back to ephemeral rather than failing.
 //   - No acknowledgement. Nothing answers a WAKEUP, so the socket closes at once, and "awake" is learned
 //     only by probing until the console reports it (discovery's 200 Ok instead of 620 Server Standby).
-//     The PS3 measured 12.3 s from wake to answering (b36), so the default budget is its 30 s.
+//     A console took about 12 s from wake to answering; the default budget is 30 s.
 
 internal import CRipcordEngine
 import Darwin

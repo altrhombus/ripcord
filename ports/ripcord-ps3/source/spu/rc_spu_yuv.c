@@ -14,7 +14,7 @@
 extern const unsigned char rc_spu_yuv_bin[];
 extern const unsigned int rc_spu_yuv_bin_size;
 
-/* Effective address of a PPE pointer, as the SPE's MFC needs it. The same macro the probe uses. */
+/* Effective address of a PPE pointer, as the SPE's MFC needs it. */
 #define EA(p) ((u64)(u32)(u64)(p))
 
 static sysSpuImage s_image;
@@ -25,30 +25,23 @@ static int s_ready;
 static uint32_t s_sequence;
 static unsigned s_consecutive_failures;
 
-/*
- * One frame time, not three. A conversion that has not finished in 25 ms has already missed its frame,
- * and waiting longer only delays the fallback that will produce the picture.
- */
+/* One frame time. A conversion that has not finished in 25 ms has missed its frame, and waiting longer
+ * only delays the fallback. */
 #define RC_SPU_YUV_DEADLINE_MS 25u
 
-/* Five consecutive misses is not a hiccup. After this the SPE path is abandoned for the rest of the
- * run and the PPE - which is known to work - carries the stream on its own. */
+/* After this many consecutive misses the SPE path is abandoned for the rest of the run and the PPE
+ * converts alone. */
 #define RC_SPU_YUV_GIVE_UP_AFTER 5u
 static rc_spu_yuv_stats s_stats;
 
 /*
- * The job blocks and the done words, one per SPE.
- *
- * 128-byte aligned and 128 bytes apart. Alignment because that is where DMA reaches peak rather than
- * merely working; SPACING because two done words in the same cache line would have two SPEs writing the
- * same line from different cores, and false sharing on a 128-byte line is a real cost on this hardware
- * even when the values never collide.
+ * The job blocks and the done words, one per SPE. 128-byte aligned for DMA, and the done words 128
+ * bytes apart so no two SPEs write the same cache line.
  */
 static rc_spu_yuv_job *s_job;
 static volatile uint32_t *s_done;
 
-/* Which upscale the user asked for. A setting rather than a tuning knob - see the note on `bilinear` in
- * rc_spu_yuv_job.h for why neither choice is simply better. */
+/* Which upscale the user asked for. See `bilinear` in rc_spu_yuv_job.h. */
 static int s_bilinear;
 
 static unsigned rc_spu_yuv_dispatch(const uint8_t *y, const uint8_t *u, const uint8_t *v,
@@ -85,10 +78,8 @@ int rc_spu_yuv_init(void)
     memset((void *)s_done, 0, 128u * RC_SPU_YUV_MAX_SPES);
 
     /*
-     * sysSpuInitialize is NOT called here. rc_spu.c's probe initialises the SPU subsystem for
-     * this process, and calling it twice returns an error that means "already done" - which would have
-     * to be special-cased by value. Depending on the probe having run is the smaller assumption, and
-     * rc_spu_yuv_init is only reached after it.
+     * sysSpuInitialize is not called here. rc_spu.c's probe initialises the SPU subsystem for this
+     * process, and a second call returns an error. rc_spu_yuv_init must run after the probe.
      */
     if (sysSpuImageImport(&s_image, rc_spu_yuv_bin, 0) != 0)
         return fail_init(3, 0);
@@ -97,10 +88,7 @@ int rc_spu_yuv_init(void)
     grpattr.nsize = (u32)sizeof("ripcord-yuv");
     grpattr.name = "ripcord-yuv";
 
-    /*
-     * Ask for the maximum and accept fewer. lv2 hands a normal process a number of SPEs it decides,
-     * and asserting one would turn a working console with a different firmware into a broken port.
-     */
+    /* Ask for the maximum and accept fewer: lv2 decides how many SPEs a process gets. */
     for (s_spes = RC_SPU_YUV_MAX_SPES; s_spes > 0; s_spes--) {
         if (sysSpuThreadGroupCreate(&s_group, (u32)s_spes, 100, &grpattr) == 0)
             break;
@@ -117,8 +105,7 @@ int rc_spu_yuv_init(void)
         attr.option = SPU_THREAD_ATTR_NONE;
 
         memset(&arg, 0, sizeof(arg));
-        /* The job block's address, fixed for the life of the thread. The mailbox is only a doorbell -
-         * see the SPE side on why the address does not travel through it. */
+        /* The job block's address, fixed for the life of the thread. The mailbox is only a doorbell. */
         arg.arg0 = EA(&s_job[i]);
         arg.arg1 = 0u;
         arg.arg2 = 0u;
@@ -144,11 +131,8 @@ int rc_spu_yuv_init(void)
     return s_spes;
 }
 
-/*
- * The packed-RGB entry: the same dispatch with the colour conversion switched off in the kernel. Shares
- * every other decision - strip division, deadline, fallback - because none of them depend on the source
- * format. See rc_spu_yuv_job.h's source_argb for why this is worth having.
- */
+/* The packed-RGB entry: the same dispatch with the colour conversion switched off in the kernel. See
+ * source_argb in rc_spu_yuv_job.h. */
 unsigned rc_spu_yuv_convert_argb(const uint8_t *argb, int src_stride, int width, int height,
                                  uint32_t *dst, int dst_pitch, int dst_width, int dst_height)
 {
@@ -187,12 +171,8 @@ static unsigned rc_spu_yuv_dispatch(const uint8_t *y, const uint8_t *u, const ui
         s_sequence += 2u;   /* never collide with the phase values the SPE also writes */
 
     /*
-     * Strips are divided by OUTPUT row, and a strip need not start on an even row.
-     *
-     * The SPE computes its own source row from the output row, so every row - first in a strip or
-     * not - derives its chroma the same way. The chroma pairing lives in the kernel where the mapping
-     * is; an evenness rule here would silently misalign strips whenever the scale factor is not an
-     * integer.
+     * Strips are divided by output row, and a strip need not start on an even row. The SPE computes its
+     * own source row from the output row, so the chroma pairing lives in the kernel.
      */
     rows_each = (dst_height + s_spes - 1) / s_spes;
     if (rows_each < 1)
@@ -210,8 +190,7 @@ static unsigned rc_spu_yuv_dispatch(const uint8_t *y, const uint8_t *u, const ui
         if (rows <= 0)
             break;
 
-        /* The planes are handed over at row ZERO. The SPE maps output rows to source rows itself, so
-         * pre-offsetting here would be the same arithmetic in two places with a chance to disagree. */
+        /* The planes are handed over at row zero. The SPE maps output rows to source rows itself. */
         s_job[i].y_ea = EA(y);
         s_job[i].u_ea = EA(u);
         s_job[i].v_ea = EA(v);
@@ -236,20 +215,15 @@ static unsigned rc_spu_yuv_dispatch(const uint8_t *y, const uint8_t *u, const ui
         outstanding++;
     }
 
-    /* Ring every doorbell before waiting on any of them, so the SPEs run concurrently rather than in
-     * turn - which is the entire point. */
+    /* Ring every doorbell before waiting on any of them, so the SPEs run concurrently. */
     for (i = 0; i < outstanding; i++)
         (void)sysSpuThreadWriteMb(s_thread[i], 1u);
 
     /*
-     * A DEADLINE, A YIELD, AND A GIVING-UP POINT, and all three are needed.
-     *
-     * Sleep rather than spin, because a hard poll of main memory from the PPE saturates the bus the
-     * SPEs need. A deadline of one frame time, because a conversion that has not finished in 25 ms has
-     * already lost its frame. And a consecutive-failure count, because one late frame is a hiccup while
-     * five in a row is a broken subsystem: with only a per-frame deadline (100 ms, spinning), every
-     * frame after the SPEs stopped answering paid the spin plus a full PPE conversion, and ninety
-     * seconds of that left the console unresponsive.
+     * A deadline, a yield and a giving-up point. Sleep, not spin: a hard poll of main memory from the
+     * PPE saturates the bus the SPEs need. And give up after consecutive failures: otherwise every
+     * frame after the SPEs stop answering pays the deadline plus a full PPE conversion, which leaves
+     * the console unresponsive.
      */
     deadline = rc_time_ms() + RC_SPU_YUV_DEADLINE_MS;
     for (;;) {
@@ -321,21 +295,13 @@ void rc_spu_yuv_exit(void)
         return;
 
     /*
-     * ASK THEM TO LEAVE, AND THEN STOP ASKING FOR ANYTHING.
+     * Write the quit sentinel and wait for nothing. Terminating the group while its threads were
+     * blocked in a mailbox read froze the console, and so did asking them to leave and then joining.
+     * No join, no terminate, no destroy: lv2 reclaims a process's SPE thread groups when it exits.
      *
-     * Two attempts at a tidy shutdown locked this console. b105 called sysSpuThreadGroupTerminate on
-     * five threads blocked in a mailbox read - a blocked thread cannot notice it is being terminated.
-     * b107 asked them to leave first and then joined the group, which froze too, entirely in the
-     * teardown.
-     *
-     * So the sentinel is written, because an SPE waiting on its doorbell will wake, see zero and return
-     * from main, and nothing then WAITS for that to have happened. No join, no terminate, no destroy:
-     * this runs as the process exits, and lv2 reclaims a process's SPE thread groups when it does. A
-     * shutdown that hangs costs a reboot.
-     *
-     * Deliberately NOT marked [X]: this is not an unverified guess about the protocol, it is a decision
-     * about what to do at exit, and the reasoning is the whole justification.
+     * This is a decision about what to do at exit, not an unverified value, so it is not marked [X].
      */
+
     for (i = 0; i < s_spes; i++)
         (void)sysSpuThreadWriteMb(s_thread[i], 0u);
 

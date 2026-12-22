@@ -1,6 +1,5 @@
 // OAuth2 for account sign-in: the authorize URL, reading the code back out of the redirect, the
-// authorization-code exchange, and the refresh grant. Ported from HalyardAuthClient.cs and
-// HalyardTokenProvider.cs; structure from docs/protocol/ps5-cloud-session-api.md.
+// authorization-code exchange, and the refresh grant (docs/protocol/ps5-cloud-session-api.md).
 
 import Foundation
 
@@ -14,9 +13,8 @@ public struct RedirectMatcher: Sendable {
 
     /// The code, or nil when `url` is not the redirect we are waiting for.
     ///
-    /// Matched on scheme, host and path only. The flow bounces through several URLs, and the final one
-    /// carries parameters beyond `code`, so an equality test never fires and a substring test fires on the
-    /// wrong page.
+    /// Matched on scheme, host and path only: the final URL carries parameters beyond `code`, and a
+    /// substring test fires on the wrong page.
     public func authorizationCode(in url: URL) -> String? {
         guard let expected = URL(string: redirectURI), let expectedScheme = expected.scheme,
               let expectedHost = expected.host(),
@@ -52,15 +50,10 @@ public struct AuthClient: Sendable {
 
     public var redirectMatcher: RedirectMatcher { RedirectMatcher(redirectURI: config.redirectURI) }
 
-    /// The URL to open in the account web flow.
-    ///
-    /// **No `state` parameter**, as .NET: the observed flow sends none, sending an unknown parameter to
-    /// someone else's authorize endpoint is a way to be rejected, and what `state` defends against (a code
-    /// arriving from elsewhere) does not arise when the web view is this process's own, made for this one
-    /// sign-in, and the redirect is matched before anything is read from it.
+    /// The URL to open in the account web flow. No `state` parameter: the observed flow sends none.
     ///
     /// - Parameter locale: the page's language, as `language_REGION`. Defaults to the user's first
-    ///   preferred language, which is what .NET's CurrentUICulture is on Windows.
+    ///   preferred language.
     public func authorizeURL(clientDeviceID: String, locale: String = AuthClient.requestLocale()) throws(CloudError) -> URL {
         guard !clientDeviceID.isBlank else { throw .invalidArgument("clientDeviceId must not be blank") }
         let query = WireURLEncoding.query([
@@ -69,12 +62,11 @@ public struct AuthClient: Sendable {
             ("client_id", config.clientID),
             ("redirect_uri", config.redirectURI),
             ("scope", config.scopeString),
-            // The same device identity the token exchange carries. Omitting these is the difference
-            // between a code the token endpoint accepts and one it rejects as issued to another device.
+            // The same device identity the token exchange carries. Without these the token endpoint
+            // rejects the code as issued to another device.
             ("device_type", ClientConfig.deviceType),
             ("duid", clientDeviceID),
-            // Page chrome: the compact remote-play styling rather than the full account portal, which in a
-            // small web view is the difference between usable and scrolling sideways.
+            // Page chrome: the compact remote-play styling, which fits a small web view.
             ("smcid", "remoteplay"),
             ("ui", "pr"),
             ("prompt", "always"),
@@ -86,7 +78,7 @@ public struct AuthClient: Sendable {
         return url
     }
 
-    /// `CultureInfo.CurrentUICulture.Name.Replace('-', '_')`, from the Mac's first preferred language.
+    /// The Mac's first preferred language, with `-` replaced by `_`.
     public static func requestLocale(preferred: [String] = Locale.preferredLanguages) -> String {
         (preferred.first ?? "en-US").replacingOccurrences(of: "-", with: "_")
     }
@@ -111,7 +103,7 @@ public struct AuthClient: Sendable {
 
     private func requestToken(_ form: [(String, String)]) async throws(CloudError) -> AccountTokens {
         // Checked here, where every path into the token endpoint passes, so an unconfigured build fails with
-        // a sentence rather than a 401 the user cannot act on.
+        // a sentence rather than a 401.
         guard config.isConfigured else { throw .notConfigured }
         guard let url = URL(string: CloudEndpoints.token) else { throw .invalidArgument("bad token URL") }
 
@@ -136,9 +128,8 @@ public struct AuthClient: Sendable {
 
 /// Holds the account tokens and yields a valid access token, refreshing when it has expired.
 ///
-/// An actor, where .NET's is an unsynchronised class, and with one addition that follows from that: two
-/// callers finding the token expired at once share one refresh. A refresh grant rotates the refresh token,
-/// so two refreshes racing would have the second spend a token the first already used up.
+/// An actor: two callers finding the token expired at once share one refresh. A refresh grant rotates the
+/// refresh token, so a second refresh racing the first would spend a token already used up.
 public actor TokenProvider {
     private let auth: AuthClient
     private var tokens: AccountTokens?

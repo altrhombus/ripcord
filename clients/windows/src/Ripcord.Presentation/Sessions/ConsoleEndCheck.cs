@@ -4,20 +4,9 @@ using Ripcord.Presentation.Consoles;
 namespace Ripcord.Presentation.Sessions;
 
 /// <summary>
-/// After a console ends the stream, asks it a few times whether it is awake, and reports each answer.
-///
-/// <para>
-/// <b>Why more than once.</b> The console says the same thing ("Server shutting down") whether the player ended
-/// the session from its controller or it went to rest, and a console on its way to rest still answers as awake
-/// for several seconds (seen as "Going to sleep…" for up to about ten on hardware). One early ask would offer
-/// Connect again to a console that is falling asleep. So: asked at once, then a few more times over about twelve
-/// seconds, stopping as soon as it says it is resting. The screen follows each answer
-/// (<see cref="SessionViewModel.ReportConsoleAfterEnd"/>).
-/// </para>
-///
-/// <para>
-/// A snapshot, not a poll: four asks, then it stops for good. Cancelled when the screen goes.
-/// </para>
+/// After a console ends the stream, asks it up to four times whether it is awake and reports each answer
+/// (<see cref="SessionViewModel.ReportConsoleAfterEnd"/>). More than once because a console on its way to rest
+/// still answers as awake for several seconds. Stops at the first "resting" answer.
 /// </summary>
 public static class ConsoleEndCheck
 {

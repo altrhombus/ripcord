@@ -1,4 +1,4 @@
-//! A whole LAN session through the C ABI, exactly as a host drives it: extern "C" callbacks, a user
+//! A whole LAN session through the C ABI, as a host drives it: extern "C" callbacks, a user
 //! pointer, connect, then pump until the session ends. The console is the loopback one, so nothing
 //! leaves the machine.
 #![cfg(feature = "test-support")]

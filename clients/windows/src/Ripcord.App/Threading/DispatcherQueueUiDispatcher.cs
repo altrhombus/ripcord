@@ -4,13 +4,8 @@ using Ripcord.Presentation.Threading;
 namespace Ripcord_App.Threading;
 
 /// <summary>
-/// The WinUI implementation of the portable layer's marshalling seam.
-///
-/// <para>
-/// Constructed once, at startup, from the UI thread — so <see cref="DispatcherQueue.GetForCurrentThread"/>
-/// returns the real window dispatcher rather than null. Passing the queue in rather than resolving it per call
-/// keeps that requirement at one call site instead of every one.
-/// </para>
+/// The WinUI implementation of the portable layer's marshalling seam. Construct once at startup with the UI
+/// thread's queue.
 /// </summary>
 internal sealed class DispatcherQueueUiDispatcher : IUiDispatcher
 {
@@ -22,9 +17,8 @@ internal sealed class DispatcherQueueUiDispatcher : IUiDispatcher
     public bool IsOnUiThread => _queue.HasThreadAccess;
 
     /// <summary>
-    /// TryEnqueue rather than the throwing variants: it returns false once the queue has shut down, which is a
-    /// normal thing to hit while a session is tearing down and the last background notification arrives. The
-    /// seam's contract is that posting after the loop is gone must not throw.
+    /// Uses TryEnqueue, which returns false once the queue has shut down: posting after the loop is gone must
+    /// not throw.
     /// </summary>
     public void Post(Action action)
     {

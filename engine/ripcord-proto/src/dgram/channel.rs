@@ -1,7 +1,6 @@
-//! The 9303 association's staging: what `HalyardDatagramControlChannel` and
-//! `ports/libripcord/session/halyard_dgram_channel.c` do around it, without the socket. It holds no protocol
-//! knowledge. It re-sends on a quiet receive window and gives up at a stage deadline with a message a
-//! person can act on; every protocol decision is the association's.
+//! The 9303 association's staging, without the socket. It holds no protocol knowledge: it re-sends on a
+//! quiet receive window and gives up at a stage deadline with a message a person can act on; every
+//! protocol decision is the association's.
 //!
 //! The host starts a stage, feeds every datagram and the time, sends what [`Channel::poll_transmit`]
 //! returns, and reads the stage's result from [`Channel::poll_stage`].
@@ -9,7 +8,7 @@
 use super::assoc::{Addressing, Association, Event, Phase, SendError};
 use super::wire;
 
-/// `HalyardDatagramControlOptions`' defaults, which the C core shares.
+/// The channel's options, with their defaults.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     /// One receive window before re-sending: 5 s.

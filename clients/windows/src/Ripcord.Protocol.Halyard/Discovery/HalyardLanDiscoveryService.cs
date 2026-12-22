@@ -31,9 +31,7 @@ public sealed class HalyardLanDiscoveryService(
 
     /// <summary>
     /// Consoles are reported as they answer, not in one batch when the search window closes. The window still
-    /// runs its full length — a resting console can be slow, and shortening the wait is how consoles get
-    /// missed — but a caller showing a list has no reason to sit blank while consoles that already replied
-    /// wait for the stragglers.
+    /// runs its full length: a resting console can be slow to answer.
     /// </summary>
     public IObservable<DiscoveredConsole> Discover(CancellationToken cancellationToken)
         => AsyncObservable.Create<DiscoveredConsole>(async (observer, token) =>
@@ -46,8 +44,7 @@ public sealed class HalyardLanDiscoveryService(
     public static DiscoveredConsole Map(HalyardSearchResult result) => new(
         Id: result.HostId,
         DisplayName: result.HostName,
-        // The console's own host-type decides this, not the profile we happened to probe with: a PS4 that
-        // answers a PS5-profile search should still be reported as a PS4.
+        // The console's own host-type decides this, not the profile we probed with.
         Platform: PlatformFor(result.HostType),
         IpAddress: result.Address,
         IsAwake: result.IsAwake,
@@ -60,10 +57,8 @@ public sealed class HalyardLanDiscoveryService(
             : ConsolePlatform.Halyard;
 
     /// <summary>
-    /// Invokes its callback on the reporting thread. <see cref="Progress{T}"/> would post to whichever
-    /// synchronization context happened to be current when it was constructed, which for an observer that is
-    /// meant to fire as replies arrive means arbitrary reordering — and, in a host with no context at all,
-    /// delivery after the search has already returned.
+    /// Invokes its callback on the reporting thread. <see cref="Progress{T}"/> would post to the synchronization
+    /// context current at construction, which can reorder reports or deliver them after the search has returned.
     /// </summary>
     private sealed class SynchronousProgress<T>(Action<T> report) : IProgress<T>
     {

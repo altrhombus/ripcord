@@ -5,17 +5,11 @@ using System.Text;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// Puts the window's XAML content flush with the top of the client area in full screen.
-///
-/// <para>
-/// A window that extends its content into the title bar has its content host, a child window, placed one pixel
-/// down from the top of the client area, leaving a strip for the resize border. In full screen there is no border,
-/// but the host stays where it was and the strip shows the top-level window's own background: white in light
-/// theme, a line across the top of the display. Seen on hardware on 2026-10-01: the host at y=1 on a client area
-/// at y=0, and moving the host to y=0 from outside the process removed the line with nothing moving it back.
-/// Neither the DWM border colour nor turning off <c>ExtendsContentIntoTitleBar</c> moved it. Why the host keeps
-/// the offset in full screen is [X].
-/// </para>
+/// Puts the window's XAML content flush with the top of the client area in full screen. A window that extends
+/// its content into the title bar has its content host, a child window, one pixel down from the top of the
+/// client area. In full screen the host stays there and the strip shows the top-level window's own background:
+/// a white line across the top of the display in light theme. Why the host keeps the offset in full screen is
+/// [X].
 /// </summary>
 internal static class ContentBridge
 {

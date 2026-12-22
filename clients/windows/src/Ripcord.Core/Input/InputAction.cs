@@ -1,18 +1,15 @@
 namespace Ripcord.Core.Input;
 
 /// <summary>
-/// Something a binding can produce. This is deliberately NOT <see cref="ControllerButtons"/>: a keyboard has no
-/// analogue sticks, so half of these are axis <em>directions</em> that a key press drives to full deflection.
-/// Modelling axes as directions is what lets one binding table serve both a keyboard (discrete) and a remapped
-/// gamepad (already analogue).
+/// Something a binding can produce. Not <see cref="ControllerButtons"/>: axes are modelled as directions that
+/// a key press drives to full deflection, so one binding table serves a keyboard and a remapped gamepad.
 /// </summary>
 public enum InputAction
 {
     None = 0,
 
-    // Face, shoulder, stick-click, and system buttons. Named by position rather than glyph (South, not Cross)
-    // because the same physical position means Cross on a DualSense and A on an Xbox pad, and the protocol
-    // backend owns that translation.
+    // Face, shoulder, stick-click, and system buttons. Named by position, not glyph; the protocol backend owns
+    // the translation.
     South,
     East,
     West,
@@ -31,7 +28,7 @@ public enum InputAction
     TouchpadClick,
 
     // Axis directions. Each drives one half of one axis to full deflection while held; opposing bindings held
-    // together cancel, which is what makes a keyboard feel like a stick rather than a latch.
+    // together cancel.
     LeftStickUp,
     LeftStickDown,
     LeftStickLeft,

@@ -1,6 +1,5 @@
 //! STUN, the candidate choice and the 9303 association: the Rust engine against the C core. The
-//! association runs generated operation sequences with both engines on the same counting random source,
-//! the transcripts' own, well past what the .NET transcripts cover.
+//! association runs generated operation sequences with both engines on the same counting random source.
 
 use ripcord_diff::*;
 use ripcord_proto::dgram::assoc::{Addressing, Association, Event, Phase};

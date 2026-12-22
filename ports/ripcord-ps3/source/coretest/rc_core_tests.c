@@ -18,12 +18,7 @@ int stream_crypto_test_main(int argc, char **argv);
 int ecdh_test_main(int argc, char **argv);
 int control_proto_test_main(int argc, char **argv);
 
-/*
- * Runs one vector-backed suite, or reports it skipped if its file is not on the console. The existence
- * check is here rather than inside the runners because they are the core's tests, built for a target
- * they were not written for, and "the operator did not copy a file across" is this port's problem
- * rather than theirs.
- */
+/* Runs one vector-backed suite, or reports it skipped if its file is not on the console. */
 static int run_with_vectors(rc_core_test_result *r, const char *name, const char *leaf,
                             int (*fn)(int, char **))
 {
@@ -57,10 +52,7 @@ int rc_core_tests_run(rc_core_test_result *results)
 
     memset(results, 0, sizeof(*results) * (size_t)RC_CORE_TEST_COUNT);
 
-    /*
-     * Order matters only for reading the log. FEC is last of the cheap ones and much the largest - 2,654
-     * of the 2,912 assertions - so a failure anywhere else shows up before the long one runs.
-     */
+    /* FEC is last of the cheap ones because it is much the largest, so any other failure shows first. */
     results[i].name = "discovery";     results[i].exit_code = discovery_test_main();     i++;
     results[i].name = "session";       results[i].exit_code = session_test_main();       i++;
     results[i].name = "takion";        results[i].exit_code = takion_test_main();        i++;
@@ -69,10 +61,7 @@ int rc_core_tests_run(rc_core_test_result *results)
     results[i].name = "input";         results[i].exit_code = input_test_main();         i++;
     results[i].name = "fec";           results[i].exit_code = fec_test_main();           i++;
 
-    /*
-     * The vector-backed four, last, because they are the ones that can be absent - a run without the
-     * .kat files still gets the whole picture above it before anything reports a skip.
-     */
+    /* The vector-backed four go last: they are the ones that can be absent. */
     run_with_vectors(&results[i++], "control_crypto", "control-crypto.kat", vector_runner_main);
     run_with_vectors(&results[i++], "stream_crypto",  "stream-crypto.kat",  stream_crypto_test_main);
     run_with_vectors(&results[i++], "ecdh",           "session-crypto.kat", ecdh_test_main);

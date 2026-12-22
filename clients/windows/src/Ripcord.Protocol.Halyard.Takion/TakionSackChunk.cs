@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// A Takion SACK chunk - standard SCTP SACK, wire-validated against <c>rudp_control_setup.pcapng</c>:
+/// A Takion SACK chunk: a standard SCTP SACK, wire-validated.
 /// <code>
 /// [13-byte Takion header, verification tag = the peer's tag]
 ///   chunk: off 0   u8   type = 0x03 (SACK)
@@ -15,13 +15,13 @@ namespace Ripcord.Protocol.Halyard.Takion;
 ///                 off 10..11 u16 num_dup_tsns
 ///                 [gap blocks: n × {u16 start, u16 end}] [dup tsns: n × u32]
 /// </code>
-/// On this clean-LAN capture every SACK carries zero gap/dup blocks (pure cumulative ack).
+/// Every SACK in the capture this was validated against carries zero gap/dup blocks (pure cumulative ack).
 /// </summary>
 public static class TakionSackChunk
 {
     public const int MinChunkLength = 4 + 12;
 
-    /// <summary>Build a cumulative-only SACK (no gap/dup blocks) acking up to <paramref name="cumulativeTsnAck"/>.</summary>
+    /// <summary>Builds a cumulative-only SACK (no gap/dup blocks) acking up to <paramref name="cumulativeTsnAck"/>.</summary>
     public static byte[] Build(uint verificationTag, uint cumulativeTsnAck, uint receiveWindow = TakionHandshake.DefaultReceiveWindow)
     {
         var packet = new byte[TakionMessageHeader.Length + MinChunkLength];
@@ -38,7 +38,7 @@ public static class TakionSackChunk
         return packet;
     }
 
-    /// <summary>Parsed SACK: the cumulative ack and advertised window (gap/dup blocks exposed as counts).</summary>
+    /// <summary>A parsed SACK: the cumulative ack, the advertised window, and the gap/dup block counts.</summary>
     public readonly record struct Parsed(uint CumulativeTsnAck, uint ReceiveWindow, int GapAckBlocks, int DupTsns);
 
     public static bool TryParse(ReadOnlySpan<byte> packet, out Parsed parsed)

@@ -12,9 +12,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// The opt-in v2 live wiring: when a console's pairing selects v2 (RP-SupportGcm or a held rolled token) and the
 /// session is given a v2 crypto, <c>ConnectAsync</c> runs the v2 HTTP control handshake end-to-end. The mock's
-/// control transport carries no RPCS channel, so the session stops there with a reason — it does not fall into
-/// the v1 field crypto, which v2 throws on. Driven against the same <see cref="MockV2Console"/> the handshake
-/// tests use.
+/// control transport carries no RPCS channel, so the session stops there with a reason; it does not fall into
+/// the v1 field crypto, which v2 throws on.
 /// </summary>
 public class V2LiveWiringTests
 {
@@ -57,8 +56,8 @@ public class V2LiveWiringTests
     [Fact]
     public async Task ConnectAsync_WithoutV2Crypto_DoesNotTakeTheV2Branch()
     {
-        // No v2 crypto injected (the factory opt-in is off): even a v2-capable pairing must not run the v2
-        // handshake — the session stays on the v1 path. The mock would record a verifyKey if init2 ran; it must not.
+        // No v2 crypto injected: even a v2-capable pairing stays on the v1 path. The mock would record a
+        // verifyKey if init2 ran.
         byte[] k16 = RandomNumberGenerator.GetBytes(16);
         await using var console = new MockV2Console(k16);
         var pairing = new HalyardPairingRecord(

@@ -1,14 +1,12 @@
 //! Runs the `.kat` files `cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors` generates, unchanged,
-//! against `ripcord-proto`. Every answer in a file was computed by the .NET reference; every answer here
-//! is computed by the Rust engine. The format is `ports/libripcord/tests/vector_runner.c`'s: flat text, one
+//! against `ripcord-proto`. The format is `ports/libripcord/tests/vector_runner.c`'s: flat text, one
 //! vector per line, fields split on whitespace, `#` comments, and `-` for an empty hex field.
 //!
 //! The files are never committed (they are derived from the bundled interop constants; see
 //! `ports/libripcord/README.md`), so a clean checkout has none and the tests that read them skip.
 //!
-//! Unlike the C runners, a line kind this runner does not know is a failure rather than a skip: a new kind
-//! from the generator should not pass here unchecked. A kind this engine has no layer for is listed in
-//! [`DEFERRED`] with the reason, counted, and reported, so the gap is visible in every run.
+//! A line kind this runner does not know is a failure, not a skip. A kind this engine has no layer for is
+//! listed in [`DEFERRED`] with the reason, counted, and reported.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
@@ -303,8 +301,9 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
 
         // ---- session-crypto.kat ----
         "ecdhpub" => {
-            let public =
-                ecdh.public_key(curve(f(1)?)?, &hex(f(2)?)?).ok_or("a scalar .NET accepted was refused")?;
+            let public = ecdh
+                .public_key(curve(f(1)?)?, &hex(f(2)?)?)
+                .ok_or("a scalar the vectors hold was refused")?;
             check(report, line, "publicKey", &public, f(3)?);
         }
         "ecdhshared" => {
@@ -620,7 +619,7 @@ pub fn run(text: &str) -> Report {
 }
 
 /// Runs every line of a vector file with key agreement on `ecdh`: how each platform's backend is checked
-/// against the .NET vectors on its own platform (docs/engine-plan.md, "Dependencies").
+/// on its own platform.
 pub fn run_with(text: &str, ecdh: &dyn Ecdh) -> Report {
     let mut report = Report::default();
     let mut case: Option<RendezvousCase> = None;
@@ -637,7 +636,7 @@ pub fn run_with(text: &str, ecdh: &dyn Ecdh) -> Report {
             continue;
         }
         let line = Line { kind, number: i + 1, fields };
-        // rendezvous-control.kat: a case line, then the init and ctrl requests the .NET session sent for it.
+        // rendezvous-control.kat: a case line, then the init and ctrl requests sent for it.
         // dgram-transport.kat: an assoc line starts a fresh association, and each step replays one call.
         if matches!(kind, "assoc" | "step") {
             if let Err(e) = run_transcript(&mut report, &line, &mut association) {
@@ -669,8 +668,8 @@ pub fn run_with(text: &str, ecdh: &dyn Ecdh) -> Report {
     report
 }
 
-/// One `case` of rendezvous-control.kat: a pairing and a nonce, whose /sess/init and /sess/ctrl the .NET
-/// session sent over the rendezvous route (padded Host with port 9303, "Rp-Version" on init, ConPath 3).
+/// One `case` of rendezvous-control.kat: a pairing and a nonce, and the /sess/init and /sess/ctrl sent for
+/// them over the rendezvous route (padded Host with port 9303, "Rp-Version" on init, ConPath 3).
 struct RendezvousCase {
     is_ps5: bool,
     addressing: requests::Addressing,
@@ -747,7 +746,7 @@ fn run_rendezvous(
     Ok(())
 }
 
-/// The counting random source the .NET transcripts were generated with: successive bytes from 0x40.
+/// The counting random source the transcripts were generated with: successive bytes from 0x40.
 fn counting_random() -> ripcord_proto::RandomSource {
     let mut next = 0x40u8;
     Box::new(move |out: &mut [u8]| {

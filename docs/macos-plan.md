@@ -2,49 +2,46 @@
 
 **The question this answers: what is the macOS client, what is it built on, and in what order?**
 
-Settled 2026-09-24. This is a forward-looking plan. Work that lands moves to [`journal.md`](journal.md) and
-the open items stay in [`../ROADMAP.md`](../ROADMAP.md), as everywhere else in the repository. Where this
-file and the roadmap disagree about what is still open, the roadmap wins.
+Settled 2026-09-24. Work that lands comes off this plan (the commit records it) and the open items stay in
+[`../ROADMAP.md`](../ROADMAP.md). Where this file and the roadmap disagree about what is still open, the
+roadmap wins.
 
 ## The position
 
-**A native Mac app, not a port of the Windows one.** It shares the protocol and the brand with the dotnet
-client, and no layout, component or flow. The test is that someone who uses a Mac every day already
+**A native Mac app, not a port of the dotnet client's.** It shares the protocol and the brand with the
+dotnet client, and no layout, component or flow. The test is that someone who uses a Mac every day already
 knows how it works: double-click to connect, ⌘W to leave, ⌘, for Settings, the green button for full
-screen, and secrets in the Keychain. Nothing in the app should need explaining.
+screen, and secrets in the Keychain.
 
-What carries over from Windows is **what is true**, not what it looks like. `Ripcord.Presentation` encodes
-lessons learned on hardware: "asked remotely" is not "woken", a failure names its cause in plain words,
-and no user-visible control is inert. The Mac app re-derives those states from the protocol and uses the
-Windows layer as a reference for them, not as code.
+What carries over from the dotnet client is what is true, not what it looks like. `Ripcord.Presentation`
+encodes lessons learned on hardware: "asked remotely" is not "woken", a failure names its cause in plain
+words, and no user-visible control is inert. The Mac app re-derives those states from the protocol and uses
+that layer as a reference for them, not as code.
 
 ## Decisions (settled 2026-09-24)
 
 | Question | Decision |
 |---|---|
 | Minimum OS | **macOS 26.** Liquid Glass is native there, so no second, glass-less version of each surface has to be designed |
-| Architecture | **Apple Silicon only.** Same reasoning as the dotnet client shipping x64 only: it is the architecture that can be tested |
+| Architecture | **Apple Silicon only.** It is the architecture that can be tested |
 | Distribution | **Developer ID, notarized, direct download** is the primary release. See "The App Store" below |
 | First-release scope | **At least feature parity with the dotnet client as of 2026-09-24**, including internet play and account sign-in |
-| Protocol core | **The Rust engine** in [`engine-plan.md`](engine-plan.md), since Phase 3's relink on 2026-09-26. It was first `libripcord`, the portable C core, brought up to parity and proved on hardware; see "Why the C core" below for why a C-ABI core was chosen at all |
-| Location | **`clients/apple/`**, beside `Ripcord.App` |
-| Build | **An Xcode project, not a Swift package.** First because a package could not compile the C core from where it lived; the app and its extensions need a project anyway. See [`../clients/apple/README.md`](../clients/apple/README.md) |
-| Key agreement | **CryptoKit**, behind the engine's backend table, checked against the .NET vectors through the engine (`EngineKeyAgreementTests`) |
+| Protocol core | **The Rust engine** in [`engine-plan.md`](engine-plan.md), since Phase 3's relink on 2026-09-26. It was first `libripcord`, the portable C core; see "Why the C core" below for why a C-ABI core was chosen at all |
+| Location | **`clients/apple/`**, beside `clients/windows/` |
+| Build | **An Xcode project, not a Swift package:** the app and its extensions need a project. See [`../clients/apple/README.md`](../clients/apple/README.md) |
+| Key agreement | **CryptoKit**, behind the engine's backend table, checked against the engine's known-answer vectors (`EngineKeyAgreementTests`) |
 
 ## Why the C core
 
 > **Superseded in part, 2026-09-25.** [`engine-plan.md`](engine-plan.md) keeps this section's conclusion
 > that the Mac runs a native core behind a C ABI, with no second runtime and threads owned by the app, and
 > changes which core: a Rust engine that presents the same contract as `halyard_client.h`. The Mac relinked
-> onto it on 2026-09-26. CryptoKit stays as the Mac's key agreement. What follows is kept as the record of why a C-ABI core was chosen over .NET.
+> onto it on 2026-09-26. CryptoKit stays as the Mac's key agreement. What follows is the record of why a
+> C-ABI core was chosen over .NET.
 
-This was decided twice, and the first answer was wrong for a reason worth keeping. While the C core
-lacked internet play and the account tier, the .NET stack looked like the better engine. It could be
-compiled ahead-of-time into a native library and gave parity on day one. But that was an argument from
-**features**, and features can be ported. So the question was put again: **if both cores were at parity,
-which would this app choose?**
-
-On its merits, the C core wins for a Mac client:
+The .NET stack had internet play and the account tier first, and could be compiled ahead-of-time into a
+native library. That is an argument from features, and features can be ported, so the question was which
+core the app would choose with both at parity. The C core, for a Mac client:
 
 - **One toolchain, one runtime, one debugger.** Swift imports C headers directly, so the compiler checks
   the boundary. A .NET engine means a hand-maintained C API on both sides, a second runtime in the process,
@@ -55,22 +52,20 @@ On its merits, the C core wins for a Mac client:
 - **The threads and the memory belong to the app.** There is no garbage collector, and no foreign thread
   pool calling into Swift 6's strict concurrency. The hot path already allocates nothing (see
   `ports/libripcord/stream/stream_demux.h`).
-- **Taking the core to parity pays off beyond this app.** The ports exist partly to test that the spec is
-  complete. Taking the core to internet play and account pairing extends that test to parts no port has
-  read yet, and puts internet play within reach of the console ports.
+- **Taking the core to parity pays off beyond this app.** It extends the ports' test of the spec to
+  internet play and account pairing, and puts internet play within reach of the console ports.
 
 **What .NET would still have won on is memory safety**, because the C core parses network bytes, some of
-them before anything is authenticated. The answer is to make that risk visible and guarded rather than
-assumed away: the core now has fuzz harnesses for every such parser and a sanitizer run in CI (see
-[`../ports/libripcord/README.md`](../ports/libripcord/README.md), "Fuzzing").
+them before anything is authenticated. So the core has fuzz harnesses for every such parser and a sanitizer
+run in CI (see [`../ports/libripcord/README.md`](../ports/libripcord/README.md), "Fuzzing").
 
 **A pure Swift core was considered and rejected.** It fits best and is memory-safe, but it would be a third
-full implementation to keep in step forever. Its only real advantage over "C core plus a Swift layer" is
-memory safety, and fuzzing covers most of that.
+full implementation to keep in step. Its only advantage over "C core plus a Swift layer" is memory safety,
+and fuzzing covers most of that.
 
-**The .NET stack stays the reference implementation.** `ProtocolLab vectors` keeps generating the
-known-answer vectors the C core is tested against, as it does for the ports. (Superseded 2026-11-30: the
-Rust engine is now the reference; see [`engine-plan.md`](engine-plan.md).)
+**The reference implementation** was the .NET stack when this was decided. Since 2026-11-30 it is the Rust
+engine, which generates the known-answer vectors the C core is tested against; see
+[`engine-plan.md`](engine-plan.md).
 
 ## The split
 
@@ -97,12 +92,13 @@ The first release is not done until each of these works on the Mac:
 - H.264, HEVC and 10-bit decode.
 - Audio.
 - DualSense, Xbox pads and the keyboard, with configurable bindings and more than one device merged.
-- The stream statistics the Windows HUD shows, in the Mac form (an inspector).
+- The stream statistics the dotnet client's HUD shows, in the Mac form (an inspector).
 
 ## What makes it a Mac app
 
-These are the design direction's working hypotheses. A `DESIGN.md` beside the app will settle them before
-the surfaces are built, the way [`design.md`](design.md) settled the Windows ones.
+These were the design direction's working hypotheses.
+[`../clients/apple/DESIGN.md`](../clients/apple/DESIGN.md) settled them on 2026-09-26, as
+[`design.md`](design.md) settled the dotnet client's.
 
 - **Library.** One window, consoles as tiles, in the shape of Screen Sharing's window. Return or double-click
   connects, ⌘N pairs, and the whole window can be driven from a controller.
@@ -116,8 +112,8 @@ the surfaces are built, the way [`design.md`](design.md) settled the Windows one
 - **Present across the Mac.** A menu bar extra, a desktop widget, a Control Center control, and App Intents
   for Spotlight and Shortcuts.
 - **Stretch.** Scanning the pairing code off the TV through Continuity Camera (written 2026-09-26, not yet
-  pointed at a console), pressing the PS button to
-  start playing, HDR on XDR displays, and DualSense haptics and triggers.
+  pointed at a console), pressing the PS button to start playing, HDR on XDR displays, and DualSense haptics
+  and triggers.
 
 ## Open questions, to settle by measurement
 
@@ -153,32 +149,32 @@ current text on 2026-09-24, not recalled:
 - **5.2.1.** Apps "should be submitted by the person or legal entity that owns or has licensed" the rights
   involved. Submitting means the owner personally warrants those rights to Apple, which covers the bundled
   OAuth credential most of all and the interop constants too. Whatever `NOTICE` describes, Apple decides
-  what the Store accepts. Because Store apps can only be
-  updated through the Store (2.4.5(vii)), a takedown after an IP complaint would strand every user.
+  what the Store accepts. Because Store apps can only be updated through the Store (2.4.5(vii)), a takedown
+  after an IP complaint would strand every user.
 
 **The workable version is a second, reduced edition:** LAN only, built without the bundled OAuth
-credential (`-p:BundleOAuthClient=false` already exists on the .NET side, and the Swift side needs the same
-switch). That answers 4.2.7 and 5.2.2, and leaves 5.2.1 to cover only the interop constants.
+credential (`-p:BundleOAuthClient=false` on the .NET side, `RIPCORD_BUNDLE_OAUTH_CLIENT = NO` on the Apple
+clients). That answers 4.2.7 and 5.2.2, and leaves 5.2.1 to cover only the interop constants.
 
 ## Order of work
 
-1. **Promote the core.** *Done 2026-09-24.* `ports/common` moved to `ports/libripcord/`. The host suite, a
-   compile-everything check, a sanitizer run and the fuzz harnesses now run in CI, which had never run the
-   core's own suite at all. See the journal.
+1. **Promote the core.** *Done 2026-09-24.* `ports/common` moved to `ports/libripcord/`, and its host suite,
+   a compile-everything check, a sanitizer run and the fuzz harnesses run in CI.
 2. **Two tracks in parallel:**
-   - **The Mac engine spike.** The C core already streams on the LAN, so a Swift command-line tool can
-     discover, pair, connect and dump frames from a real console now. It also measures the crypto on
-     Apple Silicon and settles the threading question.
-   - **Take the core to parity.** Port STUN, the internet-play connect sequence and account pairing. Each
-     gets `ProtocolLab` vectors and host tests first, and is then driven on hardware from the spike tool.
+   - **The Mac engine spike.** A Swift command-line tool over the core that discovers, pairs, connects and
+     dumps frames from a real console, measures the crypto on Apple Silicon and settles the threading
+     question.
+   - **Take the core to parity.** Port STUN, the internet-play connect sequence and account pairing, each
+     with vectors and host tests first, then driven on hardware from the spike tool.
 3. **The Swift cloud tier and the session actor**, ported from `Ripcord.Cloud.Halyard` and
    `SessionController`.
 4. **First picture.** Deliberately plain: video, audio and input, with latency measured against the
-   Windows figure of 18 ms from demux to present. *Written 2026-09-26; the latency has not met a console.*
+   dotnet client's figure of 18 ms from demux to present. *Written 2026-09-26; the latency has not met a
+   console.*
 5. **Design before building.** `DESIGN.md`, the Icon Composer icon (the brand's layers were drawn for it,
    see [`../brand/README.md`](../brand/README.md)), and prototypes of the launch, stream and pairing
-   moments. *Done 2026-09-26:* [`../clients/apple/DESIGN.md`](../clients/apple/DESIGN.md) settles the
-   hypotheses above, and the icon is generated.
+   moments. *Done 2026-09-26:* [`../clients/apple/DESIGN.md`](../clients/apple/DESIGN.md), and the icon is
+   generated.
 6. **Library, pairing, Settings.** *Written 2026-09-26.*
 7. **The stream experience.** Full screen, the inspector, PiP, recording, HDR, pointer and keyboard capture.
    *Written 2026-09-26. Pointer input is not sent: it has not been derived.*

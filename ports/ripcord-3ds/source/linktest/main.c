@@ -1,27 +1,20 @@
 /*
  * ripcord-3ds - UDP link test.
  *
- * The `ftpd` measurement in BRINGUP.md (~10 Mbps sustained, TCP, upload direction, idle CPU) says
- * nothing about UDP receive - the direction and protocol the A/V path uses - and nothing about what
- * happens once this core is also busy decoding. This test measures both.
+ * Measures UDP receive, the direction and protocol the A/V path uses, with and without CPU load. A host
+ * runs ports/libripcord/tools/udp_link_test_sender.py, which ramps a fixed-size UDP payload from 1 to
+ * 12 Mbps in per-rate stages. This receives it and reports goodput, sequence-gap loss and p99
+ * inter-arrival jitter for each stage. Y toggles a simulated CPU load.
  *
- * A host runs ports/libripcord/tools/udp_link_test_sender.py, which ramps a fixed-size UDP payload from 1 to
- * 12 Mbps in per-rate stages; this receives it, and for each stage reports goodput, sequence-gap loss,
- * and p99 inter-arrival jitter. Press Y to toggle a simulated CPU load, to see whether the answer
- * changes once this core is not the only thing running - the console's bottom rung wants roughly 1.5-3
- * Mbps, so the interesting stages are the ones either side of that line.
- *
- * WIRE FORMAT (this test's own, not a PlayStation protocol - see ports/libripcord/tools/udp_link_test_sender.py):
+ * Wire format (this test's own, not a PlayStation protocol):
  *   offset  0, 8 bytes : sequence number, little-endian, resets to 0 at the start of each stage
  *   offset  8, 2 bytes : target rate for this stage in Mbps, little-endian; 0xFFFF marks end-of-run
  *   offset 10, 2 bytes : reserved, 0
- *   offset 12, 4 bytes : sender's send timestamp in microseconds, truncated to 32 bits; unused here.
- *                        A host-side capture can use it to cross-check one-way delay.
+ *   offset 12, 4 bytes : sender's send timestamp in microseconds, truncated to 32 bits; unused here
  *   offset 16..1425    : filler, uninspected
  *
- * NO PER-PACKET output. Console output alone caps throughput well below the Wi-Fi link - SETUP.md names
- * this explicitly. Everything below is counters, sorted and printed only once per stage - to the top
- * screen and, via rc_log(), to a file next to this .3dsx on the SD card.
+ * No per-packet output: console output alone caps throughput below the Wi-Fi link. Counters are printed
+ * once per stage, to the top screen and through rc_log() to a file beside this .3dsx.
  */
 #include "../net/rc_soc.h"
 #include "util/rc_log.h"
@@ -46,9 +39,7 @@
 #define END_MARKER_STAGE 0xFFFFu
 #define MAX_DELTA_SAMPLES 8192
 
-/* Ticks-per-microsecond, measured at startup rather than assumed - see calibrate_tick_rate(). Doing this
- * empirically means the jitter numbers below stay correct whether or not the system tick counter's rate
- * is itself tied to osSetSpeedupEnable's clock change, without this file having to assert which. */
+/* Ticks per microsecond, measured at startup (calibrate_tick_rate) and not assumed. */
 static double s_ticks_per_us = 1.0;
 
 typedef struct {
@@ -71,9 +62,8 @@ static void calibrate_tick_rate(void)
     uint64_t start_tick;
     uint64_t target_ms;
 
-    /* osGetTime() is millisecond-resolution; wait for it to roll over first so the calibration window
-     * does not start mid-millisecond, then hold a fixed window long enough that the leftover rounding
-     * error from that resolution is negligible. */
+    /* osGetTime() has millisecond resolution: start the window on a rollover, and hold it long enough
+     * that the rounding error is negligible. */
     while (osGetTime() == start_ms) { }
     start_ms = osGetTime();
     start_tick = svcGetSystemTick();
@@ -170,10 +160,8 @@ static void stage_finish_and_print(const stage_stats *s)
     }
 }
 
-/* Simulates the CPU contention a real decode pipeline would add, without trying to model its exact cost:
- * burns roughly half of one 60Hz frame's budget on this core between UDP drains. The question this
- * answers is whether the receive loop keeps up when it is not the only thing running - toggle with Y and
- * compare a stage's idle and busy numbers directly. */
+/* Simulated CPU contention: burns roughly half of one 60 Hz frame's budget between UDP drains. Toggle
+ * with Y and compare a stage's idle and busy numbers. */
 static void spin_busy_work(void)
 {
     uint64_t start = svcGetSystemTick();
@@ -243,18 +231,13 @@ static int run_linktest(void)
     fcntl(sock, F_SETFL, O_NONBLOCK);
 
     {
-        /* Best-effort: a bigger cushion between "the packet arrived" and "we called recvfrom". It does
-         * not replace draining the socket off the vblank clock, below. */
+        /* Best-effort cushion. It does not replace draining the socket off the vblank clock, below. */
         int rcvbuf = 131072;
         setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
     }
 
-    /* Redraw the HUD roughly 10 times a second, on its own clock, INSTEAD of once per vblank in the same
-     * loop that drains the socket. With both tied to gspWaitForVBlank(), packets bunch up for up to
-     * ~16.7 ms between drains, so most inter-arrival deltas are near-zero (same-frame packets) and the
-     * rest are exactly one or two frame periods: every stage's p99 then lands within a few hundred
-     * microseconds of 16,850 or 33,400 us regardless of target rate. That is the loop's own cadence,
-     * not the network's. */
+    /* The HUD redraws about 10 times a second on its own clock. Draining the socket once per vblank
+     * bunches packets, and every stage's p99 then reads as a multiple of the frame period. */
     {
         uint64_t last_redraw_tick = svcGetSystemTick();
         const double redraw_interval_us = 100000.0;
@@ -311,8 +294,7 @@ static int run_linktest(void)
                 gspWaitForVBlank();
                 last_redraw_tick = svcGetSystemTick();
             } else if (!drained_any) {
-                /* Nothing to do this pass - yield briefly so idle polling does not peg the core at
-                 * 100%. Short enough to stay well above the packet rates this test cares about. */
+                /* Nothing this pass: yield briefly so idle polling does not peg the core. */
                 svcSleepThread(200000);
             }
         }
@@ -332,8 +314,7 @@ int main(int argc, char **argv)
 {
     (void)argc;
 
-    /* Without this a New 3DS runs at the Old 3DS clock speed - any timing number taken without it
-     * describes a machine we are not targeting. Named directly in SETUP.md's gotcha list. */
+    /* Without this a New 3DS runs at the Old 3DS clock speed. */
     osSetSpeedupEnable(true);
 
     gfxInitDefault();

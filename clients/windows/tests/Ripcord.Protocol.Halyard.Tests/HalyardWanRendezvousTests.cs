@@ -10,17 +10,10 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The WAN rendezvous state machine — the sequencing of session-create, wake, STUN, offer, and the wait for the
-/// console's OFFER — driven entirely by fakes so the orchestration is tested without HTTP, STUN, or a live
-/// WebSocket.
-///
-/// <para>
-/// The behaviours worth pinning are the ones that are invisible until a real connect fails: that the push
-/// channel is listening <em>before</em> the console is triggered (or an OFFER arriving the instant it joins is
-/// lost), that we keep re-offering while waiting (the console takes seconds to join), that a console that never
-/// answers times out rather than hangs, and that a failure tears the whole thing down instead of leaking the
-/// session and socket.
-/// </para>
+/// The WAN rendezvous state machine (session-create, wake, STUN, offer, and the wait for the console's
+/// OFFER), driven by fakes. The push channel listens before the console is triggered, the offer is repeated
+/// while waiting, a console that never answers times out, and a failure leaves the session and stops the
+/// push loop.
 /// </summary>
 public class HalyardWanRendezvousTests
 {
@@ -36,7 +29,7 @@ public class HalyardWanRendezvousTests
 
         public bool Left { get; private set; }
 
-        /// <summary>Fires when the connect command is sent — lets a test release the console's OFFER then.</summary>
+        /// <summary>Fires when the connect command is sent.</summary>
         public TaskCompletionSource CommandSent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<string> CreateSessionAsync(string pushContextId, CancellationToken ct)
@@ -55,10 +48,8 @@ public class HalyardWanRendezvousTests
         }
 
         /// <summary>
-        /// Runs after each OFFER POST, with the number sent so far. It is how a test says "the console
-        /// answers on our Nth offer" without timing it: a claim about how many rounds the loop makes has to
-        /// be driven by the loop, because a wall-clock delay only decides how many rounds a given host
-        /// happens to fit alongside it.
+        /// Runs after each OFFER POST, with the number sent so far, so a test can answer on the Nth offer
+        /// without timing it.
         /// </summary>
         public Action<int>? OnOfferSent { get; set; }
 
@@ -89,9 +80,8 @@ public class HalyardWanRendezvousTests
     }
 
     /// <summary>
-    /// Fails the first N OFFER POSTs with a 404-style error, then succeeds — as a propagating session does.
-    /// <see cref="OnOfferAccepted"/> then fires once, which lets a test make the console's answer a
-    /// consequence of the OFFER that finally landed rather than of a timer running out.
+    /// Fails the first N OFFER POSTs with a 404-style error, then succeeds, as a propagating session does.
+    /// <see cref="OnOfferAccepted"/> then fires once.
     /// </summary>
     private sealed class FailFirstOffersSignaling(int failures) : IHalyardSignalingClient
     {
@@ -145,7 +135,7 @@ public class HalyardWanRendezvousTests
 
         public bool Connected { get; private set; }
 
-        /// <summary>When set, <see cref="ConnectAsync"/> blocks on it — to test what waits for the connection.</summary>
+        /// <summary>When set, <see cref="ConnectAsync"/> blocks on it.</summary>
         public TaskCompletionSource? ConnectGate { get; set; }
 
         public void Push(string frame) => _frames.Writer.TryWrite(frame);
@@ -262,8 +252,8 @@ public class HalyardWanRendezvousTests
     [Fact]
     public async Task ListensBeforeTriggeringTheConsole_SoAnEarlyOfferIsNotLost()
     {
-        // The order that matters: the push socket must be connected before the wake command fires, or an OFFER
-        // the console sends the instant it joins races ahead of us and is missed.
+        // The push socket is connected before the wake command fires, or an OFFER the console sends the
+        // instant it joins is missed.
         var (rendezvous, signaling, socket, channel) = Build();
         using UdpClient media = MediaSocket();
 
@@ -285,9 +275,8 @@ public class HalyardWanRendezvousTests
     [Fact]
     public async Task DoesNotCreateTheSessionUntilThePushConnectionIsEstablished()
     {
-        // The bug a live run hit: creating the session before the push WebSocket connected made PSN bind the
-        // session to no push connection, and its sessionMessage sub-resource 404'd. Create must wait for the
-        // push upgrade.
+        // Create waits for the push upgrade. A session created before the push WebSocket connects is bound to
+        // no push connection, and its sessionMessage sub-resource answers 404.
         var (rendezvous, signaling, socket, channel) = Build();
         using UdpClient media = MediaSocket();
         socket.ConnectGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -296,11 +285,11 @@ public class HalyardWanRendezvousTests
         Task<HalyardWanConnection> connect = rendezvous.ConnectAsync(
             Request, media, channel, Server, "token", CancellationToken.None);
 
-        // While the push connection is gated, the session must NOT have been created.
+        // While the push connection is gated, the session has not been created.
         await Task.Delay(100);
         Assert.DoesNotContain("create", signaling.Calls);
 
-        // Release the connection; now the whole flow completes.
+        // Release the connection; the whole flow completes.
         socket.ConnectGate.SetResult();
         await using HalyardWanConnection conn = await connect;
         Assert.Contains("create", signaling.Calls);
@@ -309,8 +298,8 @@ public class HalyardWanRendezvousTests
     [Fact]
     public async Task ATransient404OnTheOfferDoesNotAbort_TheLoopKeepsTryingUntilTheConsoleAnswers()
     {
-        // A just-created session can take a moment to be addressable; an OFFER POST that 404s early must not
-        // kill the rendezvous, since a retry moments later succeeds.
+        // A just-created session can take a moment to be addressable: an early 404 on the OFFER POST is
+        // retried, not fatal.
         var options = new HalyardWanRendezvousOptions { OfferInterval = TimeSpan.FromMilliseconds(40) };
         var signaling = new FailFirstOffersSignaling(failures: 2);
         var socket = new ControllableWebSocket();
@@ -318,10 +307,8 @@ public class HalyardWanRendezvousTests
         var rendezvous = new HalyardWanRendezvous(signaling, new FakeGatherer(null), options);
         using UdpClient media = MediaSocket();
 
-        // The console answers *because* an OFFER finally reached it, so both failures are behind us by
-        // construction on any host. Releasing the answer on a wall-clock delay instead is what made this test
-        // flake: it only counted three attempts on a host that fitted three offer intervals into those
-        // milliseconds, and an osx-arm64 runner that fitted two read two and failed.
+        // The console answers because an OFFER reached it, not on a wall-clock delay, so the count of
+        // attempts does not depend on the host's speed.
         signaling.OnOfferAccepted = () => socket.Push(ConsoleOfferFrame());
 
         await using HalyardWanConnection conn = await rendezvous.ConnectAsync(
@@ -338,10 +325,7 @@ public class HalyardWanRendezvousTests
         var (rendezvous, signaling, socket, channel) = Build(options: options);
         using UdpClient media = MediaSocket();
 
-        // Answer on the second offer, not after a stretch of wall clock. The claim is about the loop — that
-        // it re-offers rather than offering once and waiting — so the loop is what has to release the answer;
-        // a delay only asserts that this host fits two intervals into 200ms. Same shape as the transient-404
-        // test above, which failed on CI for exactly that reason.
+        // Answer on the second offer, released by the loop and not by a delay.
         signaling.OnOfferSent = sent =>
         {
             if (sent == 2)
@@ -371,7 +355,7 @@ public class HalyardWanRendezvousTests
         await Assert.ThrowsAsync<HalyardCloudException>(() => rendezvous.ConnectAsync(
             Request, media, channel, Server, "token", CancellationToken.None));
 
-        // The session was created but the failure path must have left it and stopped the push loop.
+        // The failure path left the session and stopped the push loop.
         Assert.Contains("create", signaling.Calls);
     }
 

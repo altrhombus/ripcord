@@ -1,9 +1,8 @@
-// The console's audio, decoded by Core Audio.
+// The console's audio, decoded by Core Audio's Opus codec through AVAudioConverter.
 //
 // docs/protocol/ps5-remoteplay-v1-spec.md: Opus, 48 kHz, stereo, 480 samples (10 ms) per frame. The
-// demuxer emits only each packet's source frame (the redundant copies are for loss concealment and are
-// dropped in the engine's demuxer), so every call here is exactly one Opus packet. Core Audio has shipped an
-// Opus codec for years; AVAudioConverter is the supported way in, and it means no third-party decoder.
+// demuxer emits only each packet's source frame (the redundant copies are dropped in the engine's
+// demuxer), so every call here is exactly one Opus packet.
 
 import AVFAudio
 import Foundation
@@ -40,9 +39,9 @@ public final class OpusDecoder {
     /// Decodes one Opus packet into 10 ms of PCM.
     ///
     /// **Except the first, which is shorter.** The decoder is stateful across calls, and it trims the
-    /// encoder's pre-skip from the start of the stream: measured against Core Audio's own encoder, the
-    /// first packet decodes to 360 samples and every one after it to exactly 480. A consumer should queue
-    /// what it gets rather than assume 480.
+    /// encoder's pre-skip from the start of the stream: against Core Audio's own encoder, the first packet
+    /// decodes to 360 samples and every one after it to exactly 480. A consumer should queue what it gets
+    /// rather than assume 480.
     public func decode(_ packet: UnsafeRawBufferPointer) throws(OpusDecoderError) -> AVAudioPCMBuffer {
         let compressed = AVAudioCompressedBuffer(format: inputFormat, packetCapacity: 1,
                                                  maximumPacketSize: max(packet.count, 1))

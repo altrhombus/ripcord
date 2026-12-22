@@ -16,19 +16,10 @@
 
 
 /*
- * How long to wait for the user. Generous, because the thing being typed can be long: a PSN account id
- * is a nineteen-digit number entered with a controller. It exists only so a dialog that never reports
- * back cannot hang the program forever, and it should never be reachable by someone who is still
- * typing.
+ * How long to wait for the user. It exists only so a dialog that never reports back cannot hang the
+ * program. Generous: a PSN account id is nineteen digits entered with a controller.
  */
 #define RC_OSK_TIMEOUT_MS 240000u
-
-/*
- * The dialog needs a memory container of its own. A megabyte is what the SDK's own samples use; sizing
- * it from first principles is not possible from here, and guessing smaller is how a keyboard fails to
- * appear on the one layout nobody tested.
- */
-#define RC_OSK_CONTAINER_BYTES (1024u * 1024u)
 
 #define RC_OSK_MAX_CHARS 64
 
@@ -38,10 +29,7 @@ static u16 s_result[RC_OSK_MAX_CHARS + 1];
 
 static unsigned s_container_bytes;
 
-/*
- * What to draw behind the keyboard, each frame it is up. See the pump loop: the dialog is composited
- * into the application's own presentation, so something has to keep presenting.
- */
+/* Draws behind the keyboard, once a frame while it is up. */
 static void (*s_present)(void);
 
 void rc_osk_set_present_hook(void (*present)(void))
@@ -49,10 +37,7 @@ void rc_osk_set_present_hook(void (*present)(void))
     s_present = present;
 }
 
-/*
- * What the caller must not stop doing while this blocks - a control session's heartbeats, in the one
- * case there is. See the header for why a keyboard can otherwise cost a caller its connection.
- */
+/* Called on every pass of the wait loop, so the caller's control session stays answered. */
 static void (*s_pump)(void);
 
 void rc_osk_set_pump_hook(void (*pump)(void))
@@ -62,8 +47,8 @@ void rc_osk_set_pump_hook(void (*pump)(void))
 static volatile int s_done;
 static volatile int s_finished;   /* the user closed it; the text has not been collected yet */
 
-/* The unload's own return structure, and the buffer it may fill - see where it is passed. Static
- * because the unload is asynchronous and may write to it after the call returns. */
+/* The unload's own return structure and the buffer it may fill. Static because the unload is
+ * asynchronous and may write to it after the call returns. */
 static oskCallbackReturnParam s_unload_result;
 static u16 s_unload_text[RC_OSK_MAX_CHARS + 1];
 static volatile int s_cancelled;
@@ -80,8 +65,7 @@ const char *rc_osk_status_text(rc_osk_status status)
     }
 }
 
-/* ASCII to UTF-16 and back. Both refuse anything outside ASCII rather than truncating it - see the
- * header on why a mangled digit is worse than a refusal. */
+/* ASCII to UTF-16 and back. narrow refuses anything outside ASCII, or longer than the output. */
 static void widen(const char *in, u16 *out, size_t out_chars)
 {
     size_t i = 0;
@@ -109,12 +93,8 @@ static int narrow(const u16 *in, char *out, size_t out_size)
 }
 
 /*
- * EVERY EVENT THIS RECEIVES IS RECORDED, and none of them is logged from in here. A timeout alone
- * (b311) cannot tell a callback that is never called from one called with statuses this does not
- * recognise, and those need opposite fixes.
- *
- * Recorded into an array rather than logged directly because this runs from inside a system callback,
- * and rc_log opens and writes a file. The pump loop prints the list afterwards, where that is safe.
+ * Every event received is recorded here and logged afterwards by the pump loop: this runs inside a
+ * system callback, and rc_log opens and writes a file.
  */
 #define RC_OSK_EVENT_LOG 16
 static volatile unsigned s_events[RC_OSK_EVENT_LOG];
@@ -122,8 +102,7 @@ static volatile unsigned s_event_count;
 
 static void handle_event(u64 status);
 
-/* The one callback. Events are recorded and flags set; nothing here touches the dialog - see
- * handle_event for what doing so cost. */
+/* The one callback. It records events and sets flags, and must not call into the OSK. */
 static void osk_event(u64 status, u64 param, void *user)
 {
     (void)param;
@@ -138,10 +117,8 @@ static void handle_event(u64 status)
     s_event_count++;
 
     /*
-     * THIS ONLY RECORDS. Nothing here calls back into the OSK, and b315 is why: calling a dialog's own
-     * API from inside its event delivery is asking the library to re-enter itself, which is the
-     * likeliest reason UNLOADED never arrived when the teardown was done from here. So the flags are
-     * set here and the work happens in the loop, where calling into the SDK is ordinary.
+     * Only records. Calling the dialog's own API from inside its event delivery re-enters the library;
+     * when the teardown was done from here, UNLOADED never arrived. The work happens in the pump loop.
      */
     switch (status) {
     case SYSUTIL_OSK_INPUT_CANCELED:
@@ -176,13 +153,8 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
     widen(initial, s_initial, RC_OSK_MAX_CHARS + 1u);
     memset(s_result, 0, sizeof(s_result));
     /*
-     * AND THE UNLOAD'S BUFFER, on every call - .bss clears it only once.
-     *
-     * The teardown's copy is where the text usually arrives - see the note at the collection - and it is
-     * copied over s_result wholesale, after which narrow() reads up to the first NUL. So a shorter entry
-     * following a longer one shows the longer one's tail if the library ever declines to terminate what
-     * it writes. Whether it does is not something this port can establish, which is the point: the
-     * failure would be a passcode that is right, rejected, and identical on screen to one that is wrong.
+     * Cleared on every call. The teardown's copy is copied over s_result whole and narrow() reads to the
+     * first NUL, so a shorter entry could otherwise show the tail of a longer one before it.
      */
     memset(s_unload_text, 0, sizeof(s_unload_text));
 
@@ -204,19 +176,13 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
             rc_log("osk:   sysUtilRegisterCallback refused (0x%08X)\n", (unsigned)rc);
             return RC_OSK_UNAVAILABLE;
         }
-        /*
-         * ONE REGISTRATION. b315 registered two - the plain wrapper and the Ex form with a 32-bit
-         * descriptor - to settle whether this platform's usual descriptor trap applies here. It does
-         * not: every event arrived on BOTH, so PSL1GHT's wrapper adapts the pointer correctly and the
-         * plain one is enough. Two registrations also do harm: the DONE handler runs twice.
-         */
+        /* One registration. PSL1GHT's plain wrapper delivers every event, and a second registration
+         * would run the DONE handler twice. */
     }
 
     /*
-     * THE CONTAINER SIZE IS PART OF THE LOAD SWEEP. The load error is 0x8002B504, a PARAMETER error,
-     * and a container that is too SMALL is a bad parameter just as surely as a missing flag is. b306
-     * varied five parameter shapes against a one-megabyte container and all five were refused
-     * identically, so size is the outer loop and it starts above that: eight megabytes down to one.
+     * The container size is swept, eight megabytes down to one. The load error seen with a one-megabyte
+     * container was 0x8002B504, a parameter error, whatever the other parameters were.
      */
     {
         static const unsigned kSizes[] = {
@@ -266,13 +232,9 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
     }
 
     /*
-     * PUMP, AND KEEP PRESENTING. sysUtilCheckCallback is what delivers the events above; without it the
-     * dialog accepts input and never tells anyone.
-     *
-     * The flip is not optional either (b308). A system dialog on this machine does not draw itself onto
-     * the screen - it composites into the APPLICATION'S flip stream, so an application that stops
-     * presenting stops the dialog appearing at all. The hook is the caller's because this file has no
-     * idea what should be behind the keyboard. It draws and flips; here that is one call a frame.
+     * Pump, and keep presenting. sysUtilCheckCallback delivers the events above. The dialog composites
+     * into the application's flip stream, so an application that stops presenting stops the dialog
+     * appearing at all.
      */
     deadline = rc_time_ms() + RC_OSK_TIMEOUT_MS;
     {
@@ -281,11 +243,8 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
         while (!s_done && rc_time_ms() < deadline) {
             sysUtilCheckCallback();
 
-            /*
-             * COLLECTED AND TORN DOWN HERE, once, outside the callback. The text is read before the
-             * unload because oskGetInputText reads the dialog's own buffer and the unload takes it
-             * away.
-             */
+            /* Collected and torn down here, once, outside the callback. The text is read before the
+             * unload, which takes the dialog's buffer away. */
             if (s_finished && !collected) {
                 oskCallbackReturnParam result;
                 s32 got;
@@ -293,22 +252,15 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
                 collected = 1;
                 memset(&result, 0, sizeof(result));
                 result.str = s_result;
-                /*
-                 * `len` set BEFORE the call as well as read after it. Whether it is an out-parameter
-                 * or an in-out capacity is not stated anywhere reachable, and setting it costs nothing
-                 * if it is the former - where leaving it zero would be fatal if it is the latter.
-                 */
+                /* `len` is set before the call as well as read after it: whether it is an
+                 * out-parameter or an in-out capacity is not documented. */
                 result.len = (s32)RC_OSK_MAX_CHARS;
                 got = oskGetInputText(&result);
 
                 /*
-                 * THE TWO FAILURES ARE REPORTED SEPARATELY, because collapsing them is what made b318
-                 * say "cancelled" about a dialog the user had accepted. A call that refused and a call
-                 * that succeeded while reporting a result other than OK are different faults, and one
-                 * flag for both says nothing about which.
-                 *
-                 * res is OSK_OK, OSK_CANCELED, OSK_ABORT or OSK_NO_TEXT - and the last of those is a
-                 * dialog that came back empty, which is not the same as one that was dismissed.
+                 * A call that refused and a call that reported a result other than OK are logged
+                 * separately. res is OSK_OK, OSK_CANCELED, OSK_ABORT or OSK_NO_TEXT, and the last is a
+                 * dialog that came back empty, not one that was dismissed.
                  */
                 rc_log("osk:   getInputText -> 0x%08X, res %d, len %d\n",
                        (unsigned)got, (int)result.res, (int)result.len);
@@ -316,13 +268,9 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
                     s_cancelled = 1;
 
                 /*
-                 * THE UNLOAD'S RETURN PARAMETER MAY BE WHERE THE TEXT ACTUALLY IS.
-                 *
-                 * oskUnloadAsync takes an oskCallbackReturnParam, which is the same structure
-                 * oskGetInputText fills - so the library may intend the result to come back from the
-                 * teardown rather than from a separate read, and this port has no documentation
-                 * saying which. Both are captured into separate structures and both are reported;
-                 * whichever says OK is the one used.
+                 * The unload's return parameter may be where the text is: it is the same structure
+                 * oskGetInputText fills, and nothing documents which the library intends. Both are
+                 * captured and reported; whichever says OK is used.
                  */
                 memset(&s_unload_result, 0, sizeof(s_unload_result));
                 s_unload_result.str = s_unload_text;
@@ -330,11 +278,8 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
                 oskUnloadAsync(&s_unload_result);
             }
 
-            /*
-             * BEFORE THE FRAME, not after it. The present hook draws and flips, and a flip waits for
-             * the display - so a pump behind it would be serviced at the tail of a vertical blank
-             * rather than as often as this loop turns over.
-             */
+            /* Before the frame, not after it: the present hook flips, and a flip waits for the
+             * display. */
             if (s_pump != NULL)
                 s_pump();
 
@@ -351,9 +296,9 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
         sysMemContainerDestroy(container);
 
     /*
-     * WHAT ARRIVED, whatever the outcome. The expected set is 0x0502 loaded, 0x0503 done, 0x0504
-     * unloaded, and 0x0505/0x0506 for entered and cancelled - so a list that is empty means the
-     * callback never ran, and a list of unfamiliar numbers means it ran and this code is deaf to it.
+     * What arrived, whatever the outcome. Expected: 0x0502 loaded, 0x0503 done, 0x0504 unloaded, and
+     * 0x0505/0x0506 for entered and cancelled. An empty list means the callback never ran; unfamiliar
+     * numbers mean it ran and this code does not recognise them.
      */
     {
         unsigned i;
@@ -371,11 +316,7 @@ rc_osk_status rc_osk_ask(rc_osk_kind kind, const char *prompt, const char *initi
 
     rc_log("osk:   unload -> res %d, len %d\n", (int)s_unload_result.res, (int)s_unload_result.len);
 
-    /*
-     * If the read refused but the teardown reported a result, take the teardown's. Recorded as a
-     * finding rather than written as the only path, because which one the library intends is exactly
-     * what is not known - and a run where both work is as informative as one where only one does.
-     */
+    /* If the read refused but the teardown reported a result, take the teardown's. */
     if (s_cancelled && s_unload_result.res == OSK_OK && s_unload_result.len > 0) {
         rc_log("osk:   the TEARDOWN carried the text, not the read\n");
         memcpy(s_result, s_unload_text, sizeof(s_result));

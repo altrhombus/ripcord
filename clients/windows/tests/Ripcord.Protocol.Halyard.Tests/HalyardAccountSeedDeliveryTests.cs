@@ -8,11 +8,11 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The account ("web"/no-PIN) registration seed delivery — the mechanism recovered 2026-08-31: the console
-/// delivers the 16-byte registration seed <em>encrypted</em> over the PSN cloud, field-encrypted with the
-/// client's ephemeral <c>data1</c>/<c>data2</c> and shipped as the double-base64 <c>customData1</c> push
-/// value. These pin the wire encoding, the seal/recover round-trip, and the full account request path
-/// (<c>key' = seed XOR registrationTable[selector]</c>) against the bundled interop constants.
+/// The account ("web"/no-PIN) registration seed delivery: the console delivers the 16-byte registration seed
+/// encrypted over the PSN cloud, field-encrypted with the client's ephemeral <c>data1</c>/<c>data2</c> and
+/// shipped as the double-base64 <c>customData1</c> push value. These pin the wire encoding, the seal/recover
+/// round trip, and the full account request path (<c>key' = seed XOR registrationTable[selector]</c>)
+/// against the bundled interop constants.
 /// </summary>
 public sealed class HalyardAccountSeedDeliveryTests
 {
@@ -24,7 +24,7 @@ public sealed class HalyardAccountSeedDeliveryTests
         byte[] ciphertext = RandomNumberGenerator.GetBytes(17);
         string wire = HalyardAccountSeedDelivery.EncodeCustomData1(ciphertext);
 
-        // Outer layer is base64 of an *ASCII base64 string* (not of the raw bytes).
+        // The outer layer is base64 of an ASCII base64 string, not of the raw bytes.
         string inner = Encoding.ASCII.GetString(Convert.FromBase64String(wire));
         Assert.Equal(Convert.ToBase64String(ciphertext), inner);
 
@@ -89,8 +89,8 @@ public sealed class HalyardAccountSeedDeliveryTests
         var exchange = reg.Cipher.BuildAccountRequest(seed, plaintext);
 
         // The request body is [context][encrypted field]; the console recovers the material from the context
-        // with the ACCOUNT route's wrap -- same table as the PIN route, different transform,
-        // and decrypts the field with key' = seed XOR registrationTable[selector].
+        // with the account route's wrap (same table as the PIN route, different transform), and decrypts the
+        // field with key' = seed XOR registrationTable[selector].
         byte[] field = exchange.RequestBody.AsSpan(HalyardRegistrationCipher.ContextLength).ToArray();
         byte[] material = reg.Cipher.RecoverAccountMaterial(exchange.RequestBody.AsSpan(0, HalyardRegistrationCipher.ContextLength));
         byte[] decrypted = reg.Cipher.DecryptAccountField(

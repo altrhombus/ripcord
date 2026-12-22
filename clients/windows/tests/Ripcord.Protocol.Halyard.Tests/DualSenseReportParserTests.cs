@@ -5,10 +5,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// DualSense report parsing. Reports are synthesized with known field values (rather than pasted from a
-/// capture) so the tests encode the reversed layout and no capture bytes land in the repo. Offsets match the
-/// live USB capture used to reverse the format: id 0x01, sticks b1..b4, triggers b5/b6, buttons b8..b10,
-/// touch point at b33.
+/// DualSense report parsing. Reports are synthesized with known field values, so no capture bytes are in the
+/// repo. Layout: id 0x01, sticks b1..b4, triggers b5/b6, buttons b8..b10, touch point at b33.
 /// </summary>
 public class DualSenseReportParserTests
 {
@@ -119,8 +117,8 @@ public class DualSenseReportParserTests
     [Fact]
     public void BluetoothFullBodyIsUsbBodyShiftedByOne()
     {
-        // Build a USB full report, then re-frame its body as a Bluetooth full report (id 0x31 + 1 lead byte)
-        // and confirm the same fields parse identically.
+        // Re-frame a USB full report's body as a Bluetooth full report (id 0x31 + 1 lead byte): the same
+        // fields parse identically.
         byte[] usb = Usb(lx: 10, buttons0: (byte)(0x08 | 0x20), buttons2: 0x01);
         var bt = new byte[2 + 63];
         bt[0] = DualSenseReportParser.BluetoothFullReportId;
@@ -134,8 +132,8 @@ public class DualSenseReportParserTests
         Assert.Equal(DualSenseReportParser.TryParseUsb(usb, 7, out var u) ? u.LeftStickX : float.NaN, f.LeftStickX, 4);
     }
 
-    /// <summary>Build a Bluetooth-compatibility (DS4-style compact) report: id 0x01, buttons at b5/b6/b7,
-    /// triggers at b8/b9, padded to 78 bytes (how Windows delivers it over BT by default).</summary>
+    /// <summary>Build a Bluetooth-compatibility (compact) report: id 0x01, buttons at b5/b6/b7, triggers at
+    /// b8/b9, padded to 78 bytes.</summary>
     private static byte[] Compact(
         byte lx = 128, byte ly = 128, byte rx = 128, byte ry = 128,
         byte buttons0 = 0x08, byte buttons1 = 0, byte buttons2 = 0, byte l2 = 0, byte r2 = 0)

@@ -7,8 +7,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The STUN client's request/response loop, exercised against a local fake server so the whole path — send,
-/// wait, match the transaction id, parse, retry, time out — is tested without reaching the public internet.
+/// The STUN client's request/response loop against a local fake server: send, wait, match the transaction id,
+/// parse, retry, time out.
 /// </summary>
 public class StunClientTests
 {
@@ -122,9 +122,8 @@ public class StunClientTests
     [Fact]
     public async Task Gather_UsesTheGivenSocket_SoTheMappingIsForThatPort()
     {
-        // The binding is only useful if the media transport later sends from the same socket, so the client
-        // must gather on the socket it is handed rather than a fresh one. Proven by the server seeing that
-        // socket's port as the source.
+        // The media transport later sends from the same socket, so the client must gather on the socket it is
+        // handed. The server sees that socket's port as the source.
         await using var server = new FakeStunServer(Reflexive);
         using var socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         int localPort = ((IPEndPoint)socket.Client.LocalEndPoint!).Port;
@@ -154,8 +153,7 @@ public class StunClientTests
     [Fact]
     public async Task Gather_IgnoresAResponseWithAMismatchedTransactionId()
     {
-        // A reply whose transaction id does not match is a stale or spoofed answer and must not be accepted;
-        // the attempt should time out as if unanswered.
+        // A reply with the wrong transaction id is stale or spoofed; the attempt times out as if unanswered.
         await using var liar = new FakeStunServer(Reflexive, corruptTransactionId: true);
         using var socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
 

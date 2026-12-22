@@ -1,39 +1,32 @@
 namespace Ripcord.Media.Interop
 {
-    // Which GPU the render/decode device should be created on. The default is deliberately NOT
-    // "highest performance": this workload is one hardware decode plus a fullscreen triangle, and on a
-    // hybrid laptop the panel is usually wired to the integrated GPU. Creating the device on the discrete
-    // GPU then forces DWM to cross-adapter copy every frame — more latency AND more power, for no gain.
+    // Which GPU the render/decode device is created on. The default is not "highest performance": on a
+    // hybrid laptop the panel is usually wired to the integrated GPU, and a device on the discrete GPU
+    // forces a cross-adapter copy every frame.
     enum GpuSelection
     {
         // The decode-capable GPU that scans out the window's display; failing that, one that drives any
-        // display, in lowest-power-first order. On a hybrid laptop on its own panel that resolves to the iGPU,
-        // which is both the presenting adapter and the efficient one; with the window on an external monitor
-        // wired to the discrete GPU, to that GPU; on a desktop with one GPU, to that GPU.
+        // display, in lowest-power-first order.
         Auto = 0,
 
         // Explicitly lowest power (DXGI_GPU_PREFERENCE_MINIMUM_POWER).
         PreferEfficiency = 1,
 
-        // Explicitly highest performance (DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE). Opt-in, because for this
-        // workload it is frequently the slower and hungrier choice.
+        // Explicitly highest performance (DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE). Opt-in.
         PreferPerformance = 2,
 
         // Pin a specific adapter by LUID (from VideoCapabilities.EnumerateAdapters).
         Specific = 3,
     };
 
-    // Which video codec the console is asked for and the decoder is built around. Kept here rather than in
-    // VideoRenderer.idl so VideoCapabilities can answer "is this codec decodable at all" without a renderer.
+    // Which video codec the console is asked for and the decoder is built around.
     enum VideoCodecKind
     {
         H264 = 0,
         Hevc = 1,
     };
 
-    // One installed graphics adapter, for a settings picker. DrivesADisplay and SupportsHardwareDecode let
-    // the UI grey out adapters that would either force a cross-adapter present or fail to decode at all,
-    // instead of letting the user pick one that mysteriously does not work.
+    // One installed graphics adapter, for a settings picker.
     struct VideoAdapterInfo
     {
         String Description;
@@ -49,29 +42,18 @@ namespace Ripcord.Media.Interop
         VideoCapabilities();
 
         // Whether D3D12 video decode is usable for H.264 at a typical streaming resolution on the default
-        // adapter. This performs a real CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_SUPPORT) query;
-        // checking only that ID3D12VideoDevice can be QI'd reports true on hardware that cannot actually
-        // decode the profile we need.
+        // adapter. A real CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_SUPPORT) query.
         static Boolean IsD3D12VideoDecodeSupported();
 
         // Every installed adapter, in DXGI enumeration order.
         static Windows.Foundation.Collections.IVectorView<VideoAdapterInfo> EnumerateAdapters();
 
-        // Whether a SYNCHRONOUS decoder MFT exists for this codec. Synchronous specifically: the decode loop
-        // drives ProcessInput/ProcessOutput directly, so an async (vendor "hardware category") MFT would need
-        // the event-driven model and cannot simply be substituted. HEVC decode is not universally present —
-        // it depends on the GPU and on the HEVC Video Extension — so the UI must be able to ask before
-        // offering it, rather than letting a session fail at connect.
+        // Whether a synchronous decoder MFT exists for this codec. HEVC depends on the GPU and the HEVC
+        // Video Extension, so ask before offering it.
         static Boolean IsCodecDecodeAvailable(VideoCodecKind codec);
 
-        // Whether the display this window is on accepts HDR10 right now. Reports true only when Windows' "Use
-        // HDR" is actually on for that display, because DXGI reports the G2084 colour space only in that state
-        // -- so this answers "is this display ready to show HDR right now", not "does the panel have the
-        // hardware". That is the question a settings page needs: a readiness check the user can act on.
-        //
-        // windowHandle is an HWND: the question is about that window's display, not "is ANY display HDR",
-        // which on a laptop with its HDR panel on and the window on an SDR monitor says yes about a screen the
-        // video will never appear on. 0 answers for the primary monitor. PresentingDisplay.h has the match.
+        // Whether the display this window (an HWND) is on accepts HDR10 right now: true only while Windows'
+        // "Use HDR" is on for that display. 0 answers for the primary monitor.
         static Boolean IsHdrDisplayAvailable(UInt64 windowHandle);
     }
 }

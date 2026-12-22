@@ -1,9 +1,7 @@
 /*
- * libripcord - is the reflexive address usable by a console? See rc_stun.h; the reference is
- * clients/windows/src/Ripcord.Core.Net/StunReflexiveAddress.cs.
+ * libripcord - is the reflexive address usable by a console? See rc_stun.h.
  *
- * Its own translation unit, beside rc_stun_client.c, because it calls rc_stun_gather and so reaches the
- * CSPRNG; rc_stun_address_equal would be pure on its own but has no caller that is.
+ * Its own translation unit because it calls rc_stun_gather and so reaches the CSPRNG.
  */
 #include "rc_stun.h"
 

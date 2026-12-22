@@ -1,5 +1,4 @@
-// The cloud side of connecting without the rendezvous, and cloud wake. Ported from
-// HalyardSessionCoordinator.cs and HalyardCloudDiscoveryService.cs.
+// The cloud side of connecting without the rendezvous, and cloud wake.
 
 import Foundation
 
@@ -44,7 +43,7 @@ public struct SessionCoordinator: Sendable {
     /// LAN wake is a broadcast that will not leave the subnet). It returns once PSN has accepted the command,
     /// which is not the console being awake: that is answered by probing it, as on the LAN.
     ///
-    /// The session is left behind, as .NET leaves it: [X] whether leaving at once would cancel the wake.
+    /// The session is left behind: [X] whether leaving at once would cancel the wake.
     public func wake(consoleDUID: String) async throws(CloudError) {
         guard !consoleDUID.isBlank else { throw .invalidArgument("consoleDuid must not be blank") }
         let account = try await cloud.accountInfo()

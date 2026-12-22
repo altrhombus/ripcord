@@ -1,10 +1,8 @@
 /*
  * libripcord - the /sess/init and /sess/ctrl HTTP-like exchange (spec sec 2.1).
  *
- * These requests are HTTP-shaped but hand-built rather than real HTTP - ported from
- * Ripcord.Protocol.Halyard.Common.Control.SessProtocol. Both requests are GET and header-only, so the
- * builder always emits "Content-Length: 0" rather than taking a body parameter. Registration's
- * POST /sess/rgst, which does carry a body, is built by halyard_regist_message.h, not here.
+ * Both requests are GET and header-only, so the builder always emits "Content-Length: 0". Registration's
+ * POST /sess/rgst, which does carry a body, is built by halyard_regist_message.h.
  */
 #ifndef HALYARD_SESS_REQUEST_H
 #define HALYARD_SESS_REQUEST_H
@@ -26,10 +24,8 @@ typedef struct {
     size_t header_count;
 } halyard_sess_request;
 
-/* The /sie/{family}/rp/sess/{endpoint} path for a console family - PS4 = "ps4", PS5 = "ps5"
- * (wire-confirmed), endpoint is "init" or "ctrl". Returns a pointer into a small internal static
- * buffer, valid until the next call - callers use it immediately when building a request, never store
- * it. */
+/* The /sie/{family}/rp/sess/{endpoint} path: family is "ps4" or "ps5" (wire-confirmed), endpoint is
+ * "init" or "ctrl". Returns a pointer into a small internal static buffer, valid until the next call. */
 const char *halyard_sess_path(int is_ps5, const char *endpoint);
 
 /* "1.0" for PS5, "10.0" for PS4 - the RP-Version value a console family expects on any /sess endpoint. */
@@ -37,17 +33,16 @@ const char *halyard_sess_version(int is_ps5);
 
 void halyard_sess_request_init(halyard_sess_request *req, const char *method, const char *path);
 
-/* Adds one header. Returns 1 on success, 0 if HALYARD_SESS_MAX_HEADERS is already reached - callers own
- * the string lifetimes (this struct only stores pointers), same as the request/header structs it mirrors. */
+/* Adds one header. Returns 1 on success, 0 if HALYARD_SESS_MAX_HEADERS is already reached. Only the
+ * pointers are stored: the caller owns the strings. */
 int halyard_sess_request_add_header(halyard_sess_request *req, const char *name, const char *value);
 
 /* Serializes the request line, headers, "Content-Length: 0" and the trailing blank line into buf.
  * Returns the byte count written, or 0 if buf_size was too small (nothing is written in that case). */
 size_t halyard_sess_request_serialize(const halyard_sess_request *req, char *buf, size_t buf_size);
 
-/* A parsed response: just enough to act on. `data`/`header_block_length` point back into the buffer
- * passed to halyard_sess_response_parse() - use halyard_sess_response_header() on the SAME buffer to
- * look up individual header values; nothing here is copied. */
+/* A parsed response. `data`/`header_block_length` point back into the buffer passed to
+ * halyard_sess_response_parse(); nothing is copied. */
 typedef struct {
     int status_code;
     const char *data;
@@ -55,11 +50,9 @@ typedef struct {
 } halyard_sess_response;
 
 /*
- * Attempts to parse one complete response (status line + headers + any declared Content-Length body)
- * from the front of [data, length). Returns the total bytes consumed on success, or 0 if the header
- * block or body has not fully arrived yet - a stream reader should read more and retry, the same
- * "incomplete, not malformed" convention halyard_ctrl_message_parse() uses for the same reason (TCP
- * delivers a byte stream, not message boundaries).
+ * Parses one complete response (status line, headers, any declared Content-Length body) from the front
+ * of [data, length). Returns the total bytes consumed, or 0 if the header block or body has not fully
+ * arrived yet: read more and retry.
  */
 size_t halyard_sess_response_parse(const char *data, size_t length, halyard_sess_response *out);
 

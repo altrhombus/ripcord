@@ -3,12 +3,10 @@ using System.Security.Cryptography;
 namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 
 /// <summary>
-/// The real v1 session crypto: composes the control KDF/field cipher (<see cref="HalyardControlKdf"/>,
+/// The v1 session crypto: composes the control KDF/field cipher (<see cref="HalyardControlKdf"/>,
 /// <see cref="HalyardControlFieldCrypto"/>) and the stream key schedule + per-packet crypto
-/// (<see cref="HalyardStreamKeySchedule"/>, <see cref="HalyardPacketCrypto"/>) behind the session seam.
-///
-/// The extracted interop constants (KDF tables, context keys) are injected via
-/// <see cref="HalyardControlSecrets"/>; that type's remarks say where they are loaded from.
+/// (<see cref="HalyardStreamKeySchedule"/>, <see cref="HalyardPacketCrypto"/>) behind the session seam. The
+/// interop constants arrive via <see cref="HalyardControlSecrets"/>.
 /// </summary>
 public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
 {
@@ -96,12 +94,10 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
     {
         var receive = _receive;
         if (receive is null)
-            return false; // stream not yet established - drop rather than throw
+            return false; // stream not yet established: drop
         if (!receive.VerifyPacket(layout.KeystreamOffset, packet, layout.TagOffset))
             return false;
 
-        // Decrypt the payload in place (AES-CTR is symmetric), so the receive path allocates no result buffer
-        // per packet.
         receive.CryptPayloadInPlace(layout.KeystreamOffset, packet[layout.PayloadOffset..]);
         return true;
     }
@@ -110,7 +106,7 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
     {
         var send = _send ?? throw new InvalidOperationException("Stream crypto not established.");
 
-        // Encrypt the payload and copy it back, then MAC the whole (encrypted) packet and write the tag.
+        // Encrypt the payload, then MAC the whole encrypted packet.
         var encrypted = send.CryptPayload(layout.KeystreamOffset, packet[layout.PayloadOffset..]);
         encrypted.CopyTo(packet[layout.PayloadOffset..]);
 
@@ -121,7 +117,7 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
     // Control DATA header (base-type 0x00): GMAC tag at [5..8], keystream offset at [9..12].
     private const int ControlTagOffset = 5;
     private const int ControlKeystreamOffsetAt = 9;
-    private ulong _sendKeystreamOffset; // advancing local keystream offset for outgoing (control) DATA + SACKs
+    private ulong _sendKeystreamOffset; // one advancing keystream offset for every outgoing sealed packet
     private readonly Lock _sendKeystreamOffsetGate = new();
 
     public void SealControlMessage(Span<byte> packet)
@@ -129,11 +125,10 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
         var send = _send;
         if (send is null || packet.Length < TakionControlHeaderLength)
         {
-            return; // pre-key-agreement (or malformed) — leave unauthenticated, which is correct before keys
+            return; // before key agreement (or malformed): leave unauthenticated
         }
 
-        // Reserve a keystream offset; outgoing control (DATA on one thread, SACKs on the receive-loop thread)
-        // may seal concurrently, so serialise the advance to keep positions/nonces distinct.
+        // DATA and SACKs seal on different threads, so the advance is serialised to keep nonces distinct.
         ulong keystreamOffset;
         int aligned = packet.Length + (HalyardPacketCrypto.BlockSize - packet.Length % HalyardPacketCrypto.BlockSize) % HalyardPacketCrypto.BlockSize;
         lock (_sendKeystreamOffsetGate)
@@ -144,29 +139,15 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
 
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(packet.Slice(ControlKeystreamOffsetAt, 4), (uint)keystreamOffset);
         // Control GMAC zeroes both the tag and the keystream_offset field in the AAD; A/V zeroes only the tag.
-        // PROVENANCE, and the two halves differ — keep them apart:
-        //  * The field OFFSETS are [V] as of 2026-07-29: control tag@5 / keystream_offset@9 confirmed across 2528
-        //    type-0 packets in cap47 (bytes 5-8 random, 2516/2528 distinct; bytes 9-12 all multiples of 16,
-        //    2508 distinct). Loss report tag@7 / keystream_offset@11 confirmed the same way over 474 packets.
-        //  * The AAD RULE — that control zeroes the keystream_offset field as well as the tag — is [V] as of
-        //    2026-08-02. Recomputed offline over cap3 (the session whose stream keys were dumped from the
-        //    same connection attempt): of 727 authenticated type-0 packets, 364 client->server and 363
-        //    server->client, zeroing tag+keystream_offset reproduces the on-wire tag on 727/727. Zeroing the tag
-        //    alone matches only the 2 packets (one per direction) whose keystream_offset is 0, where the two rules
-        //    are byte-identical and so prove nothing. A wrong AAD cannot coincidentally match a 32-bit tag
-        //    727 times. The remaining 67 type-0 packets carry an all-zero tag — pre-key INIT/COOKIE
-        //    handshake, unauthenticated — and are excluded rather than counted as failures.
+        //  * The field offsets are [V]: control tag@5 / keystream_offset@9, loss report tag@7 /
+        //    keystream_offset@11.
+        //  * The AAD rule, that control zeroes the keystream_offset field as well as the tag, is [V].
         byte[] tag = send.ComputeTag(keystreamOffset, packet, ControlTagOffset, zeroKeystreamOffset: true);
         tag.CopyTo(packet.Slice(ControlTagOffset, HalyardPacketCrypto.TagLength));
     }
 
-    // Loss report (base-type 0x05): 4-byte GMAC tag at [7..10], keystream offset at [0xb..0xe]. Because the
-    // keystream offset immediately follows the tag, zeroing tag+keystream_offset (zeroKeystreamOffset: true) covers offsets [7..15).
-    //
-    // The AAD rule here is [V] as of 2026-08-02, measured rather than assumed by analogy with control:
-    // recomputed over cap48 (a full gameplay session whose stream keys were dumped in the same run), 300/300
-    // loss reports reproduce their on-wire tag with tag+keystream_offset zeroed, and the tag-only A/V rule
-    // matches none of them. So control and loss reports share a rule, and input is the odd one out.
+    // Loss report (base-type 0x05): 4-byte GMAC tag at [7..10], keystream offset at [0xb..0xe]. The AAD rule
+    // is [V] and matches control: tag and keystream_offset both zeroed, covering offsets [7..15).
     private const int LossReportTagOffset = 7;
     private const int LossReportKeystreamOffsetAt = 0xb;
     private const int LossReportLength = 15;
@@ -176,10 +157,10 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
         var send = _send;
         if (send is null || packet.Length < LossReportLength)
         {
-            return; // pre-key-agreement — leave unauthenticated (never sent before keys exist anyway)
+            return; // before key agreement
         }
 
-        // Share the outgoing keystream-offset counter with control DATA/SACKs so no nonce is ever reused.
+        // The shared outgoing keystream-offset counter, so no nonce repeats.
         ulong keystreamOffset;
         int aligned = packet.Length + (HalyardPacketCrypto.BlockSize - packet.Length % HalyardPacketCrypto.BlockSize) % HalyardPacketCrypto.BlockSize;
         lock (_sendKeystreamOffsetGate)
@@ -194,8 +175,8 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
     }
 
     // Input packet (base-type 6 = state, 1 = history): 4-byte keystream offset at [4..8], 4-byte GMAC tag at
-    // [8..12], payload from [0xc]. Unlike control and loss reports, the GMAC zeroes ONLY the tag (like A/V), and the
-    // payload IS AES-CTR encrypted.
+    // [8..12], payload from [0xc]. Unlike control and loss reports, the GMAC zeroes only the tag (like A/V),
+    // and the payload is AES-CTR encrypted.
     private const int InputKeystreamOffsetAt = 4;
     private const int InputTagOffset = 8;
 
@@ -204,10 +185,10 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
         var send = _send;
         if (send is null || packet.Length < payloadOffset)
         {
-            return; // pre-key-agreement — never sent before keys exist
+            return; // before key agreement
         }
 
-        // Share the outgoing keystream-offset counter with control DATA/SACKs and loss reports so no nonce repeats.
+        // The shared outgoing keystream-offset counter, so no nonce repeats.
         ulong keystreamOffset;
         int aligned = packet.Length + (HalyardPacketCrypto.BlockSize - packet.Length % HalyardPacketCrypto.BlockSize) % HalyardPacketCrypto.BlockSize;
         lock (_sendKeystreamOffsetGate)
@@ -218,7 +199,7 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
 
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(packet.Slice(InputKeystreamOffsetAt, 4), (uint)keystreamOffset);
 
-        // Encrypt the payload in place, then MAC the whole (encrypted) packet with only the tag zeroed.
+        // Encrypt the payload in place, then MAC the whole encrypted packet with only the tag zeroed.
         send.CryptPayloadInPlace(keystreamOffset, packet[payloadOffset..]);
         byte[] tag = send.ComputeTag(keystreamOffset, packet, InputTagOffset, zeroKeystreamOffset: false);
         tag.CopyTo(packet.Slice(InputTagOffset, HalyardPacketCrypto.TagLength));
@@ -231,7 +212,6 @@ public sealed class HalyardV1SessionCrypto : IHalyardSessionCrypto, IDisposable
         _ephemeral?.Dispose();
         _ephemeral = null;
 
-        // Each direction owns a cached AES block cipher for its payload key.
         _send?.Dispose();
         _receive?.Dispose();
     }

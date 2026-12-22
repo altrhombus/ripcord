@@ -1,4 +1,4 @@
-/* See halyard_account_seed.h, and HalyardAccountSeedDelivery.cs for the provenance. */
+/* See halyard_account_seed.h. */
 #include "halyard_account_seed.h"
 
 #include "halyard_registration.h"
@@ -15,8 +15,7 @@
 
 /*
  * The field cipher with data1 as its key and data2 as its material, under the family's registration
- * context key. data1/data2 keep the roles .NET gives them (HalyardControlFieldCrypto(key: data1,
- * material: data2)); swapping them yields noise that nothing downstream can tell from a wrong seed.
+ * context key. Swapping data1 and data2 yields noise that nothing downstream can tell from a wrong seed.
  */
 static void seed_field(halyard_control_field *field, int is_ps5,
                        const uint8_t data1[16], const uint8_t data2[16])
@@ -60,11 +59,8 @@ int halyard_account_seed_recover(int is_ps5, const uint8_t data1[16], const uint
 
     seed_field(&field, is_ps5, data1, data2);
 
-    /*
-     * Only the first sixteen bytes, and only those are decrypted. CFB's first sixteen bytes depend on
-     * nothing after them, so this is the same seed .NET gets by decrypting everything and truncating -
-     * and it means a longer ciphertext never needs a buffer here.
-     */
+    /* Only the first sixteen bytes are decrypted. CFB's first sixteen bytes depend on nothing after them,
+     * so a longer ciphertext never needs a buffer here. */
     halyard_control_field_decrypt(&field, HALYARD_REGISTRATION_FIELD_COUNTER,
                                   ciphertext, out_seed, HALYARD_ACCOUNT_SEED_LENGTH);
     return 1;

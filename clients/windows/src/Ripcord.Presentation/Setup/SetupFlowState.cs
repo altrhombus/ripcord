@@ -17,8 +17,7 @@ public enum SetupScope
     Full,
 
     /// <summary>
-    /// The picture choice alone, once, for an install that already has a console: it was set up before the setup
-    /// existed, and the one thing it missed is the chance to choose HEVC and HDR.
+    /// The picture choice alone, once, for an install that already has a console and so predates the setup.
     /// </summary>
     PictureOnly,
 }
@@ -33,10 +32,7 @@ public enum PictureChoice
     MostCompatible,
 }
 
-/// <summary>
-/// Everything the setup page shows, as one value. All of the text is composed here, in the catalogue, so the page
-/// has nothing to decide.
-/// </summary>
+/// <summary>Everything the setup page shows, as one value. All of the text is already composed.</summary>
 public sealed record SetupFlowState(
     SetupStep Step,
     SetupScope Scope,
@@ -99,11 +95,5 @@ public sealed record SetupFlowState(
 
 /// <summary>
 /// One thing to switch on at the console: what to turn on, and where the console keeps it.
-///
-/// <para>
-/// A list rather than a sentence. The console-side settings are what most often stop a first pairing, and one
-/// run-on paragraph in small grey caption text hides them, so the steps are separate and the menu path sits
-/// apart from the thing to turn on.
-/// </para>
 /// </summary>
 public sealed record PreflightStep(string TurnOn, string Where);

@@ -5,40 +5,19 @@ namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
 /// Fills in the live reachability of a set of console cards, and watches a console that was just asked to rest
-/// until it settles.
-///
-/// <para>
-/// A snapshot, not a poll: this runs when the list is (re)built and nowhere else. A paired-console list does not
-/// change state second to second, and continuous polling would be a poor trade on a battery-powered handheld.
-/// The one exception is the rest watch below, which is a bounded one-shot transition watch rather than a poll —
-/// it gives up after its budget so it can never become a background loop.
-/// </para>
+/// until it settles. A snapshot, not a poll: it runs when the list is built. The rest watch is bounded and
+/// gives up after its budget.
 /// </summary>
 public sealed class ConsoleReachabilityMonitor
 {
-    /// <summary>
-    /// How long, and how often, to watch a rest-requested console settle. Rest is a very visible physical
-    /// action, so a handful of checks over a minute is worth it; more than that and it is a poll.
-    /// </summary>
+    /// <summary>How often to check a rest-requested console while it settles.</summary>
     public static readonly TimeSpan DefaultRestSettleInterval = TimeSpan.FromSeconds(10);
 
     public const int DefaultRestSettleMaxChecks = 6; // 6 × 10s = 60s
 
     /// <summary>
-    /// How many times to ask before believing silence.
-    ///
-    /// <para>
-    /// The probe sends a single SRCH and waits a second. UDP does not retransmit and the radio's own retry can
-    /// outlast the window, so one lost packet became a verdict: on hardware, a console that was powered on
-    /// was reported unreachable across a VLAN boundary on a 2.4 GHz link.
-    /// </para>
-    ///
-    /// <para>
-    /// Retries rather than a longer wait, because the failure is a lost packet and not a slow console: three
-    /// chances at a second each beats one chance at three. A console that is there answers the first ask, and
-    /// this is a snapshot taken when the list is built, not a poll, so the worst case is a few seconds once
-    /// per visit.
-    /// </para>
+    /// How many more times to ask before believing silence. Each probe is a single SRCH with a one-second
+    /// wait, and one lost datagram must not read as offline.
     /// </summary>
     public const int DefaultSilenceRetries = 2; // 3 asks in total
 
@@ -53,28 +32,29 @@ public sealed class ConsoleReachabilityMonitor
     private readonly int _restSettleMaxChecks;
     private readonly int _silenceRetries;
 
-    /// <param name="delay">
-    /// Injected for the same reason <c>SessionController</c> injects one: the rest watch's whole contract is
-    /// "six checks, ten seconds apart, then give up", and a test of that must not take a real minute.
-    /// </param>
+    /// <param name="probe">Asks one console whether it is there and awake.</param>
+    /// <param name="delay">The wait between rest-watch checks. Defaults to <c>Task.Delay</c>.</param>
+    /// <param name="restSettleInterval">Defaults to <see cref="DefaultRestSettleInterval"/>.</param>
+    /// <param name="restSettleMaxChecks">Defaults to <see cref="DefaultRestSettleMaxChecks"/>.</param>
+    /// <param name="silenceRetries">Defaults to <see cref="DefaultSilenceRetries"/>.</param>
     /// <param name="accountConsoles">
     /// The consoles the signed-in account lists, asked at most once per refresh and only when some console
     /// failed to answer locally. Empty when nobody is signed in; null when this build has no account tier, in
-    /// which case a console that does not answer is simply offline.
-    ///
-    /// <para>
-    /// A function rather than the account seam itself, because what this needs is one list: taking the seam
-    /// would let the monitor make one REST call per card, and the whole point is that it is one call for the
-    /// list.
-    /// </para>
+    /// which case a console that does not answer is offline.
+    /// </param>
+    /// <param name="rediscover">
+    /// A discovery broadcast, run at most once per refresh. Null disables following a moved console.
+    /// </param>
+    /// <param name="addressChanged">
+    /// Persists a console whose address or host id this refresh corrected. Best-effort.
     /// </param>
     /// <param name="linked">
     /// Persists a console this refresh linked to its account entry (docs/console-flow.md, "Cards know how far
-    /// they can reach"). Best-effort, as <paramref name="addressChanged"/> is.
+    /// they can reach"). Best-effort.
     /// </param>
     /// <param name="isOnThisNetwork">
     /// Whether a console's stored address is on a network this PC is on. A silent console that can't be on
-    /// this network, and that the account can't reach, is <see cref="ConsoleReachability.HomeOnly"/> rather than
+    /// this network, and that the account can't reach, is <see cref="ConsoleReachability.HomeOnly"/>, not
     /// offline. Null keeps every silent console offline.
     /// </param>
     public ConsoleReachabilityMonitor(
@@ -102,15 +82,15 @@ public sealed class ConsoleReachabilityMonitor
     }
 
     /// <summary>
-    /// Probe every card once and set its reachability. Probes run concurrently so one offline console's timeout
-    /// does not delay the others, and each card stays <see cref="ConsoleReachability.Checking"/> until its own
-    /// probe resolves.
+    /// Probes every card once, concurrently, and sets its reachability. Each card stays
+    /// <see cref="ConsoleReachability.Checking"/> until its own probe resolves.
     /// </summary>
+    /// <param name="cards">The cards to fill in.</param>
     /// <param name="restRequestedHost">
-    /// The console (by host) we asked to rest as the last session ended. That one gets the transition watch
-    /// instead of a single probe, because a console that has just been told to rest is still awake for a few
-    /// seconds afterwards and a single probe would report it as simply Online.
+    /// The console (by host) we asked to rest as the last session ended. It gets the transition watch instead
+    /// of a single probe, because it is still awake for a few seconds afterwards.
     /// </param>
+    /// <param name="cancellationToken">Cancelled when the page is left or the list rebuilt.</param>
     public Task RefreshAsync(
         IReadOnlyList<ConsoleCardViewModel> cards,
         string? restRequestedHost,
@@ -118,10 +98,7 @@ public sealed class ConsoleReachabilityMonitor
     {
         ArgumentNullException.ThrowIfNull(cards);
 
-        // Fetched at most once, and only if some console fails to answer locally -- which on the user's own
-        // network is never, so the common case costs nothing.
-        // Same shape as the account list below: at most one broadcast per refresh, and only if something
-        // failed to answer where we last saw it.
+        // Both lazy: at most one broadcast and one account-list fetch per refresh, and only when needed.
         var rediscovered = new Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>>(
             () => _rediscover is null
                 ? Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>([])
@@ -166,18 +143,13 @@ public sealed class ConsoleReachabilityMonitor
         }
         catch (OperationCanceledException)
         {
-            // The page was left or the list rebuilt: the card is gone and there is nothing to update.
+            // The page was left or the list rebuilt: there is nothing to update.
         }
     }
 
     /// <summary>
-    /// Ask the console, and keep asking while it says nothing. Returns the first real answer, or null once the
-    /// retries are spent.
-    ///
-    /// <para>
-    /// Only silence is retried. An answer of either kind is ground truth and is taken immediately, so a
-    /// console that is awake, or resting, costs exactly one datagram.
-    /// </para>
+    /// Asks the console, and keeps asking while it says nothing. Returns the first answer, or null once the
+    /// retries are spent. Only silence is retried.
     /// </summary>
     private async Task<bool?> AskUntilAnsweredAsync(ConsoleCardViewModel card, CancellationToken cancellationToken)
     {
@@ -192,10 +164,8 @@ public sealed class ConsoleReachabilityMonitor
     }
 
     /// <summary>
-    /// Watch a console we asked to rest until it settles. Ends early the moment it answers from standby. If the
-    /// budget runs out — it never rested, or powered off entirely and stopped answering — the card shows whatever
-    /// the last probe actually saw rather than being left stuck on the transition. Any probe error or
-    /// cancellation just stops the watch; a transition indicator is not worth surfacing failures over.
+    /// Watches a console we asked to rest until it settles. Ends early when it answers from standby. If the
+    /// budget runs out, the card shows what the last probe saw. Cancellation stops the watch silently.
     /// </summary>
     private async Task WatchRestSettleAsync(ConsoleCardViewModel card, CancellationToken cancellationToken)
     {
@@ -215,9 +185,8 @@ public sealed class ConsoleReachabilityMonitor
 
                 ConsoleReachability reach = Classify(awake);
 
-                // Standby is the clean end state of a rest transition — settle and stop early. Online means it
-                // has not gone down yet, and a bare no-reply can be a momentary gap mid-transition, so keep
-                // showing "Going to sleep…" for both and let the budget decide.
+                // Standby ends the watch. Online means it has not gone down yet, and a no-reply can be a gap
+                // mid-transition, so both keep the transition state until the budget runs out.
                 if (reach == ConsoleReachability.Resting)
                 {
                     card.Reachability = ConsoleReachability.Resting;
@@ -226,27 +195,22 @@ public sealed class ConsoleReachabilityMonitor
 
                 if (check == _restSettleMaxChecks - 1)
                 {
-                    // Gave up: report the ground truth we last saw.
+                    // Gave up: report what the last probe saw.
                     card.Reachability = reach;
                 }
             }
         }
         catch (OperationCanceledException)
         {
-            // As above — the watch is best-effort.
+            // The watch is best-effort.
         }
     }
 
     /// <summary>
-    /// What a console's silence means. On this network it means offline; anywhere else it means nothing at all,
-    /// because a discovery probe cannot leave the subnet — so before calling a console unreachable, ask the one
-    /// party that can see it from here.
-    ///
-    /// <para>
-    /// A console with no cloud id is matched to the account's list here (<see cref="AccountEntry"/>), so a
-    /// console paired by code can be away too. Any failure asking the account counts as an empty list: a status
-    /// dot is not worth surfacing an error over.
-    /// </para>
+    /// What a console's silence means: moved, away, home-only or offline. A discovery probe cannot leave the
+    /// subnet, so the account's list is asked before a console is called unreachable. A console with no cloud
+    /// id is matched to that list here (<see cref="AccountEntry"/>). A failure asking the account counts as an
+    /// empty list.
     /// </summary>
     private async Task<ConsoleReachability> ClassifySilenceAsync(
         ConsoleCardViewModel card,
@@ -254,10 +218,7 @@ public sealed class ConsoleReachabilityMonitor
         Lazy<Task<IReadOnlyList<CloudConsole>>> remote,
         CancellationToken cancellationToken)
     {
-        // Before anything else: it may simply have moved. A console is normally a DHCP client, so the address
-        // stored at pairing is a lease and not an identity -- and asking the address we remember is the one
-        // question guaranteed to fail once that lease changes. Its host-id does not change, so a broadcast
-        // finds it again wherever it landed.
+        // First: it may have moved. The stored address is a DHCP lease; the host-id does not change.
         if (await RelocateAsync(card, rediscovered, cancellationToken).ConfigureAwait(false) is { } moved)
         {
             return moved;
@@ -284,23 +245,17 @@ public sealed class ConsoleReachabilityMonitor
             return ConsoleReachability.Away;
         }
 
-        // Nothing reaches it from here. Whether that is "off" or "elsewhere" is the routing table's to say: a
-        // console whose address is on none of this PC's networks can't have answered, whatever its power state.
+        // Nothing reaches it from here. A console whose address is on none of this PC's networks can't have
+        // answered, whatever its power state.
         return _isOnThisNetwork is { } onThisNetwork && !onThisNetwork(card.Console.Host)
             ? ConsoleReachability.HomeOnly
             : ConsoleReachability.Offline;
     }
 
     /// <summary>
-    /// The account's entry for a card's console: by the link it has, or else by making one.
-    ///
-    /// <para>
-    /// <b>Linked here because this is when it matters.</b> A console paired by code has no link until something
-    /// matches it to the account's list, and that repair used to run only when Settings → Account loaded. This
-    /// runs whenever a console is silent, which is exactly when the player is away and the link is the
-    /// difference between "Away" and a doomed twenty-second connect (docs/console-flow.md). The match is
-    /// <see cref="CloudConsoleMatch"/>'s, so an ambiguous name links nothing.
-    /// </para>
+    /// The account's entry for a card's console: by the link it has, or else by making one
+    /// (docs/console-flow.md). The match is <see cref="CloudConsoleMatch"/>'s, so an ambiguous name links
+    /// nothing.
     /// </summary>
     private CloudConsole? AccountEntry(ConsoleCardViewModel card, IReadOnlyList<CloudConsole> listed)
     {
@@ -322,36 +277,24 @@ public sealed class ConsoleReachabilityMonitor
         }
         catch (IOException)
         {
-            // As a moved address: the store refuses to write while its file can't be read, and the next
-            // silent refresh links it again.
+            // The store refuses to write while its file can't be read; the next silent refresh links it again.
         }
 
         return found;
     }
 
     /// <summary>
-    /// Find a console that stopped answering where we last saw it, and follow it. Null when it was not found,
-    /// so the caller carries on to the account fallback.
-    ///
-    /// <para>
-    /// Matched on <see cref="PairedConsole.HostId"/> -- the console's own identity, which survives a lease
-    /// change -- and never on the address, which is the thing being corrected. A console paired by typed
-    /// address has no host-id and cannot be followed this way; that is a real limitation, and the reason
-    /// pairing prefers a discovered console over a typed one.
-    /// </para>
-    ///
-    /// <para>
-    /// The new address is persisted, not merely shown. A relocation that lasted only as long as the page was
-    /// open would leave every later connect using the stale address again, which is the whole bug.
-    /// </para>
+    /// Finds a console that stopped answering where we last saw it, and follows it. Null when it was not found.
+    /// Matched on <see cref="PairedConsole.HostId"/>, never on the address; a console with no host-id is
+    /// matched by its reported name, and one with neither cannot be followed. The new address is persisted.
     /// </summary>
     private async Task<ConsoleReachability?> RelocateAsync(
         ConsoleCardViewModel card,
         Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>> rediscovered,
         CancellationToken cancellationToken)
     {
-        // A console paired from another network has no host id yet, only the name it reports (docs/console-flow.md,
-        // step 4): the first time discovery sees exactly one console of that name and family, that is it.
+        // A console paired from another network has no host id yet, only the name it reports
+        // (docs/console-flow.md, step 4): exactly one discovered console of that name and family is it.
         string? hostId = card.Console.HostId is { Length: > 0 } known ? known : null;
         string? reportedName = hostId is null && card.Console.ReportedName is { Length: > 0 } name ? name : null;
         if (_rediscover is null || (hostId is null && reportedName is null))
@@ -393,8 +336,8 @@ public sealed class ConsoleReachabilityMonitor
                 HostId = learnedId ? match.Id : card.Console.HostId,
             };
             card.Update(moved);
-            // Saved best-effort: the store refuses to write while its file can't be read (rather than writing
-            // over every pairing), and the next probe finds the move again.
+            // Saved best-effort: the store refuses to write while its file can't be read, and the next probe
+            // finds the move again.
             try
             {
                 _addressChanged?.Invoke(moved);
@@ -408,15 +351,9 @@ public sealed class ConsoleReachabilityMonitor
     }
 
     /// <summary>
-    /// Learn the host id of a console paired from another network, now that it answers where it was recorded.
-    ///
-    /// <para>
-    /// Such a record holds the console's home address from its pairing (docs/console-flow.md, step 4), so at home
-    /// it answers there and <see cref="RelocateAsync"/>, which runs only on silence, never ran: on hardware
-    /// (2026-12-17) the card connected on the LAN and still had no host id, which would leave a later move to be
-    /// followed by name alone. Discovery here costs one broadcast per refresh, and only until the id is learned.
-    /// Taken only from exactly one console of that name and family, at the address that just answered.
-    /// </para>
+    /// Learns the host id of a console paired from another network (docs/console-flow.md, step 4), once it
+    /// answers at its recorded address; <see cref="RelocateAsync"/> runs only on silence. Taken only from
+    /// exactly one console of that name and family, at the address that just answered.
     /// </summary>
     private async Task LearnHostIdAsync(
         ConsoleCardViewModel card,
@@ -455,7 +392,7 @@ public sealed class ConsoleReachabilityMonitor
         }
         catch (IOException)
         {
-            // Best-effort, as a relocation is: the next refresh learns it again.
+            // Best-effort: the next refresh learns it again.
         }
     }
 

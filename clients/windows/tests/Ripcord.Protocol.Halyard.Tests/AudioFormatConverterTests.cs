@@ -4,8 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The 48 kHz-stereo → device-format adapter: passthrough when the device already matches, stereo→mono
-/// downmix, and stateful linear resampling with roughly the right output length across a continuous stream.
+/// The 48 kHz stereo to device-format adapter: passthrough, stereo to mono downmix, and stateful linear
+/// resampling.
 /// </summary>
 public class AudioFormatConverterTests
 {
@@ -87,9 +87,7 @@ public class AudioFormatConverterTests
     [InlineData(48000, 6)]  // stereo -> 5.1 (extra channels silent)
     public void ReusedBufferOverload_MatchesAllocatingOverload(int targetRate, int targetChannels)
     {
-        // The live audio path uses the ref-buffer overload to avoid per-frame allocation. It must produce
-        // byte-identical output to the simple one across a sequence of frames — the resampler is stateful, so
-        // this also proves the shared scratch buffers don't corrupt that state between calls.
+        // The ref-buffer overload must match the allocating one byte for byte across a sequence of frames.
         var allocating = new AudioFormatConverter(targetRate, targetChannels);
         var reusing = new AudioFormatConverter(targetRate, targetChannels);
 
@@ -97,7 +95,7 @@ public class AudioFormatConverterTests
         const int perFrame = 480;
         for (int f = 0; f < 20; f++)
         {
-            // Vary the input per frame so a stale-tail bug can't hide behind identical data.
+        // Vary the input per frame so a stale tail cannot hide.
             ReadOnlySpan<float> input = StereoRamp(perFrame, f * 0.01f, 0.0f);
 
             float[] expected = allocating.Convert(input, perFrame);
@@ -111,8 +109,7 @@ public class AudioFormatConverterTests
     [Fact]
     public void ReusedBuffer_ShorterFrameAfterLongerFrame_DoesNotLeakStaleTail()
     {
-        // The regression this guards: the reused buffer keeps the previous (longer) frame's samples past
-        // `written`. A caller that trusted the array length rather than the return value would play them.
+        // The reused buffer keeps the previous, longer frame's samples past the returned count.
         var conv = new AudioFormatConverter(targetRate: 48000, targetChannels: 2);
         float[] shared = [];
 
@@ -121,7 +118,7 @@ public class AudioFormatConverterTests
 
         Assert.Equal(960 * 2, longWritten);
         Assert.Equal(240 * 2, shortWritten);
-        // The buffer is still the larger capacity; only the returned count describes valid data.
+        // The buffer keeps the larger capacity; only the returned count describes valid data.
         Assert.True(shared.Length >= longWritten);
     }
 

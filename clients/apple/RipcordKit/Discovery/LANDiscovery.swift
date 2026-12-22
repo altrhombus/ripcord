@@ -1,11 +1,10 @@
 // LAN discovery: the SRCH broadcast and its replies (docs/protocol/ps5-local-discovery.md).
 //
 // The wire format is entirely the engine's (ripcord_discovery_probe builds it, ripcord_discovery_parse reads
-// the reply);
-// this file is only the socket. It follows the PS3 port's broadcast_find, which is hardware-verified:
-// one UDP socket with SO_BROADCAST, the probe to the limited broadcast address on each family's port,
-// and every reply fed to the engine's parser. One socket serves both families, since a PS5 and a PS4
-// answer on different ports and nothing else about the exchange differs.
+// the reply); this file is only the socket: one UDP socket with SO_BROADCAST, the probe to the limited
+// broadcast address on each family's port, and every reply fed to the engine's parser. One socket serves
+// both families, since a PS5 and a PS4 answer on different ports and nothing else about the exchange
+// differs.
 //
 // Synchronous and blocking: a caller that must not block runs it off its own actor, as NetworkWatch does.
 
@@ -52,15 +51,11 @@ public enum LANDiscovery {
     ///
     /// **Broadcast or direct.** With no `hosts` the probe is broadcast. With hosts, it goes to each of
     /// them directly, which is the only thing that works on a network that filters broadcast between segments
-    /// (Wi-Fi to wired, commonly). Measured 2026-09-25 (journal, "The Mac streams"): a PS5 answered every
-    /// unicast probe and never one broadcast, limited or subnet-directed. The dotnet client's known-address
-    /// probe broadcasts and filters by address, so it would not find that console either.
+    /// (Wi-Fi to wired, commonly).
     ///
-    /// **The probe is repeated**, every `resendInterval`, for the whole window. A console that has been
-    /// resting a while answered its first probe slowly (2.05 s) and then in about 120 ms, in one run, so the
-    /// figures are [X]; and one three-second run with a single probe heard nothing at all. Repeating it
-    /// covers a lost datagram and a slow wake alike, and costs 64 bytes a time. Replies are de-duplicated by
-    /// host id.
+    /// **The probe is repeated**, every `resendInterval`, for the whole window, which covers a lost datagram
+    /// and a slow wake alike. A resting console answered its first probe in about 2 s and later ones in
+    /// about 120 ms, in one run, so the figures are [X]. Replies are de-duplicated by host id.
     public static func search(families: [ConsoleFamily] = ConsoleFamily.allCases, hosts: [String] = [],
                               timeout: Duration = defaultTimeout) throws(DiscoveryError) -> [DiscoveredConsole] {
         let sock = socket(PF_INET, SOCK_DGRAM, IPPROTO_UDP)

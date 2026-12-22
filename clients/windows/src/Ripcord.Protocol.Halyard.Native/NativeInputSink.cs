@@ -5,19 +5,19 @@ using Ripcord.Engine.Native;
 namespace Ripcord.Protocol.Halyard.Native;
 
 /// <summary>
-/// The native session's <see cref="ISessionInputSink"/>: holds the latest pad state for the engine to poll. The input
-/// thread swaps a new snapshot in, and the session thread reads whatever is newest each time the engine asks; nothing
-/// queues, and nothing takes a lock. Until a frame arrives the engine is told no controller is attached, and sends
-/// nothing, as the managed session sends nothing before its first frame.
+/// The native session's <see cref="ISessionInputSink"/>: holds the latest pad state for the engine to poll. The
+/// input thread swaps a new snapshot in, and the session thread reads the newest each time the engine asks;
+/// nothing queues, and nothing takes a lock. Until a frame arrives the engine is told no controller is attached,
+/// and sends nothing.
 ///
 /// <para>
-/// The values match the managed writer's (<c>HalyardInputPacketWriter</c>): sticks to ±32767 with up negative on the
-/// wire, triggers to 0..255 as levels, motion as u16 around 0x7fff. The engine builds the packets from them.
+/// Values: sticks to ±32767 with up negative on the wire, triggers to 0..255 as levels, motion as u16 around
+/// 0x7fff. The engine builds the packets from them.
 /// </para>
 /// </summary>
 internal sealed unsafe class NativeInputSink : ISessionInputSink
 {
-    /// <summary>Resting value of a motion field, as the managed writer sends it.</summary>
+    /// <summary>Resting value of a motion field.</summary>
     private const ushort SensorRest = 0x7fff;
 
     private Snapshot? _latest;
@@ -108,7 +108,7 @@ internal sealed unsafe class NativeInputSink : ISessionInputSink
     private static byte ToLevel(float value)
         => (byte)Math.Clamp((int)MathF.Round(Math.Clamp(value, 0f, 1f) * 255f), 0, 255);
 
-    /// <summary>A [-1,1] fraction of full scale around the resting value; full scale is [X], as in the managed writer.</summary>
+    /// <summary>A [-1,1] fraction of full scale around the resting value; full scale is [X].</summary>
     private static ushort ToSensor(float? normalized)
         => normalized is null
             ? SensorRest

@@ -6,9 +6,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// One decision about which console candidate to talk to, shared by the transport and the ACCEPT. Separate
-/// rules part company when no candidate parses: the transport falls back to the known host while the ACCEPT
-/// names an unparseable candidate, and the media leg throws on it.
+/// One decision about which console candidate to talk to, shared by the transport and the ACCEPT. When no
+/// candidate parses, both fall back to the known host.
 /// </summary>
 public class ConsoleCandidatesTests
 {
@@ -47,7 +46,7 @@ public class ConsoleCandidatesTests
         Assert.Same(offered[1], resolved.Named);
     }
 
-    /// <summary>The case where separate rules would diverge: nothing parses, so both fall back to the known host.</summary>
+    /// <summary>Nothing parses, so both fall back to the known host.</summary>
     [Fact]
     public void Resolve_WithNothingParseable_FallsBackToTheKnownHostForBoth()
     {
@@ -61,8 +60,8 @@ public class ConsoleCandidatesTests
     [Fact]
     public void Resolve_PairingFromAway_WithNoKnownHost_AimsAtWhatTheConsoleOffered()
     {
-        // docs/console-flow.md, step 4: a console that didn't answer here has no host; its OFFER is the only
-        // source of an address, and its LOCAL candidate is on a network this PC isn't on.
+        // docs/console-flow.md, step 4: with no known host, the OFFER is the only source of an address, and
+        // its LOCAL candidate is on a network this PC isn't on.
         var offered = new[] { C("STATIC", "203.0.113.9", 61000), C("LOCAL", "192.168.1.20", 9303) };
         var resolved = HalyardConsoleCandidates.Resolve(offered, "", 9303, Elsewhere)!.Value;
         Assert.Equal(new IPEndPoint(IPAddress.Parse("203.0.113.9"), 61000), resolved.Endpoint);

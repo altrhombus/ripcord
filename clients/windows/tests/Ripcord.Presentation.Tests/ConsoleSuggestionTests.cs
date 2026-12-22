@@ -47,8 +47,7 @@ public class ConsoleSuggestionTests
     [Fact]
     public void AConsoleAddedByCode_IsNotSuggestedBeforeItIsLinked()
     {
-        // No account link yet, but it reports the listed name: the monitor links it the first time it's silent,
-        // and offering to add it meanwhile would offer a console the player already has.
+        // No account link yet, but it reports the listed name: the monitor links it the first time it's silent.
         IReadOnlyList<CloudConsole> offered = ConsoleSuggestions.For(
             [Paired("10.0.0.5", reportedName: "living ROOM")], [Listed("duid-lr", "Living room")], []);
 
@@ -162,9 +161,8 @@ public class ConsoleSuggestionTests
     [Fact]
     public async Task AConsoleNotOnThisNetwork_IsAddedFromTheAccount_AndPairedByItsFirstPlay()
     {
-        // docs/console-flow.md, step 4: pairing it here would cost a session of its own, and the console ignores
-        // another one for about half a minute after it (journal 2026-12-17). So nothing is sent: the card is the
-        // account's entry, unpaired, and its first connect pairs and streams in one session.
+        // docs/console-flow.md, step 4: pairing here would cost a session of its own, so nothing is sent. The card
+        // is the account's entry, unpaired, and its first connect pairs and streams in one session.
         var pairing = new Pairing();
         var store = new InMemoryPairedConsoleStore();
         AccountConsoleAdder adder = Adder(new Scanner(OnTheNetwork("Den", "10.0.0.8")), pairing, SignedIn(), store);
@@ -343,7 +341,7 @@ public class ConsoleSuggestionTests
     [Fact]
     public void AConsoleTheAccountLists_IsLeftToTheAccountsSuggestion()
     {
-        // The account's suggestion pairs it here without a code; offering it twice would be one console shown twice.
+        // The account's suggestion pairs it here without a code, so it is not offered twice.
         IReadOnlyList<DiscoveredConsole> offered = ConsoleSuggestions.OnThisNetwork(
             [], [OnTheNetwork("Living room", "10.0.0.7")], [Listed("duid-lr", "Living room")], []);
 

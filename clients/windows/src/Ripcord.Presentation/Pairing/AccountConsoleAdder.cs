@@ -31,24 +31,21 @@ public sealed record AccountAddOutcome(AccountAddResult Result, PairedConsole? C
 /// (docs/console-flow.md, "Your consoles appear without asking").
 ///
 /// <para>
-/// <b>Here, paired; away, listed.</b> It looks for the console on this network first, by the name it reports and
-/// its family, and pairs one it finds there. A console that isn't here is added from the account's entry at once,
-/// unpaired (<see cref="NewPairing.FromAccount"/>): its first Play pairs it and streams in one session through the
-/// account (docs/console-flow.md, step 4). Pairing it here first would cost a session of its own, and the console
-/// ignores another one for about half a minute after it (journal 2026-12-17).
+/// It looks for the console on this network first, by the name it reports and its family, and pairs one it
+/// finds there. A console that isn't here is added from the account's entry at once, unpaired
+/// (<see cref="NewPairing.FromAccount"/>): its first Play pairs it and streams in one session through the
+/// account (docs/console-flow.md, step 4). Do not pair an away console here first: the console ignores another
+/// session for about half a minute after one ends.
 /// </para>
 ///
 /// <para>
-/// No lock, as the layer's rules ask: the scan's results arrive on a background thread and resolve a
-/// <see cref="TaskCompletionSource{TResult}"/>, which is safe to complete from any thread, first answer wins.
+/// Takes no lock: scan results arrive on a background thread and resolve a
+/// <see cref="TaskCompletionSource{TResult}"/>, first answer wins.
 /// </para>
 /// </summary>
 public sealed class AccountConsoleAdder
 {
-    /// <summary>
-    /// Long enough for a resting console, which answers discovery more slowly than an awake one, and short
-    /// enough that a press that finds nothing says so promptly.
-    /// </summary>
+    /// <summary>The scan window. Long enough for a resting console, which answers discovery slowly.</summary>
     public static readonly TimeSpan DefaultScanWindow = TimeSpan.FromSeconds(3);
 
     private readonly IConsoleScanner _scanner;
@@ -131,8 +128,7 @@ public sealed class AccountConsoleAdder
             return new AccountAddOutcome(AccountAddResult.Failed, null, failure.Message, failure.Technical);
         }
 
-        // Stored at once, as the add flow does: the console has registered this PC, so the record is true now,
-        // and losing it to a closed window would leave the console paired with nothing to show for it.
+        // Stored at once: the console has already registered this PC.
         string blob = _store.EncodeBlob(result.CredentialRecord);
         PairedConsole paired = NewPairing.Record(found, host, family, blob, console.Id, _now());
         _store.Upsert(paired);

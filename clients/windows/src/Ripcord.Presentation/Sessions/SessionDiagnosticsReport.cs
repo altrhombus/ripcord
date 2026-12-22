@@ -6,13 +6,11 @@ using Ripcord.Diagnostics;
 
 namespace Ripcord.Presentation.Sessions;
 
-/// <summary>
-/// The facts about the host that only the front end can answer, for the saved diagnostics report.
-/// </summary>
+/// <summary>The facts about the host that only the front end can answer, for the saved diagnostics report.</summary>
 /// <param name="AppVersion">The build, as a user would quote it in a bug report.</param>
 /// <param name="OperatingSystem">OS description and architecture, already formatted.</param>
 /// <param name="InputSourceName">Which input engine composition is running, or "none".</param>
-/// <param name="Lifecycle">Null when there is no session, which is itself worth recording.</param>
+/// <param name="Lifecycle">Null when there is no session.</param>
 public sealed record DiagnosticsHostInfo(
     string AppVersion,
     string OperatingSystem,
@@ -21,19 +19,7 @@ public sealed record DiagnosticsHostInfo(
     string LifecycleDetail = "",
     int ReconnectAttempt = 0);
 
-/// <summary>
-/// Builds the text file behind "save diagnostics".
-///
-/// <para>
-/// Its own type rather than a method on <see cref="SessionViewModel"/>: it is a snapshot serialiser with no
-/// state of its own, and something that is not a live session — a crash handler, say — may want it.
-/// </para>
-///
-/// <para>
-/// Timestamped rather than rolling, at the call site: comparing two runs is the usual reason to capture one, and
-/// a single overwritten file makes that impossible.
-/// </para>
-/// </summary>
+/// <summary>Builds the text file behind "save diagnostics". Stateless; the caller names and timestamps the file.</summary>
 public static class SessionDiagnosticsReport
 {
     public static string Build(

@@ -3,12 +3,11 @@
  *
  * Two surfaces, both console-supplied and both reached before anything is authenticated:
  *
- *   - customData1, the double-base64 seed ciphertext the console publishes over the cloud. The cloud
- *     tier hands it to the core as an opaque string, so its two decodes and the recovery are the core's
- *     to get right whatever arrives;
+ *   - customData1, the double-base64 seed ciphertext the console publishes over the cloud, handed to
+ *     the core as an opaque string;
  *   - the /sess/rgst reply over 9303: the completeness check the transport runs on a partial stream
- *     (halyard_dgram_http_complete, the one check there is),
- *     then the HTTP split, the decrypt and the pairing-record parse - which the PIN route shares.
+ *     (halyard_dgram_http_complete), then the HTTP split, the decrypt and the pairing-record parse,
+ *     which the PIN route shares.
  *
  * The exchange the reply is read against is built from fixed inputs with the real registration tables
  * (the fuzz core links the registration build of the constants). A build without them falls back to a
@@ -62,11 +61,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     (void)halyard_dgram_http_complete(data, size);
     (void)halyard_account_regist_open_response(&ex, data, size, &http_status, reason, sizeof(reason), &record);
 
-    /*
-     * And the record parser on the input as if it were already decrypted. A fixed AES key means the
-     * fuzzer cannot steer what the decrypt above yields, so without this the parser behind it would only
-     * ever see noise.
-     */
+    /* And the record parser on the input as if it were already decrypted: with a fixed AES key the
+     * decrypt above yields only noise. */
     (void)halyard_regist_parse_record(data, size, &record);
     return 0;
 }

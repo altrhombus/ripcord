@@ -8,21 +8,14 @@ namespace Ripcord.Core.Accounts;
 
 /// <summary>
 /// File-backed account persistence: a JSON file in the platform config directory with the refresh token
-/// encrypted at rest via <see cref="ICredentialProtector"/> (DPAPI on Windows).
-///
-/// <para>
-/// The structural twin of <see cref="Consoles.PairedConsoleStore"/> next door, down to the atomic temp-file write
-/// and the fall-back-rather-than-throw read, and for the same reasons. It is a separate file from
-/// <c>consoles.json</c> rather than a field inside it because the two have different lifetimes: signing out must
-/// not disturb pairings, and forgetting a console must not sign you out.
-/// </para>
+/// encrypted at rest via <see cref="ICredentialProtector"/> (DPAPI on Windows). A separate file from
+/// <c>consoles.json</c>: signing out must not disturb pairings, and forgetting a console must not sign you out.
 /// </summary>
 public sealed partial class AccountTokenStore : IAccountTokenStore
 {
     /// <summary>
     /// The persisted shape. Separate from <see cref="StoredAccountSession"/> because the token on disk is
-    /// ciphertext and the token in memory is not — collapsing the two is how a plaintext credential ends up in a
-    /// file that everyone assumed was encrypted.
+    /// ciphertext and the token in memory is not.
     /// </summary>
     private sealed record PersistedAccount(
         [property: JsonPropertyName("refreshToken")] string ProtectedRefreshToken,
@@ -30,8 +23,7 @@ public sealed partial class AccountTokenStore : IAccountTokenStore
         [property: JsonPropertyName("displayName")] string? DisplayName,
         [property: JsonPropertyName("savedAt")] DateTimeOffset SavedAt);
 
-    // Source-generated: reflection-based JSON is unreadable under trimming, and an install whose account file
-    // silently failed to deserialize would present a signed-in user with a sign-in prompt on every launch.
+    // Source-generated: reflection-based JSON does not survive trimming.
     [JsonSourceGenerationOptions(WriteIndented = true)]
     [JsonSerializable(typeof(PersistedAccount))]
     private partial class AccountContext : JsonSerializerContext;
@@ -66,8 +58,7 @@ public sealed partial class AccountTokenStore : IAccountTokenStore
                 return null;
             }
 
-            // An undecryptable token means a different user or machine, or a file written before protection was
-            // available. That is "signed out", not "crash" — the next sign-in overwrites it.
+            // An undecryptable token (another user or machine) reads as signed out; the next sign-in overwrites it.
             string? token = Unwrap(persisted.ProtectedRefreshToken);
             return token is null
                 ? null
@@ -91,7 +82,7 @@ public sealed partial class AccountTokenStore : IAccountTokenStore
         catch (NoCredentialProtectionException)
         {
             // Nothing can be encrypted here, and a refresh token is never written in the clear. The sign-in
-            // carries on in memory for this run; removing any older file keeps a stale token from outliving it.
+            // carries on in memory for this run, and any older file is removed.
             Clear();
             return;
         }
@@ -102,7 +93,7 @@ public sealed partial class AccountTokenStore : IAccountTokenStore
             session.DisplayName,
             session.SavedAt == default ? DateTimeOffset.UtcNow : session.SavedAt);
 
-        // Temp file + move, so an interrupted write cannot leave a truncated file that signs the user out.
+        // Temp file + move, so an interrupted write cannot leave a truncated file.
         string tmp = _path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(persisted, AccountContext.Default.PersistedAccount));
         File.Move(tmp, _path, overwrite: true);
@@ -116,9 +107,7 @@ public sealed partial class AccountTokenStore : IAccountTokenStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Sign-out must not throw. If the file cannot be removed the token is still on disk, which is worth
-            // knowing about — but the caller's own state has already been cleared, so the next Load that does
-            // succeed will be overwritten by the next sign-in.
+            // Sign-out must not throw. If the file cannot be removed, the token is still on disk.
         }
     }
 
@@ -133,8 +122,7 @@ public sealed partial class AccountTokenStore : IAccountTokenStore
             return null;
         }
 
-        // No legacy plaintext path here, unlike the console store: this file has never existed in an
-        // unencrypted form, so anything without the prefix is corrupt rather than old.
+        // No legacy plaintext path here, unlike the console store: anything without the prefix is corrupt.
         if (!stored.StartsWith(Consoles.PairedConsoleBlob.ProtectedPrefix, StringComparison.Ordinal))
         {
             return null;

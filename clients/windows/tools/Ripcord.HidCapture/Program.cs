@@ -1,15 +1,14 @@
 using System.Runtime.Versioning;
 using Ripcord.HidCapture;
 
-// Standalone HID input-report capture tool for reverse-engineering controller report layouts (DualSense
-// first). Lists HID devices and dumps the raw input reports of a chosen one to a file, in the same
-// [u16 little-endian length][report bytes] record format as the Opus dump, preceded by a one-line JSON
-// header. Feed the resulting file to the managed report-parser tests.
+// Standalone HID input-report capture tool for working out controller report layouts. Lists HID devices and
+// dumps the raw input reports of a chosen one to a file as [u16 little-endian length][report bytes] records,
+// preceded by a one-line JSON header. The report-parser tests read the resulting file.
 //
 //   Ripcord.HidCapture --list
 //   Ripcord.HidCapture [--device N] [--out file.bin]
 //
-// Publish as a self-contained single exe to run on machines with no dev environment (e.g. the ROG Ally X):
+// Publish as a self-contained single exe to run on machines with no dev environment:
 //   dotnet publish clients/windows/tools/Ripcord.HidCapture -c Release -r win-x64 -p:PublishSingleFile=true --self-contained true
 
 if (!OperatingSystem.IsWindows())
@@ -106,8 +105,8 @@ static int Run(string[] args)
     if (activate)
     {
         // Reading feature 0x05 (calibration) activates full-report mode on a Bluetooth DualSense; 0x09 (pairing
-        // info / MAC) and 0x02 are logged too. Each is written as a normal [u16 len][bytes] record (its report ID
-        // in byte 0 distinguishes it from the input stream), and printed as hex.
+        // info / MAC) and 0x02 are logged too. Each is written as a [u16 len][bytes] record, with its report ID
+        // in byte 0, and printed as hex.
         foreach (byte fid in new byte[] { 0x05, 0x09, 0x02 })
         {
             byte[]? feat = HidNative.GetFeature(handle, fid);

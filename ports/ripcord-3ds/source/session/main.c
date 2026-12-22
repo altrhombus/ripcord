@@ -1,21 +1,16 @@
 /*
  * ripcord-3ds - on-device probe: the /sess/init -> /sess/ctrl exchange against a real console.
  *
- * Orchestrates, in order, the same sequence as HalyardStreamingSession.ConnectAsync: arm the console's
- * control listener (halyard_control_arm), connect over TCP,
- * GET /sess/init (plaintext RP-Registkey), derive the control key from the returned RP-Nonce plus the
- * pairing record's companion (halyard_control_field_init), reconnect fresh, GET /sess/ctrl with the
- * five encrypted RP-* fields, then answer the console's HEARTBEAT_REQ on the persistent binary channel
- * that follows - missing that is what makes a real console RST the session ~15-30s in. On that channel
- * Y requests rest mode and START exits; a sign-in prompt is logged and not answered.
+ * In order: arm the console's control listener (halyard_control_arm), connect over TCP, GET /sess/init
+ * (plaintext RP-Registkey), derive the control key from the returned RP-Nonce plus the pairing record's
+ * companion (halyard_control_field_init), reconnect fresh, GET /sess/ctrl with the five encrypted RP-*
+ * fields, then answer the console's HEARTBEAT_REQ on the persistent binary channel that follows. A
+ * console resets a session whose heartbeats go unanswered, about 15 to 30 s in. On that channel Y
+ * requests rest mode and START exits; a sign-in prompt is logged and not answered.
  *
- * PAIRING RECORD: read from "pairing.txt" beside this .3dsx - see halyard_pairing_file.h for the format,
- * and for why that loader is shared rather than living here.
- *
- * RUN AND CONFIRMED against a real PS5 on 2026-08-12: /sess/init -> 200, /sess/ctrl -> 200, session
- * ready (17-byte session id), and rest mode round-tripped. This file writes the sequence out call by
- * call; source/connect/main.c runs the same control sequence through halyard_control_session and
- * continues into the stream plane.
+ * The pairing record is read from "pairing.txt" beside this .3dsx (halyard_pairing_file.h).
+ * source/connect/main.c runs the same control sequence through halyard_control_session and continues
+ * into the stream plane. Confirmed against a real PS5, including a rest-mode round trip.
  */
 #include "../net/rc_soc.h"
 #include "net/rc_tcp.h"
@@ -79,11 +74,10 @@ static int recv_buffer_fill(recv_buffer *rb, int sock)
 #define SESS_RESPONSE_TIMEOUT_MS 5000u
 
 /*
- * Polls (the socket is non-blocking - see rc_tcp_connect() callers below) until a complete /sess
- * response has arrived, up to SESS_RESPONSE_TIMEOUT_MS of no progress. Returns the bytes consumed (the
- * caller must read whatever headers it needs from rb->data BEFORE calling recv_buffer_consume(), which
- * invalidates them), or 0 on a closed connection, a real error, or the timeout - a console that never
- * answers gets a bounded failure instead of hanging the program.
+ * Polls the non-blocking socket until a complete /sess response has arrived, or until
+ * SESS_RESPONSE_TIMEOUT_MS passes with no progress. Returns the bytes consumed, or 0 on a closed
+ * connection, an error or the timeout. Read the headers from rb->data before calling
+ * recv_buffer_consume(), which invalidates them.
  */
 static size_t wait_for_sess_response(int sock, recv_buffer *rb, halyard_sess_response *out)
 {
@@ -106,7 +100,7 @@ static size_t wait_for_sess_response(int sock, recv_buffer *rb, halyard_sess_res
                 rc_log("\x1b[31mFAIL\x1b[0m timed out waiting for a response\n");
                 return 0;
             }
-            svcSleepThread(20000000); /* 20 ms - the console answers at human timescale, not packet-rate */
+            svcSleepThread(20000000); /* 20 ms */
         }
     }
 }
@@ -141,8 +135,7 @@ static void arm_control_listener(const char *host, int is_ps5)
     sendto(sock, probe, sizeof(probe), 0, (struct sockaddr *)&unicast, sizeof(unicast));
     sendto(sock, probe, sizeof(probe), 0, (struct sockaddr *)&broadcast, sizeof(broadcast));
 
-    /* Best-effort: sending the probe is what arms the console, so a lost reply is not fatal - proceed
-     * to the TCP connect after the window regardless. */
+    /* Best-effort: sending the probe is what arms the console, so a lost reply is not fatal. */
     start_ms = osGetTime();
     while (osGetTime() - start_ms < ARM_REPLY_WINDOW_MS) {
         uint8_t buf[16];
@@ -212,9 +205,8 @@ static int run_session(const halyard_pairing_record *rec)
             size_t nonce_len = rc_base64_decode(nonce_b64, strlen(nonce_b64), nonce, sizeof(nonce));
             if (nonce_len == sizeof(nonce)) {
                 version_selector = rec->is_ps5 ? HALYARD_VERSION_SELECTOR_PS5 : HALYARD_VERSION_SELECTOR_PS4;
-                /* Codec selector 2: the value this project's own captures resolve to (see
-                 * HalyardSessCtrlFields's .NET counterpart) - pinning the full RP-KeyType -> selector
-                 * mapping is a refinement tracked in the spec, not something this port adds to. */
+                /* Codec selector 2: the value this project's own captures resolve to. The full
+                 * RP-KeyType to selector mapping is tracked in the spec. */
                 if (halyard_control_field_init(&ctrl, nonce, rec->companion, 2, version_selector) == 0)
                     have_control = 1;
             }
@@ -227,7 +219,7 @@ static int run_session(const halyard_pairing_record *rec)
         return 1;
     }
 
-    /* ---- /sess/ctrl: a FRESH connection (the single arm probe already covers this window too). ---- */
+    /* ---- /sess/ctrl: a fresh connection. The one arm probe covers this window too. ---- */
     sock = rc_tcp_connect(rec->host, HALYARD_CONTROL_ARM_PORT);
     if (sock < 0) {
         rc_log("\x1b[31mFAIL\x1b[0m TCP connect for /sess/ctrl failed: %d\n", errno);
@@ -246,8 +238,7 @@ static int run_session(const halyard_pairing_record *rec)
     halyard_sess_request_add_header(&req, "RP-PadProcNo", "2");
     halyard_sess_request_add_header(&req, "RP-SupportCmd", "060000");
 
-    /* The five encrypted fields. Each header's base64 buffer must outlive request serialization, so they
-     * are declared here rather than in a throwaway inner scope. */
+    /* The five encrypted fields. Each header's base64 buffer must outlive request serialization. */
     {
         char auth_b64[32], did_b64[48], os_b64[32], bitrate_b64[16], streaming_b64[16];
         uint8_t plain16[16], plain32[32], plain4[4];

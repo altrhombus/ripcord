@@ -4,10 +4,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Several gamepads read through one engine. The failure these guard against was measured on hardware on
-/// 2026-08-06: with a DualSense and an Xbox pad attached, GameInput was asked for "the latest reading from any
-/// gamepad" and the Xbox pad never produced a single button press. Reading each device is the native half;
-/// this is the half that decides what the per-device readings add up to.
+/// Several gamepads read through one engine: what the per-device readings add up to.
 /// </summary>
 public class GamepadSetTests
 {
@@ -21,8 +18,8 @@ public class GamepadSetTests
     [Fact]
     public void ASecondPadsButtonsReachTheMergedFrame()
     {
-        // The reported bug in its smallest form: one pad idle and reporting constantly, the other pressing South.
-        // The pressing pad is listed first, so a "last reading wins" rule fails this rather than passing it.
+        // One pad idle and reporting constantly, the other pressing South. The pressing pad is listed first,
+        // so a "last reading wins" rule fails this.
         var set = new GamepadSet();
 
         GamepadSetUpdate update = set.Update([Pad(2, ControllerButtons.South), Pad(1)]);
@@ -33,8 +30,8 @@ public class GamepadSetTests
     [Fact]
     public void AHeldButtonStaysHeldWhileTheOtherPadReports()
     {
-        // Why the engine merges rather than publishing a frame per pad: the composite keeps one frame per engine,
-        // so per-pad frames through one engine would release this button every time pad 1 reported.
+        // The composite keeps one frame per engine, so per-pad frames through one engine would release this
+        // button every time pad 1 reported.
         var set = new GamepadSet();
 
         set.Update([Pad(2, ControllerButtons.East), Pad(1)]);
@@ -71,8 +68,7 @@ public class GamepadSetTests
     [Fact]
     public void APadThatStopsReportingIsDisconnected_AndTheOtherKeepsWorking()
     {
-        // The second half of the 2026-08-06 report: removing the DualSense did not bring the Xbox pad back, because
-        // the single read was never re-bound. Per-device reads have nothing to re-bind.
+        // Removing one pad leaves the other reading.
         var set = new GamepadSet();
         set.Update([Pad(1), Pad(2)]);
 

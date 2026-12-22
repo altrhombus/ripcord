@@ -2,6 +2,7 @@
 
 #include "rc_profile.h"
 
+#include "../platform/rc_platform_3ds.h"
 #include "util/rc_log.h"
 
 #include <3ds.h>
@@ -9,15 +10,9 @@
 #include <string.h>
 
 /*
- * MEASURED, NOT ASSUMED. svcGetSystemTick does not count at SYSCLOCK_ARM11 regardless of clock:
- * osSetSpeedupEnable(true) puts the ARM11 on SYSCLOCK_ARM11_LGR2, which os.h defines as exactly
- * SYSCLOCK_ARM11 * 3, and the tick counter goes with it - while libctru's CPU_TICKS_PER_USEC is fixed to
- * the base clock. Uncalibrated, every reported figure is 3x too large.
- *
- * Timing a known sleep settles it on whatever hardware is actually running, at any clock, with no model
- * detection. The sleep is long enough that scheduler jitter is noise and short enough to be invisible at
- * startup. If it returns something implausible the base clock is kept, because a wrong calibration is
- * worse than a wrong constant.
+ * Measured, not assumed: osSetSpeedupEnable(true) triples the ARM11 clock and the system tick with it,
+ * while libctru's CPU_TICKS_PER_USEC is fixed to the base clock. Calibration times a known sleep. If the
+ * result is implausible, the base clock is kept.
  */
 static double s_ticks_per_usec;
 static int s_scale_threaded;
@@ -42,6 +37,7 @@ void rc_profile_calibrate(void)
         s_ticks_per_usec = measured;
     else
         s_ticks_per_usec = CPU_TICKS_PER_USEC;
+    rc_platform_3ds_set_tick_hz((uint64_t)(s_ticks_per_usec * 1000000.0));
 
     rc_log("timer: %.1f ticks/us measured (libctru constant says %.1f)\n",
         s_ticks_per_usec, (double)CPU_TICKS_PER_USEC);
@@ -68,12 +64,8 @@ void rc_profile_stop(rc_profile *p, rc_stage stage, uint64_t started)
     p->ticks[stage] += elapsed;
     p->calls[stage]++;
 
-    /*
-     * These run inside the demux callback; record them so demux can subtract its own children. SCALE is
-     * in the list because the inline blit runs inside rc_mvd_decode_frame: without it the scaling is
-     * counted twice - demux reported 2684 us/call against ~750, and the receive core read 64% busy
-     * instead of ~27%.
-     */
+    /* These run inside the demux callback: record them so demux can subtract its own children. SCALE
+     * is in the list because the inline blit runs inside rc_mvd_decode_frame. */
     if (stage == RC_STAGE_MVD_FEED || stage == RC_STAGE_MVD_RENDER || stage == RC_STAGE_SCALE)
         p->inner += elapsed;
 }
@@ -124,12 +116,8 @@ void rc_profile_report(const rc_profile *p, unsigned window_ms)
             us_total / 1000ul, (us_total % 1000ul) / 100ul, per_call);
     }
 
-    /*
-     * THE HEADLINE IS PER-CORE, because the stages may not share one. With the scale on core 2, adding
-     * every stage up as "% of one core" reported 74% when core 0 - the core that actually drains the
-     * socket - was at 47%. The receive loop's headroom is the number worth knowing, so it gets its
-     * own line.
-     */
+    /* The headline is per core, because the stages may not share one. The receive core gets its own
+     * line. */
     if (window_ms > 0) {
         unsigned long recv_us = 0;
         int i2;
@@ -175,11 +163,8 @@ unsigned rc_profile_probe_cores(void)
         }
     }
 
-    /*
-     * Core 1 is the system core and normally needs APT_SetAppCpuTimeLimit before a thread will take. It
-     * is worth reporting the retry separately from the first attempt, because "available only after
-     * asking" is a different design input from "available".
-     */
+    /* Core 1 is the system core and normally needs APT_SetAppCpuTimeLimit before a thread will take.
+     * The retry is reported separately from the first attempt. */
     if ((mask & 0x2u) == 0u) {
         if (R_SUCCEEDED(APT_SetAppCpuTimeLimit(30))) {
             Thread t = threadCreate(probe_thread, NULL, 4 * 1024, 0x30, 1, true);

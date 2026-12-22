@@ -3,49 +3,22 @@ namespace Ripcord.Presentation.Sessions;
 using Ripcord.Core.Sessions;
 
 /// <summary>
-/// Decides whether the stream's health is worth interrupting the player about.
-///
-/// <para>
-/// <b>Why a gate and not just the verdict.</b> <see cref="StreamHealthAssessor"/> answers "how is the stream
-/// right now", twice a second, which is what the diagnostics panel wants. Rung 1 of the HUD is a single line
-/// that appears over the game unbidden; driven straight from the verdict it would flash on every two-second
-/// wobble, and a player learns to ignore a notice that does.
-/// </para>
-///
-/// <para>
-/// So this is hysteresis, and it is deliberately asymmetric in two directions:
-/// </para>
-/// <list type="bullet">
-///   <item><b>Critical rises faster than Warning.</b> "The stream has stopped" should not sit behind a
-///   five-second wait — and the assessor has already applied its own two-second stall grace before it says
-///   so, so any delay here is additive to that.</item>
-///   <item><b>Clearing is slower than either rise.</b> That relationship is the anti-strobe invariant: if it
-///   cleared faster than it raised, a stream flapping across a threshold would blink the banner on and off.</item>
-/// </list>
-///
-/// <para>
-/// Pure and clock-driven, like the assessor it sits on top of: no timers, no state beyond two fields, every
-/// threshold reachable from a test without waiting for wall-clock time to pass.
-/// </para>
+/// Hysteresis over <see cref="StreamHealthAssessor"/>'s verdict: decides whether the health notice shows over
+/// the game. Critical raises faster than Warning, and clearing must stay slower than either rise or a
+/// flapping stream blinks the notice. Clock-driven: it owns no timer.
 /// </summary>
 public sealed class HealthAlertGate
 {
-    /// <summary>
-    /// How long a <see cref="StreamHealthLevel.Warning"/> must persist before it is worth saying. Longer than
-    /// the two-second blip the design explicitly refuses to raise a banner for.
-    /// </summary>
+    /// <summary>How long a <see cref="StreamHealthLevel.Warning"/> must persist before the notice is raised.</summary>
     public static readonly TimeSpan RaiseAfterWarning = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// How long a <see cref="StreamHealthLevel.Critical"/> must persist. Short, because the assessor has
-    /// already spent its own grace period deciding the stream is broken rather than merely quiet.
+    /// How long a <see cref="StreamHealthLevel.Critical"/> must persist. Additive to the assessor's own stall
+    /// grace.
     /// </summary>
     public static readonly TimeSpan RaiseAfterCritical = TimeSpan.FromSeconds(2);
 
-    /// <summary>
-    /// How long the stream must stay well before the notice goes away. Longer than either rise window — see
-    /// the anti-strobe note on the class.
-    /// </summary>
+    /// <summary>How long the stream must stay well before the notice clears. Longer than either rise window.</summary>
     public static readonly TimeSpan ClearAfter = TimeSpan.FromSeconds(6);
 
     /// <summary>When the current run of "unwell" or "well" began. Null until the first sample.</summary>
@@ -57,16 +30,12 @@ public sealed class HealthAlertGate
     /// <summary>Whether the notice is currently showing.</summary>
     public bool IsRaised { get; private set; }
 
-    /// <summary>
-    /// Feed one verdict. Returns <see cref="IsRaised"/> after the update, so a caller can drive state from the
-    /// return value without a second read.
-    /// </summary>
+    /// <summary>Feed one verdict. Returns <see cref="IsRaised"/> after the update.</summary>
     /// <param name="level">The assessor's current verdict.</param>
     /// <param name="now">Sample time, from the caller's injected clock.</param>
     public bool Update(StreamHealthLevel level, DateTimeOffset now)
     {
-        // Info is not a problem. It covers "Starting up…" and "hardware decode with a memory copy" — states
-        // that are either temporary by construction or simply worth knowing, and neither earns an interruption.
+        // Info never raises the notice.
         bool unwell = level is StreamHealthLevel.Warning or StreamHealthLevel.Critical;
 
         if (_runStartedAt is null || _runIsUnwell != unwell)
@@ -79,9 +48,7 @@ public sealed class HealthAlertGate
 
         if (unwell)
         {
-            // A run that begins Warning and escalates to Critical keeps its start time, so the escalation is
-            // credited with the time already served rather than restarting the wait. A player watching a
-            // stream degrade should not be told later for having watched it degrade sooner.
+            // A run that escalates from Warning to Critical keeps its start time.
             TimeSpan required = level == StreamHealthLevel.Critical ? RaiseAfterCritical : RaiseAfterWarning;
             if (held >= required)
             {
@@ -96,10 +63,7 @@ public sealed class HealthAlertGate
         return IsRaised;
     }
 
-    /// <summary>
-    /// Forget everything. For a new session: the previous one's final verdict must not carry a banner into the
-    /// first seconds of the next, when nothing has been measured yet.
-    /// </summary>
+    /// <summary>Forget everything. Call it for a new session.</summary>
     public void Reset()
     {
         _runStartedAt = null;

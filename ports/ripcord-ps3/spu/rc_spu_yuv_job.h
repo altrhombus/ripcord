@@ -1,45 +1,36 @@
 /*
  * ripcord-ps3 - the job block for SPE colour conversion, shared by both halves.
  *
- * Like rc_spu_phase.h this contains no code and includes nothing but stdint, which is what makes it safe
- * to share between two architectures with two toolchains.
- *
- * SIZE IS A MULTIPLE OF 16 AND DELIBERATELY SO. The MFC refuses transfers whose size is not 1, 2, 4, 8 or
- * a multiple of 16, and IBM's Cell Broadband Engine Programmers Guide gives a worked example of a control
- * block that fails for exactly this reason. This is 96 bytes exactly; anything added must keep it so, and
- * the guide's advice is to pad explicitly rather than to count on the fields happening to line up.
+ * Like rc_spu_phase.h, it must contain no code and include nothing but stdint, so both toolchains can
+ * compile it.
  */
 #ifndef RC_SPU_YUV_JOB_H
 #define RC_SPU_YUV_JOB_H
 
 #include <stdint.h>
 
-/* How many rows one SPE converts per DMA round trip. Two, because 4:2:0 chroma is shared by a row PAIR -
- * converting an odd number would either re-fetch a chroma row or use the wrong one. */
+/* How many rows one SPE converts per DMA round trip. Two, because 4:2:0 chroma is shared by a row
+ * pair. */
 #define RC_SPU_YUV_ROWS_PER_PASS 2u
 
-/* The widest SOURCE a line buffer is sized for. 1920 covers a 1080p stream; the PPE refuses anything
- * wider rather than overrunning local store, which is 256 KB for everything including this program. */
+/* The widest source a line buffer is sized for. The PPE refuses anything wider. */
 #define RC_SPU_YUV_MAX_WIDTH 1920u
 
-/* The widest OUTPUT. The display is whatever mode the television negotiated, and the source is whatever
- * the console agreed to send - those will rarely be the same, which is why scaling is not an alternative
- * to choosing a resolution but a permanent part of the path. */
+/* The widest output. */
 #define RC_SPU_YUV_MAX_DST_WIDTH 1920u
 
 /*
- * The strip is described in OUTPUT rows, and the planes are given at row zero rather than pre-offset.
- * With scaling there is no fixed relationship between a strip's first output row and a source row -
- * the SPE computes it - so offsetting the pointers on the PPE would be doing the same arithmetic in two
- * places and getting to disagree about it.
+ * One strip of one picture. The strip is described in output rows, and the planes are given at row
+ * zero, not pre-offset: the SPE computes the source row for each output row.
  *
- * 96 bytes, a multiple of 16, which the MFC requires of a transfer size. Anything added must keep it so.
+ * 96 bytes. The MFC requires a transfer size of 1, 2, 4, 8 or a multiple of 16 (IBM's Cell Broadband
+ * Engine Programmers Guide), so anything added must keep it a multiple of 16, with explicit padding.
  */
 typedef struct {
     uint64_t y_ea;           /* luma plane at row 0                                          */
     uint64_t u_ea;           /* chroma planes at row 0                                       */
     uint64_t v_ea;
-    uint64_t dst_ea;         /* first output pixel of THIS strip, inside the display buffer   */
+    uint64_t dst_ea;         /* first output pixel of this strip, inside the display buffer   */
     uint64_t done_ea;        /* where to write the sequence when the strip is finished        */
     uint32_t y_stride;
     uint32_t uv_stride;
@@ -55,42 +46,24 @@ typedef struct {
     uint32_t sequence;
 
     /*
-     * 1 when y_ea points at a packed 32-bit RGB picture rather than three planes, in which case the
-     * source row is DMA'd straight into the line buffer and the colour conversion is skipped entirely.
-     *
-     * The decoder can produce this itself - VDEC_PICFMT_ARGB32, confirmed accepted and filled in b179 -
-     * and b185 measured why it is worth taking: of the SPE's time, 1,667 us a frame goes on waiting for
-     * the MFC and 16,444 us on converting and scaling. The conversion is the cost, not the transfers.
-     *
-     * The packing matches: convert_line writes 0x00RRGGBB and the decoder's ARGB32 is 0xAARRGGBB in the
-     * same byte order, so the alpha lands in the byte the display ignores.
+     * 1 when y_ea points at a packed 32-bit RGB picture (the decoder's VDEC_PICFMT_ARGB32) instead of
+     * three planes. The source row is then DMA'd straight into the line buffer and the colour
+     * conversion is skipped. The decoder's 0xAARRGGBB matches the 0x00RRGGBB written here; the display
+     * ignores the alpha byte.
      */
     uint32_t source_argb;
 
     /*
-     * 0 nearest, 1 interpolate along the row only, 2 interpolate in both directions.
-     *
-     * A user-facing choice rather than a better default: bilinear costs several times what nearest does
-     * and softens as well as smooths, and at 1280x720 into 1920x1080 which looks better is a matter of
-     * taste. Nearest is the default.
-     *
-     * Only the packed-RGB path honours it. The plane path would need two CONVERTED lines rather than two
-     * fetched ones.
-     *
-     * MODE 2 DOES NOT FIT 60 fps. Measured at 21,038 us an SPE for a frame against a 16,667 us budget,
-     * so it halves the frame rate; it fits inside 63% of a 30 fps budget and is kept for that. Mode 1
-     * uses one source row rather than two, and can store a computed line twice when two output rows
-     * share a source row.
+     * 0 nearest (the default), 1 interpolate along the row only, 2 interpolate in both directions.
+     * Only the packed-RGB path honours it. Mode 2 does not fit a 60 fps frame budget.
      */
     uint32_t bilinear;
-    uint32_t pad[2];         /* keeps this a multiple of 16, which the MFC requires - see the header */
+    uint32_t pad[2];         /* keeps this a multiple of 16, which the MFC requires */
 } rc_spu_yuv_job;
 
 /*
- * THE MULTIPLE-OF-16 RULE, ENFORCED RATHER THAN ASKED FOR. The block grows whenever a field is added.
- * An MFC transfer of a size that is not 1, 2, 4, 8 or a multiple of 16 does not fail loudly on this
- * hardware - it is where a hang comes from - so the check belongs in the compiler. The
- * negative-array-size form is used because it compiles under any C dialect either toolchain is given.
+ * Compile-time check of the multiple-of-16 rule. A transfer of any other size can hang on this
+ * hardware instead of failing.
  */
 typedef char rc_spu_yuv_job_size_is_a_multiple_of_16[(sizeof(rc_spu_yuv_job) % 16u) == 0u ? 1 : -1];
 

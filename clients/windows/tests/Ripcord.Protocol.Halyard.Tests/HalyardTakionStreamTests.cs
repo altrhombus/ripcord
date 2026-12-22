@@ -17,14 +17,13 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// Full-stack integration over loopback through <see cref="HalyardTakionStream"/>: Takion handshake →
 /// SESSION_REQUEST/REPLY (ECDH) → the base-type demultiplexing loop → an A/V video packet the mock console
 /// seals with the negotiated keys, routed to the demuxer, GMAC-verified, AES-CTR-decrypted, and reassembled
-/// into an <see cref="EncodedVideoFrame"/>. This is the end-to-end "first picture" path without a console.
+/// into an <see cref="EncodedVideoFrame"/>.
 /// </summary>
 public class HalyardTakionStreamTests
 {
     /// <summary>
-    /// 17 (0x11) — the protocol version our own capture negotiated, and the only range whose ECDH curve has
-    /// been observed. The mock answers with it so that the full-stack decrypt test, the most end-to-end test
-    /// in the suite, covers the curve a console has been seen to use.
+    /// 17 (0x11): the protocol version our own capture negotiated, and the only range whose ECDH curve has
+    /// been observed.
     /// </summary>
     private const int LiveVersion = 17;
 
@@ -42,7 +41,7 @@ public class HalyardTakionStreamTests
         using var crypto = new HalyardV1SessionCrypto(TestSecrets.SyntheticControlSecrets());
         var demuxer = new HalyardStreamDemuxer(crypto);
         var frameReady = new TaskCompletionSource<EncodedVideoFrame>();
-        // Copied: the payload crosses to another thread via the TCS, well outside the callback's lifetime.
+        // Copied: the payload crosses to another thread, outside the callback's lifetime.
         demuxer.VideoFrameReady += f => frameReady.TrySetResult(f with { Payload = f.Payload.ToArray() });
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -58,8 +57,7 @@ public class HalyardTakionStreamTests
         Assert.True(stream.IsStreamEstablished);
 
         EncodedVideoFrame frame = await frameReady.Task.WaitAsync(cts.Token);
-        // The demuxer strips the 2-byte per-unit prefix before the Annex-B NAL, so the emitted frame is the
-        // decrypted payload minus those 2 bytes.
+        // The demuxer strips the 2-byte per-unit prefix before the Annex-B NAL.
         Assert.Equal(Convert.ToHexString(FramePlaintext.AsSpan(2).ToArray()), Convert.ToHexString(frame.Payload.ToArray()));
 
         await cts.CancelAsync();
@@ -67,9 +65,8 @@ public class HalyardTakionStreamTests
     }
 
     /// <summary>
-    /// A console that hangs up says so with a Takion DISCONNECT, often with the only account of why (a rejected
-    /// launchSpec sends one). The stream raises ConsoleDisconnected with the reason, and the session ends on
-    /// it.
+    /// A console that hangs up sends a Takion DISCONNECT, often with the only account of why. The stream
+    /// raises ConsoleDisconnected with the reason, and the session ends on it.
     /// </summary>
     [Fact]
     public async Task AConsoleDisconnect_IsRaisedWithItsReason()
@@ -99,8 +96,8 @@ public class HalyardTakionStreamTests
     }
 
     /// <summary>
-    /// The console reports its own connection quality, about once a second, with its target in bits per second
-    /// (2026-10-02, our capture of the vendor client). The stream keeps the latest target, in kbps.
+    /// The console reports its own connection quality about once a second, with its target in bits per
+    /// second. The stream keeps the latest target, in kbps.
     /// </summary>
     [Fact]
     public async Task TheConsolesConnectionQuality_GivesItsTargetInKbps()
@@ -134,8 +131,8 @@ public class HalyardTakionStreamTests
     }
 
     /// <summary>
-    /// The console starts each heartbeat exchange and the vendor client answers it (cap48, cap52, cap56), so
-    /// the stream sends none of its own and answers each one the console sends.
+    /// The console starts each heartbeat exchange, so the stream sends none of its own and answers each one
+    /// the console sends.
     /// </summary>
     [Fact]
     public async Task TheClientAnswersTheConsolesHeartbeat_AndStartsNone()
@@ -174,7 +171,7 @@ public class HalyardTakionStreamTests
         UdpChannel server, CancellationToken ct, string? disconnectWith = null, uint? qualityTargetBps = null,
         HeartbeatProbe? heartbeats = null)
     {
-        // P-521: the curve version 17 selects, i.e. the one a real console brings to this exchange.
+        // P-521: the curve version 17 selects.
         var (serverKp, serverPub) = HalyardStreamKeySchedule.GenerateKeyPair(HalyardStreamCurve.NistP521);
         using (serverKp)
         {
@@ -269,12 +266,12 @@ public class HalyardTakionStreamTests
                 await server.SendAsync(TakionDataChunk.Build(clientTag, outboundSeq++, 0, reply.ToByteArray()), client, ct).ConfigureAwait(false);
 
                 // After the key agreement the console sends STREAM_INFO and waits for the client's
-                // STREAM_INFO_ACK before it streams A/V (mirrors the real flow, wire-confirmed).
+                // STREAM_INFO_ACK before it streams A/V.
                 var streamInfo = new ControlMessage { Type = ControlMessage.Types.MessageType.StreamInfo };
                 await server.SendAsync(TakionDataChunk.Build(clientTag, outboundSeq++, 0, streamInfo.ToByteArray()), client, ct).ConfigureAwait(false);
 
-                // Give the client a moment to establish the stream keys, then send two video frames so the
-                // demuxer flushes frame 0 (it emits a frame when the next frame index arrives).
+                // Wait for the client to establish the stream keys, then send two video frames: the demuxer
+                // emits a frame when the next frame index arrives.
                 await Task.Delay(200, ct).ConfigureAwait(false);
                 await server.SendAsync(BuildSealedVideo(packetCrypto, packetIndex: 1, frameIndex: 0, keystreamOffset: 0x00013060, FramePlaintext), client, ct).ConfigureAwait(false);
                 await server.SendAsync(BuildSealedVideo(packetCrypto, packetIndex: 2, frameIndex: 1, keystreamOffset: 0x00013460, RandomNumberGenerator.GetBytes(64)), client, ct).ConfigureAwait(false);

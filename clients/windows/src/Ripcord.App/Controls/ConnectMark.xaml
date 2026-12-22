@@ -2,23 +2,13 @@
 <!--
     The connect progress indicator: the Ripcord mark, assembling.
 
-    The wedge is lit from the first moment and each dash lights as its phase is reached: progress is the
-    trail filling in behind something that has already launched. An unreached dash is dim, not absent, so
-    the shape is whole from the first frame.
-
-    The dashes keep the mark's arrangement and are not laid out in a row. They are uneven and right-aligned
-    BECAUSE OF their relationship to the wedge: brand/README.md is explicit that a tidy trio reads as a
-    fast-forward button and that the raggedness belongs on the outside edge. In a row with no wedge both
-    reasons are gone, and the middle dash is 78% wider than the first for no visible reason.
+    The wedge is lit from the start and each dash lights as its phase is reached. An unreached dash is dim,
+    not absent. The dashes keep the mark's uneven, right-aligned arrangement (brand/README.md).
 
     Geometry is brand/ripcord-mark-ondark.svg exactly, placed with the tile transform generate-assets.ps1
-    applies (72%, centred). The dashes are in the CONSOLE's accent
-    rather than the three family colours, because this is one console's connect and not the app's logo. The
-    caller supplies the brush already resolved (SessionPage uses AccentResources), so high contrast gets a
-    system brush rather than decorative colour where the palette forbids it.
-
-    Deliberately NOT a percentage. Where you are is knowable; how long it will take is not, and a bar
-    that implied otherwise would be inventing a number to look reassuring.
+    applies (72%, centred). The dashes take the console's accent, and the caller supplies the brush already
+    resolved (SessionPage uses AccentResources), so high contrast gets a system brush. Not a percentage:
+    the phase is known, the time remaining is not.
 -->
 <UserControl
     x:Class="Ripcord_App.Controls.ConnectMark"
@@ -28,10 +18,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <!--
-        Decorative. The status line beside it says what is happening in words, and a screen reader announcing
-        a logo as well would add nothing a listener can act on.
-    -->
+    <!--  Decorative: the status line beside it says what is happening in words.  -->
     <Viewbox
         AutomationProperties.AccessibilityView="Raw"
         Stretch="Uniform">
@@ -44,12 +31,10 @@
                 </TransformGroup>
             </Canvas.RenderTransform>
 
-            <!--  Lit from the first moment: something has launched, and the trail is what follows.  -->
+            <!--  Lit from the first moment.  -->
             <!--
-                Filled, with no stroke. The outline is the mark's triangle grown by 3 with its corners
-                rounded at 3, which is the shape a 6px round-joined stroke gives, drawn once. A stroke in
-                the fill's brush would paint the band where the two overlap twice, and where that brush is
-                translucent (the light theme) the mark would wear a dark outline.
+                Filled, with no stroke: the outline is the mark's triangle grown by 3 with its corners rounded
+                at 3. A stroke in a translucent fill brush (the light theme) would show as a dark outline.
             -->
             <Path
                 x:Name="Wedge"

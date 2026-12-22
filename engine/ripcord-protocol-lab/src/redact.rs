@@ -1,10 +1,9 @@
-//! Everything the LAN commands print goes through an [`IdentifierRedactor`], so a hardware run's output is
-//! already safe to paste into the journal: console names, addresses, account ids, MACs, host ids and keys
-//! come out as the placeholders `docs/README.md` lists ("Redaction placeholders"). `--show-identifiers`
-//! prints them raw, for your own terminal only.
+//! Everything the LAN commands print goes through an [`IdentifierRedactor`]: console names, addresses,
+//! account ids, MACs, host ids and keys come out as the placeholders `docs/README.md` lists ("Redaction
+//! placeholders"). `--show-identifiers` prints them raw, for your own terminal only.
 //!
-//! The rules are those of the dotnet client's `IdentifierRedactor` and the Mac's, ported without a regex
-//! crate. By shape: IPv4 addresses, dotted or in the Host header's padded columns, except the loopback,
+//! The rules are those of the dotnet client's `IdentifierRedactor` and the Mac's. By shape: IPv4
+//! addresses, dotted or in the Host header's padded columns, except the loopback,
 //! unspecified, broadcast, multicast, documentation and synthetic-LAN ones, which identify nothing;
 //! 19-digit numbers, an account id's shape; and hex of 12 or more digits with a letter or a separator in
 //! it, which is every MAC, host id, device id and key. By value: the names and console addresses it has been
@@ -12,9 +11,7 @@
 //! name of ordinary shape passes, which is why the lab teaches it every name it meets.
 //!
 //! **Secrets are a separate matter.** The registration key, the RP-Key (companion), the pairing PIN and the
-//! login passcode are never handed to the printer at all, with or without `--show-identifiers`: redaction
-//! is the second line, not the first. (The dotnet lab's `register` still prints the record; ROADMAP.md
-//! wants it routed through the redactor. This lab follows the stricter Mac lab.)
+//! login passcode are never handed to the printer at all, with or without `--show-identifiers`.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -404,7 +401,7 @@ impl Out {
 #[cfg(test)]
 mod tests {
     //! The identifying inputs are assembled at run time rather than written down, so this file holds no
-    //! value shaped like a real address, key or account id (as IdentifierRedactorTests.cs does).
+    //! value shaped like a real address, key or account id.
     use super::*;
 
     fn dotted(o: [u32; 4]) -> String {

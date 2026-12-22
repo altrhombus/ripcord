@@ -4,7 +4,7 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 
 namespace Ripcord.Protocol.Halyard.Takion;
 
-/// <summary>Inputs to the SESSION_REQUEST (spec §4.2, §5). The launchSpec is already built + encrypted by the caller.</summary>
+/// <summary>Inputs to the SESSION_REQUEST (spec §4.2, §5). The caller has already built and encrypted the launchSpec.</summary>
 /// <param name="ClientVersion">The version sent in the request when the console's PROTOCOL_VERSION_ACK names
 /// none; otherwise the version the console acked is sent.</param>
 /// <param name="SessionKey">The session key string carried in the request.</param>
@@ -32,10 +32,9 @@ public readonly record struct TakionSessionResult(bool Success, string? FailureR
 
 /// <summary>
 /// Runs the v1 stream key agreement over an established Takion connection (spec §4.1, §5.1-5.4): send
-/// SESSION_REQUEST with our ephemeral ECDH public key + <c>ecdhSignature</c> and the launchSpec (which
+/// SESSION_REQUEST with our ephemeral ECDH public key, its <c>ecdhSignature</c> and the launchSpec (which
 /// carries the handshakeKey), receive SESSION_REPLY, verify the server's <c>ecdhSignature</c>, and derive
-/// the per-direction stream keys via the crypto seam. On success the stream crypto is established and A/V
-/// packets can be authenticated and decrypted.
+/// the per-direction stream keys through the crypto seam.
 /// </summary>
 public sealed class TakionSessionNegotiator
 {
@@ -49,21 +48,19 @@ public sealed class TakionSessionNegotiator
     }
 
     /// <summary>
-    /// The protocol versions the stream association offers, in the order and with the gap the captured client
-    /// uses — 12 really is absent (cap64/cap65, [W]). The console answers with the single one it picked.
+    /// The protocol versions the stream association offers, in the vendor client's order; 12 is absent [W].
+    /// The console answers with the single one it picked.
     ///
     /// <para>
-    /// The offer must be sent before SESSION_REQUEST. A console that has agreed no version defaults to the
-    /// lowest it knows: it answers at version 9 and returns a SESSION_REPLY with the ECDH fields absent, which
-    /// arrives downstream as "ecdhSignature verification failed" and reads like a crypto bug. The senkusha
-    /// association is the exception and offers only 9, because a probe needs no key agreement.
+    /// The offer must be sent before SESSION_REQUEST. A console that has agreed no version answers at version
+    /// 9 and returns a SESSION_REPLY with the ECDH fields absent. The senkusha association offers only 9.
     /// </para>
     /// </summary>
     public static readonly IReadOnlyList<uint> V1OfferedVersions = [9, 10, 11, 13, 14, 15, 16, 17];
 
     /// <summary>
-    /// The v2 offer: the vendor client's own list on the v2 path (rp_sethk9 frame 10731, the same in rp_sethk and
-    /// rp_sethk8), to which the console acked 20. Our curve table refuses 18 and 19, which no session has shown.
+    /// The v2 offer: the vendor client's own list on the v2 path, to which the console acked 20. Our curve
+    /// table refuses 18 and 19, which no session has shown.
     /// </summary>
     public static readonly IReadOnlyList<uint> V2OfferedVersions = [9, 10, 11, 13, 14, 15, 16, 17, 18, 19, 20];
 
@@ -88,9 +85,7 @@ public sealed class TakionSessionNegotiator
             return TakionSessionResult.Fail("no PROTOCOL_VERSION_ACK received");
         }
 
-        // Speak the version the console chose, not the one we hoped for. It picks from our list, so this is
-        // normally what we asked for; deferring to it costs nothing and keeps the curve choice below honest if
-        // it ever picks lower.
+        // Use the version the console chose; the curve below depends on it.
         uint version = versionAck.ProtocolVersionAck?.ProtocolVersion is uint agreed and not 0
             ? agreed
             : request.ClientVersion;
@@ -108,18 +103,17 @@ public sealed class TakionSessionNegotiator
                 ClientVersion = version,
                 SessionKey = request.SessionKey,
                 LaunchSpecJson = request.LaunchSpecJson,
-                // encryptedKey is a required proto field; the console drops the whole SESSION_REQUEST without it.
-                // Four zero bytes, which the console accepts on hardware (the key rides in the launchSpec, not
-                // here). The vendor sends it present and EMPTY (`22 00`, cap53 frame 10086), so the four bytes
-                // are ours, not the wire's.
+                // encryptedKey is a required proto field; the console drops the SESSION_REQUEST without it.
+                // The vendor sends it present and empty (`22 00`). We send four zero bytes, which the console
+                // accepts on hardware; the key itself is in the launchSpec.
                 EncryptedKey = ByteString.CopyFrom(new byte[4]),
                 EcdhPublicKey = ByteString.CopyFrom(publicKey),
                 EcdhSignature = ByteString.CopyFrom(signature),
             },
         };
 
-        // v2 SESSION_REQUEST carries field 7, the sessionId sentinel "InvalidSessionId" (rp_sethk9 frame 10736;
-        // purpose [X]); v1 omits it, so set it only when the caller supplies one.
+        // v2 SESSION_REQUEST carries field 7, the sessionId sentinel "InvalidSessionId" (purpose [X]); v1
+        // omits it.
         if (request.SessionId is not null)
         {
             message.SessionRequestPayload.SessionId = request.SessionId;
@@ -156,14 +150,9 @@ public sealed class TakionSessionNegotiator
     }
 
     /// <summary>
-    /// What is wrong with a SESSION_REPLY before its signature is worth checking, or null when nothing is.
-    ///
-    /// <para>Checked in the order that gives the truest reason. The five fields the schema marks required
-    /// must be present. A console that refuses the version says so in <c>versionAccepted</c>; unchecked,
-    /// that would surface as a signature or derivation failure and read like a crypto bug. The ECDH material
-    /// must be present, which a null check does not establish: an unset proto2 bytes field reads as empty,
-    /// not null. And the signature must be the 32 bytes an HMAC-SHA256 is. The C core and the Rust engine
-    /// check the same.</para>
+    /// What is wrong with a SESSION_REPLY before its signature is checked, or null when nothing is. In order:
+    /// the five required fields are present, <c>versionAccepted</c> is true, the ECDH material is present and
+    /// non-empty (an unset proto2 bytes field reads as empty, not null), and the signature is 32 bytes.
     /// </summary>
     internal static string? ReplyProblem(SessionReplyPayload? payload)
     {
@@ -214,7 +203,7 @@ public sealed class TakionSessionNegotiator
             {
                 return message;
             }
-            // Ignore other control messages (heartbeats, bandwidth, etc.) while waiting for the reply.
+            // Other control messages are ignored while waiting.
         }
 
         return null;

@@ -2,9 +2,7 @@ namespace Ripcord.Core.Platform;
 
 /// <summary>
 /// A stable 16-byte identifier for this client device. The console protocol needs one to identify us across
-/// sessions; the point of the seam is that "how do I identify this machine" is a platform question, and having
-/// a protocol project answer it directly is what forced a Windows registry dependency into otherwise
-/// platform-neutral code.
+/// sessions. A seam because how to identify the machine is a platform question.
 /// </summary>
 public interface IDeviceIdentity
 {
@@ -13,14 +11,14 @@ public interface IDeviceIdentity
 }
 
 /// <summary>
-/// Reads the host's machine identifier and reduces it to 16 bytes. Conveniently, every platform's native
-/// identifier is a 32-hex-character GUID/UUID, so one parse serves all of them:
+/// Reads the host's machine identifier and reduces it to 16 bytes. Every platform's native identifier is a
+/// 32-hex-character GUID/UUID, so one parse serves all of them:
 /// <list type="bullet">
-///   <item><description>Windows — <c>HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid</c>.</description></item>
-///   <item><description>Linux — <c>/etc/machine-id</c> (or the D-Bus fallback), already bare hex.</description></item>
-///   <item><description>macOS — no stable file, so callers should inject one.</description></item>
+///   <item><description>Windows: <c>HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid</c>.</description></item>
+///   <item><description>Linux: <c>/etc/machine-id</c> (or the D-Bus fallback), already bare hex.</description></item>
+///   <item><description>macOS: no stable file, so callers should inject one.</description></item>
 /// </list>
-/// Degrades to empty rather than throwing: an absent device id is a protocol-level concern, not a crash.
+/// Degrades to empty, never throws.
 /// </summary>
 public sealed partial class DefaultDeviceIdentity : IDeviceIdentity
 {
@@ -41,13 +39,9 @@ public sealed partial class DefaultDeviceIdentity : IDeviceIdentity
         }
     }
 
-    // Reading MachineGuid needs the registry, and this assembly is neutral net10.0 rather than
-    // net10.0-windows, so Microsoft.Win32.Registry is not in its reference closure.
-    //
-    // Call the API directly; do not reflect for those types. Reflection silently returned nothing in hosts
-    // that are also neutral net10.0 (the console harness among them) while working inside the WinUI app, so
-    // the device id was correct on one host and empty on another. The direct call gives the identical value
-    // in every host and carries no IL2075 trim warning.
+    // Reading MachineGuid needs the registry, and Microsoft.Win32.Registry is not in this neutral net10.0
+    // assembly's reference closure. Call the API directly; do not reflect for those types: reflection returned
+    // nothing in hosts that are also neutral net10.0, so the device id was empty there.
 
     private const nint HkeyLocalMachine = unchecked((nint)(int)0x80000002);
 
@@ -71,14 +65,12 @@ public sealed partial class DefaultDeviceIdentity : IDeviceIdentity
         ref uint dataSize);
 
     /// <summary>
-    /// Reads <c>HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid</c>. Returns null rather than throwing on any
-    /// failure — an absent device id is a protocol-level concern for the caller to report, not a crash here.
+    /// Reads <c>HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid</c>. Returns null on any failure, never throws.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static string? ReadWindowsMachineGuid()
     {
-        // Size query first: the value is a fixed-length GUID string in practice, but asking rather than
-        // assuming costs one call and cannot be wrong.
+        // Size query first.
         uint size = 0;
         if (RegGetValue(HkeyLocalMachine, CryptographyKey, MachineGuidValue, RestrictToString, out _, null, ref size) != 0
             || size == 0)

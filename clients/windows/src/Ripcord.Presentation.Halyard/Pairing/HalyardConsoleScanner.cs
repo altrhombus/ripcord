@@ -7,17 +7,9 @@ using Ripcord.Protocol.Halyard.Discovery;
 namespace Ripcord.Presentation.Halyard.Pairing;
 
 /// <summary>
-/// Searches every PlayStation family at once and merges the results into one stream.
-///
-/// <para>
-/// One service per family is unavoidable: the two families listen on different ports with different protocol
-/// versions (PS5 on 9302/00030010, PS4 on 987/00020020), so a single client can only ever see one of them.
-/// </para>
-///
-/// <para>
-/// An adapter here rather than an all-families <c>IConsoleDiscoveryService</c> in
-/// <c>Ripcord.Protocol.Halyard</c> because there is one caller.
-/// </para>
+/// Searches every PlayStation family at once and merges the results into one stream. One service per family:
+/// the two listen on different ports with different protocol versions (PS5 on 9302/00030010, PS4 on
+/// 987/00020020).
 /// </summary>
 /// <param name="endpoints">Where the probes go: the LAN unless a test points them at scripted consoles.</param>
 public sealed class HalyardConsoleScanner(HalyardLanEndpoints? endpoints = null) : IConsoleScanner

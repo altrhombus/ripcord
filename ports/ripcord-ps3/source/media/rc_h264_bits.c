@@ -1,7 +1,4 @@
-/*
- * ripcord-ps3 - H.264 RBSP bit reader. See rc_h264_bits.h for why emulation prevention is handled here
- * rather than by copying the payload into a stripped scratch buffer.
- */
+/* ripcord-ps3 - H.264 RBSP bit reader. See rc_h264_bits.h. */
 #include "rc_h264_bits.h"
 
 /* ue(v) leading-zero cap - see the header. 32 is generous: the largest legal ue(v) is 2^32-2. */
@@ -32,10 +29,9 @@ size_t rc_h264_bits_consumed(const rc_h264_bits *br)
  * Finish the current byte and step to the next one, skipping an emulation-prevention byte if this is
  * where one lands.
  *
- * The rule (ITU-T H.264 sec 7.4.1.1) is that a 0x03 immediately following two 0x00 bytes was inserted by
- * the encoder and is not part of the RBSP. `zeros` counts consecutive 0x00 bytes *consumed*, so it is
- * updated from the byte being left behind, not the one being entered - getting that backwards makes the
- * reader skip a legitimate 0x03 that merely happens to follow one zero byte.
+ * ITU-T H.264 sec 7.4.1.1: a 0x03 immediately following two 0x00 bytes was inserted by the encoder and
+ * is not part of the RBSP. `zeros` counts consecutive 0x00 bytes consumed, so it is updated from the
+ * byte being left behind, not the one being entered.
  */
 static void rc_h264_bits_advance(rc_h264_bits *br)
 {

@@ -5,12 +5,8 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// The rung-1 notice: whether the stream's health is worth interrupting the player about.
-///
-/// <para>
-/// Every case here is a timing one, and none of them waits on wall-clock time — the gate takes the sample
-/// time as a parameter, so a five-second hold is a number in a test rather than a five-second test.
-/// </para>
+/// The rung-1 notice: whether the stream's health is worth interrupting the player about. The gate takes the
+/// sample time as a parameter, so no case waits on wall-clock time.
 /// </summary>
 public class HealthAlertGateTests
 {
@@ -32,8 +28,7 @@ public class HealthAlertGateTests
     [Fact]
     public void InfoIsNotAProblem()
     {
-        // Info covers "Starting up…" and "hardware decode with a memory copy": temporary by construction, or
-        // simply worth knowing. Neither earns an interruption over a running game.
+        // Info covers "Starting up…" and "hardware decode with a memory copy": temporary, or only worth knowing.
         var gate = new HealthAlertGate();
 
         for (int second = 0; second < 60; second++)
@@ -45,7 +40,6 @@ public class HealthAlertGateTests
     [Fact]
     public void ATwoSecondWarningBlipDoesNotEarnABanner()
     {
-        // The one threshold the design states outright.
         var gate = new HealthAlertGate();
 
         gate.Update(StreamHealthLevel.Warning, At(0));
@@ -73,8 +67,7 @@ public class HealthAlertGateTests
         Assert.False(gate.Update(StreamHealthLevel.Critical, At(1.9)));
         Assert.True(gate.Update(StreamHealthLevel.Critical, At(2.0)));
 
-        // Stated as a relationship, not two magic numbers: the assessor has already spent a stall grace
-        // before it says "stopped", so any wait here is additive to one already served.
+        // A relationship, not two numbers: the assessor has already spent a stall grace before it says "stopped".
         Assert.True(HealthAlertGate.RaiseAfterCritical < HealthAlertGate.RaiseAfterWarning);
     }
 
@@ -86,8 +79,7 @@ public class HealthAlertGateTests
         gate.Update(StreamHealthLevel.Warning, At(0));
         gate.Update(StreamHealthLevel.Warning, At(1.5));
 
-        // 2s of continuous trouble, and it is now critical: that is the critical window, met. Restarting the
-        // clock on escalation would tell a player later for having watched the stream degrade sooner.
+        // 2s of continuous trouble, now critical: the critical window is met. Escalation does not restart the clock.
         Assert.True(gate.Update(StreamHealthLevel.Critical, At(2.0)));
     }
 
@@ -107,8 +99,7 @@ public class HealthAlertGateTests
     [Fact]
     public void AFlappingStreamSettlesShownRatherThanStrobing()
     {
-        // The anti-strobe invariant. A stream crossing its threshold every few seconds must not blink a
-        // banner on and off over the game; it stays shown, which is true, because the stream is unwell.
+        // A stream crossing its threshold every few seconds stays shown and does not blink.
         var gate = new HealthAlertGate();
 
         gate.Update(StreamHealthLevel.Warning, At(0));
@@ -129,8 +120,7 @@ public class HealthAlertGateTests
     [Fact]
     public void ClearingIsSlowerThanEitherRise()
     {
-        // The relationship the anti-strobe behaviour rests on, asserted directly so that changing one
-        // constant without the other fails here rather than in front of a player.
+        // The relationship the anti-strobe behaviour rests on.
         Assert.True(HealthAlertGate.ClearAfter > HealthAlertGate.RaiseAfterWarning);
         Assert.True(HealthAlertGate.ClearAfter > HealthAlertGate.RaiseAfterCritical);
     }
@@ -170,8 +160,7 @@ public class HealthAlertGateTests
     [Fact]
     public void TheFirstSampleNeverRaisesWhateverItSays()
     {
-        // A session whose very first verdict is Critical still gets its window: at zero elapsed time nothing
-        // has been sustained, and the alternative is a banner during normal start-up.
+        // At zero elapsed time nothing has been sustained, so start-up raises no banner.
         var gate = new HealthAlertGate();
 
         Assert.False(gate.Update(StreamHealthLevel.Critical, At(0)));

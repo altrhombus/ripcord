@@ -8,9 +8,9 @@ using Ripcord.Presentation.Pairing;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// A pairing that always succeeds and talks to nothing, so the "Paired." celebration can be seen and checked without a
-/// console to pair (showcase review). Debug builds only, and only with <c>RIPCORD_REHEARSE_PAIRING=1</c>; use it with
-/// a throwaway <c>RIPCORD_DATA_DIR</c>, since what it saves holds no working credential and will never connect.
+/// A pairing that always succeeds and talks to nothing, so the "Paired." celebration can be checked without a
+/// console. Debug builds only, and only with <c>RIPCORD_REHEARSE_PAIRING=1</c>. Use a throwaway
+/// <c>RIPCORD_DATA_DIR</c>: what it saves holds no working credential and will never connect.
 /// </summary>
 internal sealed class RehearsalRegistrar : IConsoleRegistrar
 {
@@ -23,7 +23,7 @@ internal sealed class RehearsalRegistrar : IConsoleRegistrar
     public async Task<ConsoleRegistrationResult> RegisterAsync(
         ConsoleRegistration registration, CancellationToken cancellationToken)
     {
-        // Long enough to see the pairing step, as a real exchange is.
+        // Long enough to see the pairing step.
         await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
         return new ConsoleRegistrationResult(true, null, new byte[] { 0 });
     }

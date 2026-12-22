@@ -7,12 +7,9 @@
 #include <string.h>
 
 /*
- * The sweep. 0..255 covers any plausible encoding of the value - a level_idc, a small enum, or a packed
- * profile/level byte - without this file having to assume which of those it is. The point is to come back
- * with the set the console accepts, not to confirm a guess.
- *
- * vdecQueryAttr only asks how much memory a configuration would need. It allocates nothing, starts
- * nothing and can be called before any decoder exists, which is what makes a sweep reasonable here.
+ * The sweep. 0..255 covers any plausible encoding of the value: a level_idc, a small enum, or a packed
+ * profile/level byte. vdecQueryAttr only asks how much memory a configuration would need; it allocates
+ * nothing and starts nothing.
  */
 #define RC_VDEC_SWEEP_MAX 256
 
@@ -70,7 +67,7 @@ int rc_vdec_probe(rc_vdec_probe_result *out)
 }
 
 /* ---------------------------------------------------------------------------------------------------
- * The decode test. See rc_vdec_probe.h for why it is offline and why it hashes.
+ * The decode test. See rc_vdec_probe.h.
  * ------------------------------------------------------------------------------------------------ */
 
 #include "rc_decode_probe.h"
@@ -84,35 +81,23 @@ int rc_vdec_probe(rc_vdec_probe_result *out)
 
 #define FNV64_OFFSET 0xcbf29ce484222325ULL
 
-/* Implemented in rc_decode_probe.cpp and shared deliberately: comparing two decoders is only meaningful
- * if the same bytes go through the same hash. */
+/* Implemented in rc_decode_probe.cpp and shared, so both decoders' bytes go through the same hash. */
 extern uint64_t rc_decode_probe_hash_plane(const uint8_t *plane, int stride, int width, int height,
                                            uint64_t seed);
 
 /*
- * vdecQueryAttr says how much memory the decoder wants; the ALIGNMENT it wants is stated nowhere in the
- * SDK headers. 1 MB is used on the reasoning that an over-aligned buffer cannot be wrong and the waste is
- * irrelevant against a 10-57 MB allocation. [X] - not confirmed against the console.
+ * The alignment the decoder's memory wants is stated nowhere in the SDK headers. 1 MB is over-aligned
+ * on purpose. [X] - not confirmed against the console.
  */
 #define RC_VDEC_MEM_ALIGN (1024u * 1024u)
 
-/* One 1080p YUV420 picture - more than either the capture or the 720p stream needs. Static, because this
- * build caps a stack frame at 8 KB. */
+/* One 1080p YUV420 picture. Static, because this build caps a stack frame at 8 KB. */
 #define RC_VDEC_PICTURE_BYTES (1920 * 1088 * 3 / 2)
 /*
- * 128-BYTE ALIGNED, AND THAT IS THE POINT OF b159.
- *
- * b158 localised the disagreement with cellVdec. ffmpeg and openh264 decode this capture to
- * bit-identical luma; vdec matches it exactly across columns 0..631 of every row and differs only in
- * columns 632..639, by a large positive spike at column 632 that decays rightward, while a uniform row
- * matches perfectly.
- *
- * 632 is 640 - 8, and 640 is 5 * 128. This hardware moves data in 128-byte units, so a destination that
- * is not itself 128-byte aligned puts every row's final chunk across an alignment boundary - which is
- * where the corruption is. A plain static array gets 8 or 16 byte alignment.
- *
- * [X] - this explains the position and shape of the fault exactly, but the fix is unconfirmed until a
- * run says the two decoders now agree.
+ * 128-byte aligned. This hardware moves data in 128-byte units, and a destination that is not itself
+ * 128-byte aligned corrupts the last bytes of every row: columns 632..639 of a 640-wide picture. A
+ * plain static array gets 8 or 16 byte alignment. With it the two decoders agree plane for plane
+ * (DECODE.md, "How it was validated").
  */
 static uint8_t s_picture[RC_VDEC_PICTURE_BYTES] __attribute__((aligned(128)));
 
@@ -123,13 +108,8 @@ static volatile int s_seq_done;
 static volatile int s_au_done;   /* access units the decoder has finished reading */
 
 /*
- * A CENSUS OF WHAT THE DECODER SAYS, because up to b150 this probe could not tell several very different
- * failures apart. last_error was written both by the decoder's own ERROR callback and by our submit being
- * refused, and the refusal came last, so whatever the decoder had said was overwritten. Worse, a PICOUT
- * whose vdecGetPicture failed returned early without counting anything, which reads exactly like a PICOUT
- * that never arrived.
- *
- * These are counted separately and none of them is inferred from another.
+ * What the decoder says, each counted separately. The decoder's own ERROR is never mixed with a
+ * refused submission, and a PICOUT whose collection failed is still counted as a PICOUT.
  */
 static volatile int s_cb_audone;
 static volatile int s_cb_picout;
@@ -145,20 +125,13 @@ static uint64_t s_reference_y;
 static uint64_t s_reference_u;
 
 /*
- * THE CALLBACK'S DESCRIPTOR, AND WHY IT IS NOT JUST THE FUNCTION'S ADDRESS.
- *
- * GCC emits an ELFv1 function descriptor whose fields are 64-bit, while the firmware reads a descriptor
- * of two 32-BIT words: its own PRX import stubs do lwz r0,0(r12) for the entry and lwz r2,4(r12) for
- * the TOC. Given a 64-bit descriptor it reads the high half of the entry pointer, which for a 32-bit
- * address is zero. b149 fed 16 access units that way, finished none, and never saw a callback.
- *
- * PSL1GHT supplies __build_opd32 for this: it copies the 64-bit entry and TOC down into a two-word
- * 32-bit descriptor and returns its address.
+ * The callback's descriptor. GCC emits an ELFv1 function descriptor whose fields are 64-bit, while the
+ * firmware reads two 32-bit words, the entry at 0 and the TOC at 4. Given a 64-bit descriptor it reads
+ * a zero entry, and no callback ever arrives. __build_opd32 builds the two-word 32-bit form.
  */
 static uint32_t s_callback_opd[2] __attribute__((aligned(8)));
 
-/* Formats through the same one-line hook the steps use - see rc_vdec_probe.h for why findings are
- * written as they happen rather than summarised at the end. */
+/* Formats one line through the log hook. */
 static void logf_line(const char *fmt, ...)
 {
     char line[160];
@@ -172,10 +145,7 @@ static void logf_line(const char *fmt, ...)
     s_log(line);
 }
 
-/*
- * Written BEFORE the call it names, not after. See rc_vdec_probe.h: a step recorded only on success
- * names nothing when the call hangs, which is the one case worth instrumenting.
- */
+/* Written before the call it names, not after, so a call that hangs is named in the log. */
 static void step(rc_vdec_decode_result *out, int which, const char *what)
 {
     out->last_step = which;
@@ -183,12 +153,8 @@ static void step(rc_vdec_decode_result *out, int which, const char *what)
         s_log(what);
 }
 
-/*
- * The library calls this on its own PPU thread. The picture is collected here rather than by signalling
- * another thread, because vdecGetPicture is the way to collect a picture the decoder is announcing and
- * it is announcing it now - handing the job elsewhere would only add a buffer with a lifetime of its
- * own to manage.
- */
+/* The library calls this on its own PPU thread. The picture is collected here, while the decoder is
+ * announcing it. */
 static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
 {
     (void)arg;
@@ -203,9 +169,8 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
         s32 rc;
 
         /*
-         * THE DECODER'S OWN DIMENSIONS, not the SPS's. The capture's SPS says 640x368 and openh264
-         * reports 640x360 because it applies the frame cropping - so hashing at the SPS size would
-         * compare two different pictures and call them different decoders.
+         * The decoder's own dimensions, not the SPS's. The SPS gives the coded size (640x368 here) and
+         * openh264 reports 640x360 because it applies the frame cropping.
          */
         if (vdecGetPicItem(handle, &item_addr) != 0 || item_addr == 0) {
             s_picitem_fail++;
@@ -230,8 +195,7 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
 
         rc = vdecGetPicture(handle, &format, s_picture);
         if (s_want_rgb) {
-            /* The question is only whether it is accepted and filled; correctness against openh264 is a
-             * different comparison and needs a converter this probe does not have. */
+            /* Only whether it is accepted and filled. Correctness is a separate comparison. */
             s_out->rgb_requested = 1;
             s_out->rgb_accepted = (rc == 0);
             if (rc == 0) {
@@ -251,8 +215,7 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
             }
         }
         if (rc != 0) {
-            /* Counted, not merged into last_error - a refused collection is a different fact from a
-             * refused submission, and b150 could not tell them apart. */
+            /* Counted, not merged into last_error: a refused collection is not a refused submission. */
             s_getpicture_fail++;
             s_getpicture_error = (int)rc;
             return 0;
@@ -267,22 +230,17 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
             size_t chroma = (size_t)(w / 2) * (size_t)(h / 2);
             uint64_t hash;
 
-            /* Taken to be tightly packed, Y then U then V. [X] - if it pads its rows the hashes simply
-             * will not match openh264's, and that mismatch is itself the finding. */
+            /* Taken to be tightly packed, Y then U then V. [X] - if it pads its rows the hashes will
+             * not match openh264's. */
             hash = rc_decode_probe_hash_plane(s_picture, w, w, h, FNV64_OFFSET);
             hash = rc_decode_probe_hash_plane(s_picture + luma, w / 2, w / 2, h / 2, hash);
             hash = rc_decode_probe_hash_plane(s_picture + luma + chroma, w / 2, w / 2, h / 2, hash);
             /*
-             * STORED HERE, PRINTED BY THE FEEDING THREAD. The hashes still have to be written as they
-             * land rather than summarised at the end - b147 lost a whole run's findings to a hang after
-             * the decode - but this runs on the library's own thread, and ps3_log formats, writes a file
-             * and sends a datagram, none of which has ever run anywhere but the main thread on this
-             * port. The loop drains this after every submission.
-             */
-            /*
+             * Stored here and printed by the feeding thread. This runs on the library's own thread, and
+             * the log has only ever been written from the main thread on this port.
+             *
              * First picture only: the same planes hashed separately, and the chroma hashed at both the
-             * visible-height and coded-height offsets. Whichever of those matches openh264's U says
-             * where this decoder actually puts its planes, which no header states.
+             * visible-height and coded-height offsets, to show where this decoder puts its planes.
              */
             if (s_out->hashes == 0) {
                 int padded = (h + 15) & ~15;
@@ -293,11 +251,8 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
                 memcpy(s_out->first_luma, s_picture, sizeof(s_out->first_luma));
                 memcpy(s_out->second_row_luma, s_picture + w, sizeof(s_out->second_row_luma));
 
-                /*
-                 * Diffed against openh264's own first picture, at this decoder's tightly packed stride -
-                 * picture_size of 353280 is exactly 640*368*1.5, so stride is the width. Where the two
-                 * first differ is the finding; four builds of hashes never got closer than "not equal".
-                 */
+                /* Diffed against openh264's own first picture, at this decoder's tightly packed stride
+                 * (the width). */
                 s_out->diff_first_offset = -1;
                 if (rc_decode_reference_width == w && rc_decode_reference_height == h) {
                     long i;
@@ -394,11 +349,8 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
                         }
                     }
 
-                    /*
-                     * FIND THE STRIDE BY FINDING A ROW. The reference's row 1 is 640 known bytes; where
-                     * they occur in this decoder's plane is where its row 1 starts, and that offset is
-                     * its stride. This asks the buffer instead of asking me.
-                     */
+                    /* Find the stride by finding a row: where the reference's row 1 occurs in this
+                     * decoder's plane is where its row 1 starts. */
                     if (s_out->diff_bytes > 0 && h > 1) {
                         int candidate;
 
@@ -414,16 +366,8 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
                     }
                 }
 
-                /*
-                 * FIND THE STRIDE BY REPRODUCING A KNOWN ANSWER. openh264 decoded this same picture and
-                 * its luma hash is the reference; whichever stride makes this decoder's luma hash the
-                 * same is this decoder's stride. Nothing states it, and every question about where the
-                 * chroma starts depends on it.
-                 *
-                 * The range is generous on purpose - openh264 itself chose 704 for a 640-wide picture,
-                 * so "a bit more than the width" is the shape to expect, but the point of a sweep is not
-                 * to confirm what was expected.
-                 */
+                /* Find the stride by reproducing a known answer: whichever stride makes this decoder's
+                 * luma hash equal openh264's is this decoder's stride. */
                 if (s_reference_y != 0u) {
                     int candidate;
 
@@ -438,10 +382,8 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
                     }
                 }
 
-                /*
-                 * With the stride known, where the chroma begins is the same question asked again: how
-                 * many luma rows precede it. Swept against openh264's U for the same reason.
-                 */
+                /* With the stride known, sweep how many luma rows precede the chroma, against
+                 * openh264's U. */
                 if (s_out->matched_stride > 0 && s_reference_u != 0u) {
                     int rows;
                     int stride = s_out->matched_stride;
@@ -482,12 +424,10 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
         }
     } else if (msgtype == VDEC_CALLBACK_AUDONE) {
         s_cb_audone++;
-        /* A queue slot has freed. The queue is only cmd_depth deep - b145 reported 4 - which is why
-         * this has to be counted rather than ignored. */
+        /* A queue slot has freed. The queue is only cmd_depth deep. */
         s_au_done++;
     } else if (msgtype == VDEC_CALLBACK_SEQDONE) {
-        /* vdecEndSequence finishes here, not when it returns. b147 called vdecClose straight after
-         * EndSequence and the console stopped in Close. */
+        /* vdecEndSequence finishes here, not when it returns. */
         s_cb_seqdone++;
         s_seq_done = 1;
     } else if (msgtype == VDEC_CALLBACK_ERROR) {
@@ -527,15 +467,9 @@ static const uint8_t *start_code_of(const uint8_t *file, const uint8_t *nal_star
 }
 
 /*
- * THE QUEUE IS FOUR DEEP, AND THAT IS THE WHOLE STORY OF b148.
- *
- * vdecQueryAttr reports cmd_depth - 4 on this console - and vdecDecodeAu is asynchronous: an access unit
- * occupies a slot until the decoder says AUDONE. b148 submitted them as fast as the parser produced them,
- * so the fifth was refused, the loop broke, and the run reported five access units, no pictures and no
- * error. The missing error was a separate bug; the missing flow control is this one.
- *
- * So this waits for a slot before submitting, and treats a BUSY refusal as back-pressure to retry rather
- * than a failure to give up on. Both waits are bounded, because this hardware punishes an unbounded one.
+ * The decoder's command queue is cmd_depth deep, 4 on this console, and vdecDecodeAu is asynchronous:
+ * an access unit occupies a slot until the decoder says AUDONE. So this waits for a slot before
+ * submitting, and treats a BUSY refusal as back-pressure to retry. Both waits are bounded.
  */
 static s32 feed_au(u32 handle, const uint8_t *begin, const uint8_t *end,
                    rc_vdec_decode_result *out, unsigned depth)
@@ -548,8 +482,7 @@ static s32 feed_au(u32 handle, const uint8_t *begin, const uint8_t *end,
     if (end <= begin)
         return 0;
 
-    /* 200 ms, not 2000: if the decoder is not consuming, seventeen two-second waits turn a failed run
-     * into half a minute of nothing. A working decoder frees a slot far inside this. */
+    /* 200 ms. A working decoder frees a slot far inside this. */
     while ((out->aus_fed - s_au_done) >= (int)depth && waited < 200) {
         rc_sleep_ms(1u);
         waited++;
@@ -587,8 +520,7 @@ int rc_vdec_decode_probe(const char *path, int level, int max_frames, rc_vdec_lo
     vdecClosure closure;
     rc_h264_annexb it;
     rc_h264_nal nal;
-    /* 19,320 bytes - rc_h264_annexb.h says plainly that this belongs in static or heap and not on a
-     * PPU thread stack, and this build caps a frame at 8 KB for exactly that reason. */
+    /* 19,320 bytes, so static: this build caps a stack frame at 8 KB. */
     static rc_h264_au au;
     rc_h264_au_nal piece;
     const uint8_t *au_begin = NULL;
@@ -707,11 +639,8 @@ int rc_vdec_decode_probe(const char *path, int level, int max_frames, rc_vdec_lo
         goto close_out;
     }
 
-    /*
-     * THE WHOLE CAPTURE STAYS RESIDENT and every access unit points into it. vdecDecodeAu takes an
-     * address the decoder reads asynchronously, so a buffer reused between calls would need the AUDONE
-     * callback to say when it was free again. Keeping the file mapped stops that question arising at all.
-     */
+    /* The whole capture stays resident and every access unit points into it: vdecDecodeAu takes an
+     * address the decoder reads asynchronously. */
     step(out, RC_VDEC_STEP_DECODE_AU, "       .. feeding access units");
     rc_h264_annexb_init(&it, file, file_size);
     rc_h264_au_init(&au);
@@ -724,8 +653,7 @@ int rc_vdec_decode_probe(const char *path, int level, int max_frames, rc_vdec_lo
             const uint8_t *here = start_code_of(file, nal.start);
 
             if (au_begin != NULL) {
-                /* feed_au's OWN return. b148 assigned a stale `rc` here, so the one error that stopped
-                 * the run was reported as zero and the run looked like a success that produced nothing. */
+                /* feed_au's own return, not a stale `rc`. */
                 s32 frc = feed_au(handle, au_begin, here, out, attr.cmd_depth);
 
                 if (frc != 0) {
@@ -743,8 +671,7 @@ int rc_vdec_decode_probe(const char *path, int level, int max_frames, rc_vdec_lo
     if (au_begin != NULL && out->pictures_out < max_frames)
         (void)feed_au(handle, au_begin, file + file_size, out, attr.cmd_depth);
 
-    /* A bounded moment for the decoder to finish announcing. Bounded, because a wait that cannot end is
-     * how this port lost three sessions. */
+    /* A bounded wait for the decoder to finish announcing. */
     {
         int waited = 0;
 
@@ -776,15 +703,9 @@ int rc_vdec_decode_probe(const char *path, int level, int max_frames, rc_vdec_lo
 
 close_out:
     /*
-     * ONLY IF THE DECODER SAID IT WAS FINISHED. b147 reached vdecClose and the console stopped there,
-     * with EndSequence called immediately before it - and EndSequence completes on the SEQDONE callback
-     * rather than on return, so Close was being asked to tear down a sequence still running.
-     *
-     * When SEQDONE has not arrived, Close is skipped rather than attempted. That is the decision
-     * rc_spu_yuv_exit makes in source/spu/rc_spu_yuv.c, for the same hardware and the same reason:
-     * this runs as the process exits, lv2 reclaims a process's resources when it does, and cleanup that
-     * cannot hang is worth more here than cleanup that is complete. A hang costs a reboot and the rest
-     * of the log.
+     * Only if the decoder said it was finished. EndSequence completes on the SEQDONE callback, not on
+     * return, and vdecClose on a sequence still running hangs the console. Without SEQDONE, Close is
+     * skipped: lv2 reclaims the process's resources at exit.
      */
     if (s_seq_done) {
         step(out, RC_VDEC_STEP_CLOSE, "       .. vdecClose");

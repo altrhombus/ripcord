@@ -7,11 +7,9 @@ namespace Ripcord.Presentation.Halyard.Sessions;
 /// A session to a console paired moments ago, which tries once more if the console refuses it.
 ///
 /// <para>
-/// A console can answer a connect seconds after a pairing with a refusal (<c>/sess/init</c> 403, seen on hardware
-/// on both engines in 2026-12), and a connect a few seconds later streams. A refusal is otherwise final, and the
-/// session controller treats it so, which left the person to retry by hand. This waits <see cref="Pause"/> and
-/// opens a fresh session for one more attempt, inside the one connect, so nothing above it changes: the controller
-/// still sees a single attempt that either succeeded or failed.
+/// A console can answer a connect seconds after a pairing with a refusal (<c>/sess/init</c> 403), and a connect
+/// a few seconds later streams. This waits <see cref="Pause"/> and opens a fresh session for one more attempt,
+/// inside the one connect: the controller still sees a single attempt that either succeeded or failed.
 /// </para>
 ///
 /// <para>
@@ -24,7 +22,7 @@ internal sealed class FreshPairingSession : IStreamingSession
     /// <summary>How long a console counts as just paired.</summary>
     internal static readonly TimeSpan Window = TimeSpan.FromMinutes(2);
 
-    /// <summary>How long to wait before the second attempt: "a few seconds later" streamed on hardware.</summary>
+    /// <summary>How long to wait before the second attempt.</summary>
     internal static readonly TimeSpan Pause = TimeSpan.FromSeconds(3);
 
     private readonly Func<IStreamingSession> _open;
@@ -56,8 +54,7 @@ internal sealed class FreshPairingSession : IStreamingSession
             return result;
         }
 
-        // Said as what is happening for the player, not as a refusal: the console is still taking the new
-        // pairing in, and the retry is how Ripcord waits for it (docs/console-flow.md).
+        // Said as what is happening for the player, not as a refusal (docs/console-flow.md).
         _progress?.Report(Strings.Session_FinishingPairing);
         await _current.DisposeAsync().ConfigureAwait(false);
         await _delay(Pause, cancellationToken).ConfigureAwait(false);

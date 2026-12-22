@@ -1,7 +1,6 @@
 // The push channel and what it reads: signaling parsed out of push frames, customData1, the console's join,
-// and the dispatch loop over a scripted socket. Ported from HalyardSignalingMessageTests.cs and
-// HalyardPushChannelTests.cs, same frames, same expectations. The frames are synthetic (documentation and
-// private addresses, the .NET tests' placeholder base64) in the envelope shape decoded from cap66/cap67.
+// and the dispatch loop over a scripted socket. The frames are synthetic (documentation and private
+// addresses, placeholder base64) in the captured envelope shape.
 
 import Foundation
 @testable import RipcordKit

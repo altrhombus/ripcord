@@ -3,15 +3,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The command line, which is the whole of "launch Ripcord at a console".
-///
-/// <para>
-/// These exist because the feature's entire purpose is unattended startup: every one of these cases arrives
-/// from a shortcut, a launcher or a jump list that nobody is watching, and the alternative to a test is
-/// discovering the rule was wrong when a game did not start.
-/// </para>
-/// </summary>
+/// <summary>The command line, which is the whole of "launch Ripcord at a console".</summary>
 public class LaunchIntentTests
 {
     [Fact]
@@ -27,8 +19,6 @@ public class LaunchIntentTests
     [InlineData("/play")]
     public void PlayTakesItsTargetFromTheNextArgument(string flag)
     {
-        // Three spellings because a shortcut written by hand uses whichever one its author is used to, and
-        // refusing two of them buys nothing.
         LaunchIntent intent = LaunchIntent.Parse([flag, "Living room PS5"]);
 
         Assert.Equal(LaunchAction.Play, intent.Action);
@@ -63,8 +53,7 @@ public class LaunchIntentTests
     [Fact]
     public void PlayWithNothingAfterIt_OpensTheShell()
     {
-        // A half-written shortcut. The shell is the honest answer: it shows every console, which is what the
-        // person was reaching for.
+        // A half-written shortcut opens the shell, which shows every console.
         Assert.Equal(LaunchAction.Shell, LaunchIntent.Parse(["--play"]).Action);
         Assert.Equal(LaunchAction.Shell, LaunchIntent.Parse(["--play", "   "]).Action);
     }
@@ -72,8 +61,7 @@ public class LaunchIntentTests
     [Fact]
     public void AnUnrecognisedArgument_OpensTheShellRatherThanFailing()
     {
-        // These arrive from shortcuts the app did not write and cannot fix, configured long ago. A typo
-        // should cost one extra press, not an error in front of a game somebody was trying to start.
+        // These arrive from shortcuts the app did not write. A typo costs one extra press, not an error.
         Assert.Equal(LaunchAction.Shell, LaunchIntent.Parse(["--paly", "Living room PS5"]).Action);
         Assert.Equal(LaunchAction.Shell, LaunchIntent.Parse(["-- play"]).Action);
     }

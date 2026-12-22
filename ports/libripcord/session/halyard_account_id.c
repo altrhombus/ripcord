@@ -31,12 +31,8 @@ static int hex_value(char c)
     return -1;
 }
 
-/*
- * STANDARD BASE64 ONLY - not the URL-safe alphabet. Accepting '-' and '_' would make "123-456-789"
- * eleven base64 characters, so a number typed with separators in it would be reported as "that is the
- * base64 form", which is worse than saying nothing: it sends someone looking for a conversion they do
- * not need.
- */
+/* Standard base64 only, not the URL-safe alphabet: accepting '-' and '_' would make "123-456-789"
+ * eleven base64 characters, and a number typed with separators would be reported as the base64 form. */
 static int is_base64_char(char c)
 {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
@@ -104,20 +100,15 @@ halyard_account_id_status halyard_account_id_normalise(const char *in, char *out
             all_base64 = 0;
     }
 
-    /*
-     * DECIMAL WINS A TIE, and sixteen digits is the tie: it is a valid account id written out and a
-     * valid hex string at the same time. Decimal is the form the wire wants, the form this core stores
-     * and the form every id it has seen is quoted in, so reading it the other way would be choosing the
-     * unlikely meaning of an ambiguous input.
-     */
+    /* Decimal wins a tie. Sixteen digits is a valid account id and a valid hex string at the same time,
+     * and decimal is the form the wire wants and this core stores. */
     if (all_decimal) {
         if (length > 20u)
             return HALYARD_ACCOUNT_ID_UNREADABLE;
         for (i = 0; i < length; i++) {
             uint64_t digit = (uint64_t)(begin[i] - '0');
 
-            /* Overflow is refused rather than wrapped: a wrapped id is a plausible-looking wrong
-             * number, which is the one outcome this whole file exists to prevent. */
+            /* Overflow is refused, not wrapped: a wrapped id is a plausible-looking wrong number. */
             if (value > (UINT64_MAX - digit) / 10u)
                 return HALYARD_ACCOUNT_ID_UNREADABLE;
             value = value * 10u + digit;
@@ -138,10 +129,8 @@ halyard_account_id_status halyard_account_id_normalise(const char *in, char *out
         return HALYARD_ACCOUNT_ID_OK;
     }
 
-    /*
-     * Eight bytes base64'd is eleven characters, or twelve with the padding. Recognised so it can be
-     * NAMED - see the header on why it is not decoded.
-     */
+    /* Eight bytes base64'd is eleven characters, or twelve with the padding. Recognised so it can be
+     * named; see the header on why it is not decoded. */
     if (all_base64 && (length == 11u || length == 12u))
         return HALYARD_ACCOUNT_ID_BASE64;
 

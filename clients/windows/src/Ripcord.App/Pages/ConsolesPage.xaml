@@ -18,17 +18,13 @@
             stacks the top highlight, the hover wash, the play wedge, the content and the overflow button.
             The vendor accent appears only on the wedge's rim and the family mark, never as a fill.
 
-            The whole card is the primary action. That is one focus stop per console for a controller, which
-            is the entire reason it is built this way rather than as a row of buttons: a pad should reach a
-            console in one press, not tab past a Connect and a Remove to get to the next one. Secondary
-            actions live in the overflow flyout, which the code-behind also opens on a context request and
-            sets as the container's ContextFlyout, so right-click, the menu key and the pad's menu button
-            all open it.
+            The whole card is the primary action: one focus stop per console. Secondary actions live in the
+            overflow flyout, which the code-behind also sets as the container's ContextFlyout, so right-click,
+            the menu key and the pad's menu button all open it.
         -->
         <!--
-            Bindings go through State, which is the view-model's single notifying property: the whole card is one
-            immutable record, recomposed on any change. So every binding here is Mode=OneWay on a State.* path,
-            and the leaf values need no notification of their own.
+            Bindings go through State, the view-model's single notifying property: the whole card is one
+            immutable record. Every binding here is Mode=OneWay on a State.* path.
         -->
         <DataTemplate x:Key="ConsoleCardTemplate" x:DataType="vm:ConsoleCardViewModel">
             <Border
@@ -45,16 +41,10 @@
                 PointerPressed="OnCardDown"
                 PointerReleased="OnCardUp">
 
+                <!--  Clipped to the card's own radius, so the wedge can run to three of its edges.  -->
                 <!--
-                    Clipped to the card's own radius so the wedge can run to three of its edges without a
-                    square corner poking out. Everything stacks inside this one Grid: highlight, hover wash,
-                    wedge, content, overflow.
-                -->
-                <!--
-                    RenderTransformOrigin is the centre so a press settles inwards rather than pulling toward
-                    a corner. The scale itself is driven from code, gated on AppMotion.Enabled - the card is
-                    on the path to play, and the standing rule there is that nothing may stand between the
-                    player and the press.
+                    RenderTransformOrigin is the centre so a press settles inwards. The scale is driven from
+                    code, gated on AppMotion.Enabled.
                 -->
                 <Grid
                     CornerRadius="{StaticResource RipcordCardCornerRadius}"
@@ -66,11 +56,7 @@
                     <!--  The inner top highlight. One hairline of light; see Ripcord.Card.xaml.  -->
                     <Rectangle Fill="{ThemeResource RipcordCardHighlightBrush}" />
 
-                    <!--
-                        Hover only. Focus is a ring drawn OUTSIDE the card by the system focus visual, which
-                        is a different kind of mark on purpose: one wash at two opacities is
-                        indistinguishable on a real screen.
-                    -->
+                    <!--  Hover only. Focus is a ring drawn outside the card by the system focus visual.  -->
                     <!--  Faded in and out over RipcordDurationStateChange; the transition is set in code, and only with motion on.  -->
                     <Rectangle
                         x:Name="HoverWash"
@@ -80,9 +66,8 @@
 
                     <!--
                         The wedge, trailing edge, full height. Its width comes from CardMetrics: 72 of the
-                        dense card's 280, 112 of the roomy card's 348, and 35% of the hero - wide enough
-                        that it does not read as an icon that wandered right. Muted rather than removed when
-                        the console did not answer; PlayWedge.xaml has the argument for that.
+                        dense card's 280, 112 of the roomy card's 348, and 35% of the hero. Muted, not
+                        removed, when the console did not answer (PlayWedge.xaml).
                     -->
                     <controls:PlayWedge
                         x:Name="CardWedge"
@@ -99,24 +84,16 @@
 
                     <!--
                         Content sits in the leading part of the card. The right margin clears the wedge, and
-                        the slack lives in the name's row, the one line that can trim whole lines away rather
-                        than be cut through. On a row that can only be clipped, a short card would cut the
-                        bottom third off a line of text.
+                        the slack lives in the name's row, the one line that can trim whole lines away.
                     -->
                     <Grid Margin="{x:Bind State.Geometry, Mode=OneWay, Converter={StaticResource Geometry}, ConverterParameter=Margin}">
                         <!--
-                            Last-played gets its own row. The dense card's text column is 180px once the wedge
-                            and the padding are taken out, which is not enough for a status word and a date side
-                            by side: "Played 11 Sep 2026" comes out as "Played 11 Sep 2". The hero has room
-                            for both; this does not.
+                            Last-played gets its own row: the dense card's 180px text column cannot hold a
+                            status word and a date side by side.
 
-                            The name and its vendor trail share the one * row, and that is what decides who loses
-                            when the card is short. The card's height is set by the layout and Windows' text
-                            size is not, so at 150% text a two-line name on the hero can need more than the card
-                            has. Auto rows are measured first, so the status line is sized before the name is
-                            offered anything, and the name trims to the lines that are left. With the name in an
-                            Auto row, the status line would be the one clipped, and it is the line that says
-                            whether pressing the card will work.
+                            The name and its vendor trail share the one * row. Auto rows are measured first, so
+                            on a short card (large text) the status line keeps its size and the name trims. Do
+                            not put the name in an Auto row: the status line would be the one clipped.
                         -->
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" />
@@ -124,10 +101,7 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <!--
-                            Top-aligned so the trail stays under the name rather than being pushed down to meet
-                            the status line; the slack falls below it.
-                        -->
+                        <!--  Top-aligned so the trail stays under the name; the slack falls below it.  -->
                         <Grid VerticalAlignment="Top">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*" />
@@ -135,11 +109,9 @@
                             </Grid.RowDefinitions>
 
                             <!--
-                                The name leads. Two lines at most; the overflow button lives in the wedge's corner,
-                                so the name has the whole text column. The tooltip REPEATS the name rather than
-                                being the only copy: touch never hovers, so anything reachable by hover alone is
-                                unreachable on a handheld. Details in the overflow menu is the copy reachable by
-                                finger, pad and mouse.
+                                The name leads, two lines at most. The tooltip repeats the name and is not the
+                                only copy: touch never hovers. Details in the overflow menu is the copy reachable
+                                by finger, pad and mouse.
                             -->
                             <!--  Its own foreground, like every other line here: inherited, it would take the grid item's pointer-over colour and grey out under the pointer.  -->
                             <TextBlock
@@ -173,22 +145,17 @@
                         </Grid>
 
                         <!--
-                            Status is the last row, the Grid after the caption below. A coloured dot AND the
-                            word, never colour alone. While the probe is in flight the dot is a spinner
-                            instead: "finding out" and "found out, it is nothing" are opposite answers and
-                            must not look alike.
+                            Status is the last row, the Grid after the caption below. A coloured dot and the
+                            word, never colour alone. While the probe is in flight the dot is a spinner.
                         -->
                         <!--
                             Below hero density this row exists and the status row is beneath it; at hero
-                            density it collapses and the caption moves onto the status line instead. Two
-                            TextBlocks rather than one moved between rows, because a Grid.Row is not bindable
-                            and a template that re-parents a child on a state change is a worse thing to own
-                            than a duplicated four-line binding.
+                            density it collapses and the caption moves onto the status line. Two TextBlocks,
+                            because a Grid.Row is not bindable.
 
-                            A console never played has no caption, and the row collapses with it rather than
-                            holding an empty line: that line is height the name can use, and at 150% text it is
-                            the difference between a one-line name and a two-line one. Two conditions, so two
-                            elements, since a Visibility takes one converter.
+                            A console never played has no caption, and the row collapses with it, leaving the
+                            height to the name. Two conditions, so two elements: a Visibility takes one
+                            converter.
                         -->
                         <Border
                             Grid.Row="1"
@@ -203,10 +170,9 @@
                         </Border>
 
                         <!--
-                            A Grid, not a horizontal StackPanel: a StackPanel offers its children unlimited width, so
-                            nothing in it can trim, and at large text "Played 2 days ago" would run on under the
-                            wedge and be cut there mid-word. The caption takes what is left and trims; the dot and
-                            the status word keep their size.
+                            A Grid, not a horizontal StackPanel: a StackPanel offers its children unlimited
+                            width, so nothing in it can trim. The caption takes what is left and trims; the dot
+                            and the status word keep their size.
                         -->
                         <Grid
                             Grid.Row="2"
@@ -217,17 +183,10 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <!--
-                                The ring is 16, and must not be smaller.
-
-                                This is the stock WinUI ProgressRing - nothing here is hand-drawn - but its
-                                template lays six dots around a circle and animates their size and opacity.
-                                Below about sixteen pixels the dots land on fractions of a pixel, so instead
-                                of reading as motion around a ring they read as a faint sparkle. The
-                                control's own documented minimum is 16.
-
-                                The dot it stands in for is 8: a resting indicator wants to be small and a
-                                moving one wants to be legible, and the Grid sizes to the larger so neither
-                                shifts the caption beside it.
+                                The ring is 16, and must not be smaller: 16 is the stock ProgressRing's
+                                documented minimum, and below it the dots read as a faint sparkle. The dot it
+                                stands in for is 8, and the Grid sizes to the larger so neither shifts the
+                                caption beside it.
                             -->
                             <Grid
                                 Width="16"
@@ -267,14 +226,12 @@
                     </Grid>
 
                     <!--
-                        The action names itself over the wedge, at hero density only. "Wake & play" versus
-                        "Play" is the difference between expecting a stream and expecting a wait, and the
-                        hero is the one card with room to say which. On a dense card the status line already
-                        carries the state and the wedge already says the card launches.
+                        The action names itself over the wedge, at hero density only: "Wake & play" or
+                        "Play". On a dense card the status line already carries the state.
                     -->
                     <!--
-                        Held inside the wedge: at large text an unbounded label grows left across the diagonal.
-                        MaxWidth is 65% of the wedge's width, which keeps clear of the slant, and the label wraps.
+                        Held inside the wedge: MaxWidth is 65% of the wedge's width, which keeps clear of the
+                        slant at large text, and the label wraps.
                     -->
                     <TextBlock
                         MaxWidth="{x:Bind State.Geometry, Mode=OneWay, Converter={StaticResource Geometry}, ConverterParameter=ActionLabelWidth}"
@@ -289,9 +246,8 @@
                         Visibility="{x:Bind State.Density, Mode=OneWay, Converter={StaticResource Density}, ConverterParameter=ActionLabel}" />
 
                     <!--
-                        The overflow sits in the card's top-trailing corner, the place Windows and the console
-                        shells put a tile's "more". A button nested inside a clickable item is fine: it handles
-                        the pointer first, so opening the menu does not also start a connect.
+                        The overflow sits in the card's top-trailing corner. A button nested inside a
+                        clickable item handles the pointer first, so opening the menu does not start a connect.
                     -->
                     <Button
                         MinWidth="{StaticResource RipcordTouchTarget}"
@@ -311,25 +267,14 @@
             </Border>
         </DataTemplate>
 
-        <!--
-            The add tile, drawn as a ghost of a console card so it reads as "one more of these" rather than as
-            a button that wandered into the grid.
-        -->
+        <!--  The add tile, drawn as a ghost of a console card.  -->
         <DataTemplate x:Key="AddConsoleCardTemplate" x:DataType="services:AddConsolePlaceholder">
             <Grid x:Uid="ConsolesPage_AddConsole2">
                 <!--
-                    A dashed outline, which a Border cannot draw — StrokeDashArray belongs to Shape. So the
+                    A dashed outline, which a Border cannot draw (StrokeDashArray belongs to Shape). So the
                     outline is a Rectangle sitting over the fill, sized to the tile.
                 -->
-                <!--
-                    The card's own material, at lower emphasis. A flat fill beside the cards is a grey
-                    rectangle sitting in a row of gradients, and looks like a different app. A ghost of a
-                    card has to be made of the same stuff as the card, or it stops reading as "one more of
-                    these".
-
-                    Opacity rather than a second set of colours: one number says "this one is not real yet",
-                    and it cannot drift out of step with the card the way a parallel palette would.
-                -->
+                <!--  The card's own material at lower emphasis, by Opacity and not a second set of colours.  -->
                 <Rectangle
                     Fill="{ThemeResource RipcordCardFillBrush}"
                     Opacity="0.5"
@@ -357,10 +302,8 @@
 
 
         <!--
-            A console on the account that isn't added yet (docs/console-flow.md). Drawn as the add tile is, a ghost
-            of a card in the card's own material, because it is "one more of these, not yours yet". The whole tile
-            is Add, so a pad reaches it in one press; "Not now" is on its context menu, as a card's secondary
-            actions are.
+            A console on the account that isn't added yet (docs/console-flow.md), drawn as the add tile is.
+            The whole tile is Add; "Not now" is on its context menu.
         -->
         <DataTemplate x:Key="SuggestionTileTemplate" x:DataType="vm:SuggestedConsoleViewModel">
             <Grid AutomationProperties.Name="{x:Bind State.AutomationName, Mode=OneWay}">
@@ -459,8 +402,8 @@
 
         <!--
             Strip the container's own chrome so the card is the whole visual, and stretch the content so every
-            card in a row is the same height whatever its text does. The corner radius has to match the card's
-            or the focus rectangle cuts its corners.
+            card in a row is the same height. The corner radius has to match the card's or the focus
+            rectangle cuts its corners.
         -->
         <Style x:Key="ConsoleCardContainerStyle" TargetType="GridViewItem">
             <Setter Property="Margin" Value="0,0,12,12" />
@@ -471,17 +414,9 @@
             <Setter Property="Background" Value="Transparent" />
 
             <!--
-                The focus ring, on the CONTAINER, because the container is what a GridView actually focuses -
-                the template's Border never receives focus from a pad at all.
-
-                Heavier than stock (3/2 against WinUI's 2/1) because this app's standing invariant is that
-                focus is legible at 2 m, and the default weight was drawn for a mouse at desk distance. It is
-                still the SYSTEM focus visual rather than a border drawn in the template, which is what makes
-                it correct in high contrast without anyone remembering to think about it.
-
-                The negative margin lifts the ring clear of the card's own stroke. Adjacent, the two read as
-                one thick edge, which is how a focus ring goes unnoticed on a surface that already has a
-                border.
+                The focus ring, on the container, because the container is what a GridView focuses. It is the
+                system focus visual, heavier than stock (3/2 against WinUI's 2/1) so focus is legible at 2 m.
+                The negative margin lifts the ring clear of the card's own stroke (Ripcord.Card.xaml).
             -->
             <Setter Property="UseSystemFocusVisuals" Value="True" />
             <Setter Property="FocusVisualPrimaryThickness" Value="{StaticResource RipcordFocusPrimaryThickness}" />
@@ -493,8 +428,7 @@
     <!--
         The page column every other page uses, centred, with the title on its left edge. The hero stops at the
         column's width, the grid fills the column from its left edge (two cards a row), and the empty state is
-        centred in it. Stretched, not centred: centred, a grid sizes to its content and the title moves with it,
-        sitting in a different place for one, three and no consoles.
+        centred in it. Stretched, not centred: a centred grid sizes to its content and the title moves with it.
     -->
     <Grid
         Padding="24,16,24,0"
@@ -509,13 +443,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!--
-            No add button up here. A header button would sit about two hundred pixels from the ghost tile that
-            does the same thing, and as an accent button it would make "Add console" the loudest element on a
-            page whose entire point is Play: two affordances for one action, and the wrong one shouting.
-
-            The grid does not scroll at the console counts that actually occur, so the tile is always in view.
-        -->
+        <!--  No add button up here: the ghost tile does that job, and the grid keeps it in view.  -->
         <TextBlock
             VerticalAlignment="Center"
             Style="{StaticResource RipcordPageTitleStyle}"
@@ -528,9 +456,8 @@
                 x:Uid="ConsolesPage_PickOneStartStreaming" />
 
             <!--
-                An Xbox pad without GameInput does nothing at all, and nothing else on this page would say why.
-                Shown only when GameInput is missing, and closed for good when the person closes it: a
-                DualSense player has no use for it.
+                Shown only when GameInput is missing, which leaves an Xbox pad doing nothing. Closed for good
+                when the person closes it.
             -->
             <InfoBar
                 x:Name="GameInputBar"
@@ -541,9 +468,8 @@
                 Severity="Informational" />
 
             <!--
-                A console just removed, and Undo (docs/console-flow.md, "Removing is undoable"). Remove asks
-                nothing first; this is how it's taken back. At the top, so Up from the grid reaches Undo with a pad,
-                and it stays while focus is on it.
+                A console just removed, and Undo (docs/console-flow.md, "Removing is undoable"). At the top, so
+                Up from the grid reaches Undo with a pad, and it stays while focus is on it.
             -->
             <InfoBar
                 x:Name="RemovedBar"
@@ -556,17 +482,10 @@
         <!--
             There is no separate one-console layout. The GridView below renders whenever a console is
             paired: CardMetrics returns a hero-sized cell when there is one console, and the card template
-            reads its own density. The hero and the grid card are one template, so they cannot drift
-            apart, and every fact the hero shows is on ConsoleCardState.
-
-            At one console "Add another console" is a quiet HyperlinkButton, the grid's footer, rather
-            than a ghost tile: a second hero-sized tile would make adding one look like half the page.
+            reads its own density. At one console "Add another console" is a quiet HyperlinkButton, the
+            grid's footer, not a ghost tile.
         -->
-        <!--
-            Confirmation for the shortcut menu item. An InfoBar rather than a dialog: writing a shortcut is
-            not a decision anybody needs to acknowledge, and a modal in front of the console list would be
-            three presses for a thing that already worked.
-        -->
+        <!--  Confirmation for the shortcut menu item, as an InfoBar and not a dialog.  -->
         <InfoBar
             x:Name="ShortcutBar"
             Grid.Row="3"
@@ -575,9 +494,8 @@
 
 
         <!--
-            Empty state — shown when no consoles are paired. In a scroller: at 225% text in the smallest window the
-            composition is taller than the room, and unscrolled it is clipped at both ends, the mark gone and
-            "Add a console" focused but off the window.
+            Empty state, shown when no consoles are paired. In a scroller: at 225% text in the smallest window
+            the composition is taller than the room, and unscrolled it is clipped at both ends.
         -->
         <ScrollViewer
             x:Name="EmptyState"
@@ -593,16 +511,9 @@
                     MaxWidth="520"
                     Spacing="18">
                     <!--
-                        The FULL mark, not FamilyMark. This surface is about Ripcord rather than about a console, and
-                        FamilyMark is the console badge - its own XAML says the wedge is left out because the wedge is
-                        the app's identity.
-
-                        **No wordmark, deliberately.** RipcordWordmark beside this mark would be a legitimate
-                        lockup rather than the bare word brand/README.md forbids, and it is left out anyway. The
-                        title bar already carries the name, and this screen is a task, not an introduction,
-                        which is the same reason the connect sequence is not a ceremony. About and first run are
-                        the surfaces that get the lockup, because they are about Ripcord rather than about
-                        getting you to a console.
+                        The full mark, not FamilyMark: this surface is about Ripcord, not a console. No wordmark:
+                        the title bar already carries the name, and About and first run are the surfaces that
+                        get the lockup.
                     -->
                     <controls:RipcordMark
                         Width="88"
@@ -619,10 +530,7 @@
                         x:Uid="ConsolesPage_AddConsoleOnceStays"
                         TextAlignment="Center"
                         TextWrapping="Wrap" />
-                    <!--
-                        Consoles on the account, when there are any: the player signed in, and their console is
-                        here already. Ahead of the generic add, which steps back to a plain button beside them.
-                    -->
+                    <!--  Consoles on the account, when there are any, ahead of the generic add.  -->
                     <StackPanel
                         x:Name="EmptySuggestions"
                         Margin="0,4,0,0"
@@ -656,10 +564,7 @@
             </Grid>
         </ScrollViewer>
 
-        <!--
-            GridView rather than ItemsRepeater on purpose: it is the items control with real directional-focus
-            and gamepad behaviour built in, which is the whole point of the card-per-console layout here.
-        -->
+        <!--  GridView, not ItemsRepeater: it has directional-focus and gamepad behaviour built in.  -->
         <GridView
             x:Name="ConsoleGrid"
             Grid.Row="2"
@@ -672,10 +577,9 @@
             SelectionMode="None"
             Visibility="Collapsed">
             <!--
-                "Add another console" rides under the hero, 16 below the card, as part of the same centred block.
-                The grid's footer, so it moves with the card wherever the card goes and is never a long way from
-                the card it belongs with. Collapsed at every density but the hero, where the ghost tile does
-                this job.
+                "Add another console" rides under the hero, 16 below the card, as the grid's footer, so it
+                moves with the card. Collapsed at every density but the hero, where the ghost tile does this
+                job.
             -->
             <GridView.Footer>
                 <HyperlinkButton
@@ -689,15 +593,12 @@
             <GridView.ItemsPanel>
                 <ItemsPanelTemplate>
                     <!--
-                        These are CELL sizes, and the cell has to contain the container's gutter margin as well
-                        as the card. ConsoleCardContainerStyle sets Margin="0,0,12,12" — ItemsWrapGrid has no
-                        spacing of its own — so the visible card is 12 smaller than each number here: 280x176
+                        These are cell sizes, and the cell contains the container's gutter margin as well as
+                        the card. ConsoleCardContainerStyle sets Margin="0,0,12,12" (ItemsWrapGrid has no
+                        spacing of its own), so the visible card is 12 smaller than each number here: 280x176
                         inside a 292x188 cell. These are the dense cell, and only the starting values:
-                        SizePanel sets both from CardMetrics once the panel exists.
-
-                        Getting this wrong is not obvious: at ItemHeight 176 the card is 164 tall while the
-                        template's rows are sized for 176, and the card's one Height="*" row absorbs the whole
-                        12px shortfall on its own, clipping rather than reflowing.
+                        SizePanel sets both from CardMetrics once the panel exists. A cell 12 too small clips
+                        the card's one Height="*" row.
                     -->
                     <ItemsWrapGrid
                         ItemHeight="188"

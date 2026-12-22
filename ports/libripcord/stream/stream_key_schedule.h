@@ -1,22 +1,17 @@
 /*
- * libripcord - the stream-plane key schedule (spec sec5 / HalyardStreamKeySchedule.DeriveDirection).
+ * libripcord - the stream-plane key schedule (spec sec5).
  *
- * Turns an ECDH shared secret into a per-direction AES-128 key + 16-byte base IV. This file does NOT do
- * the ECDH itself - the shared secret is a caller-supplied input. In this core the caller is
- * takion/takion_session_negotiator.c, which gets the secret from crypto/rc_ecdh.h and picks the curve.
+ * Turns an ECDH shared secret into a per-direction AES-128 key and 16-byte base IV. The shared secret is
+ * supplied by the caller (takion/takion_session_negotiator.c, via crypto/rc_ecdh.h).
  *
  * KDF (SP 800-108 counter mode, a single HMAC-SHA256 block):
  *   info  = 0x01 || direction || 0x00 || handshakeKey(16) || 0x01 0x00   (21 bytes; 0x0100 = 256 output bits)
  *   block = HMAC-SHA256(key = sharedSecret, msg = info)                  (32 bytes)
  *   aesKey = block[0:16] ; baseIv = block[16:32]
  *
- * The shared secret is used directly as the HMAC key with NO reduction, even though it can be 66 bytes
- * (P-521) - HMAC-SHA256 hashes an over-length key down to 32 bytes internally per its own definition, so
- * rc_hmac_sha256 (already handling this generically) needs no special-casing here.
+ * The shared secret is the HMAC key as it stands, with no reduction, even at 66 bytes (P-521).
  *
- * Checked against cross-language vectors (tests/vectors/stream-crypto.kat's `streamkdf` lines, generated
- * via HalyardStreamKeySchedule.DeriveDirection directly) covering both the 32-byte (P-256) and 66-byte
- * (P-521) shared-secret lengths this protocol uses.
+ * Vectors: tests/vectors/stream-crypto.kat, the `streamkdf` lines.
  */
 #ifndef STREAM_KEY_SCHEDULE_H
 #define STREAM_KEY_SCHEDULE_H
@@ -29,8 +24,7 @@
 
 /*
  * Derives the 16-byte AES key and 16-byte base IV for one direction. `shared_secret` may be any length
- * (32 bytes for P-256, 66 for P-521 - curve selection lives one level up, in the caller, since this
- * function doesn't need to know which curve produced its input).
+ * (32 bytes for P-256, 66 for P-521).
  */
 void stream_key_schedule_derive_direction(const uint8_t *shared_secret, size_t shared_secret_length,
                                           const uint8_t handshake_key[16], unsigned direction,

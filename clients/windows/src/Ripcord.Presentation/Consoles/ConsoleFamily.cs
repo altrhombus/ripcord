@@ -4,15 +4,8 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
-/// The console maker a family belongs to. The three dashes of the Ripcord mark are one per vendor (blue
-/// PlayStation, green Xbox, red Nintendo — see brand/README.md).
-///
-/// <para>
-/// Colour identifies the <em>vendor</em>; the plain-text short name identifies the generation. PS4 and PS5
-/// deliberately share the blue — they are the same vendor, and inventing a second blue to separate them
-/// would make the palette say something the mark does not. The "PS5"/"PS4" caption is always shown and is
-/// what tells them apart.
-/// </para>
+/// The console maker a family belongs to. Colour identifies the vendor (see brand/README.md); the short name
+/// identifies the generation, so PS4 and PS5 share an accent.
 /// </summary>
 public enum ConsoleVendor
 {
@@ -22,8 +15,7 @@ public enum ConsoleVendor
 }
 
 /// <summary>
-/// How much of a family works, so the UI can be honest rather than aspirational. A family's value decides
-/// whether it can be selected and which caveat it carries.
+/// How much of a family works. Decides whether it can be selected and which caveat it carries.
 /// </summary>
 public enum ConsoleFamilySupport
 {
@@ -39,27 +31,16 @@ public enum ConsoleFamilySupport
 
 /// <summary>
 /// The presentation model for a console family: what to call it, which accent it carries, and how far its
-/// support actually goes.
-///
-/// <para>
-/// This is the boundary between two vocabularies, which is why it is presentation rather than Core.
-/// <c>Ripcord.Core</c> knows nothing about PlayStation — that is the whole reason
-/// <see cref="ConsolePlatform"/> spells its members <c>Halyard</c>/<c>HalyardLegacy</c>/<c>Lanyard</c> instead
-/// of using product names. Product names are a presentation concern and belong here.
-/// </para>
-///
-/// <para>
-/// Carries an <see cref="AccentRole"/> rather than a brush or a colour, so this type is linkable by a front end
-/// that is not WinUI. Mapping the role to something drawable is each front end's job.
-/// </para>
+/// support goes. Product names live here; <see cref="ConsolePlatform"/> in Core uses codenames only.
 /// </summary>
 /// <param name="Key">
 /// The value persisted in <c>consoles.json</c>, matching <c>HalyardConsolePlatform.ToString()</c> for the
-/// families that have one ("Ps5"/"Ps4"). Xbox uses the <see cref="ConsolePlatform.Lanyard"/> codename, since it
-/// has no Halyard platform to name it with.
+/// families that have one ("Ps5"/"Ps4"). Xbox uses the <see cref="ConsolePlatform.Lanyard"/> codename.
 /// </param>
-/// <param name="ShortName">The card caption — and the only thing distinguishing two families of one vendor.</param>
-/// <param name="LongName">The full product name, for the family picker where there is room for it.</param>
+/// <param name="ShortName">The card caption, which is what distinguishes two families of one vendor.</param>
+/// <param name="LongName">The full product name, for the family picker.</param>
+/// <param name="Vendor">The console maker.</param>
+/// <param name="Support">How much of the family works.</param>
 public sealed record ConsoleFamily(
     string Key,
     string ShortName,
@@ -67,22 +48,20 @@ public sealed record ConsoleFamily(
     ConsoleVendor Vendor,
     ConsoleFamilySupport Support)
 {
-    /// <summary>PS5. <see cref="ConsoleFamilySupport.Full"/>, so it carries no caveat.</summary>
+    /// <summary>PS5.</summary>
     public static readonly ConsoleFamily Ps5 =
         new("Ps5", "PS5", "PlayStation 5", ConsoleVendor.PlayStation, ConsoleFamilySupport.Full);
 
     /// <summary>
-    /// PS4. <see cref="ConsoleFamilySupport.Full"/>, so it carries no caveat. The support value decides the
-    /// caveat the user sees (<see cref="SupportNote"/>), so it has to match what the backend does.
+    /// PS4. The support value decides the caveat the user sees (<see cref="SupportNote"/>), so it must match
+    /// what the backend does.
     /// </summary>
     public static readonly ConsoleFamily Ps4 =
         new("Ps4", "PS4", "PlayStation 4", ConsoleVendor.PlayStation, ConsoleFamilySupport.Full);
 
     /// <summary>
-    /// Xbox. Present so the three-family shape of the app is visible from the first screen. It has no
-    /// protocol project, discovery service or session factory behind it, so it is
-    /// <see cref="ConsoleFamilySupport.NotYetAvailable"/>: offering it and then failing would be worse than
-    /// saying so.
+    /// Xbox. Shown but not selectable: it has no protocol project, discovery service or session factory
+    /// behind it.
     /// </summary>
     public static readonly ConsoleFamily Xbox =
         new(nameof(ConsolePlatform.Lanyard), "Xbox", "Xbox", ConsoleVendor.Xbox, ConsoleFamilySupport.NotYetAvailable);
@@ -106,8 +85,7 @@ public sealed record ConsoleFamily(
 
     /// <summary>
     /// The short note shown beside a family that is not fully proven. Null for
-    /// <see cref="ConsoleFamilySupport.Full"/> — a family that just works needs no caveat, and adding one to
-    /// every card would drown the ones that matter.
+    /// <see cref="ConsoleFamilySupport.Full"/>.
     /// </summary>
     public string? SupportNote => Support switch
     {
@@ -116,7 +94,7 @@ public sealed record ConsoleFamily(
         _ => null,
     };
 
-    /// <summary>The chip caption beside the family name, or null when there is nothing to qualify.</summary>
+    /// <summary>The chip caption beside the family name. Null for <see cref="ConsoleFamilySupport.Full"/>.</summary>
     public string? SupportChip => Support switch
     {
         ConsoleFamilySupport.Early => Strings.Family_EarlySupportChip,
@@ -125,25 +103,20 @@ public sealed record ConsoleFamily(
     };
 
     /// <summary>
-    /// Resolve a persisted platform string to its family, mirroring
-    /// <c>HalyardDiscoveryProfile.ForPlatformName</c> so the two agree on what an unknown value means: an
-    /// absent or unrecognised platform is PS5, which is what every pre-existing record is.
+    /// Resolves a persisted platform string to its family. An absent or unrecognised platform is PS5, as in
+    /// <c>HalyardDiscoveryProfile.ForPlatformName</c>.
     /// </summary>
     public static ConsoleFamily ForPlatformName(string? platform) =>
         All.FirstOrDefault(f => string.Equals(f.Key, platform, StringComparison.OrdinalIgnoreCase)) ?? Ps5;
 
     /// <summary>
-    /// Resolve the <c>host-type</c> a console reports over SRCH ("PS5"/"PS4") to a family. This is a wire
-    /// value, not a display string — the console tells us what it is and we believe it, which is how a PS4
-    /// found during a PS5 scan still gets labelled correctly.
+    /// Resolves the <c>host-type</c> a console reports over SRCH ("PS5"/"PS4") to a family, or null when it
+    /// names none. A wire value, not a display string.
     /// </summary>
     public static ConsoleFamily? ForHostType(string? hostType) =>
         All.FirstOrDefault(f => string.Equals(f.ShortName, hostType, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>
-    /// Resolve Core's platform codename to a family. Core deliberately does not know product names, so this
-    /// mapping — codename to marketing name — is the boundary between the two vocabularies, and belongs here.
-    /// </summary>
+    /// <summary>Resolves Core's platform codename to a family.</summary>
     public static ConsoleFamily ForPlatform(ConsolePlatform platform) => platform switch
     {
         ConsolePlatform.HalyardLegacy => Ps4,

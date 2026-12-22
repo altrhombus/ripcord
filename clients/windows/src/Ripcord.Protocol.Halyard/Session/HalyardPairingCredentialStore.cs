@@ -9,19 +9,12 @@ namespace Ripcord.Protocol.Halyard.Session;
 /// <summary>
 /// A file-backed <see cref="IConsoleCredentialStore"/>: a JSON map of <c>consoleId → blob(hex)</c>, where the
 /// blob is a serialized <see cref="Common.Crypto.HalyardPairingRecord"/> (registkey + companion + keytype).
-/// This is the concrete backing for the session layer's credential seam — the value
-/// <see cref="LoadAsync"/> returns is exactly what <c>HalyardStreamingSession</c> deserializes to drive
-/// <c>/sess/init</c> + the control KDF.
 ///
 /// <para>
-/// The blob is a long-lived credential that authenticates this client to the console, so it is encrypted at
-/// rest through <see cref="ICredentialProtector"/> (DPAPI on Windows) rather than stored as bare hex. Records
-/// written before protection existed are still readable: <see cref="LoadAsync"/> falls back to interpreting an
-/// entry as plaintext hex, and the next save rewrites it protected.
-/// </para>
-/// <para>
-/// The path is injectable so tests use a temp file; <see cref="ForCurrentUser"/> is the app default
-/// (<c>credentials.json</c> under <see cref="IPlatformPaths.ConfigDirectory"/>).
+/// The blob authenticates this client to the console, so it is encrypted at rest through
+/// <see cref="ICredentialProtector"/> (DPAPI on Windows). A plaintext-hex entry is still readable by
+/// <see cref="LoadAsync"/>, and the next save rewrites it protected. <see cref="ForCurrentUser"/> is the app
+/// default (<c>credentials.json</c> under <see cref="IPlatformPaths.ConfigDirectory"/>).
 /// </para>
 /// </summary>
 public sealed partial class HalyardPairingCredentialStore : IConsoleCredentialStore
@@ -29,14 +22,12 @@ public sealed partial class HalyardPairingCredentialStore : IConsoleCredentialSt
     private readonly string _path;
     private readonly ICredentialProtector _protector;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    // Source-generated. The pairing store is how a paired console is remembered, so a trimmed build that
-    // could not read it would present a working install as unpaired and send the user back through
-    // registration - data loss from the user's point of view, even though the file is still on disk.
+    // Source-generated: a trimmed build that could not read the store would present the install as unpaired.
     [JsonSourceGenerationOptions(WriteIndented = true)]
     [JsonSerializable(typeof(Dictionary<string, string>))]
     private partial class CredentialMapContext : JsonSerializerContext;
 
-    /// <summary>Marks an entry as ciphertext, so a legacy plaintext-hex entry is still distinguishable.</summary>
+    /// <summary>Marks an entry as ciphertext, as opposed to a legacy plaintext-hex entry.</summary>
     private const string ProtectedPrefix = "dpapi:";
 
     public HalyardPairingCredentialStore(string path, ICredentialProtector? protector = null)
@@ -49,7 +40,7 @@ public sealed partial class HalyardPairingCredentialStore : IConsoleCredentialSt
             Directory.CreateDirectory(dir);
     }
 
-    /// <summary>How the credentials are protected at rest, for diagnostics and the settings UI.</summary>
+    /// <summary>How the credentials are protected at rest, for display.</summary>
     public string ProtectionDescription => _protector.Description;
 
     /// <summary>The per-user default store (<c>credentials.json</c> in the platform config directory).</summary>
@@ -111,10 +102,9 @@ public sealed partial class HalyardPairingCredentialStore : IConsoleCredentialSt
     }
 
     /// <summary>
-    /// Decode a stored entry. Protected entries carry a prefix; anything else is treated as a legacy plaintext
-    /// hex blob so an existing pairing survives the upgrade rather than silently forcing a re-pair. A protected
-    /// entry that will not decrypt (different user/machine, corrupt file) returns null — the caller treats that
-    /// as "not paired", which is the correct, recoverable outcome.
+    /// Decodes a stored entry. Protected entries carry a prefix; anything else is read as a legacy plaintext
+    /// hex blob. A protected entry that will not decrypt (different user or machine, corrupt file) returns
+    /// null, which the caller treats as not paired.
     /// </summary>
     private byte[]? Decode(string stored)
     {
@@ -145,14 +135,14 @@ public sealed partial class HalyardPairingCredentialStore : IConsoleCredentialSt
         }
         catch (JsonException)
         {
-            // A corrupt file must not brick pairing; treat as empty (the next Save rewrites it).
+            // A corrupt file reads as empty; the next save rewrites it.
             return new(StringComparer.Ordinal);
         }
     }
 
     private async Task WriteAsync(Dictionary<string, string> map, CancellationToken cancellationToken)
     {
-        // Write to a temp file and move into place so a crash mid-write can't corrupt the store.
+        // Write to a temp file and move it into place, so a crash mid-write cannot corrupt the store.
         string tmp = _path + ".tmp";
         await using (FileStream fs = File.Create(tmp))
         {

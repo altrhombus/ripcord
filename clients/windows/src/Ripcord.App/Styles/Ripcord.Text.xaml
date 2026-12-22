@@ -1,32 +1,20 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    The type ramp.
+    The type ramp. Every role is BasedOn a stock WinUI text style and overrides as little as possible, so
+    the text tracks the system ramp and text scaling.
 
-    Every role is BasedOn a stock WinUI text style and overrides as little as possible. That inheritance is
-    not politeness — it is what keeps Ripcord's text tracking the system ramp when Windows changes it, and
-    what makes text scaling reachable, since the stock styles resolve their size through theme resources the
-    scale factor can rewrite.
-
-    So: no FontSize setter in this file. A role that needs a different size needs a different stock style to
-    sit on, not a literal. (No TextBlock in the app sets a FontSize either; the only sizes are the icon
-    tokens in Ripcord.Tokens.xaml, on FontIcons.)
-
-    No Margin setters either, bar the table-cell inset on the detail pair below. See the vertical-rhythm rule
-    in Ripcord.Tokens.xaml — a margin on a text style is invisible at the call site, and callers cannot
-    override it without redeclaring the style.
+    No FontSize setter in this file: a role that needs a different size sits on a different stock style.
+    No Margin setters either, bar the table-cell inset on the detail pair below (see the vertical-rhythm
+    rule in Ripcord.Tokens.xaml).
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        A group heading above a run of cards, on the About and Settings pages.
-
-        BasedOn, not a Setter for Style: setting the Style property from inside a Style is invalid XAML and
-        throws when the page is parsed, which takes the whole app down on navigation rather than failing
-        visibly on one page.
-
-        No margin: callers space their own children.
+        A group heading above a run of cards, on the About and Settings pages. BasedOn, not a Setter for
+        Style: setting Style from inside a Style throws when the page is parsed. No margin: callers space
+        their own children.
     -->
     <Style
         x:Key="RipcordSectionHeaderStyle"
@@ -38,9 +26,8 @@
     </Style>
 
     <!--
-        A step's heading inside a page, such as Add a console's "Looking for your console". The subtitle ramp, and a
-        level 2 heading to a screen reader: SubtitleTextBlockStyle on its own carries no heading level, and
-        Narrator cannot jump to a step without one.
+        A step's heading inside a page, such as Add a console's "Looking for your console". The subtitle
+        ramp, marked as a level 2 heading so Narrator can jump to a step.
     -->
     <Style
         x:Key="RipcordStepHeadingStyle"
@@ -57,7 +44,7 @@
         <Setter Property="AutomationProperties.HeadingLevel" Value="Level1" />
     </Style>
 
-    <!--  Explanatory line under a heading — the "why this page exists" sentence.  -->
+    <!--  Explanatory line under a heading: the "why this page exists" sentence.  -->
     <Style
         x:Key="RipcordSubtleCaptionStyle"
         BasedOn="{StaticResource CaptionTextBlockStyle}"
@@ -66,10 +53,7 @@
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
-    <!--
-        The label inside a pill. Small, semi-bold and letter-spaced, because a pill is read as a token rather
-        than as prose — at caption size the tracking is what stops "ZERO-COPY" reading as one long word.
-    -->
+    <!--  The label inside a pill: small, semi-bold and letter-spaced, so it reads as a token.  -->
     <Style
         x:Key="RipcordPillTextStyle"
         BasedOn="{StaticResource CaptionTextBlockStyle}"
@@ -107,25 +91,11 @@
     </Style>
 
     <!--
-        ================================================================================================
-        Label/value rows
-
-        Two sizes, because there are two audiences and the difference is not decoration.
-
-        The DETAIL pair is body-sized, for facts a person reads once and may need to copy — the About
-        page's device table. The INSTRUMENT pair is caption-sized, for a dense readout scanned at a
-        glance while something else has the attention: the diagnostics overlay.
-
-        The two pairs have different names on purpose. One name for two definitions means neither page can
-        be read without checking which one you are in, and moving markup between them silently restyles it.
-        ================================================================================================
+        Label/value rows, in two sizes. The detail pair is body-sized, for facts a person reads once and
+        may copy: the About page's device table. The instrument pair is caption-sized, for a dense readout
+        scanned at a glance: the diagnostics overlay.
     -->
-    <!--
-        These two carry a Margin, which the rhythm rule otherwise forbids, and the distinction is worth stating
-        because it decides every future case: this is CELL INSET, not spacing between siblings. A XAML Grid has
-        no per-cell padding, so a table cell's inset has literally nowhere else to live — whereas rhythm between
-        siblings always has a container that can express it, which is why it must.
-    -->
+    <!--  These two carry a Margin as cell inset, not sibling spacing: a XAML Grid has no per-cell padding.  -->
     <Style
         x:Key="RipcordDetailLabelStyle"
         BasedOn="{StaticResource BodyTextBlockStyle}"
@@ -143,7 +113,7 @@
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="TextWrapping" Value="Wrap" />
 
-        <!--  Selectable because the whole point of the device table is pasting it into a bug report.  -->
+        <!--  Selectable, so the device table can be pasted into a bug report.  -->
         <Setter Property="IsTextSelectionEnabled" Value="True" />
     </Style>
 
@@ -166,10 +136,8 @@
     </Style>
 
     <!--
-        A group label inside an instrument panel — the diagnostics overlay's DEVICE / VIDEO / LINK rules.
-        Distinct from the section header above: that one titles a page's content at body weight, this one
-        divides a dense readout and is deliberately quieter than the values it introduces, which is what the
-        wide tracking buys.
+        A group label inside an instrument panel: the diagnostics overlay's DEVICE / VIDEO / LINK rules.
+        Quieter than the values it introduces.
     -->
     <Style
         x:Key="RipcordInstrumentGroupStyle"

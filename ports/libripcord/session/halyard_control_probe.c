@@ -1,10 +1,6 @@
 /*
- * ripcord - sending the console's search probe, which is the networked half of halyard_control_arm.
- *
- * SEPARATE FROM THE MAGIC BYTES ON PURPOSE. halyard_control_arm.c builds and recognises four ASCII
- * bytes and touches nothing else, which is what lets the host suite check it with no sockets, no
- * platform seam and no network. Putting a sendto() in that file would have made a pure unit test link
- * a UDP stack to verify a string comparison.
+ * ripcord - sending the console's search probe, the networked half of halyard_control_arm.
+ * halyard_control_arm.c stays free of sockets so the host suite can test it without a network.
  */
 #include "halyard_control_arm.h"
 
@@ -48,8 +44,8 @@ int halyard_control_arm_probe(const char *host, int is_ps5)
     unicast.sin_port = htons(HALYARD_CONTROL_ARM_PORT);
     inet_aton(host, &unicast.sin_addr);
 
-    /* Both, because a console that has not been spoken to recently answers the broadcast when it does
-     * not answer the unicast - observed, not assumed. */
+    /* Both: a console that has not been spoken to recently has answered the broadcast when it did not
+     * answer the unicast. */
     broadcast = unicast;
     broadcast.sin_addr.s_addr = INADDR_BROADCAST;
 

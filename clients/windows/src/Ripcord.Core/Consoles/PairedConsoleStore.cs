@@ -7,23 +7,12 @@ namespace Ripcord.Core.Consoles;
 
 /// <summary>
 /// Local persistence for paired consoles: a JSON file in the platform config directory, with the credential
-/// blob encrypted at rest via <see cref="ICredentialProtector"/> (DPAPI on Windows).
-///
-/// <para>
-/// Writes are atomic (temp file + move) so a crash or a full disk cannot leave a truncated file that loses
-/// every pairing. The location comes from <see cref="IPlatformPaths"/>, never a hardcoded path.
-/// </para>
-///
-/// <para>
-/// In Ripcord.Core and public because the WinUI app, any other front end and <c>Ripcord.ProtocolLab</c> (a
-/// plain net10.0 console tool) all need it without referencing a presentation assembly. The structural twin
-/// of <see cref="Settings.SettingsStore"/>: temp-file write, and a read that falls back rather than throws.
-/// </para>
+/// blob encrypted at rest via <see cref="ICredentialProtector"/> (DPAPI on Windows). Writes are atomic (temp
+/// file + move). The location comes from <see cref="IPlatformPaths"/>, never a hardcoded path.
 /// </summary>
 public sealed partial class PairedConsoleStore : IPairedConsoleStore
 {
-    // Source-generated: the list of paired consoles. Unreadable under trimming, the app would present a
-    // paired install as having no consoles at all.
+    // Source-generated: reflection-based JSON does not survive trimming.
     [JsonSourceGenerationOptions(WriteIndented = true)]
     [JsonSerializable(typeof(List<PairedConsole>))]
     private partial class PairedConsoleContext : JsonSerializerContext;
@@ -31,10 +20,8 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
     private readonly string _path;
     private readonly ICredentialProtector _protector;
 
-    // One read-modify-write at a time. The reachability monitor upserts several consoles at once
-    // (Task.WhenAll), account repair and pairing write too, and unserialised they would lose each other's
-    // changes and share one temp file. Static, because the file is one per process whatever the number of
-    // store instances.
+    // One read-modify-write at a time: the reachability monitor, account repair and pairing all write, and
+    // unserialised they would lose each other's changes. Static, because the file is one per process.
     private static readonly Lock WriteGate = new();
 
     public PairedConsoleStore(IPlatformPaths? paths = null, ICredentialProtector? protector = null)
@@ -44,10 +31,10 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
         _protector = protector ?? CredentialProtection.ForCurrentPlatform();
     }
 
-    /// <summary>How credentials are protected at rest, for the settings UI to report honestly.</summary>
+    /// <summary>How credentials are protected at rest, for the settings UI to report.</summary>
     public string ProtectionDescription => _protector.Description;
 
-    /// <summary>True when the stored credentials are actually encrypted on this platform.</summary>
+    /// <summary>True when the stored credentials are encrypted on this platform.</summary>
     public bool CredentialsEncrypted => _protector.IsRealProtection;
 
     public bool CanSaveCredentials => _protector is not UnavailableCredentialProtector;
@@ -134,10 +121,8 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
     }
 
     /// <summary>
-    /// The stored list for a read-modify-write. A file that can't be read right now (another process holding it,
-    /// say) throws rather than reading as empty: read as "no consoles", the write after it would save a
-    /// one-console list over every pairing. A corrupt file reads as empty, as Load's does, since there is
-    /// nothing in it to keep.
+    /// The stored list for a read-modify-write. A file that can't be read right now throws instead of reading as
+    /// empty, so the write after it cannot save over every pairing. A corrupt file reads as empty, as Load's does.
     /// </summary>
     private List<PairedConsole> LoadForUpdate()
     {
@@ -190,14 +175,9 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
     }
 
     /// <summary>
-    /// Replace <paramref name="console"/>'s record where it stands, or append it when it is new.
-    ///
-    /// <para>
-    /// <b>In place, not remove-and-append.</b> The consoles page lists consoles in stored order, and every
-    /// connect stamps <see cref="PairedConsole.LastConnectedUtc"/> through here, so remove-and-append moved the
-    /// console just used to the bottom of the list each time. Any stale duplicates of the same console are
-    /// still dropped; the record takes the place of the first.
-    /// </para>
+    /// Replace <paramref name="console"/>'s record where it stands, or append it when it is new. In place, so a
+    /// connect that stamps <see cref="PairedConsole.LastConnectedUtc"/> does not move the console in the list.
+    /// Stale duplicates of the same console are dropped; the record takes the place of the first.
     /// </summary>
     internal static void ReplaceInPlace(List<PairedConsole> list, PairedConsole console)
     {
@@ -215,14 +195,9 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
 
     /// <summary>
     /// Whether two records are the same physical console: the same <see cref="PairedConsole.Id"/>, which is the
-    /// console's own host-id once discovery has supplied one, so it follows the console to a new DHCP lease.
-    ///
-    /// <para>
-    /// The address counts only for a record written before host-ids were stored, whose id IS its address.
-    /// Counted for every record, with two consoles at home, moving one onto an address the other had held would
-    /// delete the other's record and its credential. Matching on host alone would duplicate a console every
-    /// time its address moved.
-    /// </para>
+    /// console's own host-id once discovery has supplied one, so it follows the console to a new DHCP lease. The
+    /// address counts only for a record written before host-ids were stored, whose id is its address. Counted for
+    /// every record, a console moving onto an address another had held would delete the other's record.
     /// </summary>
     internal static bool IsSameConsole(PairedConsole a, PairedConsole b) =>
         string.Equals(a.Id, b.Id, StringComparison.OrdinalIgnoreCase)

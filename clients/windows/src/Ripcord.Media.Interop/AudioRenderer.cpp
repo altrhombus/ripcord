@@ -62,8 +62,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         m_channels = m_mixFormat->nChannels;
         m_bitsPerSample = m_mixFormat->wBitsPerSample;
 
-        // Detect the device sample type so PCM is written in the endpoint's actual format rather than
-        // assuming float32 (almost always true in shared mode, but not guaranteed).
+        // Detect the device sample type: shared mode is almost always float32, but not guaranteed.
         m_isFloat = false;
         if (m_mixFormat->wFormatTag == WAVE_FORMAT_IEEE_FLOAT)
         {
@@ -115,8 +114,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     void AudioRenderer::SubmitFloatPcm(winrt::array_view<float const> interleaved, uint32_t sampleCount)
     {
-        // 0 means "the whole array"; otherwise take only the valid prefix (the caller reuses its buffer, so the
-        // tail holds stale samples from a previous, longer frame).
+        // 0 means the whole array; otherwise only the valid prefix (the caller reuses its buffer).
         const uint32_t available = static_cast<uint32_t>(interleaved.size());
         const uint32_t count = (sampleCount == 0 || sampleCount > available) ? available : sampleCount;
         if (count == 0)
@@ -127,12 +125,9 @@ namespace winrt::Ripcord::Media::Interop::implementation
         std::lock_guard<std::mutex> lock(m_mutex);
         m_ring.insert(m_ring.end(), interleaved.begin(), interleaved.begin() + count);
 
-        // Keep audio near-live. Video latency is ~250 ms; if the audio backlog is allowed to grow, audio
-        // drifts audibly behind video (a ring that banks up ~0.5 s and drops NEW samples once full both
-        // lags AND gaps). So when the backlog exceeds a ceiling, drop the OLDEST
-        // samples down to a small target so playback re-syncs toward live. The drop is channel-aligned so the
-        // L/R interleave never shifts, and the target/ceiling hysteresis keeps trims rare (only when clock
-        // drift or a delivery burst has accumulated real backlog). Under-runs are handled in FillBuffer.
+        // Keep audio near-live: when the backlog exceeds a ceiling, drop the oldest samples down to a small
+        // target. The drop is channel-aligned, and the target/ceiling hysteresis keeps trims rare.
+        // Under-runs are handled in FillBuffer.
         constexpr size_t TargetLatencyMs = 100;
         constexpr size_t CeilingLatencyMs = 200;
         const size_t perMs = static_cast<size_t>(m_sampleRate) * m_channels / 1000;

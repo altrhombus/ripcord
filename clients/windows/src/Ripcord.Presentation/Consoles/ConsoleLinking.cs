@@ -5,31 +5,21 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>What a card's Link can offer: the account's consoles to pick from, or why there are none.</summary>
+/// <param name="Choices">The account's consoles the card could be linked to.</param>
 /// <param name="Problem">One sentence when there is nothing to pick; null when <paramref name="Choices"/> has some.</param>
 public sealed record ConsoleLinkChoices(IReadOnlyList<CloudConsole> Choices, string? Problem);
 
 /// <summary>
-/// Linking a stored console to the account's entry for it by hand, when matching by name couldn't
+/// Links a stored console to the account's entry for it by hand, when matching by name couldn't
 /// (docs/console-flow.md, step 4, change 5): two consoles of one name, or a console renamed since it was paired.
-/// The link is the data half of Link; nothing is paired again.
-///
-/// <para>
-/// <b>One account entry, one card.</b> An entry another card already holds is never offered, and never taken:
-/// a link is what the account route wakes and connects through, and two cards on one entry would send one
-/// card's wake to the other's console.
-/// </para>
+/// Nothing is paired again. One account entry, one card: an entry another card holds is never offered or taken.
 /// </summary>
 public static class ConsoleLinking
 {
     /// <summary>
-    /// Whether a card offers Link at all: it has no account link yet, and its family can use one.
-    ///
-    /// <para>
-    /// A PS4 cannot. The account route wakes a PS4 by the account's online ID, not by a per-console cloud id,
-    /// and the account's console list is asked only for PS5s, so a PS4 is never in it. There is nothing to
-    /// link a PS4 to and no need — it is already reachable through the account the moment it is paired — so
-    /// offering Link only to land on "nothing to link to" (<see cref="Choices"/> would find none) is noise.
-    /// </para>
+    /// Whether a card offers Link: it has no account link yet, and its family can use one. A PS4 cannot: the
+    /// account route wakes a PS4 by the account's online ID, not by a per-console cloud id, and the account's
+    /// console list is asked only for PS5s.
     /// </summary>
     public static bool CanLink(PairedConsole console)
     {
@@ -61,7 +51,7 @@ public static class ConsoleLinking
     }
 
     /// <summary>
-    /// Link <paramref name="console"/> to <paramref name="chosen"/> and save it. Null, and nothing saved, when
+    /// Links <paramref name="console"/> to <paramref name="chosen"/> and saves it. Null, and nothing saved, when
     /// another stored console holds that entry by now.
     /// </summary>
     public static PairedConsole? Link(IPairedConsoleStore store, PairedConsole console, CloudConsole chosen)

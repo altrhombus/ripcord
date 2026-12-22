@@ -1,13 +1,10 @@
-/* See takion_control_proto.h for the wire contract, the field numbers' provenance, and why this is
- * hand-rolled rather than generated. */
+/* See takion_control_proto.h for the wire contract. */
 
 #include "takion_control_proto.h"
 
 #include <string.h>
 
-/* Field numbers, straight from docs/protocol/stream_control.proto. Changing one of these is a wire
- * break, not a refactor - the .proto's own header says so, and it is the authority for all three
- * implementations that read it. */
+/* Field numbers, from docs/protocol/stream_control.proto. Changing one is a wire break. */
 #define F_MSG_TYPE            1u
 #define F_MSG_SESSION_REQUEST 2u
 #define F_MSG_SESSION_REPLY   3u
@@ -24,9 +21,9 @@
 
 #define F_REQ_CLIENT_VERSION 1u
 
-/* ControlMessage's two protocol-version members, and the single field inside each. From
- * docs/protocol/stream_control.proto - ProtocolVersionRequestPayload{repeated uint32 supportedVersions=1}
- * and ProtocolVersionAckPayload{optional uint32 protocolVersion=1}. */
+/* ControlMessage's two protocol-version members, and the single field inside each:
+ * ProtocolVersionRequestPayload{repeated uint32 supportedVersions=1} and
+ * ProtocolVersionAckPayload{optional uint32 protocolVersion=1}. */
 #define F_MSG_PROTOCOL_VERSION_REQUEST 31u
 #define F_MSG_PROTOCOL_VERSION_ACK     32u
 #define F_PV_SUPPORTED_VERSIONS         1u
@@ -82,11 +79,8 @@ static size_t varint_write(uint64_t value, uint8_t *buf)
     return n;
 }
 
-/*
- * Reads a varint at *offset. Returns 1 on success. Rejects anything longer than 10 bytes, and rejects a
- * final byte that would overflow 64 bits - a truncated read here would otherwise silently resynchronise
- * mid-message and parse garbage as valid fields.
- */
+/* Reads a varint at *offset. Returns 1 on success. Rejects anything longer than 10 bytes, and a final
+ * byte that would overflow 64 bits. */
 static int varint_read(const uint8_t *data, size_t length, size_t *offset, uint64_t *out)
 {
     uint64_t value = 0;
@@ -133,10 +127,8 @@ static size_t varint_field_size(uint32_t field, uint64_t value)
     return tag_size(field) + varint_size(value);
 }
 
-/*
- * Advances *offset past the value of a field whose tag has already been consumed. Groups are rejected
- * rather than skipped - see the header for why.
- */
+/* Advances *offset past the value of a field whose tag has already been consumed. Groups are rejected,
+ * not skipped. */
 static int skip_value(const uint8_t *data, size_t length, size_t *offset, unsigned wire_type)
 {
     uint64_t scratch;
@@ -170,9 +162,7 @@ static int skip_value(const uint8_t *data, size_t length, size_t *offset, unsign
     }
 }
 
-/*
- * Reads a length-delimited field's bounds without copying. On success *out points into `data`.
- */
+/* Reads a length-delimited field's bounds without copying. On success *out points into `data`. */
 static int read_bytes(const uint8_t *data, size_t length, size_t *offset,
                       const uint8_t **out, size_t *out_length)
 {
@@ -252,8 +242,7 @@ size_t takion_control_build_session_request(const takion_session_request *req,
     if (req == NULL || buf == NULL) {
         return 0;
     }
-    /* proto2 `required`: a NULL here is a caller bug, and emitting a message the console will reject is
-     * a worse outcome than refusing to build it. Zero-length values are legal, NULL pointers are not. */
+    /* proto2 `required`: zero-length values are legal, NULL pointers are not. */
     if (req->session_key == NULL || req->launch_spec_json == NULL || req->encrypted_key == NULL) {
         return 0;
     }
@@ -284,11 +273,8 @@ size_t takion_control_build_protocol_version_request(const uint32_t *versions, s
     if (buf == NULL || versions == NULL || version_count == 0u)
         return 0;
 
-    /*
-     * supportedVersions is `repeated uint32` and NOT packed - the schema has no [packed=true] and this
-     * predates proto3's default, so each entry carries its own tag. Writing it packed produces a message
-     * the console parses as one enormous version number rather than as a list.
-     */
+    /* supportedVersions is `repeated uint32` and not packed, so each entry carries its own tag. Written
+     * packed, the console parses it as one enormous version number. */
     for (i = 0; i < version_count; i++) {
         size_t need = varint_field_size(F_PV_SUPPORTED_VERSIONS, versions[i]);
 
@@ -328,8 +314,7 @@ int takion_control_parse_protocol_version_ack(const uint8_t *data, size_t length
             return 0;
         field = (uint32_t)(tag >> 3);
         wire = (unsigned)(tag & 7u);
-        /* Field 0 is not a valid tag: every other parser here refuses it, and so does Google.Protobuf on the
-         * .NET side. engine/ripcord-diff compares the two engines on it. */
+        /* Field 0 is not a valid tag: every parser here refuses it. */
         if (field == 0u)
             return 0;
 
@@ -401,7 +386,7 @@ size_t takion_control_build_disconnect(const char *reason, uint8_t *buf, size_t 
     n += tag_write(F_MSG_DISCONNECT, WT_LEN, buf + n);
     n += varint_write((uint64_t)payload_len, buf + n);
 
-    /* The required reason, present even when empty - see the header. */
+    /* The required reason, present even when empty. */
     n += tag_write(F_DISC_REASON, WT_LEN, buf + n);
     n += varint_write((uint64_t)reason_len, buf + n);
     if (reason_len > 0u) {
@@ -414,10 +399,6 @@ size_t takion_control_build_disconnect(const char *reason, uint8_t *buf, size_t 
 /*
  * Wraps an already-encoded sub-command in BandwidthProbePayload{command, <field_no>=inner} and then in
  * ControlMessage{type=BANDWIDTH_PROBE, bandwidthProbePayload=inner}. Returns bytes written, 0 if short.
- *
- * The three probe commands differ only in their enum value and which optional field carries the body, so
- * the two layers of framing are written once here rather than three times with the field numbers
- * transposed - which is exactly the kind of thing that encodes cleanly and is rejected on the wire.
  */
 static size_t wrap_bandwidth_probe(uint32_t command, uint32_t field_no,
                                    const uint8_t *inner, size_t inner_len,
@@ -474,7 +455,7 @@ size_t takion_control_build_client_mtu_command(uint32_t id, uint32_t mtu_req, in
     n += varint_write(mtu_req, inner + n);
     n += tag_write(3u, WT_VARINT, inner + n);   /* state */
     n += varint_write(state ? 1u : 0u, inner + n);
-    n += tag_write(4u, WT_VARINT, inner + n);   /* mtuDown - the same figure, as the .NET side sends */
+    n += tag_write(4u, WT_VARINT, inner + n);   /* mtuDown: the same figure */
     n += varint_write(mtu_req, inner + n);
     return wrap_bandwidth_probe(4u /* CLIENT_MTU_COMMAND */, 5u, inner, n, buf, buf_size);
 }
@@ -489,11 +470,8 @@ size_t takion_control_build_echo_command(int enabled, uint8_t *buf, size_t buf_s
     return wrap_bandwidth_probe(0u /* ECHO_COMMAND */, 2u, inner, n, buf, buf_size);
 }
 
-/*
- * A protobuf double: IEEE-754, little-endian, eight bytes. The union reinterprets the value's own bit
- * pattern and the shifts then extract bits arithmetically, so this emits little-endian on a big-endian
- * target as well - which is the case that matters here and the one a memcpy would get wrong.
- */
+/* A protobuf double: IEEE-754, little-endian, eight bytes. The shifts extract bits arithmetically, so
+ * this emits little-endian on a big-endian target as well. */
 static size_t double_write(double value, uint8_t *out)
 {
     union { double d; uint64_t u; } conv;
@@ -633,7 +611,7 @@ static int parse_stream_info_payload(const uint8_t *data, size_t length, takion_
             if (!read_bytes(data, length, &offset, &nested, &nested_length))
                 return 0;
             /* Repeated: later entries are alternative rungs of the ladder we offered. The first is the
-             * one in force, and taking only it matches what the .NET side reads. */
+             * one in force. */
             if (!out->has_resolution) {
                 if (!parse_resolution(nested, nested_length, out))
                     return 0;

@@ -1,7 +1,5 @@
 //! The connect sequence and the running session: from a pairing record and an address to a stream, and
-//! back. Ported from `ports/libripcord/client/halyard_client.c` (itself from the PS3 port's `rc_connect.c` and
-//! the .NET session), following `HalyardStreamingSession.cs` and `HalyardTakionStream.cs` where the two
-//! differ; the choices are in `engine/README.md`.
+//! back.
 //!
 //! **Sans-IO**, like the rest of the crate: the machine asks for sockets and sends through [`Io`] and is
 //! told what arrived; the host (`ripcord-net`, or a test) owns the sockets and the clock. Everything the
@@ -22,11 +20,11 @@
 //!             (version 20, field 7) → STREAM_INFO → streaming, every packet in the v2 layout
 //! ```
 //!
-//! **The v2 control plane is opt-in** ([`Config::control_v2`], off by default) and has never streamed,
-//! from this engine or the .NET one (`docs/protocol/ps5-v2-control-plane.md`). It runs only on the LAN,
-//! only for a PS5, and only when the pairing selects it (a rolled token, or the console's `RP-SupportGcm`
-//! at registration); otherwise the session is v1. A v2 `/sess/init` refused for its token is retried as v1
-//! (§3). The rendezvous route's v2 is not in the engine yet.
+//! **The v2 control plane is opt-in** ([`Config::control_v2`], off by default) and has never streamed
+//! (`docs/protocol/ps5-v2-control-plane.md`). It runs only on the LAN, only for a PS5, and only when the
+//! pairing selects it (a rolled token, or the console's `RP-SupportGcm` at registration); otherwise the
+//! session is v1. A v2 `/sess/init` refused for its token is retried as v1 (§3). The rendezvous route's
+//! v2 is not in the engine yet.
 
 pub mod bandwidth;
 mod session;
@@ -91,7 +89,7 @@ pub enum Io {
     TcpClose,
 }
 
-/// The furthest point a session reached: the C client's ladder, which is how a failure is located.
+/// The furthest point a session reached, which is how a failure is located.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
     Idle,
@@ -259,21 +257,20 @@ pub struct Config {
     pub height: i32,
     /// 30 or 60: anything above 30 is 60.
     pub fps: i32,
-    /// The launch spec's bwKbpsSent, and RP-StartBitrate in /sess/ctrl as .NET sends it.
+    /// The launch spec's bwKbpsSent, and RP-StartBitrate in /sess/ctrl.
     pub bitrate_kbps: i32,
-    /// RP-StreamingType (PS5 only). .NET sends 0.
+    /// RP-StreamingType (PS5 only). The default is 0.
     pub streaming_type: i32,
     /// The MTU of the interface toward the console, when the host knows it. Declared less 46 bytes of
-    /// overhead, clamped to 530..=1454; unknown declares 1454 (.NET's LinkMetrics).
+    /// overhead, clamped to 530..=1454; unknown declares 1454.
     pub interface_mtu: Option<u32>,
     pub allow_hevc: bool,
-    /// Send CONNECTION_QUALITY with the adaptive ladder's target, RTT and loss. Off by default, as in .NET:
-    /// the target bitrate's unit is [X], and a wrong guess by 1000x would have the console pick an absurd
-    /// rate.
+    /// Send CONNECTION_QUALITY with the adaptive ladder's target, RTT and loss. Off by default: the target
+    /// bitrate's unit is [X], and a wrong guess by 1000x would have the console pick an absurd rate.
     pub report_connection_quality: bool,
     /// After sign-in, send the control channel's echo probe (0x0910), which the console answers with 0x8910
     /// on both routes: an answer proves our control-field crypto is being read. A diagnostic, off by
-    /// default, as .NET's RIPCORD_PROBE_ECHO.
+    /// default.
     pub control_echo_probe: bool,
     /// HDR is an HEVC profile, and "HDR" in the launch spec is an inference, never observed [X].
     pub hdr: bool,
@@ -282,11 +279,10 @@ pub struct Config {
     pub control_v2: bool,
 
     /// Also send the arm probe to 255.255.255.255, which a console that has not been spoken to recently
-    /// answers (both references do), and send it from the control port, as the vendor does. What earns the
-    /// console's reply is `[X]`: it answers the vendor's, and on 2026-12-16 answered none of ours from 9295
-    /// (`docs/protocol/ps5-local-discovery.md`, "The arm probe's source port and timing"). A test on loopback
-    /// turns it off, so nothing leaves the machine and the probe comes from an ephemeral port beside the
-    /// scripted console's own.
+    /// answers, and send it from the control port, as the vendor does. What earns the console's reply is
+    /// `[X]` (`docs/protocol/ps5-local-discovery.md`, "The arm probe's source port and timing"). A test on
+    /// loopback turns it off, so nothing leaves the machine and the probe comes from an ephemeral port
+    /// beside the scripted console's own.
     pub arm_broadcast: bool,
     /// The console's ports. Only a test changes them.
     pub control_port: u16,
@@ -298,8 +294,8 @@ pub struct Config {
     pub stream_attempts: u32,
     pub attempt_interval_us: u64,
     pub rcvbuf_bytes: usize,
-    /// Wait for SESSION_ID before Takion on the LAN (the C ports' hardware finding; .NET's claim that a
-    /// LAN console streams without it is [X]).
+    /// Wait for SESSION_ID before Takion on the LAN (a hardware finding; that a LAN console streams
+    /// without it is [X]).
     pub require_session_ready: bool,
 
     /// Rendezvous only.
@@ -317,7 +313,7 @@ pub struct Config {
 }
 
 impl Config {
-    /// The defaults, each from the side of the .NET/C comparison it follows (`engine/README.md`).
+    /// The defaults; `engine/README.md` records the choice behind each.
     pub fn new(route: Route, console: [u8; 4], pairing: Pairing, device_id: Vec<u8>) -> Self {
         Self {
             route,
@@ -361,8 +357,8 @@ impl Config {
         }
     }
 
-    /// The C client's normalisation: fps to 30 or 60, a half resolution to the default, a non-positive
-    /// bitrate to the default.
+    /// Normalises: fps to 30 or 60, a half resolution to the default, a non-positive bitrate to the
+    /// default.
     fn normalised(mut self) -> Self {
         if self.width <= 0 || self.height <= 0 {
             (self.width, self.height) = (1280, 720);

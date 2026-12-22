@@ -1,6 +1,4 @@
 //! The 9303 transport's two framings, the 88-byte prelude and the chunk layer, plus HTTP completeness.
-//! Ported from `ports/libripcord/session/halyard_dgram_wire.c` (`HalyardControlPrelude.cs`,
-//! `HalyardControlChunk.cs`).
 
 pub const PRELUDE_LENGTH: usize = 88;
 pub const HASHED_ID_LENGTH: usize = 20;
@@ -135,8 +133,8 @@ pub fn chunk_length(body_length: usize, word_count: usize) -> usize {
     word_count * 2 + TYPE_AND_FLAGS_LENGTH + body_length
 }
 
-/// One chunk, or `None` where .NET throws: a word count outside 1..=3 or a chunk past
-/// [`MAX_CHUNK_LENGTH`]. Every port word written is the control port.
+/// One chunk, or `None` for a word count outside 1..=3 or a chunk past [`MAX_CHUNK_LENGTH`]. Every port
+/// word written is the control port.
 pub fn write_chunk(kind: u8, flags: u8, body: &[u8], word_count: usize) -> Option<Vec<u8>> {
     if !(1..=PAIRED_WORD_COUNT).contains(&word_count) || body.len() > MAX_CHUNK_LENGTH {
         return None;
@@ -186,7 +184,7 @@ pub fn read_chunk(data: &[u8]) -> Option<(Chunk<'_>, usize)> {
 }
 
 /// Every chunk in a datagram, stopping at the end or at the first malformed chunk; whatever parsed
-/// before it stands, as in the vendor's loop and in .NET.
+/// before it stands, as in the vendor's loop.
 pub fn chunks(data: &[u8]) -> impl Iterator<Item = Chunk<'_>> {
     let mut offset = 0;
     std::iter::from_fn(move || {
@@ -208,7 +206,7 @@ fn trim(s: &[u8]) -> &[u8] {
     &s[start..end.max(start)]
 }
 
-/// `int.TryParse` with `NumberStyles.Integer` over trimmed text: an optional sign, then digits, within i32.
+/// Parses trimmed text as an i32: an optional sign, then digits.
 fn parse_int32(s: &[u8]) -> Option<i64> {
     let (negative, digits) = match s.first() {
         Some(b'+') => (false, &s[1..]),
@@ -237,7 +235,7 @@ fn parse_int32(s: &[u8]) -> Option<i64> {
 /// Whether an HTTP message is complete, judged by Content-Length against what follows the blank line: a
 /// datagram boundary says nothing about a message boundary. False until the header terminator arrives;
 /// then true if no Content-Length parses as an integer, else whether the body has reached it. The first
-/// parseable Content-Length wins, as in .NET.
+/// parseable Content-Length wins.
 pub fn http_complete(message: &[u8]) -> bool {
     let Some(header_end) = message.windows(4).position(|w| w == b"\r\n\r\n") else {
         return false;

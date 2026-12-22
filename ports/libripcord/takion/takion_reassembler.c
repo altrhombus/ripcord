@@ -17,16 +17,8 @@ int takion_reassembler_first(takion_reassembler *r, unsigned channel, const uint
         return -1;
 
     if (ending) {
-        /*
-         * COPY, even though this message is complete and the payload is right there.
-         *
-         * `payload` points into the caller's receive buffer, and in takion_channel_poll that buffer is a
-         * LOCAL, gone when poll returns. The multi-chunk path below returns r->buffer, which lives as
-         * long as the channel; the copy gives a single-chunk message the same lifetime.
-         *
-         * Seen on the PS3: a 203-byte SESSION_REPLY verified its HMAC and then failed an on-curve check
-         * (INVALID_KEY) a few calls later, because mbedtls's own frames had overwritten the point.
-         */
+        /* Copy, even though the message is complete: `payload` points into the caller's receive buffer,
+         * which may be a local. r->buffer lives as long as the channel, as on the multi-chunk path. */
         memcpy(r->buffer, payload, payload_length);
         r->length = payload_length;
         r->channel = channel;

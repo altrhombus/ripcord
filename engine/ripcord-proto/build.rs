@@ -1,13 +1,10 @@
 //! Generates the v1 interoperability constants from the one committed bundle,
-//! `engine/data/halyard-v1-constants.json`, into `OUT_DIR`. The same rule as
-//! `ports/libripcord/tools/gen_constants.py`, for the same reason: NOTICE argues for that file, once. A second
-//! committed copy of the bytes would be a second bundle with no argument behind it, so no copy is kept
-//! here, and a corrected bundle reaches this engine on its next build.
+//! `engine/data/halyard-v1-constants.json`, into `OUT_DIR`. The generated tables are never committed
+//! (NOTICE describes the bundle); a corrected bundle reaches this engine on its next build.
 //!
-//! The checks are the generator's: every table has its exact length, the control set and the
-//! registration set are each complete, and the bundle's top-level `contextKey` equals
-//! `contextKeys.selectorOne` (registration reads the latter, so a drift would corrupt the first 16 bytes
-//! of the encrypted field). A build that fails any of them does not produce an engine.
+//! The build fails unless every table has its exact length, the control set and the registration set are
+//! each complete, and the bundle's top-level `contextKey` equals `contextKeys.selectorOne` (registration
+//! reads the latter, so a drift would corrupt the first 16 bytes of the encrypted field).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -67,8 +64,7 @@ fn main() {
          // Generic v1 constants, identical for every console and account (NOTICE). Nothing personal.\n",
     );
     // Without the `interop-constants` feature the bundle is not read, every table is `None`, and the
-    // derivations report the family as absent: the engine's counterpart of .NET's
-    // -p:BundleInteropConstants=false. Client-Type is read from the bundle and emitted either way.
+    // derivations report the family as absent. Client-Type is read from the bundle and emitted either way.
     if std::env::var_os("CARGO_FEATURE_INTEROP_CONSTANTS").is_some() {
         emit_bundle(&manifest, &mut out);
     } else {

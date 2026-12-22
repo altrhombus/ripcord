@@ -6,8 +6,8 @@ namespace Ripcord.Cloud.Halyard.Rendezvous;
 
 /// <summary>
 /// Gathers this host's reflexive (public) endpoint on a given socket, for the reflexive candidate in the
-/// rendezvous OFFER. A seam over <see cref="StunClient"/> so the rendezvous can be tested with a canned
-/// address — and so a build with no outbound STUN can supply a null gatherer and simply offer LAN-only.
+/// rendezvous OFFER. A seam over <see cref="StunClient"/>, so a build with no outbound STUN can supply a null
+/// gatherer and offer LAN-only.
 /// </summary>
 public interface IReflexiveGatherer
 {

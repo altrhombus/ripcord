@@ -9,15 +9,13 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// The v2 (PS5) c2s send-authentication: <see cref="HalyardV2SessionCrypto.SealControlMessage"/>,
 /// <see cref="HalyardV2SessionCrypto.SealLossReport"/> and
 /// <see cref="HalyardV2SessionCrypto.SealInputPacket"/>. Each is a v1 layout under the v1 client->console
-/// (dir-2) key with the v2 per-format header offsets and the v2 GMAC window rule; the offsets were confirmed
-/// byte-exact against our own captures 003/004 (v2 spec §8; 482 and 287 packets), whose fixtures live
-/// in the captures tree.
+/// (dir-2) key with the v2 per-format header offsets and the v2 GMAC window rule (v2 spec §8). The offsets were
+/// confirmed byte-exact against our own captures; that check lives in the captures tree.
 ///
-/// <para>These tests do not KAT the console (no captured material); they prove the seal is <b>internally
-/// byte-exact</b>: a peer that derives the same dir-2 key (one real ECDH side owned by the test) re-verifies the
-/// GMAC at each format's offsets and decrypts the input payload, and the three formats share one advancing
-/// keystream offset. The console-byte-exactness of the offsets themselves is the captures-tree KAT; the underlying
-/// GMAC/CTR primitives are KAT'd s2c in <see cref="V2StreamPacketVectorTests"/>.</para>
+/// <para>These tests use no captured material. They prove the seal is internally byte-exact: a peer that derives
+/// the same dir-2 key re-verifies the GMAC at each format's offsets and decrypts the input payload, and the three
+/// formats share one advancing keystream offset. The GMAC/CTR primitives are checked s2c in
+/// <see cref="V2StreamPacketVectorTests"/>.</para>
 /// </summary>
 public class V2C2sSendAuthTests
 {
@@ -29,8 +27,8 @@ public class V2C2sSendAuthTests
     private static readonly byte[] X = Convert.FromHexString("0102030405060708090a0b0c0d0e0f10"); // synthetic X
 
     /// <summary>
-    /// Establish a client's stream crypto and return it together with a verifier keyed from the same dir-2
-    /// material — derived by owning the peer's ECDH side, exactly as a console would.
+    /// Establishes a client's stream crypto and a verifier keyed from the same dir-2 material, by owning the
+    /// peer's ECDH side.
     /// </summary>
     private static (HalyardV2SessionCrypto client, HalyardPacketCrypto verifier) EstablishPair()
     {

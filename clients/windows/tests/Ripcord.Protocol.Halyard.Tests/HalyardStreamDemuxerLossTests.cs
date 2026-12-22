@@ -6,10 +6,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The demuxer's video-loss detection (feeds the IDR-request feedback path). Uses passthrough crypto so
-/// synthetic video packets flow straight through. A frame is "complete" once all its declared source units
-/// arrive; a shortfall, or a forward jump in the frame index, is a loss. Backward index jumps are stragglers,
-/// not losses.
+/// The demuxer's video-loss detection, which feeds the IDR-request path. Uses passthrough crypto. A frame is
+/// complete once all its declared source units arrive; a shortfall, or a forward jump in the frame index, is
+/// a loss. Backward index jumps are stragglers, not losses.
 /// </summary>
 public class HalyardStreamDemuxerLossTests
 {
@@ -65,7 +64,7 @@ public class HalyardStreamDemuxerLossTests
         // total=3, fec=1 => 2 source units. Both source units arrive; the FEC unit is skipped by the demuxer.
         demuxer.Ingest(VideoPacket(0, unitIndex: 0, unitsTotal: 3, fec: 1));
         demuxer.Ingest(VideoPacket(0, unitIndex: 1, unitsTotal: 3, fec: 1));
-        demuxer.Ingest(VideoPacket(0, unitIndex: 2, unitsTotal: 3, fec: 1)); // FEC (index >= source) — ignored
+        demuxer.Ingest(VideoPacket(0, unitIndex: 2, unitsTotal: 3, fec: 1)); // FEC (index >= source), ignored
         demuxer.Ingest(VideoPacket(1, unitIndex: 0, unitsTotal: 1, fec: 0));
 
         Assert.Empty(losses);
@@ -75,7 +74,7 @@ public class HalyardStreamDemuxerLossTests
     public void ForwardFrameGap_ReportsMissingRange()
     {
         var (demuxer, losses) = NewDemuxer();
-        // Frame 0 complete, then frame 3 — frames 1 and 2 went missing entirely.
+        // Frame 0 complete, then frame 3: frames 1 and 2 went missing entirely.
         demuxer.Ingest(VideoPacket(0, unitIndex: 0, unitsTotal: 1, fec: 0));
         demuxer.Ingest(VideoPacket(3, unitIndex: 0, unitsTotal: 1, fec: 0));
 

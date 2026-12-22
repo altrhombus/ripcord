@@ -1,25 +1,17 @@
 /*
  * ripcord-3ds - a stage timer, and a probe for which CPU cores this port may use.
  *
- * WHY BOTH LIVE IN ONE FILE. They answer the same question from two sides: what does a frame cost, and
- * how many cores are there to spend it on. The control plane measured ~25 us per field. MVD will not
- * scale, so a per-frame resample is a fixed cost on top of the packet crypto and the decoder feed.
+ * Timing reads svcGetSystemTick, which is cheap enough to call per packet. Its rate is not the libctru
+ * constant: osSetSpeedupEnable(true) triples the ARM11 clock and the tick with it, so every reported
+ * figure is 3x too large without rc_profile_calibrate.
  *
- * ON MEASURING WITH svcGetSystemTick. Reading it is cheap (a coprocessor read, no syscall), which
- * matters when the thing being timed is a few microseconds. But the RATE IS NOT THE LIBCTRU CONSTANT:
- * osSetSpeedupEnable(true) triples the ARM11 clock (os.h: SYSCLOCK_ARM11_LGR2 == SYSCLOCK_ARM11 * 3)
- * and the tick with it, so every reported figure is 3x too large without rc_profile_calibrate.
+ * The core probe tries each core, because what a .3dsx gets depends on the application that hosts it:
+ * core 0 is always available, core 1 needs APT_SetAppCpuTimeLimit, and core 2 is New 3DS only and needs
+ * exheader kernel flag 0x2000. The answer decides whether the frame scale can run off the receive
+ * thread (rc_mvd_start_scale_thread).
  *
- * ON THE CORE PROBE. libctru documents the rules but not what a .3dsx actually gets: core 0 is always
- * available, core 1 needs APT_SetAppCpuTimeLimit, core 2 is New3DS-only and requires exheader kernel
- * flag 0x2000 - which for homebrew launched through the Homebrew Launcher means whatever the HOST
- * application carries, not anything this code can declare. So it has to be tried rather than reasoned
- * about, and the answer decides whether the frame scale can run off the receive thread
- * (rc_mvd_start_scale_thread).
- *
- * A constraint on any further threading: fec_reed_solomon_recover_source keeps 8 KB of scratch static,
- * so two threads recovering at once race on it. The scale thread does not touch it; threading the demux
- * path means that function needs caller-supplied scratch.
+ * A constraint on further threading: fec_reed_solomon_recover_source keeps 8 KB of static scratch, so
+ * two threads must not recover at once.
  */
 #ifndef RC_PROFILE_H
 #define RC_PROFILE_H
@@ -27,7 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The stages worth separating. Each is a distinct suspect in a "why is this too slow" conversation. */
+/* The stages timed separately. */
 typedef enum {
     RC_STAGE_GMAC_VERIFY = 0, /* per A/V packet: the 4-byte tag over the whole packet */
     RC_STAGE_DEMUX,           /* per A/V packet: decrypt + framing + reassembly + FEC */
@@ -56,10 +48,9 @@ uint64_t rc_profile_start(void);
 void rc_profile_stop(rc_profile *p, rc_stage stage, uint64_t started);
 
 /*
- * For a stage that CONTAINS other timed stages. stream_demux_ingest invokes the video-frame callback
- * synchronously, so MVD feed and render both run inside the demux timer - which, uncorrected, made the
- * report add up to 153% of one core on hardware. Capture p->inner before the call and pass it here;
- * the nested time is subtracted so every row is exclusive and the total is meaningful.
+ * For a stage that contains other timed stages: stream_demux_ingest invokes the video-frame callback
+ * synchronously, so MVD feed and render both run inside the demux timer. Capture p->inner before the
+ * call and pass it here; the nested time is subtracted so every row is exclusive.
  */
 void rc_profile_stop_nested(rc_profile *p, rc_stage stage, uint64_t started, uint64_t inner_at_start);
 
@@ -67,8 +58,8 @@ void rc_profile_stop_nested(rc_profile *p, rc_stage stage, uint64_t started, uin
 void rc_profile_report(const rc_profile *p, unsigned window_ms);
 
 /*
- * Reports which cores threadCreate accepts, having actually tried each one. Logs the result; returns a
- * bitmask of usable cores (bit N = core N).
+ * Reports which cores threadCreate accepts, by trying each one. Logs the result; returns a bitmask of
+ * usable cores (bit N = core N).
  */
 unsigned rc_profile_probe_cores(void);
 

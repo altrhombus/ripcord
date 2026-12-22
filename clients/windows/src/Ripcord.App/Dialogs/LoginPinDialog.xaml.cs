@@ -16,14 +16,13 @@ namespace Ripcord_App.Dialogs;
 /// <see cref="SubmittedByPad"/> is set, the entered digits are in <see cref="Pin"/>.
 ///
 /// <para>
-/// <b>The pad types it too,</b> with the console's own passcode buttons (<see cref="HalyardPasscodePad"/>), so a
-/// player on the couch enters it the way they would on the console. Shown with <c>readsPad</c>, which stops
-/// those buttons also moving focus.
+/// The pad types it too, with the console's own passcode buttons (<see cref="HalyardPasscodePad"/>). Shown with
+/// <c>readsPad</c>, which stops those buttons also moving focus.
 /// </para>
 /// </summary>
 public sealed partial class LoginPinDialog : ContentDialog
 {
-    /// <summary>Below this the Sign in button stays disabled — a passcode is at least four digits.</summary>
+    /// <summary>Below this the Sign in button stays disabled: a passcode is at least four digits.</summary>
     private const int MinPasscodeLength = 4;
 
     /// <summary>What the hint bar says the two free buttons do while this is up.</summary>
@@ -63,8 +62,7 @@ public sealed partial class LoginPinDialog : ContentDialog
         };
     }
 
-    // Raised off the UI thread, as the hint bar's are. The legend follows the pad in hand, as the hint bar does:
-    // read once at open, it would go on naming a DualSense's buttons after an Xbox pad took over.
+    // Raised off the UI thread. The legend follows the pad in hand, as the hint bar does.
     private void OnPadChanged<T>(T _) => _dispatcher.TryEnqueue(RenderPad);
 
     /// <summary>The pad section for the pad in hand, or none without one.</summary>
@@ -92,8 +90,8 @@ public sealed partial class LoginPinDialog : ContentDialog
 
     private void OnPinChanged(object sender, RoutedEventArgs e)
     {
-        // Keep the box to digits, so a paste or a stray key cannot produce a passcode the console will reject
-        // and cannot be submitted as something non-numeric. A PasswordBox has no caret to restore.
+        // Keep the box to digits, so a paste or a stray key cannot be submitted. A PasswordBox has no caret to
+        // restore.
         string digits = new(System.Linq.Enumerable.Where(PinBox.Password, char.IsDigit).ToArray());
         if (digits != PinBox.Password)
         {

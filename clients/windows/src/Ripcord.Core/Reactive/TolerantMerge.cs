@@ -2,13 +2,8 @@ namespace Ripcord.Core.Reactive;
 
 /// <summary>
 /// Several streams as one, for searches that run one source per family and show the results together.
-///
-/// <para>
-/// <b>Tolerant:</b> a source that fails counts as finished and its error is never forwarded, so one family
-/// failing to search (its port already taken on this machine, say) leaves the others' results
-/// standing. The merged stream completes when the last source ends, not the first, so a search that
-/// finishes early does not cut off one still answering.
-/// </para>
+/// Tolerant: a source that fails counts as finished and its error is never forwarded. The merged stream
+/// completes when the last source ends, not the first.
 /// </summary>
 public static class TolerantMerge
 {

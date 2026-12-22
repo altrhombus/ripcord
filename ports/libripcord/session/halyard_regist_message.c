@@ -1,4 +1,4 @@
-/* See halyard_regist_message.h, and HalyardRegistrationMessage.cs for the provenance of the wire shape. */
+/* See halyard_regist_message.h. */
 #include "halyard_regist_message.h"
 
 #include "../util/rc_base64.h"
@@ -17,9 +17,9 @@ const char *halyard_regist_path(int is_ps5)
 }
 
 /*
- * A numeric PSN id travels base64-encoded as a LITTLE-endian uint64, which is wire-confirmed and is not
- * what anyone would guess: everything else on this wire that is multi-byte is big-endian. A non-numeric
- * id is base64'd as its own UTF-8 bytes.
+ * A numeric PSN id travels base64-encoded as a little-endian uint64 (wire-confirmed), unlike the other
+ * multi-byte values on this wire, which are big-endian. A non-numeric id is base64'd as its own UTF-8
+ * bytes.
  */
 static size_t encode_account_id(const char *account_id, char *out, size_t out_size)
 {
@@ -38,8 +38,8 @@ static size_t encode_account_id(const char *account_id, char *out, size_t out_si
             is_numeric = 0;
             break;
         }
-        /* Past UINT64_MAX it is not a u64, so it is sent as text, as .NET's ulong.TryParse falls back and the
-         * engine does. Letting it wrap would silently send a different account's id. */
+        /* Past UINT64_MAX it is not a u64, so it is sent as text. Letting it wrap would send a different
+         * account's id. */
         digit = (uint64_t)(*p - '0');
         if (numeric > (UINT64_MAX - digit) / 10u) {
             is_numeric = 0;
@@ -84,9 +84,9 @@ size_t halyard_regist_build_request(int is_ps5, const char *client_ip,
         return 0;
 
     /*
-     * THE HEADER SET IS THE VENDOR'S AND IS NOT NEGOTIABLE. Uppercase HOST carrying THIS machine's
-     * address with no port; no Content-Type; no Np-AccountId header, because the account id travels
-     * inside the encrypted body. Adding a reasonable-looking header is a good way to be refused.
+     * The header set is the vendor's: uppercase HOST carrying this machine's address with no port; no
+     * Content-Type; no Np-AccountId header, because the account id travels inside the encrypted body. Do
+     * not add headers.
      */
     head_len = snprintf((char *)buf, buf_size,
                         "POST %s HTTP/1.1\r\n"
@@ -161,9 +161,8 @@ int halyard_regist_split_response(const uint8_t *response, size_t response_lengt
             sp++;
         if (sp >= head_end)
             return 0;
-        /* By hand, and bounded by the head. atoi skips leading whitespace, so a status line ending in a
-         * space walked through the blank line into the body and on past the end of a buffer that carries no
-         * terminator (found by fuzz_account). Nine digits is past any status and short of int overflow. */
+        /* By hand, and bounded by the head: atoi skips leading whitespace and would read past a buffer
+         * that carries no terminator. Nine digits is past any status and short of int overflow. */
         {
             size_t d = sp + 1;
             int status = 0;
@@ -178,8 +177,8 @@ int halyard_regist_split_response(const uint8_t *response, size_t response_lengt
     {
         size_t line_start = 0;
 
-        /* Up to AND INCLUDING head_end: the last header line ends there, not at a CRLF of its own, and
-         * stopping short would skip a reason sent as the final header (.NET reads it). */
+        /* Up to and including head_end: the last header line ends there, not at a CRLF of its own, and
+         * stopping short would skip a reason sent as the final header. */
         for (i = 0; i <= head_end; i++) {
             if (i < head_end && !(text[i] == '\r' && i + 1 < head_end && text[i + 1] == '\n'))
                 continue;
@@ -266,13 +265,10 @@ int halyard_regist_parse_record(const uint8_t *decrypted, size_t length, halyard
         return 0;
     }
 
-    /*
-     * Hex-DECODED, not stored as the string - see the header. The raw bytes are themselves ASCII hex
-     * digits, so this halves a 16-character field to the 8 bytes /sess/init re-encodes.
-     */
+    /* Hex-decoded, not stored as the string: the raw bytes are themselves ASCII hex digits, so this
+     * halves a 16-character field to the 8 bytes /sess/init re-encodes. */
     n = rc_hex_decode(value, out->registration_key, sizeof(out->registration_key));
-    /* rc_hex_decode reports failure as (size_t)-1, not 0: checking only 0 accepted a malformed key with a
-     * length of SIZE_MAX (found comparing this with .NET, which falls back to the key's ASCII instead). */
+    /* rc_hex_decode reports failure as (size_t)-1, not 0. */
     if (n == 0 || n == (size_t)-1)
         return 0;
     out->registration_key_length = n;

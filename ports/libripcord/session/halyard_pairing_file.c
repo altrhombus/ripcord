@@ -1,4 +1,4 @@
-/* See halyard_pairing_file.h for the file format and why this is shared rather than per-program. */
+/* See halyard_pairing_file.h for the file format. */
 
 #include "halyard_pairing_file.h"
 
@@ -17,20 +17,12 @@ static void pairing_record_defaults(halyard_pairing_record *rec)
     rec->os_major = 10;
     rec->os_minor = 0;
     rec->start_bitrate = 10000;
-    /*
-     * 10,000 matches RipcordSettings.BitrateKbps, which is the .NET client's own default.
-     * It goes into the launch spec as bwKbpsSent - a claim the console sizes the stream
-     * against - and on the PS3 that claim also decides how finely the console slices each picture, which
-     * its decoder has a limit on. 15,000 is measured good there and 30,000 is not; 10,000 is inside both.
-     */
+    /* Goes into the launch spec as bwKbpsSent, which the console sizes the stream against. On the PS3 it
+     * also decides how finely the console slices each picture: 15,000 is measured good there and 30,000
+     * is not. */
     rec->stream_bitrate_kbps = 10000;
     rec->connection_quality = 0;
-    /*
-     * ON by default. On the PS3 the decoder's own colour conversion removes a third of the
-     * SPE's arithmetic - 16,444 us a frame to 10,876 - for no measured cost, and the picture was checked
-     * on hardware. `decoderrgb=0` turns it off, which is the escape hatch for a decoder that will not
-     * produce ARGB32; a port whose decoder cannot is unaffected, since only the vdec backend reads it.
-     */
+    /* On by default. `decoderrgb=0` turns it off, for a decoder that will not produce ARGB32. */
     rec->decoder_rgb = 1;
     rec->bilinear_upscale = 0;
     rec->skip_until_keyframe = 0;
@@ -48,12 +40,9 @@ static void pairing_record_defaults(halyard_pairing_record *rec)
 }
 
 /*
- * THE SHARED FIELDS, COPIED FROM ONE ENTRY TO ANOTHER.
- *
- * Written out by name rather than as a struct copy followed by restoring the per-console fields, so
- * that a field added later is shared or per-console by decision, not by where it sits in the struct. A
- * new field that appears in neither list below compiles cleanly and is a mistake; keep the lists
- * together with the header's note on what is shared.
+ * Copies the shared fields from one entry to another. Written out by name so that a new field is shared
+ * or per-console by decision: one that appears in neither list below compiles cleanly and is a mistake.
+ * Keep the lists together with the header's note on what is shared.
  */
 static void copy_shared_settings(halyard_pairing_record *dst, const halyard_pairing_record *src)
 {
@@ -137,16 +126,14 @@ int halyard_pairing_file_load_set(const char *argv0, halyard_pairing_set *set)
             *trail = '\0';
 
         /*
-         * A NEW CONSOLE STARTS HERE. Anything after this line belongs to it until the next one; keys
-         * before the FIRST one are the shared settings - except for console keys, which is what makes a
-         * file in the single-console layout (no [console] line) load.
+         * A new console starts here. Keys before the first one are the shared settings, except for
+         * console keys, which is what makes a file in the single-console layout (no [console] line) load.
          */
         if (strcmp(line, "[console]") == 0) {
             if (parsed < HALYARD_PAIRING_MAX_CONSOLES) {
                 current = parsed++;
             } else {
-                /* Counted and reported rather than silently dropped: a file with more consoles than
-                 * this build can hold is a fact somebody needs to know, not one to discover. */
+                /* Counted and reported, not silently dropped. */
                 overflowed++;
                 current = -1;
             }
@@ -159,11 +146,8 @@ int halyard_pairing_file_load_set(const char *argv0, halyard_pairing_set *set)
         *eq = '\0';
         value = eq + 1;
 
-        /*
-         * THE PER-CONSOLE KEYS, and the legacy rule in one place: meeting one outside any section opens
-         * the implicit first console. That is the whole of the backward compatibility, and it is here
-         * rather than in a migration step because a migration is a thing that can fail halfway.
-         */
+        /* The per-console keys. Meeting one outside any section opens the implicit first console: that is
+         * the whole of the backward compatibility. */
         if (strcmp(line, "host") == 0 || strcmp(line, "name") == 0 ||
             strcmp(line, "platform") == 0 || strcmp(line, "registkey") == 0 ||
             strcmp(line, "companion") == 0 || strcmp(line, "deviceid") == 0 ||
@@ -196,7 +180,7 @@ int halyard_pairing_file_load_set(const char *argv0, halyard_pairing_set *set)
                 if (n != (size_t)-1)
                     rec->device_id_length = n;
             } else {
-                /* Never logged, never echoed - see the field's note in the header. */
+                /* Never logged, never echoed. */
                 strncpy(rec->login_pin, value, sizeof(rec->login_pin) - 1);
             }
             continue;
@@ -257,11 +241,8 @@ int halyard_pairing_file_load_set(const char *argv0, halyard_pairing_set *set)
     }
     fclose(f);
 
-    /*
-     * INCOMPLETE ENTRIES ARE DROPPED AND COUNTED. A section missing its companion key cannot open a
-     * session, and keeping it would put a console on a menu that fails the moment it is chosen. The
-     * count is reported because "the file had four and you have three" is the finding.
-     */
+    /* Incomplete entries are dropped and counted: a section missing its companion key cannot open a
+     * session. */
     kept = 0;
     for (i = 0; i < parsed; i++) {
         if (!console_is_usable(&set->console[i], companion_ok[i]))
@@ -279,7 +260,7 @@ int halyard_pairing_file_load_set(const char *argv0, halyard_pairing_set *set)
     if (kept > 0 && set->selected < 0)
         set->selected = 0;
 
-    /* The shared settings land in every entry - see the header on why they are held many times. */
+    /* The shared settings land in every entry. */
     for (i = 0; i < HALYARD_PAIRING_MAX_CONSOLES; i++)
         copy_shared_settings(&set->console[i], &shared);
 
@@ -351,10 +332,7 @@ int halyard_pairing_file_readdress(const char *argv0, const char *console_id, co
     if (strcmp(set.console[at].host, new_host) == 0)
         return 0;   /* already right - not a failure, just nothing to do */
 
-    /*
-     * The ADDRESS changes and nothing else does. In particular the keys do not: they belong to the
-     * console, not to where it happens to be sitting on the network this week.
-     */
+    /* The address changes and nothing else does: the keys belong to the console, not to its address. */
     strncpy(set.console[at].host, new_host, sizeof(set.console[at].host) - 1);
     set.console[at].host[sizeof(set.console[at].host) - 1] = '\0';
     rc_log("pairing: a paired console moved - its record now points at where it answered\n");
@@ -391,7 +369,7 @@ int halyard_pairing_set_upsert(halyard_pairing_set *set, const halyard_pairing_r
     set->console[at] = *rec;
     set->selected = at;
 
-    /* The caller's settings become everyone's - see the header. */
+    /* The caller's settings become everyone's. */
     for (i = 0; i < HALYARD_PAIRING_MAX_CONSOLES; i++)
         copy_shared_settings(&set->console[i], rec);
     return at;
@@ -411,10 +389,8 @@ int halyard_pairing_set_remove(halyard_pairing_set *set, int index)
     if (set->count > 0)
         copy_shared_settings(&set->console[set->count], &set->console[0]);
 
-    /*
-     * The selection follows the list rather than the number. Removing the entry above the selected one
-     * would otherwise leave the cursor pointing at a different console than the one it was on.
-     */
+    /* The selection follows the console, not the index: removing an entry above the selected one must not
+     * move the selection to a different console. */
     if (set->count == 0)
         set->selected = -1;
     else if (set->selected > index)
@@ -469,25 +445,19 @@ int halyard_pairing_file_save_set(const char *argv0, const halyard_pairing_set *
 
     f = fopen(path, "w");
     if (f == NULL) {
-        /*
-         * The path is logged and the CONTENTS never are. That distinction is the whole discipline here:
-         * knowing which file could not be written is what someone needs, and the thing inside it is
-         * exactly what must not appear in a log that gets pasted into a bug report.
-         */
+        /* The path is logged and the contents never are. */
         rc_log("\x1b[31mFAIL\x1b[0m could not write %s\n", path);
         return 0;
     }
 
-    /* Identical in every entry by construction, so any of them will do - see the header. */
+    /* Identical in every entry by construction, so any of them will do. */
     shared = &set->console[0];
 
     fprintf(f, "# Written by ripcord after pairing. Keep this file; it identifies this client to the\n"
                "# console and cannot be recovered without pairing again.\n");
 
-    /*
-     * The shared settings ONCE, at the top, before any [console] line. A reader that knows nothing of
-     * sections still finds every setting there - which is the other half of not needing a migration.
-     */
+    /* The shared settings once, at the top, before any [console] line, where a reader that knows nothing
+     * of sections still finds them. */
     if (set->selected >= 0)
         fprintf(f, "selected=%d\n", set->selected);
     fprintf(f, "osmajor=%d\n", shared->os_major);
@@ -544,12 +514,9 @@ int halyard_pairing_file_save(const char *argv0, const halyard_pairing_record *r
         return 0;
 
     /*
-     * READ FIRST, so the consoles already in the file survive. Writing the record straight out would
-     * destroy every other console's keys, silently, and getting them back means standing in front of
-     * each one reading a PIN off it again.
-     *
-     * A failed load is the ordinary first-pairing case and not a reason to stop - it leaves an empty set
-     * that the upsert below fills.
+     * Read first, so the consoles already in the file survive: writing the record straight out would
+     * destroy every other console's keys. A failed load is the ordinary first-pairing case and leaves an
+     * empty set that the upsert below fills.
      */
     if (halyard_pairing_file_load_set(argv0, &set) <= 0) {
         memset(&set, 0, sizeof(set));

@@ -1,9 +1,6 @@
-// What a cloud call can fail with. The .NET side has one exception type for "the service said no"
-// (HalyardCloudException) and lets everything else (a dropped connection, a timeout, a JSON parse error)
-// escape as the framework's own exceptions. Swift's typed throws want one closed set, so here they are
-// cases of one enum, and `isServiceError` recovers the line .NET draws: it is true exactly where .NET would
-// have thrown HalyardCloudException, which is what decides, for instance, whether a failed restore clears
-// the stored refresh token (a rejection does, an outage must not).
+// What a cloud call can fail with, as one closed set. `isServiceError` separates "the service said no" from
+// "we never got an answer", which decides, for instance, whether a failed restore clears the stored refresh
+// token (a rejection does, an outage must not).
 
 import Foundation
 import Security
@@ -11,9 +8,9 @@ import Security
 public enum CloudError: Error, Sendable, CustomStringConvertible {
     /// No OAuth client credential in this build. Every account surface degrades on this; LAN play needs none.
     case notConfigured
-    /// A call that needs a session was made before one existed (the .NET side's InvalidOperationException).
+    /// A call that needs a session was made before one existed.
     case notSignedIn
-    /// A caller passed something unusable (the .NET side's ArgumentException).
+    /// A caller passed something unusable.
     case invalidArgument(String)
     /// This Mac could not supply a 16-byte device id, so no client device id can be formed.
     case deviceIDUnavailable(length: Int)
@@ -36,8 +33,8 @@ public enum CloudError: Error, Sendable, CustomStringConvertible {
     /// The calling task was cancelled.
     case cancelled
 
-    /// True where the .NET reference would have thrown HalyardCloudException: the service answered, and the
-    /// answer was no (or unreadable). False for anything that means "we never got an answer".
+    /// True when the service answered, and the answer was no (or unreadable). False for anything that means
+    /// "we never got an answer".
     public var isServiceError: Bool {
         switch self {
         case .notConfigured, .requestFailed, .tokenRequestFailed, .invalidResponse, .noAuthorizationCode, .rendezvous:

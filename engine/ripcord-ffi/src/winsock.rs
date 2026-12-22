@@ -1,15 +1,6 @@
 //! Windows socket setup that `ripcord-net` cannot do itself, because it forbids `unsafe`: switching off
-//! `SIO_UDP_CONNRESET` on every UDP socket a session opens (`ripcord_net::UdpSetup` says why).
-//!
-//! Why here, of the routes there were:
-//!
-//! - **`socket2`** is already the engine's socket crate, but 0.6 has no setter for this option and no
-//!   general ioctl, so it cannot do it without `unsafe` of our own anyway.
-//! - **The host supplying configured sockets** would need a new callback in the ABI for a session that
-//!   opens its sockets on demand (`Io::UdpOpen`), and every Windows host would have to remember the call.
-//! - **A narrow helper in the one crate that may use `unsafe`**: one `WSAIoctl` on a socket the session
-//!   owns, through `windows-sys`, which `socket2` already brings in with the same feature, so the
-//!   dependency graph does not change. This is the route taken.
+//! `SIO_UDP_CONNRESET` on every UDP socket a session opens (`ripcord_net::UdpSetup` says why). One
+//! `WSAIoctl` through `windows-sys`, since `socket2` has no setter for the option.
 
 use std::io;
 use std::net::UdpSocket;
@@ -17,8 +8,8 @@ use std::os::windows::io::AsRawSocket;
 
 use windows_sys::Win32::Networking::WinSock::{SIO_UDP_CONNRESET, SOCKET, SOCKET_ERROR, WSAIoctl};
 
-/// Tells Windows not to report an ICMP port-unreachable as a failed receive on `socket`. The same call
-/// the dotnet client's `UdpChannel` makes with `IOControl`: the input is a 32-bit FALSE.
+/// Tells Windows not to report an ICMP port-unreachable as a failed receive on `socket`. The input is a
+/// 32-bit FALSE.
 pub(crate) fn disable_udp_connreset(socket: &UdpSocket) -> io::Result<()> {
     let off: u32 = 0;
     let mut returned: u32 = 0;
@@ -43,8 +34,8 @@ pub(crate) fn disable_udp_connreset(socket: &UdpSocket) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    //! The dotnet client's `UdpChannelResetTests`, in Rust. Loopback produces the real thing: send to a
-    //! port nothing listens on, and Windows reports it back to the sender. Nothing leaves the machine.
+    //! Loopback produces the real thing: send to a port nothing listens on, and Windows reports it back
+    //! to the sender. Nothing leaves the machine.
 
     use super::*;
     use std::time::Duration;
@@ -73,8 +64,7 @@ mod tests {
         assert_eq!(after_a_port_unreachable(&socket).unwrap(), [0x42]);
     }
 
-    /// The control: without the call, the same sequence fails the receive, so the test above is testing
-    /// something.
+    /// The control: without the call, the same sequence fails the receive.
     #[test]
     fn without_it_the_next_receive_fails() {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();

@@ -12,24 +12,17 @@ public abstract record HalyardControlEvent
     /// <param name="OpenedByPeer">True when the peer opened it and we answered.</param>
     public sealed record ConnectionOpened(bool OpenedByPeer) : HalyardControlEvent;
 
-    /// <summary>Payload arrived on the open connection — HTTP text, or a binary control frame.</summary>
+    /// <summary>Payload arrived on the open connection: HTTP text, or a binary control frame.</summary>
     public sealed record DataReceived(byte[] Payload) : HalyardControlEvent;
 
     /// <summary>The peer tore the connection down.</summary>
     public sealed record PeerClosed : HalyardControlEvent;
 
-    /// <summary>
-    /// A datagram the association did not know what to do with.
-    ///
-    /// <para>
-    /// Reported rather than dropped, deliberately: naming what was ignored turns a silent stall into evidence.
-    /// </para>
-    /// </summary>
+    /// <summary>A datagram the association could not handle, reported instead of dropped.</summary>
     public sealed record Unhandled(string Reason, byte[] Datagram) : HalyardControlEvent;
 }
 
-/// <summary>What to do as a result of feeding the association something: bytes to put on the wire, and what
-/// happened.</summary>
+/// <summary>The result of feeding the association something: datagrams to send, and what happened.</summary>
 public sealed record HalyardControlAction(
     IReadOnlyList<byte[]> Send,
     IReadOnlyList<HalyardControlEvent> Events)
@@ -43,7 +36,7 @@ public enum HalyardControlPhase
     /// <summary>Nothing sent or received yet.</summary>
     Idle,
 
-    /// <summary>Prelude in progress — we have sent something and are waiting on the peer.</summary>
+    /// <summary>Prelude in progress: we have sent something and are waiting on the peer.</summary>
     Handshaking,
 
     /// <summary>Prelude complete in both directions.</summary>
@@ -57,62 +50,33 @@ public enum HalyardControlPhase
 }
 
 /// <summary>
-/// How a chunk we originate addresses the peer — the chunk header's word count, named for what it selects.
-///
-/// <para>
-/// The receiver looks a connection up by the last port word a chunk carries, and a chunk carrying none is
-/// matched on the peer address record instead. Which of those we use is therefore a real protocol choice and
-/// not a formatting detail: it decides <em>which</em> of the peer's connection objects our chunk can reach.
-/// </para>
+/// How a chunk we originate addresses the peer: the chunk header's word count. The receiver looks a connection
+/// up by the last port word a chunk carries, or by the peer address record when it carries none.
 /// </summary>
 public enum HalyardControlAddressing
 {
-    /// <summary>
-    /// Word count 3: a (source, destination) port pair, both the control port. What every capture we hold
-    /// carries, and the default.
-    /// </summary>
+    /// <summary>Word count 3: a (source, destination) port pair, both the control port. The default.</summary>
     PortPair = 3,
 
     /// <summary>
-    /// Word count 2: a single port word, which the receiver requires to equal <em>both</em> the local and the
-    /// peer port of the connection it selects. Never observed; included because the receiver accepts it.
+    /// Word count 2: a single port word, which the receiver requires to equal both the local and the peer
+    /// port of the connection it selects. Never observed on the wire.
     /// </summary>
     SinglePort = 2,
 
     /// <summary>
-    /// Word count 1: no port words at all, so the receiver matches on the peer address record alone.
-    ///
-    /// <para>
-    /// <b>[X] Never observed on the wire.</b> A hello the console's port lookup misses is ignored in
-    /// silence. This shape sidesteps the port lookup, so if the console holds any connection object
-    /// for our address — and it must, when it dialled us — a hello addressed this way reaches it.
-    /// </para>
+    /// Word count 1: no port words, so the receiver matches on the peer address record alone.
+    /// <b>[X] Never observed on the wire.</b>
     /// </summary>
     PeerAddressOnly = 1,
 }
 
 /// <summary>
-/// The account-route control transport as a <b>peer association</b>, driven purely by what arrives.
-///
-/// <para>
-/// <b>Why this is not a client.</b> Neither side has a fixed role: on a WAN path the client opens the prelude
-/// to punch out through NAT, and on a shared LAN the <em>console</em> opens it as soon as signaling has given
-/// it our candidate. Both sides echo. Either side may open a chunk connection. And the whole control plane —
-/// <c>rgst</c>, <c>init</c>, <c>ctrl</c>, and then the persistent binary frames — runs over this, which a
-/// one-shot request/response exchange cannot hold.
-/// </para>
-///
-/// <para>
-/// <b>So this is a state machine with no I/O.</b> Feed it a datagram, get back the datagrams to send and the
-/// events that occurred. No sockets, no timers, no <c>async</c>, so the whole protocol can be driven from a
-/// capture, in either role, as a deterministic test. The socket pump that wraps it holds no protocol
-/// knowledge.
-/// </para>
-///
-/// <para>
-/// Derived from this project's own captures; see <c>docs/protocol/ps5-session-transport.md</c>. Points still
-/// marked <c>[X]</c> there are marked here too, at the line that guesses.
-/// </para>
+/// The account-route control transport as a peer association: a state machine with no I/O. Feed it a
+/// datagram and it returns the datagrams to send and the events that occurred. Neither side has a fixed
+/// role: either may open the prelude, both echo, and either may open a chunk connection. <c>rgst</c>,
+/// <c>init</c>, <c>ctrl</c> and the persistent binary frames all run over it. Points marked <c>[X]</c> are
+/// unconfirmed. See <c>docs/protocol/ps5-session-transport.md</c>.
 /// </summary>
 public sealed class HalyardControlAssociation
 {
@@ -121,7 +85,7 @@ public sealed class HalyardControlAssociation
 
     /// <summary>
     /// 1410, where an MTU or receive window would sit; constant everywhere it was observed. <b>[X]</b> read as
-    /// an MTU, unconfirmed — sent verbatim because that is what the console saw.
+    /// an MTU, unconfirmed.
     /// </summary>
     private const ushort WindowOrMtu = 0x0582;
 
@@ -129,22 +93,16 @@ public sealed class HalyardControlAssociation
     private const byte DefaultFlags = 0x30;
 
     /// <summary>
-    /// How much of a cookie's body is header the echo must <em>not</em> return: 8 bytes, observed as
-    /// <c>00 00 00 02 00 00 00 00</c> in every cookie we hold. The captured client answers a 42-byte cookie
-    /// body with the last 34 bytes, and a console that cookies us rejects an echo carrying all 42.
+    /// The leading bytes of a cookie's body that the echo must not return: 8 bytes, observed as
+    /// <c>00 00 00 02 00 00 00 00</c>. A 42-byte cookie body is answered with its last 34 bytes; a console
+    /// rejects an echo carrying all 42.
     /// </summary>
     private const int CookieHeaderLength = 8;
 
     /// <summary>
-    /// The request word the opening side sends; the answering side sends zero, and an echo mirrors whatever
-    /// the Init it answers carried.
-    ///
-    /// <para>
-    /// <b>[X] Not a constant, and this value is a choice.</b> A WAN client sends <c>0x19</c> and a same-LAN one
-    /// <c>0x40</c>; what selects it is unknown. <c>0x40</c> is used here because the account route's live
-    /// target is a console on the same network, so it is the value a console in that position has actually
-    /// been seen to accept.
-    /// </para>
+    /// The request word the opening side sends; the answering side sends zero, and an echo mirrors the Init
+    /// it answers. <b>[X] Not a constant.</b> A WAN client sends <c>0x19</c> and a same-LAN one <c>0x40</c>;
+    /// what selects it is unknown. <c>0x40</c> is the value a same-LAN console has been seen to accept.
     /// </summary>
     private const uint InitiatorRequestWord = 0x40;
 
@@ -153,9 +111,8 @@ public sealed class HalyardControlAssociation
     private readonly Func<int, byte[]> _random;
 
     /// <summary>
-    /// The peer's address and port as we are sending to them, which a <c>CookieEcho</c> has to reflect back —
-    /// see <see cref="HalyardControlPrelude.ReflectPeerEndpoint"/>. Held as plain data rather than reached
-    /// through a socket, so this type stays I/O-free and drivable from a capture.
+    /// The peer's address and port as we send to them, which a <c>CookieEcho</c> reflects back. See
+    /// <see cref="HalyardControlPrelude.ReflectPeerEndpoint"/>.
     /// </summary>
     private readonly byte[] _peerAddress;
     private readonly ushort _peerPort;
@@ -163,10 +120,8 @@ public sealed class HalyardControlAssociation
     private uint _tagPair;
 
     /// <summary>
-    /// The value we put in the token field. <b>Almost certainly a microsecond timestamp</b>: a live console's
-    /// rose by ~500,190 between Inits sent half a second apart, across every probe. Ours is a fixed random
-    /// value, which is structurally fine — the peer only echoes it back — but a console that measured round
-    /// trips from it would get nothing meaningful. <b>[X]</b>
+    /// The value we put in the token field. The console's looks like a microsecond timestamp; ours is a fixed
+    /// random value, which the peer only echoes back. <b>[X]</b>
     /// </summary>
     private uint _ourToken;
     private bool _weSentEcho;
@@ -175,18 +130,16 @@ public sealed class HalyardControlAssociation
     private byte[]? _helloBody;
 
     /// <summary>
-    /// How the connection we opened addresses the peer. Held so a retransmission and the cookie echo repeat
-    /// the shape of the hello they belong to — a connection addressed two different ways is two attempts, not
-    /// one.
+    /// How the connection we opened addresses the peer. A retransmission and the cookie echo repeat the
+    /// hello's addressing.
     /// </summary>
     private HalyardControlAddressing _helloAddressing = HalyardControlAddressing.PortPair;
     private ushort _sequence;
     private ushort _peerSequence;
 
     /// <summary>
-    /// Whether <see cref="_peerSequence"/> yet names a payload chunk we took. It starts out holding the
-    /// console's *initial* sequence from the accept, which is one below the first payload — so without this,
-    /// that first payload would read as "already delivered" and be acknowledged into the void.
+    /// Whether <see cref="_peerSequence"/> names a payload chunk we took. It starts as the console's initial
+    /// sequence from the accept, one below the first payload, which must not read as already delivered.
     /// </summary>
     private bool _delivered;
 
@@ -197,15 +150,14 @@ public sealed class HalyardControlAssociation
     private const int RetransmitHeaderLength = 6;
     private readonly List<byte> _inbound = [];
 
+    /// <param name="localHashedId">Our hashed id, <see cref="HalyardControlPrelude.HashedIdLength"/> bytes.</param>
+    /// <param name="peerHashedId">The peer's hashed id, the same length.</param>
     /// <param name="peerAddress">
-    /// The peer's IPv4 address, 4 bytes in network order — the address we send datagrams to. Required, because
-    /// an echo that does not reflect it is one the peer cannot validate the path from.
+    /// The peer's IPv4 address, 4 bytes in network order: the address we send datagrams to. The echo
+    /// reflects it.
     /// </param>
     /// <param name="peerPort">The peer's UDP port.</param>
-    /// <param name="random">
-    /// Source of the tag, token, sequence and connection tag. Injected so a test can make a whole exchange
-    /// reproducible; production passes a cryptographic source.
-    /// </param>
+    /// <param name="random">Source of the tag, token, sequence and connection tag; injectable for tests.</param>
     public HalyardControlAssociation(
         ReadOnlyMemory<byte> localHashedId,
         ReadOnlyMemory<byte> peerHashedId,
@@ -235,8 +187,7 @@ public sealed class HalyardControlAssociation
 
     public HalyardControlPhase Phase { get; private set; } = HalyardControlPhase.Idle;
 
-    /// <summary>Open the prelude ourselves. Safe to call when the peer has already opened it — the association
-    /// simply answers what arrives — but on a NAT path somebody has to send first.</summary>
+    /// <summary>Opens the prelude ourselves. A no-op unless the phase is Idle.</summary>
     public HalyardControlAction Open()
     {
         if (Phase != HalyardControlPhase.Idle)
@@ -251,8 +202,8 @@ public sealed class HalyardControlAssociation
         return Datagrams(Prelude(HalyardControlPrelude.Init, InitiatorRequestWord, _ourToken));
     }
 
-    /// <summary>Re-send whatever the current phase is waiting on. The prelude is lossy by nature — on a WAN
-    /// path early probes are expected to be dropped — so a pump calls this on a timer.</summary>
+    /// <summary>Re-sends whatever the current phase is waiting on. The prelude is lossy, so a pump calls this
+    /// on a timer.</summary>
     public HalyardControlAction Retry()
         => Phase switch
         {
@@ -262,20 +213,14 @@ public sealed class HalyardControlAssociation
             _ => HalyardControlAction.None,
         };
 
-    /// <summary>Open a chunk-layer connection. Only meaningful once the prelude is established.</summary>
-    /// <param name="addressing">
-    /// How the hello addresses the peer. Defaults to the shape every capture carries; the others exist so the
-    /// question of which of the peer's connection objects a chunk can reach is testable against hardware.
-    /// </param>
+    /// <summary>Opens a chunk-layer connection. A no-op until the prelude is established.</summary>
+    /// <param name="addressing">How the hello addresses the peer.</param>
     public HalyardControlAction OpenConnection(
         HalyardControlAddressing addressing = HalyardControlAddressing.PortPair)
     {
-        // The console tears each chunk connection down once it has answered -- the captured session runs
-        // `rgst`, `init` and `ctrl` as three connections over one prelude -- so reopening is the normal path.
-        //
-        // It has to work from Connected as well as Closed: the peer's teardown of the previous connection is
-        // often still in flight when the caller asks for the next one, and refusing there sends the next
-        // request down the closing connection and reads that teardown as the answer.
+        // The console closes each chunk connection once it has answered (`rgst`, `init` and `ctrl` are three
+        // connections over one prelude), so reopening is the normal path. It must work from Connected as
+        // well as Closed: the peer's teardown of the previous connection may still be in flight.
         if (Phase is HalyardControlPhase.Connected or HalyardControlPhase.Closed)
         {
             Phase = HalyardControlPhase.Established;
@@ -297,19 +242,11 @@ public sealed class HalyardControlAssociation
             HalyardControlChunkType.Hello, DefaultFlags, _helloBody, (byte)_helloAddressing));
     }
 
-    /// <summary>
-    /// Re-send the hello for a connection we have already tried to open, unchanged.
-    ///
-    /// <para>
-    /// The same bytes deliberately: this is a retransmission, not a second connection, and the captured client
-    /// re-sends an identical hello when its first goes unanswered.
-    /// </para>
-    /// </summary>
+    /// <summary>Re-sends the hello for a connection we have already tried to open, byte for byte.</summary>
     public HalyardControlAction ReopenConnection()
     {
-        // The peer's teardown of the PREVIOUS connection can arrive after we have already sent the hello for
-        // the next one, which puts the association back in Closed with a hello outstanding. Re-sending is
-        // still the right move; the connection we are opening is not the one that closed.
+        // The peer's teardown of the previous connection can arrive after our next hello, leaving the phase
+        // Closed with a hello outstanding. Re-send anyway.
         if (Phase == HalyardControlPhase.Closed && _helloBody is not null)
         {
             Phase = HalyardControlPhase.Established;
@@ -322,19 +259,9 @@ public sealed class HalyardControlAssociation
     }
 
     /// <summary>
-    /// End the open connection, the way the peer ends one: a <c>Close</c> chunk carrying our connection tag.
-    ///
-    /// <para>
-    /// <b>Why this has to be sent explicitly.</b> This transport is datagrams: there is no FIN (on the PIN
-    /// route closing the TCP socket ends the session), so a client that simply stops talking leaves the console
-    /// believing the session is still live. Observed: after a run the console reported Remote Play in use and
-    /// refused to join any further cloud session until it was rebooted.
-    /// </para>
-    ///
-    /// <para>
-    /// The shape mirrors the console's own teardown: four zero bytes then the connection tag. <b>[X]</b> ours
-    /// carries the tag we offered in the hello, which is the only one we own; the console's carries its own.
-    /// </para>
+    /// Ends the open connection with a <c>Close</c> chunk: four zero bytes then the connection tag. <b>[X]</b>
+    /// ours carries the tag we offered in the hello; the console's carries its own. Must be sent explicitly:
+    /// without it the console keeps the session live and refuses further sessions.
     /// </summary>
     public HalyardControlAction CloseConnection()
     {
@@ -353,12 +280,8 @@ public sealed class HalyardControlAssociation
     }
 
     /// <summary>
-    /// Send a payload on the open connection — an HTTP request, or a binary control frame.
-    ///
-    /// <para>
-    /// Prefixed by a bare acknowledgement in the same datagram, which is the shape the captured client sends
-    /// and the reason the chunk codec has to handle concatenation.
-    /// </para>
+    /// Sends a payload on the open connection: an HTTP request, or a binary control frame. A bare
+    /// acknowledgement precedes it in the same datagram.
     /// </summary>
     public HalyardControlAction Send(ReadOnlyMemory<byte> payload)
     {
@@ -372,16 +295,13 @@ public sealed class HalyardControlAssociation
         byte[] data = HalyardControlChunkCodec.Encode(
             HalyardControlChunkType.Data, DefaultFlags, WithSequence(_sequence, payload.Span));
 
-        // Each payload gets its own sequence. With a repeated sequence the console takes the first payload and
-        // discards every later one as a duplicate (its acknowledgements keep asking for the next sequence).
-        // The request/response handshakes send one payload per connection and so never show it; the
-        // persistent control channel that follows loses every frame after the first.
+        // Each payload gets its own sequence: the console discards a repeated sequence as a duplicate.
         _sequence++;
 
         return Datagrams(Concat(ack, data));
     }
 
-    /// <summary>Feed one datagram. Everything this association does is a reaction to this.</summary>
+    /// <summary>Feeds one datagram and returns the reaction.</summary>
     public HalyardControlAction OnDatagram(ReadOnlySpan<byte> datagram)
     {
         if (HalyardControlPrelude.TryParse(datagram, out HalyardControlPrelude prelude))
@@ -418,13 +338,13 @@ public sealed class HalyardControlAssociation
             return SettleIfEstablished();
         }
 
-        // An Init. Either it answers ours, or the peer is opening the association itself — the two differ only
-        // in whose tag pair it carries, which is why a wrongly-shaped answer is ignored rather than refused.
+        // An Init: either it answers ours, or the peer is opening the association. They differ only in whose
+        // tag pair it carries.
         var send = new List<byte[]>();
 
         if (Phase == HalyardControlPhase.Idle || peer.TagPair != SwapHalves(_tagPair))
         {
-            // The peer opened it. Adopt its tag pair, exchanged, and answer in the responder's shape: a zero
+            // The peer opened it. Adopt its tag pair, halves swapped, and answer as the responder: a zero
             // request word, our own token.
             _tagPair = SwapHalves(peer.TagPair);
             if (_ourToken == 0)
@@ -436,10 +356,8 @@ public sealed class HalyardControlAssociation
             send.Add(Prelude(HalyardControlPrelude.Init, requestWord: 0, token: _ourToken));
         }
 
-        // Echo the peer's token back — for EVERY Init, not just the first. The peer keeps probing for as long
-        // as the association lives, and each probe carries a fresh timestamp; a client that echoes once and
-        // then goes quiet has stopped answering. A live console probed every half second and gave up after ten
-        // seconds of our silence, and the captured client answers every one.
+        // Echo the peer's token for every Init, not just the first. The peer keeps probing for the life of
+        // the association and gives up if the echoes stop.
         send.Add(Prelude(
             HalyardControlPrelude.CookieEcho,
             requestWord: 0,
@@ -474,13 +392,8 @@ public sealed class HalyardControlAssociation
         switch (chunk.Type)
         {
             case HalyardControlChunkType.Cookie:
-                // We opened the connection and the peer wants its cookie back: our own hello body, then the
-                // cookie's *echoable* region.
-                //
-                // <b>Not the whole cookie body.</b> The first 8 bytes are a fixed header the peer does not
-                // want back. Measured against the captured client, which answers a 42-byte cookie body with a
-                // 34-byte tail: its echo is 56 bytes, not 64. A live console would not accept the over-long
-                // echo.
+                // We opened the connection and the peer wants its cookie back: our hello body, then the cookie
+                // body without its first 8 bytes.
                 if (_helloBody is null)
                 {
                     return Event(new HalyardControlEvent.Unhandled(
@@ -515,9 +428,8 @@ public sealed class HalyardControlAssociation
                 return Event(new HalyardControlEvent.ConnectionOpened(OpenedByPeer: false));
 
             case HalyardControlChunkType.Hello:
-                // The peer is opening a connection. **[X]** No capture shows this side of it — every recording
-                // we hold has the client opening — so the cookie we send back mirrors the console's own shape
-                // with fresh bytes where its cookie sat. If a console ignores it, this is the line to suspect.
+                // The peer is opening a connection. **[X]** Never observed: the cookie we send back mirrors the
+                // console's own shape with fresh bytes where its cookie sat.
                 _peerSequence = chunk.Body.Length >= 2
                     ? BinaryPrimitives.ReadUInt16BigEndian(chunk.Body.Span)
                     : (ushort)0;
@@ -557,26 +469,14 @@ public sealed class HalyardControlAssociation
     }
 
     /// <summary>
-    /// Deliver a payload chunk, and acknowledge it.
-    ///
-    /// <para>
-    /// <b>Acknowledge, always</b>, not only when <see cref="Send"/> prefixes one to an outgoing payload: a
-    /// console frame we have no answer for must still be acknowledged. The console retransmits until
-    /// acknowledged: a live capture showed it resending the <c>ctrl</c> response twice over four seconds while
-    /// we sat on it. The captured client answers within about forty milliseconds.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>And deliver each sequence once.</b> Appending a retransmission would splice a duplicate copy of the
-    /// response into the byte pipe; the sequence says which it is.
-    /// </para>
+    /// Delivers a payload chunk and acknowledges it. Every payload chunk is acknowledged, since the console
+    /// retransmits until it is; each sequence is delivered once.
     /// </summary>
     private HalyardControlAction OnData(HalyardControlChunk chunk)
     {
-        // A retransmission carries a header between the sequence and the payload; the payload is otherwise
-        // identical. **[X]** Its six bytes are unexplained -- the first two are constant across every one we
-        // hold (0x8a04) and the rest vary with the attempt -- but their *length* is [W], from two captured
-        // retransmissions whose chunks ran exactly six bytes longer than the originals they repeated.
+        // A retransmission carries a six-byte header between the sequence and the payload. **[X]** The bytes
+        // are unexplained (the first two are constant, 0x8a04; the rest vary with the attempt); the length
+        // is [W].
         int headerLength = chunk.Type == HalyardControlChunkType.DataRetransmit
             ? SequenceLength + RetransmitHeaderLength
             : SequenceLength;
@@ -588,8 +488,7 @@ public sealed class HalyardControlAssociation
 
         ushort sequence = BinaryPrimitives.ReadUInt16BigEndian(chunk.Body.Span);
 
-        // Wrapping-safe "have we already taken this one?": the difference read as signed is negative or zero
-        // for anything at or behind where we are, and stays right across the 16-bit wrap.
+        // Signed difference, so the comparison holds across the 16-bit wrap.
         bool alreadyDelivered = _delivered && (short)(sequence - _peerSequence) <= 0;
 
         byte[] ack = HalyardControlChunkCodec.Encode(
@@ -610,16 +509,13 @@ public sealed class HalyardControlAssociation
         return new HalyardControlAction([ack], [new HalyardControlEvent.DataReceived([.. _inbound])]);
     }
 
-    /// <summary>Discard the payload accumulated so far. Each <c>DataReceived</c> carries everything since the
-    /// last call, so a caller that has taken a whole message calls this before the next one.</summary>
+    /// <summary>Discards the accumulated payload. Each <c>DataReceived</c> carries everything since the last
+    /// call, so call this after taking a whole message.</summary>
     public void ClearInbound() => _inbound.Clear();
 
     // ---- wire helpers --------------------------------------------------------------------------
 
-    /// <param name="tail">
-    /// Empty for an <c>Init</c>, which carries a zero tail in every capture; a <c>CookieEcho</c> passes the
-    /// reflected peer endpoint.
-    /// </param>
+    // `tail` is empty for an Init (a zero tail on the wire); a CookieEcho passes the reflected peer endpoint.
     private byte[] Prelude(uint type, uint requestWord, uint token, ReadOnlyMemory<byte> tail = default)
         => new HalyardControlPrelude(
             type, _localHashedId, _peerHashedId, _tagPair, requestWord, token, tail).Serialize();
@@ -646,7 +542,7 @@ public sealed class HalyardControlAssociation
 
     /// <summary>
     /// The cookie we offer when the peer opens a connection, mirroring the console's own 42-byte shape: the
-    /// fixed words it sends, then 24 bytes of ours to be handed back. <b>[X]</b> — see the Hello case.
+    /// fixed words it sends, then 24 bytes of ours to be handed back. <b>[X]</b>, see the Hello case.
     /// </summary>
     private byte[] PeerCookieBody()
         => [0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x81, 0x20, 0x00, 0x96,

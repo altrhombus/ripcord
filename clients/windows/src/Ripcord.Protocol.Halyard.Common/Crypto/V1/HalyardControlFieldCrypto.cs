@@ -9,8 +9,7 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 ///
 /// <para>
 /// Each encrypted field uses a single per-connection counter that fixes the field order (RP-Auth = 0,
-/// RP-Did = 1, RP-OSType = 2, RP-StartBitrate = 3, RP-StreamingType = 4). The counter is passed
-/// explicitly here so the type stays a pure transform; the message builder owns the ordering.
+/// RP-Did = 1, RP-OSType = 2, RP-StartBitrate = 3, RP-StreamingType = 4). The caller passes the counter.
 /// </para>
 /// </summary>
 public sealed class HalyardControlFieldCrypto
@@ -31,7 +30,7 @@ public sealed class HalyardControlFieldCrypto
     }
 
     /// <summary>
-    /// Build the field crypto for a session: run the KDF over <paramref name="nonce"/>‖companion and select
+    /// Builds the field crypto for a session: runs the KDF over <paramref name="nonce"/>‖companion and selects
     /// the context key from the negotiated selectors.
     /// </summary>
     public static HalyardControlFieldCrypto FromKdf(
@@ -70,8 +69,8 @@ public sealed class HalyardControlFieldCrypto
         => DecryptField(counter, Convert.FromBase64String(base64));
 
     /// <summary>
-    /// Encrypt or decrypt the streaminfo/launchSpec config (AES-128-OFB, symmetric). The IV uses the same
-    /// derivation scheme as the fields, with the supplied <paramref name="counter"/>.
+    /// Encrypts or decrypts the streaminfo/launchSpec config (AES-128-OFB, symmetric). The IV is derived as
+    /// for the fields, at <paramref name="counter"/>.
     /// </summary>
     public byte[] StreaminfoCrypt(ulong counter, ReadOnlySpan<byte> data)
     {
@@ -79,7 +78,7 @@ public sealed class HalyardControlFieldCrypto
         return AesKeystreamModes.Ofb(_key, iv, data);
     }
 
-    /// <summary>Encrypt/decrypt streaminfo with an IV supplied directly (e.g. one recovered from a capture).</summary>
+    /// <summary>Encrypts or decrypts streaminfo with an IV supplied directly.</summary>
     public byte[] StreaminfoCryptWithIv(ReadOnlySpan<byte> iv, ReadOnlySpan<byte> data)
         => AesKeystreamModes.Ofb(_key, iv, data);
 }

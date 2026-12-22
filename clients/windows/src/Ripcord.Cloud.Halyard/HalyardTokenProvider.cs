@@ -1,17 +1,14 @@
 namespace Ripcord.Cloud.Halyard;
 
 /// <summary>
-/// Holds the account tokens and yields a valid access token for API calls, refreshing transparently
-/// when the access token has expired. Seed it with tokens from a fresh sign-in or a persisted
-/// refresh token.
+/// Holds the account tokens and yields a valid access token for API calls, refreshing when the access token
+/// has expired. Seed it with tokens from a fresh sign-in or a persisted refresh token.
 ///
-/// <para><b>One refresh at a time.</b> The refresh token rotates: each refresh grant spends it and returns a new
-/// one. Two callers refreshing with the same token would have the second grant spend a token already spent,
-/// so concurrent callers share the one refresh in flight, as the Mac port's <c>TokenProvider</c> does.</para>
+/// <para>One refresh at a time. The refresh token rotates: each refresh grant spends it and returns a new one,
+/// so concurrent callers share the one refresh in flight.</para>
 ///
-/// <para><b>Cleared on sign-out.</b> <see cref="Clear"/> forgets the tokens, or the next cloud call would go
-/// out as the signed-out account. A refresh that completes after a clear is discarded rather than signing the
-/// account back in.</para>
+/// <para>Cleared on sign-out. <see cref="Clear"/> forgets the tokens, and a refresh that completes after a clear
+/// is discarded.</para>
 /// </summary>
 public sealed class HalyardTokenProvider(HalyardAuthClient auth)
 {
@@ -47,9 +44,8 @@ public sealed class HalyardTokenProvider(HalyardAuthClient auth)
 
     /// <summary>
     /// Called with the new tokens after each refresh the provider makes on its own, so the new refresh token can
-    /// be stored. A refresh grant spends the old one, so a refresh that lived only in memory would sign the
-    /// install out at its next launch. Runs under the provider's lock and only for the sign-in
-    /// that started it, so a sign-out that has cleared the provider can never be undone by a late refresh.
+    /// be stored (a refresh grant spends the old one). Runs under the provider's lock and only for the sign-in
+    /// that started it, so a late refresh never undoes a sign-out.
     /// </summary>
     public void OnRefreshed(Action<HalyardTokens> persist)
     {
@@ -99,9 +95,8 @@ public sealed class HalyardTokenProvider(HalyardAuthClient auth)
 
     private async Task<HalyardTokens> RefreshAsync(string refreshToken, int generation)
     {
-        // Off the caller's stack before anything can complete: this is started inside the lock and stored after
-        // it returns, so a refresh that finished synchronously (an unconfigured build throws at once) would run
-        // its finally first and leave a faulted task cached for every later caller.
+        // Yield first: this is started inside the lock and stored after it returns, so a refresh that finished
+        // synchronously would run its finally first and leave a faulted task cached for every later caller.
         await Task.Yield();
         try
         {

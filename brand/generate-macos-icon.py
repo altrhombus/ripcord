@@ -98,7 +98,7 @@ def main() -> None:
             {"name": "wedge", "layers": [{"image-name": "wedge.svg", "name": "wedge"}]},
             {"name": "trail", "layers": [{"image-name": f"{n}.svg", "name": n} for n in names]},
         ],
-        # iOS as well: compiled with actool for iphoneos and looked at, 2026-09-27.
+        # iOS as well.
         "supported-platforms": {"squares": ["iOS", "macOS"]},
     }
     (OUT / "icon.json").write_text(json.dumps(icon, indent=2) + "\n")

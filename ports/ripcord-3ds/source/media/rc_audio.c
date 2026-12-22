@@ -10,34 +10,14 @@
 #include <string.h>
 
 /*
- * A RING OF PCM, DRAINED INTO A FEW LARGE WAVE BUFFERS - not one wave buffer per Opus frame.
+ * A ring of PCM, drained into a few large wave buffers. A channel's queue holds four buffers (3dbrew,
+ * DSP_Memory_Region), so one ndspWaveBuf per 10 ms Opus frame overflows it and clicks, whatever the
+ * queue depth or rate trim. The ring absorbs bursty arrival, and the rate loop steers ring occupancy
+ * against long-run clock drift.
  *
- * 3dbrew's DSP_Memory_Region page documents a channel's queue as "Buffer[4]": a channel can hold four
- * queued buffers. One ndspWaveBuf per 10 ms Opus frame played, but clicked, and neither a deeper queue
- * nor a rate trim could fix it:
- *
- *   8 buffers  -> 44 drops/min at  80 ms lag
- *   16 buffers -> 25 drops/min at 160 ms lag, depth pinned at the ceiling
- *   + rate loop, +0.94%  -> depth 5.3, still 22 drops
- *   + integrating loop, +3.0% (clamped) -> depth 4.1, still 28 drops
- *
- * At +3% NDSP was asked to consume 49,440 samples a second while we supplied 47,760, and the queue still
- * filled. No clock mismatch can do that; the buffers had no slot to go into.
- *
- * So decode into a ring and refill a handful of large wave buffers from it. Arrival is not steady -
- * audio packets come in alongside video, and a keyframe burst delivers several frames at once - and the
- * ring absorbs that. The rate loop steers ring occupancy, because long-run drift between the
- * console's clock and the DSP's is real; it is not what causes the clicks.
- *
- * RC_AUDIO_WAVE_SAMPLES and the ring target live in the header - the target is derived from the buffer
- * size on purpose, see there.
- *
- * THREE BUFFERS, BECAUSE THE HARDWARE HAS FOUR SLOTS. Three leaves a slot spare so a refill never races
- * the one currently playing.
- *
- * 20 ms each. The same page gives "160 samples per audio frame" as the mixer's granularity, i.e. ~4.9 ms
- * at the DSP's native 32728 Hz - so a 20 ms buffer is about four mixer frames, comfortably above the unit
- * NDSP schedules in. 10 ms buffers are barely two. 33 ms works, but buys latency for no benefit.
+ * Three buffers of 20 ms: one of the four slots stays spare so a refill never races the buffer that is
+ * playing, and 20 ms is about four of the mixer's 160-sample frames. RC_AUDIO_WAVE_SAMPLES and the ring
+ * target live in the header.
  */
 #define RC_AUDIO_WAVE_BUFFERS 3
 #define RC_AUDIO_WAVE_BYTES (RC_AUDIO_WAVE_SAMPLES * RC_AUDIO_CHANNELS * (int)sizeof(int16_t))
@@ -46,19 +26,11 @@
 
 /* The rate loop's target, RC_AUDIO_TARGET_SAMPLES, lives in the header (callers report against it). */
 #define RATE_ADJUST_INTERVAL 25       /* frames between corrections - 250 ms, far slower than the drift */
-/*
- * Integral gain: fraction of the depth error ADDED to the running trim each interval. Small because it
- * accumulates - at 250 ms per step this reaches a 1.3% offset in a couple of seconds without overshoot.
- */
+/* Integral gain: the fraction of the depth error added to the running trim each interval. */
 #define RATE_ADJUST_GAIN 0.01f
 /*
- * +/-0.5%, AND THE LIMIT IS AN AUDIBILITY BUDGET, NOT A CONTROL PARAMETER. A rate trim may only ever be
- * inaudible. Widened to 3% the loop pinned there, and 3% is about half a semitone: hardware reported the
- * audio drifting out of tune. 0.5% is roughly a twelfth of a semitone and ample for genuine clock drift
- * - the one run where the loop settled rather than saturating measured +2460 ppm.
- *
- * If drift genuinely exceeds this, the answer is to drop or duplicate a frame occasionally, not to bend
- * the pitch.
+ * +/-0.5%. The limit is an audibility budget: a wider trim is heard as the pitch drifting. If drift
+ * exceeds it, drop or duplicate a frame instead.
  */
 #define RATE_ADJUST_LIMIT 0.005f
 
@@ -82,21 +54,15 @@ int rc_audio_init(rc_audio *out)
     memset(out, 0, sizeof(*out));
 
     if (R_FAILED(ndspInit())) {
-        /* Missing DSP firmware is the usual cause and is a property of the console, not of this code:
-         * NDSP needs a dsp1.bin dumped from the handheld. Worth naming, because "no audio" with no
-         * explanation sends people looking in the wrong place. */
+        /* Missing DSP firmware is the usual cause: NDSP needs a dsp1.bin dumped from the handheld. */
         rc_log("\x1b[33mNOTE\x1b[0m ndspInit failed - no audio. Is dsp1.bin dumped to the SD card?\n");
         return 0;
     }
     s_ndsp_up = 1;
 
     ndspSetOutputMode(NDSP_OUTPUT_STEREO);
-    /*
-     * POLYPHASE, the highest-quality mode NDSP offers. The 3DS DSP runs natively at 32728 Hz, so this
-     * 48 kHz channel is resampled down by a ratio of 0.68 on every sample - the widest conversion in the
-     * pipeline. NONE was nearest-neighbour decimation and audibly wrong; LINEAR is a two-tap
-     * approximation on a 2:3 ratio, which is where "slightly out of tune" comes from.
-     */
+    /* Polyphase: the DSP runs at 32728 Hz, so this 48 kHz channel is resampled on every sample, and the
+     * cheaper modes are audibly wrong. */
     ndspChnSetInterp(RC_AUDIO_CHANNEL, NDSP_INTERP_POLYPHASE);
     ndspChnSetRate(RC_AUDIO_CHANNEL, (float)RC_AUDIO_SAMPLE_RATE);
     ndspChnSetFormat(RC_AUDIO_CHANNEL, NDSP_FORMAT_STEREO_PCM16);
@@ -157,12 +123,9 @@ static void ring_read(int16_t *dst, int samples)
 }
 
 /*
- * Refill any finished wave buffer from the ring. Called after every decode, so NDSP is topped up at the
- * rate audio arrives rather than on a timer of its own.
- *
- * A buffer that comes due with less than a full load in the ring is left alone rather than queued short:
- * a partial buffer is a gap in the output, which is a click. Counted as `starved`, which is the honest
- * name for it and distinguishes it from the ring overflowing.
+ * Refills any finished wave buffer from the ring. Called after every decode. A buffer that comes due
+ * with less than a full load in the ring is left alone and counted as `starved`: a short buffer is a
+ * click.
  */
 static void service_wave_buffers(rc_audio *audio)
 {
@@ -191,18 +154,15 @@ void rc_audio_submit(rc_audio *audio, const uint8_t *frame, size_t length)
         return;
 
     if (RC_AUDIO_RING_SAMPLES - s_ring_fill < RC_AUDIO_FRAME_SAMPLES) {
-        /* Ring full: we are ahead of the DSP by the whole ring. Drop rather than overwrite audio that
-         * has not played yet - and let the rate loop below pull us back. */
+        /* Ring full: drop the frame, never overwrite audio that has not played. The rate loop below
+         * pulls us back. */
         audio->queue_full++;
         service_wave_buffers(audio);
         return;
     }
 
-    /*
-     * length is the SOURCE unit only - see rc_audio.h. Passing the whole packet payload here is the
-     * documented way to corrupt everything above ~5 kHz, and it would look like a codec bug rather than a
-     * framing one.
-     */
+    /* length is the source unit only (rc_audio.h). The whole packet payload corrupts everything above
+     * about 5 kHz. */
     decoded = opus_decode(s_decoder, frame, (opus_int32)length,
                           decoded_pcm, RC_AUDIO_FRAME_SAMPLES, 0);
     if (decoded <= 0) {
@@ -233,12 +193,8 @@ void rc_audio_submit(rc_audio *audio, const uint8_t *frame, size_t length)
     if (s_ring_fill > audio->depth_peak)
         audio->depth_peak = s_ring_fill;
 
-    /*
-     * The rate loop, steering RING OCCUPANCY against long-run drift between the console's clock and the
-     * DSP's. It integrates: a proportional-only version could not hold a steady offset at zero error and
-     * settled at whatever error produced the trim it needed, reading the same +9375 ppm across runs and
-     * across a tripled clamp.
-     */
+    /* The rate loop: steers ring occupancy against clock drift. It integrates, because a
+     * proportional-only loop cannot hold a steady offset at zero error. */
     if (++s_since_adjust >= RATE_ADJUST_INTERVAL) {
         float error = (float)(s_ring_fill - RC_AUDIO_TARGET_SAMPLES) / (float)RC_AUDIO_RING_SAMPLES;
 

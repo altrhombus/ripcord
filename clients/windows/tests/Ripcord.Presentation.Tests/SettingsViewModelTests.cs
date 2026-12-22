@@ -14,7 +14,7 @@ namespace Ripcord.Presentation.Tests;
 /// </summary>
 public class SettingsViewModelTests
 {
-    /// <summary>An in-memory settings store that counts writes, since "did it save?" is half of what is at stake.</summary>
+    /// <summary>An in-memory settings store that counts writes.</summary>
     private sealed class RecordingSettingsStore : ISettingsStore
     {
         public RipcordSettings Current { get; private set; } = new();
@@ -84,9 +84,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task Setting_AValueThatIsAlreadyHeld_DoesNotSave()
     {
-        // THE point of this class. An event firing does not imply anything has changed — it fires during XAML
-        // parse, and when the page projects its own state back onto its controls. Comparing values makes a
-        // duplicate event structurally a no-op, so no handler needs a loading flag.
+        // Events fire during XAML parse and state projection, so values are compared and a duplicate is a no-op.
         (SettingsViewModel vm, RecordingSettingsStore store, _) = await BuildAsync();
 
         vm.SetAdaptiveQuality(vm.State.AdaptiveQuality);
@@ -137,8 +135,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task SetResolution_MapsTheIndexToGeometry()
     {
-        // The label/geometry pairing lives in exactly one place, and nothing above the view-model converts
-        // between an index and a width.
+        // The label/geometry pairing lives in one place.
         (SettingsViewModel vm, RecordingSettingsStore store, _) = await BuildAsync();
 
         vm.SetResolution(0);
@@ -162,8 +159,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task Codec_WithoutAnHevcDecoder_IsNotOffered()
     {
-        // The codec is requested in the launchSpec at connect, so offering HEVC on a machine that cannot decode
-        // it produces a stream that arrives and never displays.
+        // The codec is requested in the launchSpec at connect, so an undecodable HEVC stream would never display.
         var store = new RecordingSettingsStore();
         var caps = new FakeCapabilities { Hevc = false };
         var vm = new SettingsViewModel(
@@ -179,8 +175,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task Load_WithAStoredHevcRequestButNoDecoder_CorrectsTheDraft()
     {
-        // Correcting the record, not merely the toggle: leaving Codec=Hevc in the draft means the next change to
-        // any other setting would write back a codec this machine cannot decode.
+        // The record is corrected, not only the toggle, or the next save would write the codec back.
         var store = new RecordingSettingsStore();
         store.Seed(new RipcordSettings { Codec = VideoCodec.Hevc, RequestHdr = true });
 
@@ -198,8 +193,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task SwitchingAwayFromHevc_ClearsTheHdrRequest()
     {
-        // Not merely disabled: an HDR request left set-but-disabled would silently reappear on a later switch
-        // back to HEVC, which is the sort of setting that turns itself on while the user is not looking.
+        // Cleared, not only disabled, or the HDR request would reappear on a later switch back to HEVC.
         (SettingsViewModel vm, RecordingSettingsStore store, _) = await BuildAsync();
         vm.SetCodec(1);
         vm.SetRequestHdr(true);
@@ -225,8 +219,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task HdrChecklist_PointsAtTheOneThingThatIsMissing()
     {
-        // Four prerequisites, of which the app controls one — so a user whose picture stays SDR needs to see
-        // WHICH is missing rather than a sentence listing all of them.
+        // Four prerequisites, of which the app controls one, so the checklist shows which is missing.
         var store = new RecordingSettingsStore();
         var caps = new FakeCapabilities { Hevc = true, HdrDisplay = false };
         var vm = new SettingsViewModel(
@@ -243,8 +236,7 @@ public class SettingsViewModelTests
         Assert.Equal(HdrCheckState.Unmet, display.State);
         Assert.Contains("Use HDR", display.Hint);
 
-        // Not a cross: the console's HDR output cannot be known until a session runs, and a cross would read as
-        // a fault the user could go and fix.
+        // Not a cross: the console's HDR output cannot be known until a session runs.
         Assert.Equal(HdrCheckState.Unknown, console.State);
     }
 
@@ -260,8 +252,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task HdrDescription_SaysWhyTheToggleIsGreyedOut()
     {
-        // A setting that can't be changed says why on its own row, not only inside its collapsed expander
-        // (showcase review, R2).
+        // A setting that can't be changed says why on its own row, not only inside its collapsed expander.
         (SettingsViewModel vm, _, _) = await BuildAsync();
 
         vm.SetCodec(0);
@@ -284,8 +275,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task Adapters_AreNotEnumeratedUntilSomeoneAsksForASpecificGpu()
     {
-        // Enumerating creates and destroys a D3D12 device per adapter to test decode capability — far too much
-        // work to do on every visit to a page almost nobody uses to pin a GPU.
+        // Enumerating creates and destroys a D3D12 device per adapter to test decode capability.
         (SettingsViewModel vm, _, FakeCapabilities caps) = await BuildAsync();
 
         Assert.Equal(0, caps.AdapterEnumerations);
@@ -310,8 +300,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task LeavingSpecific_DropsThePinnedAdapter()
     {
-        // A stale LUID riding along in the saved record comes back if the user ever returns to Specific,
-        // pointing at a GPU that may no longer be installed.
+        // A stale LUID could point at a GPU that is no longer installed.
         (SettingsViewModel vm, RecordingSettingsStore store, FakeCapabilities caps) = await BuildAsync();
         caps.Adapters.Add(new VideoAdapterOption("Test GPU", 0xABCD, true, true));
 
@@ -363,9 +352,7 @@ public class SettingsViewModelTests
     [Fact]
     public async Task ACapabilityQueryThatThrows_DegradesToNotAvailable()
     {
-        // This page is also where a user goes to fix a bad configuration, so it has to stay reachable when a
-        // driver query fails — and "not available" is both honest and the answer that cannot promise something
-        // the stream will fail to deliver.
+        // This page is where a bad configuration gets fixed, so it must stay reachable when a driver query fails.
         var store = new RecordingSettingsStore();
         var caps = new FakeCapabilities { HevcFault = new InvalidOperationException("driver said no") };
         var vm = new SettingsViewModel(
@@ -397,8 +384,7 @@ public class SettingsViewModelTests
         (SettingsViewModel vm, _, _) = await BuildAsync();
         var consoles = new InMemoryPairedConsoleStore();
 
-        // The in-memory store is by definition unencrypted, which is the case worth asserting: the banner must
-        // say so rather than reassuring.
+        // The in-memory store is unencrypted, and the banner must say so.
         Assert.False(consoles.CredentialsEncrypted);
         Assert.Equal(StatusTone.Caution, vm.State.CredentialTone);
         Assert.Contains("not encrypted", vm.State.CredentialTitle);

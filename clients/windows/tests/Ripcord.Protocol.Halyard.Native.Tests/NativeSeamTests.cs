@@ -115,38 +115,6 @@ public class NativeSeamTests
         Assert.Equal(0, silent.Ps5.Read().Wakes);
     }
 
-    [Theory]
-    [InlineData("rust", true, true)]
-    [InlineData("RUST", true, true)]
-    [InlineData("native", true, true)]
-    [InlineData("rust", false, false)]
-    [InlineData(null, true, true)]
-    [InlineData("", true, true)]
-    [InlineData(null, false, false)]
-    [InlineData("managed", true, false)]
-    [InlineData("MANAGED", true, false)]
-    [InlineData("rusty", true, true)]
-    public void TheSwitchPicksTheEngineOnce(string? setting, bool available, bool expected)
-    {
-        var trace = new List<string>();
-        int asked = 0;
-        bool rust = HalyardEngineSwitch.UseRust(
-            setting,
-            () =>
-            {
-                asked++;
-                return available ? null : "the library did not load";
-            },
-            trace.Add);
-        Assert.Equal(expected, rust);
-        Assert.True(asked <= 1);
-        Assert.Contains(trace, line => line.StartsWith("engine: ", StringComparison.Ordinal));
-        if (expected is false && available is false)
-        {
-            Assert.Contains(trace, line => line.Contains("the library did not load", StringComparison.Ordinal));
-        }
-    }
-
     internal static async Task<List<DiscoveredConsole>> Collect(Presentation.Pairing.IConsoleScanner scanner)
     {
         var found = new List<DiscoveredConsole>();

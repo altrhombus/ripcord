@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// The Takion connection handshake — SCTP's 4-way exchange carried in control packets (spec §8,
+/// The Takion connection handshake: SCTP's 4-way exchange carried in control packets (spec §8,
 /// wire-validated). The client active-opens:
 /// <code>
 /// client -> server : INIT        (chunk 0x01)  { initiate_tag, a_rwnd, out_streams, in_streams, initial_tsn }
@@ -12,12 +12,11 @@ namespace Ripcord.Protocol.Halyard.Takion;
 /// server -> client : COOKIE_ACK  (chunk 0x0b)  -> ESTABLISHED
 /// </code>
 /// Each side's tag is the verification tag the peer echoes in every later packet's header; it also seeds
-/// that direction's initial sequence number. This type builds the client's outgoing packets and parses the
-/// server's INIT_ACK; it holds no socket (the caller owns I/O).
+/// that direction's initial sequence number. Holds no socket: the caller owns I/O.
 /// </summary>
 public sealed class TakionHandshake
 {
-    // Observed on the wire; the advertised receive window and stream counts.
+    // The advertised receive window and stream counts, as observed on the wire.
     public const uint DefaultReceiveWindow = 0x00019000;
     public const ushort DefaultOutStreams = 0x0064;
     public const ushort DefaultInStreams = 0x0064;
@@ -43,7 +42,7 @@ public sealed class TakionHandshake
         var packet = new byte[InitPacketLength];
         var span = packet.AsSpan();
 
-        // Header: verification tag is 0 - the server tag is not yet known.
+        // Verification tag 0: the server tag is not yet known.
         new TakionMessageHeader(TakionMessageHeader.BaseTypeControl, verificationTag: 0).Write(span);
 
         var chunk = span[TakionMessageHeader.Length..];
@@ -61,7 +60,7 @@ public sealed class TakionHandshake
     }
 
     /// <summary>
-    /// Parse a server INIT_ACK, capturing the server's verification tag and the 32-byte cookie. Returns
+    /// Parses a server INIT_ACK, capturing the server's verification tag and the 32-byte cookie. Returns
     /// false if the packet is not a well-formed INIT_ACK for our connection.
     /// </summary>
     public bool TryHandleInitAck(ReadOnlySpan<byte> packet, out byte[] cookie)
@@ -97,7 +96,7 @@ public sealed class TakionHandshake
         return true;
     }
 
-    /// <summary>Build the COOKIE_ECHO packet that echoes the server's cookie (uses the server's tag).</summary>
+    /// <summary>Builds the COOKIE_ECHO packet that echoes the server's cookie, under the server's tag.</summary>
     public byte[] BuildCookieEcho(ReadOnlySpan<byte> cookie)
     {
         if (cookie.Length != CookieLength)
@@ -118,8 +117,8 @@ public sealed class TakionHandshake
     }
 
     /// <summary>
-    /// Note receipt of the server's COOKIE_ACK (or any established-connection traffic) and transition to
-    /// <see cref="HandshakeState.Established"/>. Returns true when the connection becomes established.
+    /// Moves to <see cref="HandshakeState.Established"/> on the server's COOKIE_ACK, or on DATA for our
+    /// connection. Returns true when the connection is established.
     /// </summary>
     public bool TryComplete(ReadOnlySpan<byte> packet)
     {
@@ -134,7 +133,7 @@ public sealed class TakionHandshake
         }
 
         var chunk = packet[TakionMessageHeader.Length..];
-        // Explicit COOKIE_ACK, or the server already sending DATA on our connection, both mean established.
+        // COOKIE_ACK, or the server already sending DATA, both mean established.
         if (chunk.Length >= 1 && (chunk[0] == (byte)SctpChunkType.CookieAck || chunk[0] == (byte)SctpChunkType.Data))
         {
             State = HandshakeState.Established;

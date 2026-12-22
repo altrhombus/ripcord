@@ -4,12 +4,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Keyboard-to-gamepad translation, binding edits, and source merging.
-///
-/// <para>
-/// All of this is pure state over "which keys are held", which is the point: the failure modes here are a stuck
-/// stick and an inescapable stream, neither of which is pleasant to discover on hardware.
-/// </para>
+/// Keyboard-to-gamepad translation, binding edits, and source merging: pure state over which keys are held.
 /// </summary>
 public class KeyboardInputTests
 {
@@ -32,8 +27,7 @@ public class KeyboardInputTests
     [Fact]
     public void OpposingDirectionsCancelToCentre()
     {
-        // The bug this prevents: if directions overrode instead of summing, whichever key the held-set enumerated
-        // last would win, and the stick would appear stuck at full deflection while both keys were down.
+        // Opposite directions sum to zero; neither key overrides the other.
         var t = Translator();
         t.KeyDown(VirtualKeys.A);
         t.KeyDown(VirtualKeys.D);
@@ -44,8 +38,7 @@ public class KeyboardInputTests
     [Fact]
     public void DiagonalsAreClampedToTheUnitCircle()
     {
-        // Two keys give (1,1), magnitude 1.41. Left as-is, diagonal movement is ~41% faster than cardinal — the
-        // classic keyboard-driving artefact.
+        // Two keys give (1,1), magnitude 1.41, which is normalised so a diagonal is no faster than a cardinal.
         var t = Translator();
         t.KeyDown(VirtualKeys.W);
         t.KeyDown(VirtualKeys.D);
@@ -98,8 +91,7 @@ public class KeyboardInputTests
     [Fact]
     public void ClearReleasesEverything()
     {
-        // Focus loss stops key-up delivery, so without Clear a key held at alt-tab stays held forever: permanent
-        // full deflection into the game that the user cannot correct without reconnecting.
+        // Focus loss stops key-up delivery, so without Clear a key held at alt-tab stays held.
         var t = Translator();
         t.KeyDown(VirtualKeys.W);
         t.KeyDown(VirtualKeys.Space);
@@ -115,8 +107,7 @@ public class KeyboardInputTests
     [Fact]
     public void RepeatedKeyDownIsIdempotentAndReportsNoChange()
     {
-        // Auto-repeat fires KeyDown continuously; each one must not count as a new event or the session would be
-        // spammed with identical frames.
+        // Auto-repeat fires KeyDown continuously; a repeat is not a new event.
         var t = Translator();
         Assert.True(t.KeyDown(VirtualKeys.W));
         Assert.False(t.KeyDown(VirtualKeys.W));
@@ -149,8 +140,7 @@ public class KeyboardInputTests
     [Fact]
     public void ReservedKeysCannotBeBound()
     {
-        // Binding Escape would make a fullscreen stream inescapable on a keyboard-only machine — the same trap
-        // the controller exit gesture exists to prevent.
+        // Binding Escape would make a fullscreen stream inescapable on a keyboard-only machine.
         var bindings = new InputBindings();
 
         foreach (int reserved in InputBindings.ReservedKeys)
@@ -229,8 +219,8 @@ public class KeyboardInputTests
     [Fact]
     public void BindingsWithEqualContentsAreEqual()
     {
-        // Hand-written equality, so it needs pinning: a record would compare its dictionary members by REFERENCE,
-        // making two identical bindings unequal and every settings load look like a change.
+        // Equality is hand-written: a record would compare its dictionary members by reference and make two
+        // identical bindings unequal.
         var a = new InputBindings().WithKey(VirtualKeys.Number1, InputAction.North);
         var b = new InputBindings().WithKey(VirtualKeys.Number1, InputAction.North);
 
@@ -294,7 +284,7 @@ public class KeyboardInputTests
     [Fact]
     public void RemapCanSwapTwoButtons()
     {
-        // Requires reading from the original frame per bit; a naive in-place rewrite has one overwrite the other.
+        // A swap reads each bit from the original frame, so one mapping does not overwrite the other.
         var remap = new Dictionary<ControllerButtons, ControllerButtons>
         {
             [ControllerButtons.South] = ControllerButtons.East,
@@ -322,9 +312,8 @@ public class KeyboardInputTests
     [Fact]
     public void VirtualButtonsAreAddedNotSubstituted()
     {
-        // The case that matters: tapping the on-screen PS button while a stick is held must send BOTH. These buttons
-        // exist because an Xbox pad cannot send them at all — Windows claims its Guide button for the shell — so
-        // replacing the frame instead of adding to it would trade one unreachable input for another.
+        // Tapping the on-screen PS button while a stick is held sends both: the virtual buttons add to the
+        // frame and do not replace it.
         ControllerStateFrame held = Frame(ControllerButtons.South) with { LeftStickY = 1f };
 
         ControllerStateFrame result = ControllerInputMerger.WithVirtualButtons(held, ControllerButtons.Guide);
@@ -352,8 +341,8 @@ public class KeyboardInputTests
     [Fact]
     public void AVirtualButtonAlreadyHeldOnThePadIsNotDoubleCounted()
     {
-        // OR is idempotent, which is what makes the on-screen Options button safe to press while the pad's own
-        // Options is down — and what makes releasing one not cancel the other.
+        // OR is idempotent: the on-screen Options and the pad's own can be down together, and releasing one
+        // does not cancel the other.
         ControllerStateFrame result = ControllerInputMerger.WithVirtualButtons(
             Frame(ControllerButtons.Start), ControllerButtons.Start);
 
@@ -365,8 +354,8 @@ public class KeyboardInputTests
     [Fact]
     public void ARestingPadDoesNotCancelHeldKeys()
     {
-        // The whole reason merging exists. Frames are absolute state, so forwarding whichever source spoke last
-        // would have the pad's resting frame cancel a held key at whatever rate the pad reports.
+        // Frames are absolute state, so the sources are merged: forwarding whichever spoke last would have the
+        // pad's resting frame cancel a held key.
         ControllerStateFrame pad = Frame(ControllerButtons.None);
         ControllerStateFrame keys = Frame(ControllerButtons.South) with { LeftStickY = 1f };
 
@@ -403,7 +392,7 @@ public class KeyboardInputTests
     [Fact]
     public void MergeKeepsMotionAndTouchFromWhicheverSourceHasThem()
     {
-        // A keyboard has no gyro; the pad's must survive the merge regardless of argument order.
+        // A keyboard has no gyro; the pad's survives the merge in either argument order.
         ControllerStateFrame pad = Frame() with
         {
             Gyro = new GyroSample(1, 2, 3),
@@ -427,7 +416,7 @@ public class KeyboardInputTests
 
     [Theory]
     [InlineData(false, true, false)]   // the default, with a pad: keys stay out of the game
-    [InlineData(false, false, true)]   // no pad: the keyboard is the only way to play (2026-10-05)
+    [InlineData(false, false, true)]   // no pad: the keyboard is the only way to play
     [InlineData(true, true, true)]     // turned on: always
     [InlineData(true, false, true)]
     public void KeyboardActiveFor_IsTheSettingOrNoPad(bool enabled, bool padAttached, bool expected)

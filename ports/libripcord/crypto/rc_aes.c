@@ -1,20 +1,13 @@
 /*
- * AES-128 forward cipher (FIPS-197).
- *
- * Encrypt-only, on purpose: CFB, OFB and CTR are keystream modes that only ever call the forward
- * permutation, so the inverse S-box and InvMixColumns would be dead weight on a 128 MB handheld.
+ * AES-128 forward cipher (FIPS-197). Encrypt-only: CFB, OFB and CTR only call the forward permutation.
  *
  * State layout is the FIPS-197 column-major one: byte i of the block is state[row = i % 4][col = i / 4].
  * Every index below assumes that.
  *
- * The state is four words, not a byte array, and must stay so. Column c is one big-endian uint32 with
- * row 0 in the most significant byte. A `uint8_t s[16]` state stores a byte and loads it back at every
- * step, which an in-order core cannot forward: measured on the PS3's PPE, the packet cipher and its GMAC
- * together cost 837 us per ~1,400-byte packet, about 99% of the demuxer's per-packet budget. Words keep
- * the state in registers. rc_gcm.h records the same fix for GHASH.
+ * The state is four words, not a byte array, and must stay so: a byte-array state is far slower on an
+ * in-order core. Column c is one big-endian uint32 with row 0 in the most significant byte.
  *
- * The S-box stays a 256-byte table on purpose: 4 KB "T-tables" would be faster still, but a table that
- * large is materially easier to observe through the data cache.
+ * The S-box stays a 256-byte table: larger T-tables are easier to observe through the data cache.
  */
 #include "rc_crypto.h"
 
@@ -40,9 +33,8 @@ static const uint8_t kSbox[256] = {
     0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16
 };
 
-/* Multiply by x in GF(2^8) modulo the AES polynomial 0x11b. Branch-free so it does not leak the high bit
- * through a timing channel; neither target is a threat model where that matters much, but the free
- * version is the correct habit. */
+/* Multiply by x in GF(2^8) modulo the AES polynomial 0x11b. Branch-free, so the high bit does not leak
+ * through timing. */
 static uint8_t xtime(uint8_t value)
 {
     return (uint8_t)((value << 1) ^ (uint8_t)((value >> 7) * 0x1b));
@@ -90,7 +82,7 @@ static uint32_t sub_word(uint32_t w)
 }
 
 /*
- * MixColumns on one column, from the same identity the byte-wise version used:
+ * MixColumns on one column, from the identity:
  *   b_r = a_r ^ (a0^a1^a2^a3) ^ xtime(a_r ^ a_{r+1})
  * `all` puts a0^a1^a2^a3 in every byte, and `pairs` puts a_r ^ a_{r+1} in byte r, so both correction
  * terms are computed for all four rows at once.
