@@ -1442,6 +1442,42 @@ public class AddConsoleFlowTests
     }
 
     [Fact]
+    public async Task PairWithAccount_CanBeStopped_AndReturnsToTheLinkStepSayingSo()
+    {
+        var h = new Harness(account: SignedInKnowing());
+        h.AccountPairing.HangForever = true;
+        await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
+        Task pairing = h.Flow.PairWithAccountAsync();
+        Assert.True(h.Flow.State.CanStopPairing);
+
+        h.Flow.StopPairing();
+        await pairing;
+
+        Assert.Equal(AddConsoleStep.Link, h.Flow.State.Step);
+        Assert.Equal(Strings.Pairing_Stopped, h.Flow.State.LinkError);
+        Assert.False(h.Flow.State.CanStopPairing);
+        Assert.Empty(h.Store.Load());
+    }
+
+    [Fact]
+    public async Task PairWithACode_OffersNoStop_AndStopDoesNothing()
+    {
+        var h = new Harness();
+        h.Registrar.HangForever = true;
+        await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
+        h.Flow.SetLinkInput("12345678", "1234567890");
+        Task pairing = h.Flow.PairAsync();
+        Assert.Equal(AddConsoleStep.Pairing, h.Flow.State.Step);
+
+        h.Flow.StopPairing();
+
+        Assert.False(h.Flow.State.CanStopPairing);
+        Assert.Equal(AddConsoleStep.Pairing, h.Flow.State.Step);
+        await h.Flow.DisposeAsync();
+        await pairing;
+    }
+
+    [Fact]
     public async Task PairWithAccount_AfterAFailure_TheNextCodeRouteAttemptSaysTheOrdinaryThing()
     {
         // The route flag must not go stale on the progress panel.

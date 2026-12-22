@@ -512,6 +512,11 @@
                             x:Name="PairingHint"
                             Style="{StaticResource RipcordSubtleCaptionStyle}"
                             TextWrapping="Wrap" />
+                        <Button
+                            x:Name="StopPairingButton"
+                            HorizontalAlignment="Left"
+                            Click="OnStopPairingClick"
+                            Visibility="Collapsed" />
                     </StackPanel>
 
                     <!--  ======== 5. Paired ========  -->

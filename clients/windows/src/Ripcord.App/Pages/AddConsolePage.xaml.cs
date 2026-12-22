@@ -8,6 +8,7 @@ using Ripcord.Presentation;
 using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Pairing;
+using Ripcord.Presentation.Resources;
 using Ripcord_App.Accents;
 using Ripcord_App.Controls;
 using Ripcord_App.Input;
@@ -195,6 +196,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
         FindPanel.Visibility = Vis(s.Step == AddConsoleStep.Find);
         LinkPanel.Visibility = Vis(s.Step == AddConsoleStep.Link);
         PairingPanel.Visibility = Vis(s.Step == AddConsoleStep.Pairing);
+        StopPairingButton.Content = Strings.Pairing_Stop;
+        StopPairingButton.Visibility = Vis(s.CanStopPairing);
         DonePanel.Visibility = Vis(s.Step == AddConsoleStep.Done);
 
         _reachedDash = s.ReachedDash;
@@ -511,6 +514,8 @@ public sealed partial class AddConsolePage : Page, IStepBack
         // Reported either way: success starts the console-list lookup, failure is shown on this step.
         _flow.AccountSignInFinished(result.Failure);
     }
+
+    private void OnStopPairingClick(object sender, RoutedEventArgs e) => _flow.StopPairing();
 
     /// <summary>Shows the code form.</summary>
     private void OnUseCodeClick(object sender, RoutedEventArgs e) => _flow.RevealCodeRoute();

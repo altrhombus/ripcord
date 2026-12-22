@@ -770,6 +770,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         // Which action leads: Try again after a failure, Back once the console ended the stream itself. The accent
         // marks the leader; InitialFocus follows it.
         RetryButton.Content = s.StatusRetryLabel;
+        OpenSettingsButton.Content = s.StatusSignInLabel;
+        OpenSettingsButton.Visibility = Vis(s.StatusSignInVisible);
         Style accent = (Style)Application.Current.Resources["AccentButtonStyle"];
         Style plain = (Style)Application.Current.Resources["DefaultButtonStyle"];
         RetryButton.Style = s.StatusLeadsBack ? plain : accent;
@@ -1330,6 +1332,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     private void LeaveButton_Click(object sender, RoutedEventArgs e) => LeaveSession();
+
+    /// <summary>To the account settings, under the stream layer, then out of it: the failure said to sign in again.</summary>
+    private void OpenSettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        Shell.ShowSettings(SettingsDestination.Account);
+        LeaveSession();
+    }
 
     /// <summary>Leave the stream layer, as "Back to consoles" does: the window's Back from a pad.</summary>
     internal void Leave() => LeaveSession();

@@ -278,6 +278,18 @@
     <value>Smooth (bilinear)</value>
     <comment>Upscaling picker option. 'bilinear' is the technical term for the filter.</comment>
   </data>
+  <data name="Pairing_Stop" xml:space="preserve">
+    <value>Stop</value>
+    <comment>Button on the add page while Ripcord waits for the console to confirm this PC through the account. Ends the wait and returns to the previous step.</comment>
+  </data>
+  <data name="Pairing_Stopped" xml:space="preserve">
+    <value>Stopped before the console confirmed. Nothing was saved.</value>
+    <comment>Shown on the add page after the player pressed Stop during account pairing.</comment>
+  </data>
+  <data name="Session_OpenSettings" xml:space="preserve">
+    <value>Open Settings</value>
+    <comment>Button on the 'Couldn't connect' screen when the message says to sign in again in Settings. Opens the account section of Settings.</comment>
+  </data>
   <data name="Pairing_AccountConfirmTimedOut" xml:space="preserve">
     <value>The console didn't confirm this PC through your account in time.</value>
     <comment>Timeout message during account-route pairing.</comment>

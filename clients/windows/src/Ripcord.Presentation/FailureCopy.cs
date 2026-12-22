@@ -6,7 +6,8 @@ namespace Ripcord.Presentation;
 /// A failure in plain words, and the raw text it came from, kept for a bug report.
 /// <see cref="Technical"/> is empty when the message was already plain.
 /// </summary>
-public sealed record PlainFailure(string Message, string Technical);
+/// <param name="OffersSignIn">The message tells the player to sign in again, so the screen offers the way there.</param>
+public sealed record PlainFailure(string Message, string Technical, bool OffersSignIn = false);
 
 /// <summary>
 /// Plain words for the failures that reach a screen. Matches markers in the raw text the backends write and
@@ -90,7 +91,9 @@ public static class FailureCopy
         {
             if (raw.Contains(marker, StringComparison.OrdinalIgnoreCase))
             {
-                return new PlainFailure(message(), raw);
+                string plain = message();
+                return new PlainFailure(
+                    plain, raw, OffersSignIn: plain == Strings.Failure_ConnectPsnRefused || plain == Strings.Failure_ConnectSignIn);
             }
         }
 

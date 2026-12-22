@@ -161,6 +161,22 @@ public class SessionViewModelTests
     }
 
     [Fact]
+    public void AFailureThatSaysToSignInAgain_OffersSettings_UntilTheNextStatus()
+    {
+        (SessionViewModel vm, _, _) = Build();
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Failed, "Couldn't start a session: Not signed in."));
+
+        Assert.Equal(Strings.Failure_ConnectSignIn, vm.State.StatusDetail);
+        Assert.True(vm.State.StatusSignInVisible);
+
+        vm.ShowStatus("Connecting…", "Starting a new session…", terminal: false);
+        Assert.False(vm.State.StatusSignInVisible);
+
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Failed, "Control setup timed out after 20s at: /sess/init."));
+        Assert.False(vm.State.StatusSignInVisible);
+    }
+
+    [Fact]
     public void AnAnswerAfterTheEndedScreenHasGone_ChangesNothing()
     {
         // The check outlives the screen. Its late answer must not rewrite a new connect's status.

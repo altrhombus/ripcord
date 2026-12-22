@@ -107,6 +107,9 @@ public sealed record AddConsoleFlowState(
     string PairingHint,
     bool CanGoBack,
 
+    /// <summary>The pairing step offers Stop: the wait for the console to confirm through the account.</summary>
+    bool CanStopPairing,
+
     /// <summary>
     /// Whether going back stays in the flow, at an earlier step. False on the first step, where back means
     /// leaving, which is the title bar's job. The page draws its own Back only when this is true.

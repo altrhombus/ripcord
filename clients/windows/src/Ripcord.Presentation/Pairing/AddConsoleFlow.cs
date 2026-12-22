@@ -699,6 +699,24 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         }
     }
 
+    /// <summary>
+    /// Stops waiting for the console to confirm this PC through the account, and returns to the link step.
+    /// Only that wait can be stopped: it sends nothing more, and it can run for over a minute. The code
+    /// route's exchange is seconds long and is left to finish.
+    /// </summary>
+    public void StopPairing()
+    {
+        // Decided here, synchronously, not inside a posted closure.
+        if (_step != AddConsoleStep.Pairing || !_accountRoute || _pairCts is null)
+        {
+            return;
+        }
+
+        // Clears the current pairing first, so its cancellation reports nothing of its own.
+        CancelPairing();
+        FailBackToLink(new PlainFailure(Strings.Pairing_Stopped, string.Empty));
+    }
+
     private void FailBackToLink(PlainFailure failure) => Mutate(() =>
     {
         _step = AddConsoleStep.Link;
@@ -1213,6 +1231,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
             // Disabled during the exchange and at Done, where the console is already paired. On the first step
             // Back leaves the flow.
             CanGoBack: _step is not (AddConsoleStep.Pairing or AddConsoleStep.Done),
+            CanStopPairing: _step == AddConsoleStep.Pairing && _accountRoute,
 
             // The same answer BackAsync gives: Link goes back to the results, the family question asked about a
             // typed address goes back to the address, and Find is first.
