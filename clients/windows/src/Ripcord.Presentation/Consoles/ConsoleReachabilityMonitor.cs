@@ -86,14 +86,15 @@ public sealed class ConsoleReachabilityMonitor
     /// <see cref="ConsoleReachability.Checking"/> until its own probe resolves.
     /// </summary>
     /// <param name="cards">The cards to fill in.</param>
-    /// <param name="restRequestedHost">
-    /// The console (by host) we asked to rest as the last session ended. It gets the transition watch instead
+    /// <param name="restRequestedId">
+    /// The console, by its id, that we asked to rest as the last session ended. Not by address: a console added
+    /// from away has none, and every such card would match. It gets the transition watch instead
     /// of a single probe, because it is still awake for a few seconds afterwards.
     /// </param>
     /// <param name="cancellationToken">Cancelled when the page is left or the list rebuilt.</param>
     public Task RefreshAsync(
         IReadOnlyList<ConsoleCardViewModel> cards,
-        string? restRequestedHost,
+        string? restRequestedId,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cards);
@@ -112,9 +113,9 @@ public sealed class ConsoleReachabilityMonitor
             LazyThreadSafetyMode.ExecutionAndPublication);
 
         return Task.WhenAll(cards.Select(card =>
-            restRequestedHost is not null
-            && string.Equals(card.Console.Host, restRequestedHost, StringComparison.OrdinalIgnoreCase)
-                ? WatchRestSettleAsync(card, cancellationToken)
+            restRequestedId is not null
+            && string.Equals(card.Console.Id, restRequestedId, StringComparison.OrdinalIgnoreCase)
+                ? WatchRestSettleAsync(card, rediscovered, remote, cancellationToken)
                 : ProbeOnceAsync(card, rediscovered, remote, cancellationToken)));
     }
 
@@ -165,9 +166,15 @@ public sealed class ConsoleReachabilityMonitor
 
     /// <summary>
     /// Watches a console we asked to rest until it settles. Ends early when it answers from standby. If the
-    /// budget runs out, the card shows what the last probe saw. Cancellation stops the watch silently.
+    /// budget runs out, the card shows what the last probe saw; silence then is read as for any other card
+    /// (<see cref="ClassifySilenceAsync"/>), so a console reached through the account ends as away, not offline.
+    /// Cancellation stops the watch silently.
     /// </summary>
-    private async Task WatchRestSettleAsync(ConsoleCardViewModel card, CancellationToken cancellationToken)
+    private async Task WatchRestSettleAsync(
+        ConsoleCardViewModel card,
+        Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>> rediscovered,
+        Lazy<Task<IReadOnlyList<CloudConsole>>> remote,
+        CancellationToken cancellationToken)
     {
         card.Reachability = ConsoleReachability.PreparingForRest;
 
@@ -196,7 +203,9 @@ public sealed class ConsoleReachabilityMonitor
                 if (check == _restSettleMaxChecks - 1)
                 {
                     // Gave up: report what the last probe saw.
-                    card.Reachability = reach;
+                    card.Reachability = awake is null
+                        ? await ClassifySilenceAsync(card, rediscovered, remote, cancellationToken).ConfigureAwait(false)
+                        : reach;
                 }
             }
         }

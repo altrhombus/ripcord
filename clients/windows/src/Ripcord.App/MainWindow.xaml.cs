@@ -439,11 +439,11 @@ public sealed partial class MainWindow : Window, IShellNavigator
     }
 
     /// <summary>
-    /// Tears the stream layer down and restores normal navigation. <paramref name="closedConsoleHost"/> and
+    /// Tears the stream layer down and restores normal navigation. <paramref name="closedConsoleId"/> and
     /// <paramref name="restRequested"/> carry the just-ended session's console and whether it was asked to rest,
     /// so the consoles list can re-probe on return and show a rest-requested console settling.
     /// </summary>
-    public void CloseStream(string? closedConsoleHost = null, bool restRequested = false)
+    public void CloseStream(string? closedConsoleId = null, bool restRequested = false)
     {
         SetFullScreen(false);
         RestoreBackdrop();
@@ -465,7 +465,7 @@ public sealed partial class MainWindow : Window, IShellNavigator
         // Returning to the consoles list does not re-fire its Loaded, so tell it to re-probe.
         if (ChromeFrame.Content is ConsolesPage consolesPage)
         {
-            consolesPage.OnReturnedFromStream(closedConsoleHost, restRequested);
+            consolesPage.OnReturnedFromStream(closedConsoleId, restRequested);
         }
     }
 

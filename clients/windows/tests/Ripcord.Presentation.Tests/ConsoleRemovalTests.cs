@@ -84,4 +84,46 @@ public class ConsoleRemovalTests
 
         Assert.Equal(["duid-0"], settings.Current.DismissedSuggestionIds());
     }
+
+    [Fact]
+    public void Undo_AfterTheConsoleWasAddedAgainFromAway_LeavesOneCard()
+    {
+        // The re-added record is keyed by the account's id, not the removed one's id.
+        PairedConsole console = Stored(cloudId: "duid-1");
+        var store = new InMemoryPairedConsoleStore([console]);
+        ConsoleRemoval removal = ConsoleRemoval.Remove(console, store, new InMemorySettingsStore());
+        store.Add(new PairedConsole("duid-1", "PlayStation 5", string.Empty, "Ps5", string.Empty) { CloudDeviceId = "duid-1" });
+
+        Assert.False(removal.Undo());
+        Assert.Equal("duid-1", Assert.Single(store.Load()).Id);
+    }
+
+    [Fact]
+    public void Undo_AfterANeverLinkedConsoleWasAddedAgainFromAway_LeavesOneCard()
+    {
+        // No identifier in common: only the name the console reports says it is the same one.
+        PairedConsole console = Stored() with { ReportedName = "Living room" };
+        var store = new InMemoryPairedConsoleStore([console]);
+        ConsoleRemoval removal = ConsoleRemoval.Remove(console, store, new InMemorySettingsStore());
+        store.Add(new PairedConsole("duid-1", "PlayStation 5", string.Empty, "Ps5", string.Empty)
+        {
+            CloudDeviceId = "duid-1",
+            ReportedName = "living room",
+        });
+
+        Assert.False(removal.Undo());
+        Assert.Single(store.Load());
+    }
+
+    [Fact]
+    public void Undo_PutsBackAConsole_WhoseNameAnotherStoredConsoleAlreadyHad()
+    {
+        PairedConsole console = Stored() with { ReportedName = "PS5" };
+        PairedConsole twin = Stored("host-2") with { ReportedName = "PS5", Host = "10.0.0.6" };
+        var store = new InMemoryPairedConsoleStore([console, twin]);
+        ConsoleRemoval removal = ConsoleRemoval.Remove(console, store, new InMemorySettingsStore());
+
+        Assert.True(removal.Undo());
+        Assert.Equal(2, store.Load().Count);
+    }
 }

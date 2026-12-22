@@ -35,6 +35,9 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
     private readonly IPairedConsoleStore _store;
     private readonly AddConsoleFlowOptions _options;
 
+    // The page has gone (DisposeAsync). Read and written on the UI thread.
+    private bool _left;
+
     /// <summary>Opened from the first-run setup (<see cref="AddConsoleFlowOptions.PartOfSetup"/>).</summary>
     public bool IsPartOfSetup => _options.PartOfSetup;
 
@@ -536,11 +539,9 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
                 return;
             }
 
-            PairedConsole paired = BuildRecord(result.CredentialRecord);
-
             // Stored here, not in Finish: the console has registered, and losing the record to a closed
-            // window or a crash would need a fresh code to recover.
-            _store.Upsert(paired);
+            // window or a crash would need a fresh code to recover. A console already stored keeps its card.
+            PairedConsole paired = _store.Add(BuildRecord(result.CredentialRecord));
 
             Mutate(() =>
             {
@@ -593,7 +594,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         // Only on a rename; the record is already stored.
         if (renamed)
         {
-            _store.Upsert(toSave);
+            _store.Update(toSave.Id, stored => stored with { Nickname = typed });
         }
 
         // From the setup, the setup comes next, not a stream.
@@ -642,6 +643,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
 
     public async ValueTask DisposeAsync()
     {
+        _left = true;
         CancelScan();
         CancelPairing();
 
@@ -901,8 +903,15 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
 
             SuggestedConsoleViewModel row = _suggest(console);
 
-            // Added through the account: the flow is done, and the page goes to the new card.
-            row.Added += paired => Completed?.Invoke(new AddConsoleCompletion(paired, ConnectNow: false));
+            // Added through the account: the flow is done, and the page goes to the new card. An Add still
+            // running when the page was left finishes and stores its console, and completes nothing.
+            row.Added += paired =>
+            {
+                if (!_left)
+                {
+                    Completed?.Invoke(new AddConsoleCompletion(paired, ConnectNow: false));
+                }
+            };
             OnAccount.Add(row);
         }
     }

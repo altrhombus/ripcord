@@ -70,7 +70,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
     // The console (by host) we asked to rest as we left the last session, so the next Refresh shows it
     // "Going to sleep…" and watches it settle. Null when the last disconnect did not request rest.
-    private string? _restRequestedHost;
+    private string? _restRequestedId;
 
     // Stops the hero's focus-on-load firing again when containers are recycled. Reset by Refresh.
     private bool _heroFocusTaken;
@@ -152,9 +152,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     /// Called by the window when a stream closes and this page is visible again; <c>Loaded</c> fires only
     /// once. Carries the rest-on-disconnect intent so the console just left shows as going to rest.
     /// </summary>
-    public void OnReturnedFromStream(string? consoleHost, bool restRequested)
+    public void OnReturnedFromStream(string? consoleId, bool restRequested)
     {
-        _restRequestedHost = restRequested ? consoleHost : null;
+        _restRequestedId = restRequested ? consoleId : null;
         Refresh();
     }
 
@@ -203,11 +203,11 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         if (consoles.Count > 0)
         {
             // Consume the rest intent for this pass only; a later plain Refresh must not re-arm the watch.
-            string? restHost = _restRequestedHost;
-            _restRequestedHost = null;
+            string? restId = _restRequestedId;
+            _restRequestedId = null;
 
             _probeCts = new CancellationTokenSource();
-            _ = _reachability.RefreshAsync(consoles, restHost, _probeCts.Token);
+            _ = _reachability.RefreshAsync(consoles, restId, _probeCts.Token);
         }
     }
 
@@ -342,6 +342,12 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     /// <summary>A suggestion became a console: rebuilds the list and gives its card focus.</summary>
     private void OnSuggestionAdded(PairedConsole paired)
     {
+        // An Add can finish after this page was left. Its console is stored; the next load shows it.
+        if (!IsLoaded)
+        {
+            return;
+        }
+
         _focusConsoleId = paired.Id;
         Refresh();
         CelebrateWhenSettled(paired.Id, triesLeft: 10);
@@ -580,7 +586,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
         CancelProbes();
         _probeCts = new CancellationTokenSource();
-        _ = _reachability.RefreshAsync(cards, restRequestedHost: null, _probeCts.Token);
+        _ = _reachability.RefreshAsync(cards, restRequestedId: null, _probeCts.Token);
     }
 
     private void CancelProbes()

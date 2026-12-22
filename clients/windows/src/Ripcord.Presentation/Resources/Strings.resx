@@ -676,6 +676,10 @@ Windows Firewall can block the answer too: if this network is set to Public, all
     <value>Try again</value>
     <comment>Button on the stream's status overlay after a connect failed: start the connect again.</comment>
   </data>
+  <data name="Session_ConsoleEndedUnasked" xml:space="preserve">
+    <value>Ripcord can't tell from here whether it's still on.</value>
+    <comment>Detail under "The console ended the stream" when the console can't be asked whether it is awake: it is on another network, or Ripcord has no address for it yet.</comment>
+  </data>
   <data name="Session_ConsoleEnded" xml:space="preserve">
     <value>The console ended the stream</value>
     <comment>Status overlay headline when the console itself ended the stream, for example by going into rest mode. The detail line beneath carries the console's reason.</comment>

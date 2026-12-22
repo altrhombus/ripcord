@@ -1868,6 +1868,22 @@ public class AddConsoleFlowTests
     }
 
     [Fact]
+    public async Task AnAddThatFinishesAfterThePageWasLeft_StoresTheConsole_AndCompletesNothing()
+    {
+        var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);
+        h.Scanner.Yields(Console("10.0.0.7", name: "Den"));
+        await h.Flow.StartAsync();
+        Assert.True(await WaitUntil(() => h.Flow.OnAccount.Count == 1));
+        SuggestedConsoleViewModel row = h.Flow.OnAccount[0];
+
+        await h.Flow.DisposeAsync();
+        await row.AddAsync();
+
+        Assert.Empty(h.Completions);
+        Assert.Contains(h.Store.Load(), c => c.CloudDeviceId == "duid-lr");
+    }
+
+    [Fact]
     public async Task AConsoleInBothPlaces_IsListedOnce_AndSaysSo()
     {
         var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);

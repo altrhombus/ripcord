@@ -20,6 +20,17 @@ public static class ConsoleEndCheck
     ];
 
     /// <summary>
+    /// Whether the console can be asked at all: it has an address, and that address is on one of this PC's
+    /// networks. Not by the route the stream took: a console's first Play runs through the account even at
+    /// home. Without <paramref name="isOnThisNetwork"/>, any address counts.
+    /// </summary>
+    public static bool CanAsk(PairedConsole console, Func<string, bool>? isOnThisNetwork)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+        return !string.IsNullOrEmpty(console.Host) && (isOnThisNetwork is null || isOnThisNetwork(console.Host));
+    }
+
+    /// <summary>
     /// Ask on <see cref="Schedule"/> and report every answer. Never throws: a probe that fails counts as
     /// silence, and cancellation ends it quietly.
     /// </summary>

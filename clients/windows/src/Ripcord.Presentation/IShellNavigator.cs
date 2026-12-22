@@ -29,11 +29,11 @@ public interface IShellNavigator
     void ShowStream(PairedConsole console);
 
     /// <summary>
-    /// Tears the stream layer down and restores normal navigation. <paramref name="closedConsoleHost"/> and
+    /// Tears the stream layer down and restores normal navigation. <paramref name="closedConsoleId"/> and
     /// <paramref name="restRequested"/> carry the just-ended session's console and whether it was asked to rest,
     /// so the console list can re-probe on return and show a rest-requested console settling.
     /// </summary>
-    void CloseStream(string? closedConsoleHost = null, bool restRequested = false);
+    void CloseStream(string? closedConsoleId = null, bool restRequested = false);
 
     /// <summary>Enters or leaves fullscreen.</summary>
     void SetFullScreen(bool fullScreen);

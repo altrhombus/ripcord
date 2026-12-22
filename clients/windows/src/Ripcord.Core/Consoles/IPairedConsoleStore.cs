@@ -31,6 +31,15 @@ public interface IPairedConsoleStore
     List<PairedConsole> Upsert(PairedConsole console);
 
     /// <summary>
+    /// Store a console just added or paired, and return it as stored. When the same console is already stored
+    /// (<see cref="PairedConsoleStore.IsSameConsole"/>), that record stays where it is and keeps its id, its
+    /// nickname and when it was last played; it takes the new credential, address and identifiers, and keeps
+    /// its own where the new record has none. Use this, not <see cref="Upsert"/>, for anything a pairing or an
+    /// Add produced.
+    /// </summary>
+    PairedConsole Add(PairedConsole console);
+
+    /// <summary>
     /// Change one stored console in place, under the store's write gate: <paramref name="change"/> is given the
     /// record as stored now and returns its replacement. Use this, not <see cref="Upsert"/>, for a one-field change
     /// made from a held copy, which written whole would put back anything changed since (such as a credential a

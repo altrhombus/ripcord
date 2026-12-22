@@ -182,6 +182,51 @@ public class ConsoleSuggestionTests
     }
 
     [Fact]
+    public async Task AddingFromAwayAConsoleAlreadyStored_KeepsItsCredentialAndNickname()
+    {
+        var existing = new PairedConsole("host-lr", "PlayStation 5", "10.0.0.7", "Ps5", "kept-blob")
+        {
+            HostId = "host-lr",
+            CloudDeviceId = "duid-lr",
+            Nickname = "Lounge",
+        };
+        var store = new InMemoryPairedConsoleStore([existing]);
+        AccountConsoleAdder adder = Adder(new Scanner(), new Pairing(), SignedIn(), store);
+
+        AccountAddOutcome outcome = await adder.AddAsync(Listed("duid-lr", "Living room"), CancellationToken.None);
+
+        Assert.Equal(AccountAddResult.Added, outcome.Result);
+        PairedConsole stored = Assert.Single(store.Load());
+        Assert.Equal("host-lr", stored.Id);
+        Assert.Equal("kept-blob", stored.StoredBlob);
+        Assert.Equal("Lounge", stored.Nickname);
+        Assert.Equal(stored, outcome.Console);
+    }
+
+    [Fact]
+    public async Task AddingOnThisNetworkAConsoleAlreadyStored_PairsItAgain_AndKeepsItsCard()
+    {
+        // A record from before the reported name was stored matches no account entry by name, so it is suggested.
+        var existing = new PairedConsole("host-Living room", "PlayStation 5", "10.0.0.3", "Ps5", "old-blob")
+        {
+            Nickname = "Lounge",
+            LastConnectedUtc = DateTimeOffset.UnixEpoch,
+        };
+        var store = new InMemoryPairedConsoleStore([existing]);
+        AccountConsoleAdder adder = Adder(new Scanner(OnTheNetwork("Living room", "10.0.0.7")), new Pairing(), SignedIn(), store);
+
+        AccountAddOutcome outcome = await adder.AddAsync(Listed("duid-lr", "Living room"), CancellationToken.None);
+
+        PairedConsole stored = Assert.Single(store.Load());
+        Assert.Equal("Lounge", stored.Nickname);
+        Assert.Equal(DateTimeOffset.UnixEpoch, stored.LastConnectedUtc);
+        Assert.Equal("10.0.0.7", stored.Host);
+        Assert.Equal("duid-lr", stored.CloudDeviceId);
+        Assert.NotEqual("old-blob", stored.StoredBlob);
+        Assert.Equal(stored, outcome.Console);
+    }
+
+    [Fact]
     public async Task ANameOnTheNetworkOfAnotherFamily_IsNotThisConsole()
     {
         var pairing = new Pairing();
@@ -193,7 +238,7 @@ public class ConsoleSuggestionTests
 
         // Not this console on this network, so it is paired from away rather than at the other one's address.
         Assert.Equal(AccountAddResult.Added, outcome.Result);
-        Assert.Null(pairing.Asked?.Host);
+        Assert.Null(pairing.Asked);
     }
 
     [Fact]

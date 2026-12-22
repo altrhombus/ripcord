@@ -99,9 +99,10 @@ public sealed class AccountConsoleAdder
         DiscoveredConsole? found = await FindAsync(console, family, cancellationToken).ConfigureAwait(false);
         if (found is null)
         {
-            // Away: listed now, paired by its first Play. Nothing is sent, so nothing can fail here.
-            PairedConsole listed = NewPairing.FromAccount(console, consoleLocalAddress: null, family, encodedCredential: string.Empty, _now());
-            _store.Upsert(listed);
+            // Away: listed now, paired by its first Play. Nothing is sent, so nothing can fail here. A console
+            // already stored keeps its record, credential included, and gains the link.
+            PairedConsole listed = _store.Add(
+                NewPairing.FromAccount(console, consoleLocalAddress: null, family, encodedCredential: string.Empty, _now()));
             return new AccountAddOutcome(AccountAddResult.Added, listed, string.Empty, string.Empty);
         }
 
@@ -130,8 +131,7 @@ public sealed class AccountConsoleAdder
 
         // Stored at once: the console has already registered this PC.
         string blob = _store.EncodeBlob(result.CredentialRecord);
-        PairedConsole paired = NewPairing.Record(found, host, family, blob, console.Id, _now());
-        _store.Upsert(paired);
+        PairedConsole paired = _store.Add(NewPairing.Record(found, host, family, blob, console.Id, _now()));
         return new AccountAddOutcome(AccountAddResult.Added, paired, string.Empty, string.Empty);
     }
 
