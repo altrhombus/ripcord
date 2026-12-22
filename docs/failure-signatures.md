@@ -182,3 +182,4 @@ in [`protocol/failure-signatures.md`](protocol/failure-signatures.md); the ports
 | Symptom | Cause | Fix or rule | See |
 |---|---|---|---|
 | Shutdown locks up. | A session handler did work on the session thread, which also runs the engine's connect and pulls input. | A handler copies what it needs and returns. | `clients/apple/RipcordKit/Session/ConsoleSession.swift` |
+| Pairing through the account fails after about twenty seconds, straight after a pairing that was stopped. A minute later it pairs. | The console had joined the stopped attempt, and ignores a new one for about half a minute after. | Wait. The stopped message and the failure both say so. | `FailureCopy.PairingRules` |

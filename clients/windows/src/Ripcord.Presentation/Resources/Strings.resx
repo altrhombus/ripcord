@@ -283,7 +283,7 @@
     <comment>Button on the add page while Ripcord waits for the console to confirm this PC through the account. Ends the wait and returns to the previous step.</comment>
   </data>
   <data name="Pairing_Stopped" xml:space="preserve">
-    <value>Stopped before the console confirmed. Nothing was saved.</value>
+    <value>Stopped before the console confirmed. Nothing was saved. Wait half a minute before pairing again.</value>
     <comment>Shown on the add page after the player pressed Stop during account pairing.</comment>
   </data>
   <data name="Session_OpenSettings" xml:space="preserve">

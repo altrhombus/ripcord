@@ -29,6 +29,10 @@ public static class FailureCopy
         // The account's pairing, when the console never joined its session. The usual cause is a console still
         // settling after a session that just ended.
         ("never joined the session", () => Strings.Failure_PairingNoAnswer),
+
+        // The same console, having joined and then gone quiet: seen on a pairing started straight after another
+        // was stopped.
+        ("stopped answering on it", () => Strings.Failure_PairingNoAnswer),
     ];
 
     // Failures already written for a person, shown as they are. Checked before ConnectRules.

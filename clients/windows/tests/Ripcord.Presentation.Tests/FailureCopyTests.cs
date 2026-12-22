@@ -24,6 +24,7 @@ public class FailureCopyTests
     [InlineData("Could not reach the console for registration: No route to host", "couldn't reach the console")]
     [InlineData("Couldn't reach PlayStation Network: timed out", "Check your internet connection")]
     [InlineData("The console never joined the session, so it never got as far as publishing a registration seed.", "wait half a minute")]
+    [InlineData("Could not register over the account route's association: the console stopped answering on it.", "wait half a minute")]
     public void Pairing_KnownFailures_LeadWithPlainWords(string raw, string expected)
         => Assert.Contains(expected, FailureCopy.ForPairing(raw).Message, StringComparison.Ordinal);
 
