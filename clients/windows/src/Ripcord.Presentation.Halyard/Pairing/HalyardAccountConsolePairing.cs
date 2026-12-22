@@ -1,5 +1,7 @@
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using Ripcord.Cloud.Halyard;
 using Ripcord.Cloud.Halyard.Rendezvous;
@@ -373,9 +375,15 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             // owns. Ordinary enough that the user should read it rather than see a crash.
             return new ConsoleRegistrationResult(false, $"PlayStation Network refused the request: {ex.Message}", null);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or WebSocketException or SocketException or IOException)
         {
-            return new ConsoleRegistrationResult(false, $"Couldn't reach PlayStation Network: {ex.Message}", null);
+            // A network-level fault on one of the legs this route depends on: the cloud REST calls
+            // (HttpRequestException), the push WebSocket the seed and signaling arrive on (WebSocketException),
+            // or the STUN/registration sockets (SocketException/IOException). Internet pairing has many such
+            // legs and any can blip; they are almost always transient, so the user gets one clear line that
+            // invites a retry rather than a raw framework message or the generic "Pairing failed."
+            _options.Log?.Invoke($"account pairing hit a network error: {ex.GetType().Name}: {ex.Message}");
+            return new ConsoleRegistrationResult(false, Strings.Pairing_NetworkProblem, null);
         }
     }
 }

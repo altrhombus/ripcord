@@ -322,6 +322,10 @@
     <value>Pairing failed.</value>
     <comment>Fallback message when pairing fails with no more specific reason.</comment>
   </data>
+  <data name="Pairing_NetworkProblem" xml:space="preserve">
+    <value>Couldn't reach PlayStation Network — check your internet connection and try again.</value>
+    <comment>Shown when a network-level error (push channel, STUN, or the registration socket) interrupts account pairing. These are usually transient, so the message invites a retry.</comment>
+  </data>
   <data name="Pairing_HintAccountRoute" xml:space="preserve">
     <value>Nothing to do here — the console is confirming this PC with your account, which can take a moment.</value>
     <comment>Reassurance during account-route pairing, which asks nothing of the user.</comment>

@@ -21,11 +21,21 @@ public sealed record ConsoleLinkChoices(IReadOnlyList<CloudConsole> Choices, str
 /// </summary>
 public static class ConsoleLinking
 {
-    /// <summary>Whether a card offers Link at all: it has no account link yet.</summary>
+    /// <summary>
+    /// Whether a card offers Link at all: it has no account link yet, and its family can use one.
+    ///
+    /// <para>
+    /// A PS4 cannot. The account route wakes a PS4 by the account's online ID, not by a per-console cloud id,
+    /// and the account's console list is asked only for PS5s, so a PS4 is never in it. There is nothing to
+    /// link a PS4 to and no need — it is already reachable through the account the moment it is paired — so
+    /// offering Link only to land on "nothing to link to" (<see cref="Choices"/> would find none) is noise.
+    /// </para>
+    /// </summary>
     public static bool CanLink(PairedConsole console)
     {
         ArgumentNullException.ThrowIfNull(console);
-        return string.IsNullOrWhiteSpace(console.CloudDeviceId);
+        return ConsoleFamily.ForPlatformName(console.Platform) != ConsoleFamily.Ps4
+            && string.IsNullOrWhiteSpace(console.CloudDeviceId);
     }
 
     /// <summary>

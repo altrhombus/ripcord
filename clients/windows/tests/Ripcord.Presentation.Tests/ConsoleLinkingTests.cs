@@ -27,6 +27,15 @@ public class ConsoleLinkingTests
     }
 
     [Fact]
+    public void APs4_NeverOffersLink()
+    {
+        // A PS4 is woken through the account by online ID, carries no CloudDeviceId, and is never in the
+        // (PS5-only) account list, so Link has no target. It must not appear even on an unlinked PS4 card.
+        Assert.False(ConsoleLinking.CanLink(Stored("host-1", platform: "Ps4")));
+        Assert.False(ConsoleLinking.CanLink(Stored("host-1", "duid-lr", platform: "Ps4")));
+    }
+
+    [Fact]
     public void Choices_AreTheAccountsConsolesOfItsFamily_ThatNoOtherCardHolds()
     {
         PairedConsole card = Stored("host-1");
