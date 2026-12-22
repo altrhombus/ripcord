@@ -95,13 +95,23 @@ public static class HalyardAppServices
 
         IPairedConsoleStore resolvedConsoles = consoles ?? new PairedConsoleStore(resolvedPaths);
 
-        // The protocol engine (docs/engine-plan.md, Phase 4): decided here, once, from RIPCORD_ENGINE, and only
-        // consulted for a seam the caller did not supply. Rust unless RIPCORD_ENGINE=managed or the engine can't
-        // load, for all four seams; mDNS and the cloud wake are managed either way.
-        bool rust = HalyardEngineSwitch.UseRust(
-            Environment.GetEnvironmentVariable(HalyardEngineSwitch.Variable),
-            () => NativeEngine.IsAvailable(out string? reason) ? null : reason,
-            sharedTrace);
+        // The protocol engine is the Rust engine, for all four seams (docs/engine-plan.md, "Retiring the managed
+        // engine"); mDNS and the cloud tier are .NET. There is no second engine to fall back to, so a library that
+        // is missing or was built for another ABI stops the app here with the reason, instead of leaving every
+        // seam to fail later with a worse one. Asked only when a seam is built here: a caller that supplies them
+        // all never loads the library.
+        bool buildsAnEngineSeam = sessions is null || scanner is null || registrar is null
+            || reachabilityProbe is null || wakeCoordinator is null || accountPairing is null;
+        if (buildsAnEngineSeam)
+        {
+            if (!NativeEngine.IsAvailable(out string? engineProblem))
+            {
+                sharedTrace?.Invoke($"engine: the Rust engine can't run ({engineProblem})");
+                throw new EngineUnavailableException(engineProblem ?? "unknown");
+            }
+
+            sharedTrace?.Invoke("engine: " + NativeEngine.Describe());
+        }
 
         return new RipcordAppServices
         {
@@ -112,7 +122,7 @@ public static class HalyardAppServices
             // between the local and account routes
             // needs the account tier as well, and a page deciding that for itself would be the second place in
             // the app with an opinion about what "signed in" means.
-            Sessions = sessions ?? BuildSessionSource(resolvedConsoles, Gateway, sharedTrace, rust),
+            Sessions = sessions ?? BuildSessionSource(resolvedConsoles, Gateway, sharedTrace),
 
             // Absent rather than broken when there is no gateway: the code route is unaffected, and the flow
             // renders the reason instead of offering an action that cannot work.
@@ -125,7 +135,7 @@ public static class HalyardAppServices
                         forPairing,
                         options: new HalyardAccountPairingOptions { Log = sharedTrace },
                         // Seam 4: the account route's association and registration on the Rust engine.
-                        engineAssociation: rust ? (platform, stun) => NativeAccountRegistration.Open(platform, stun, sharedTrace) : null)
+                        engineAssociation: (platform, stun) => NativeAccountRegistration.Open(platform, stun, sharedTrace))
                     : new UnavailableAccountPairing()),
             // The connect sequence reports its stages here as well as to the surface. The surface shows the
             // latest line; a connect that sits in one stage for minutes needs the one that came before it.
@@ -142,12 +152,11 @@ public static class HalyardAppServices
             Settings = settings ?? new SettingsStore(resolvedPaths),
             Consoles = resolvedConsoles,
 
-            Scanner = scanner ?? (rust ? new NativeConsoleScanner() : new HalyardConsoleScanner()),
-            // Seam 2. Both registrars ask a PS5 to pair as v2 (the engine's through
-            // NativeConsoleRegistrar.PairPs5AsV2ByDefault); the session still opens v1 unless RIPCORD_V2_HANDSHAKE.
-            Registrar = registrar ?? (rust ? new NativeConsoleRegistrar() : new HalyardConsoleRegistrar()),
-            ReachabilityProbe = reachabilityProbe
-                ?? (rust ? new NativeReachabilityProbe() : new HalyardReachabilityProbe()),
+            Scanner = scanner ?? new NativeConsoleScanner(),
+            // Seam 2. The registrar asks a PS5 to pair as v2 (NativeConsoleRegistrar.PairPs5AsV2ByDefault); the
+            // session still opens v1 unless RIPCORD_V2_HANDSHAKE.
+            Registrar = registrar ?? new NativeConsoleRegistrar(),
+            ReachabilityProbe = reachabilityProbe ?? new NativeReachabilityProbe(),
             IsOnThisNetwork = host => IPAddress.TryParse(host, out IPAddress? address)
                                       && HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(address),
             // The local wake only. A console that is not on this network is woken by the account route's own
@@ -155,8 +164,7 @@ public static class HalyardAppServices
             // first creates a session of its own and sends the console a connect command for it; the console
             // joins that one, and the route's messages to it are refused as "Member not joined session." from
             // rest and even awake (traced from a phone hotspot, 2026-10-10).
-            WakeCoordinator = wakeCoordinator
-                ?? (rust ? new NativeConsoleWakeCoordinator() : new HalyardConsoleWakeCoordinator()),
+            WakeCoordinator = wakeCoordinator ?? new NativeConsoleWakeCoordinator(),
         };
     }
 
@@ -169,20 +177,17 @@ public static class HalyardAppServices
     /// </para>
     /// </summary>
     private static IStreamingSessionSource BuildSessionSource(
-        IPairedConsoleStore consoles, Func<HalyardAccountGateway?> gateway, Action<string>? trace, bool rust)
+        IPairedConsoleStore consoles, Func<HalyardAccountGateway?> gateway, Action<string>? trace)
     {
         var credentials = new PairedConsoleCredentialStore(consoles);
         var factory = new HalyardSessionFactory(HalyardControlSecretsLoader.Load(out string cryptoSource), credentials);
 
-        // Seam 3: LAN sessions on the Rust engine, reading the same pairing records the managed session does.
-        LocalSessionFactory? local = rust
-            ? (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace)
-            : null;
+        // Seam 3: LAN sessions on the Rust engine, reading the stored pairing records.
+        LocalSessionFactory local = (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace);
 
         // Seam 4: account-route sessions on the engine too; the cloud half stays here, in .NET.
-        EngineAccountSessionFactory? account = rust
-            ? (id, address, drive, stun, pin, platform) => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace, platform)
-            : null;
+        EngineAccountSessionFactory account = (id, address, drive, stun, pin, platform)
+            => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace, platform);
 
         return new HalyardStreamingSessionSource(
             factory,

@@ -59,7 +59,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     /// </para>
     /// </param>
     /// <param name="engineAssociation">
-    /// Seam 4, under <c>RIPCORD_ENGINE=rust</c>: opens the Rust engine's registration client, whose bound control
+    /// Seam 4: opens the Rust engine's registration client, whose bound control
     /// leg the OFFER advertises and which then opens the association and registers. Null keeps the managed 9303
     /// transport. The cloud half is the same either way. Its second argument is the STUN servers to ask about the
     /// leg: empty for a console on this network, the resolved servers for one elsewhere.

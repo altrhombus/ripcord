@@ -1,11 +1,14 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Ripcord.Core.Platform;
 using Ripcord.Core.Launch;
 using Ripcord.Presentation;
 using Ripcord.Presentation.Halyard;
+using Ripcord.Presentation.Resources;
 using Ripcord_App.Input;
 using Ripcord_App.Services;
 using Ripcord_App.Threading;
@@ -98,13 +101,29 @@ public partial class App : Application
         ScaleSettingsWrapToTextSize();
 
         var capabilities = new NativeVideoCapabilitiesProbe();
-        _services = HalyardAppServices.Create(
-            new DispatcherQueueUiDispatcher(uiThread),
-            capabilities
+        try
+        {
+            _services = HalyardAppServices.Create(
+                new DispatcherQueueUiDispatcher(uiThread),
+                capabilities
 #if DEBUG
-            , registrar: RehearsalRegistrar.IfRequested()
+                , registrar: RehearsalRegistrar.IfRequested()
 #endif
-            );
+                );
+        }
+        catch (EngineUnavailableException ex)
+        {
+            // No engine, no app: say so in a window and leave. Left to the unhandled-exception handler this would
+            // be a line in crash.log and a process with no window, which is the quietest failure there is.
+            TryWriteCrashLog(ex.ToString());
+            _ = MessageBoxW(
+                IntPtr.Zero,
+                string.Format(CultureInfo.CurrentCulture, Strings.Engine_Unavailable_Message, ex.Reason),
+                Strings.Engine_Unavailable_Title,
+                MessageBoxIconError);
+            Environment.Exit(1);
+            return;
+        }
 
         // The sign-in web view's profile, Sony's sign-in cookies included, lives with the rest of the app's data.
         // Left to its default it is a folder beside the exe, which a zip unpacked under Program Files cannot
@@ -161,6 +180,12 @@ public partial class App : Application
         // this the window vanishes and the exception goes with it.
         e.Handled = true;
     }
+
+    private const uint MessageBoxIconError = 0x10;
+
+    // DllImport rather than LibraryImport, for the reason AppEffects gives.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
     private static void TryWriteCrashLog(string report)
     {

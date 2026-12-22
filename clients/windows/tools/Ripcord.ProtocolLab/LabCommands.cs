@@ -126,8 +126,8 @@ internal static class LabCommands
     }
 
     /// <summary>
-    /// <c>register --engine native</c>: through <see cref="NativeConsoleRegistrar"/>, the object the app builds
-    /// under <c>RIPCORD_ENGINE=rust</c>, so what this puts in front of a console is the app's own seam. A PS5
+    /// <c>register --engine native</c>: through <see cref="NativeConsoleRegistrar"/>, the object the app builds,
+    /// so what this puts in front of a console is the app's own seam. A PS5
     /// pairs as <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/> says (v2) unless <c>v1</c> or <c>v2</c>
     /// is given; the managed path always asks a PS5 for v2. The engine supplies its own client id, so
     /// <c>clientIdHex</c> is ignored here.
@@ -246,7 +246,7 @@ internal static class LabCommands
                 }
             },
 
-            // --engine native: the engine's association and registration, as the app's under RIPCORD_ENGINE=rust.
+            // --engine native: the engine's association and registration, as the app's.
             // The hello addressing is the managed transport's own setting and does not apply.
             engineAssociation: LabEngine.Native
                 ? (platform, stun) => NativeAccountRegistration.Open(platform, stun, line => Console.WriteLine($"  · {line}"))
@@ -422,7 +422,7 @@ internal static class LabCommands
                 }
             },
 
-            // --engine native: the engine's account session, as the app's under RIPCORD_ENGINE=rust.
+            // --engine native: the engine's account session, as the app's.
             engineSession: LabEngine.Native
                 ? (id, address, drive, stun, pin, platform) => NativeStreamingSession.ForAccount(
                     id, address, HalyardPairingCredentialStore.ForCurrentUser(), drive, stun, pin, Console.WriteLine, platform)

@@ -46,7 +46,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// </param>
     /// <param name="localSession">
     /// Builds the LAN route's sessions in place of <paramref name="factory"/>: Phase 4's seam 3, the Rust engine's
-    /// session under <c>RIPCORD_ENGINE=rust</c>. Null keeps the managed session.
+    /// session, which the app always supplies. Null keeps the managed session, for the lab's comparison runs.
     /// </param>
     /// <param name="now">The clock that decides whether a console was paired moments ago; the system's by default.</param>
     public HalyardStreamingSessionSource(

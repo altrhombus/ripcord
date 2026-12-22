@@ -411,7 +411,7 @@ public sealed class HalyardAccountConsoleSession
     }
 
     /// <summary>
-    /// Seam 4, under <c>RIPCORD_ENGINE=rust</c>: the session is the engine's, and this supplies its cloud half.
+    /// Seam 4: the session is the engine's, and this supplies its cloud half.
     ///
     /// <para>
     /// The order differs from the managed path because the engine binds the control leg itself: the session is

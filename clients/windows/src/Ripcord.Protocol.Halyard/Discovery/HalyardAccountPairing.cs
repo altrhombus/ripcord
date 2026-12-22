@@ -361,8 +361,8 @@ public sealed class HalyardAccountPairing(
     }
 
     /// <summary>
-    /// The account route's rendezvous for a connect whose association is not the managed one: the Rust engine's,
-    /// under <c>RIPCORD_ENGINE=rust</c> (seam 4). The same sequence as <see cref="ConnectAsync"/>, but
+    /// The account route's rendezvous for a connect whose association is not the managed one: the Rust engine's
+    /// (seam 4). The same sequence as <see cref="ConnectAsync"/>, but
     /// <paramref name="openAssociation"/> opens the association itself and owns it, so what comes back is the
     /// negotiated context, the cloud session's lifetime (the caller owns it, and must keep it for the stream's
     /// life) and the A/V leg's negotiation.

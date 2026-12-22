@@ -5,8 +5,8 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// Structural guard: the WinUI shell reaches the protocol only through the seams, which is what lets
-/// <c>RIPCORD_ENGINE</c> swap an engine underneath it (docs/engine-plan.md, Phase 4). The shell's one route is
+/// Structural guard: the WinUI shell reaches the protocol only through the seams, which is what let
+/// the engine underneath it change (docs/engine-plan.md, Phase 4). The shell's one route is
 /// <c>Ripcord.Presentation.Halyard</c>, whose composition root builds every seam; it never names a
 /// <c>Ripcord.Protocol.*</c> or <c>Ripcord.Cloud.*</c> type, and never references those projects. A shell that
 /// did would keep running the managed engine whatever the switch said.

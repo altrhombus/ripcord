@@ -3,8 +3,8 @@
   <!--
     The Rust engine (engine/) in the dotnet client: the generated bindings, the platform's key agreement for
     the engine (CNG on Windows), and native implementations of the seams Ripcord.Presentation defines, beside
-    the managed ones in Ripcord.Presentation.Halyard (docs/engine-plan.md, Phase 4). Which the app runs is
-    chosen once, in HalyardAppServices.Create, by RIPCORD_ENGINE.
+    the managed ones in Ripcord.Presentation.Halyard (docs/engine-plan.md, Phase 4). The app runs these;
+    HalyardAppServices.Create builds them.
 
     Building this project builds the engine with cargo, from engine/, for the architecture this build resolved
     ($(RipcordNativePlatform)), so the build needs a Rust toolchain, with the target installed for a

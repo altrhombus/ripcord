@@ -243,8 +243,8 @@
     It is the shipping build, without the test exports. Ripcord.Protocol.Halyard.Native builds it too, for the
     bindings, but for the architecture that project resolved, which on a cross-architecture build need not be
     this one; so the app asks cargo for its own (a no-op when it is already built) and copies that, the way it
-    copies the C++ interop DLLs. Whether the app then runs on it is RIPCORD_ENGINE's question, answered in
-    HalyardAppServices.Create; the library ships either way, so the switch needs no rebuild.
+    copies the C++ interop DLLs. The app runs on it and nothing else: HalyardAppServices.Create
+    stops with a message when it can't load.
   -->
   <Import Project="..\Ripcord.Protocol.Halyard.Native\RipcordEngine.targets" />
 
@@ -257,7 +257,7 @@
 
   <Target Name="CopyRipcordEngineOnPublish" AfterTargets="Publish">
     <Error Condition="!Exists('$(RipcordEngineLibrary)')"
-           Text="The Rust engine is missing: $(RipcordEngineLibrary). A publish without it ships an app whose RIPCORD_ENGINE=rust does nothing." />
+           Text="The Rust engine is missing: $(RipcordEngineLibrary). A publish without it ships an app that can't start." />
     <Copy SourceFiles="$(RipcordEngineLibrary)" DestinationFiles="$(PublishDir)$(RipcordEngineShippedName)" SkipUnchangedFiles="true" />
     <Message Importance="high" Text="Staged the Rust engine ($(RipcordNativePlatform)) into $(PublishDir)" />
   </Target>

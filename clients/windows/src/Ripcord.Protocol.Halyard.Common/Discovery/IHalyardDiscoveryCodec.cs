@@ -10,8 +10,8 @@ namespace Ripcord.Protocol.Halyard.Common.Discovery;
 ///
 /// <para>
 /// A seam because there are two implementations: <see cref="HalyardDiscoveryCodec.Managed"/>, the dotnet
-/// client's own, and the Rust engine's, which <c>Ripcord.Protocol.Halyard.Native</c> supplies behind
-/// <c>RIPCORD_ENGINE=rust</c>. The engine's C ABI leaves these sockets to the host on purpose (its discovery
+/// client's own, and the Rust engine's, which <c>Ripcord.Protocol.Halyard.Native</c> supplies and the app
+/// runs. The engine's C ABI leaves these sockets to the host on purpose (its discovery
 /// calls build and parse datagrams only), so both implementations share the same socket handling and differ
 /// only in what they put on the wire and how they read what comes back.
 /// </para>

@@ -15,18 +15,21 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Native.Tests;
 
 /// <summary>
-/// The switch where it is read: <see cref="HalyardAppServices.Create"/> builds seams 1 to 4 on the Rust engine under
-/// <c>RIPCORD_ENGINE=rust</c> and on the managed one otherwise, and a seam the caller supplies wins either way.
-/// Builds the real graph over a throwaway data folder; nothing in it touches the network at construction.
+/// <see cref="HalyardAppServices.Create"/> builds seams 1 to 4 on the Rust engine, whatever the environment says:
+/// there is no second engine to choose. Builds the real graph over a throwaway data folder; nothing in it touches
+/// the network at construction.
 /// </summary>
 public sealed class CompositionRootTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "ripcord-composition-" + Guid.NewGuid().ToString("N"));
-    private readonly string? _previous = Environment.GetEnvironmentVariable(HalyardEngineSwitch.Variable);
+    // The variable that once chose the managed engine. Nothing reads it now, and the tests hold that.
+    private const string RetiredVariable = "RIPCORD_ENGINE";
+
+    private readonly string? _previous = Environment.GetEnvironmentVariable(RetiredVariable);
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable(HalyardEngineSwitch.Variable, _previous);
+        Environment.SetEnvironmentVariable(RetiredVariable, _previous);
         try
         {
             Directory.Delete(_folder, recursive: true);
@@ -39,40 +42,34 @@ public sealed class CompositionRootTests : IDisposable
     private RipcordAppServices Create(string? engine)
     {
         // The only test in this assembly that reads the variable, so setting it here races with nothing.
-        Environment.SetEnvironmentVariable(HalyardEngineSwitch.Variable, engine);
+        Environment.SetEnvironmentVariable(RetiredVariable, engine);
         return HalyardAppServices.Create(new InlineDispatcher(), new NoVideo(), paths: new Paths(_folder));
     }
 
-    [Fact]
-    public void TheRustEngineIsTheDefault_AndManagedIsChosenOnlyWhenAskedFor()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("managed")]
+    public void EverySeamIsTheRustEngines_AndNothingAsksForAnother(string? retiredSetting)
     {
-        RipcordAppServices rust = Create(null);
-        Assert.IsType<NativeConsoleScanner>(rust.Scanner);
-        Assert.IsType<NativeReachabilityProbe>(rust.ReachabilityProbe);
-        Assert.IsType<NativeConsoleWakeCoordinator>(rust.WakeCoordinator);
-        Assert.IsType<NativeConsoleRegistrar>(rust.Registrar);
-
-        RipcordAppServices managed = Create("managed");
-        Assert.IsType<HalyardConsoleScanner>(managed.Scanner);
-        Assert.IsType<HalyardReachabilityProbe>(managed.ReachabilityProbe);
-        Assert.IsType<HalyardConsoleWakeCoordinator>(managed.WakeCoordinator);
-        Assert.IsType<HalyardConsoleRegistrar>(managed.Registrar);
+        RipcordAppServices services = Create(retiredSetting);
+        Assert.IsType<NativeConsoleScanner>(services.Scanner);
+        Assert.IsType<NativeReachabilityProbe>(services.ReachabilityProbe);
+        Assert.IsType<NativeConsoleWakeCoordinator>(services.WakeCoordinator);
+        Assert.IsType<NativeConsoleRegistrar>(services.Registrar);
     }
 
-    /// <summary>Seam 3: the LAN route opens the Rust engine's session by default, the managed one when asked. Opening one sends nothing.</summary>
-    [Fact]
-    public async Task TheLanRouteOpensTheRustSessionByDefault()
+    /// <summary>Seam 3: the LAN route opens the Rust engine's session. Opening one sends nothing.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("managed")]
+    public async Task TheLanRouteOpensTheRustSession(string? retiredSetting)
     {
         PairedConsole console = ScriptedLan.Paired("Ps5") with { Host = "192.0.2.10" };
 
         // 192.0.2.10 is on no network this PC is on, so the session comes wrapped as a last-address try.
-        await using IStreamingSession rust = await Create(null).Sessions
+        await using IStreamingSession session = await Create(retiredSetting).Sessions
             .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
-        Assert.IsType<NativeStreamingSession>(Assert.IsType<LastAddressSession>(rust).Inner);
-
-        await using IStreamingSession managed = await Create("managed").Sessions
-            .OpenAsync(console, StreamingRoute.Local, null, null, CancellationToken.None);
-        Assert.IsType<HalyardStreamingSession>(Assert.IsType<LastAddressSession>(managed).Inner);
+        Assert.IsType<NativeStreamingSession>(Assert.IsType<LastAddressSession>(session).Inner);
     }
 
     private sealed class InlineDispatcher : IUiDispatcher
