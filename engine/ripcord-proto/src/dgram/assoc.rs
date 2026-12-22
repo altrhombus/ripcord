@@ -450,3 +450,82 @@ impl Association {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Captured ground truth (a gitignored fixture; skips without it): given the captured client's own
+    /// random draws, the association answers the captured console's datagrams with the captured
+    /// client's, byte for byte. The opener's request word is [X] and left out of the comparison.
+    #[test]
+    fn a_captured_pairing_replays_byte_for_byte() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("account_transport_vectors.json") else { return };
+        let hex = |field: &str| captures::hex(&fixture, field);
+        let init = Prelude::parse(&hex("preludeClientInit")).unwrap();
+        let hello = hex("helloClient");
+        let hello_body = wire::chunks(&hello).next().unwrap().body.to_vec();
+
+        // What the captured client drew, in the order the association draws it: the tag pair's low
+        // half, its token, then the hello's sequence and connection tag.
+        let mut draws = VecDeque::new();
+        draws.extend(&init.tag_pair.to_be_bytes()[2..]);
+        draws.extend(init.token.to_be_bytes());
+        draws.extend(&hello_body[..2]);
+        draws.extend(&hello_body[HELLO_TAG_OFFSET..HELLO_TAG_OFFSET + 4]);
+        let random = Box::new(move |b: &mut [u8]| {
+            b.iter_mut().for_each(|x| *x = draws.pop_front().expect("no draw past the captured ones"))
+        });
+        let mut a = Association::new(
+            random,
+            init.sender_id,
+            init.peer_id,
+            captures::ipv4(&fixture, "consoleAddress"),
+            captures::number(&fixture, "consolePort") as u16,
+        );
+        let sent = |a: &mut Association, field: &str, skip: std::ops::Range<usize>| {
+            let (mut ours, mut theirs) = (a.poll_transmit().unwrap_or_else(|| panic!("{field}")), hex(field));
+            assert_eq!(ours.len(), theirs.len(), "{field}");
+            ours[skip.clone()].fill(0);
+            theirs[skip].fill(0);
+            assert!(ours == theirs, "{field} differs from the captured datagram");
+        };
+
+        a.open();
+        sent(&mut a, "preludeClientInit", 72..76);
+        a.on_datagram(&hex("preludeConsoleInit"));
+        sent(&mut a, "preludeClientCookieEcho", 0..0);
+        assert_eq!(a.poll_transmit(), None);
+
+        // The console's own echo is not in the fixture: stand one in so the prelude settles.
+        let mut console_echo = Prelude::parse(&hex("preludeConsoleInit")).unwrap();
+        console_echo.kind = wire::PRELUDE_COOKIE_ECHO;
+        a.on_datagram(&console_echo.write());
+        assert_eq!(a.phase(), Phase::Established);
+
+        a.open_connection(Addressing::PortPair);
+        sent(&mut a, "helloClient", 0..0);
+        a.on_datagram(&hex("cookieConsole"));
+        sent(&mut a, "helloEchoClient", 0..0);
+        a.on_datagram(&hex("acceptConsole"));
+        assert_eq!(a.phase(), Phase::Connected);
+
+        let request = hex("requestClient");
+        let post = wire::chunks(&request).nth(1).unwrap().body[SEQUENCE_LENGTH..].to_vec();
+        a.send(&post).unwrap();
+        sent(&mut a, "requestClient", 0..0);
+
+        let response = hex("responseConsole");
+        a.on_datagram(&response);
+        let reply = &wire::chunks(&response).next().unwrap().body[SEQUENCE_LENGTH..];
+        assert!(a.inbound() == reply, "the reply is delivered whole");
+        a.on_datagram(&hex("closeConsole"));
+        assert_eq!(a.phase(), Phase::Closed);
+        let mut unhandled = 0;
+        while let Some(event) = a.poll_event() {
+            unhandled += usize::from(matches!(event, Event::Unhandled { .. }));
+        }
+        assert_eq!(unhandled, 0, "every captured datagram is handled");
+    }
+}

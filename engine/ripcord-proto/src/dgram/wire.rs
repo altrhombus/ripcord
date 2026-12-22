@@ -317,4 +317,109 @@ mod tests {
         assert!(http_complete(b"HTTP/1.1 200 OK\r\nX: y\r\n\r\n"), "no Content-Length");
         assert!(!http_complete(b"HTTP/1.1 200 OK\r\nContent-Length: nope\r\nContent-Length: 3\r\n\r\n"));
     }
+
+    const FIXTURE: &str = "account_transport_vectors.json";
+
+    /// The one chunk a captured datagram holds.
+    fn single(datagram: &[u8]) -> Chunk<'_> {
+        let mut all = chunks(datagram);
+        let chunk = all.next().expect("a chunk");
+        assert!(all.next().is_none(), "one chunk in the datagram");
+        chunk
+    }
+
+    /// Captured ground truth (a gitignored fixture; skips without it): the prelude codec reads the
+    /// captured exchange where the console's own bytes put each field, and writes it back unchanged.
+    #[test]
+    fn captured_preludes_parse_and_mirror_each_other() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json(FIXTURE) else { return };
+        let read = |field| {
+            let wire = captures::hex(&fixture, field);
+            let p = Prelude::parse(&wire).unwrap_or_else(|| panic!("{field} parses"));
+            assert!(p.write()[..] == wire[..], "{field} writes back unchanged");
+            p
+        };
+        let (client, console, echo) =
+            (read("preludeClientInit"), read("preludeConsoleInit"), read("preludeClientCookieEcho"));
+        assert_eq!((client.kind, console.kind, echo.kind), (PRELUDE_INIT, PRELUDE_INIT, PRELUDE_COOKIE_ECHO));
+
+        // Each side names itself first and its peer second.
+        assert!(client.sender_id == console.peer_id && client.peer_id == console.sender_id);
+        assert!(swap_halves(client.tag_pair) == console.tag_pair, "the pair comes back swapped");
+
+        // Each Init announces its sender's token; the echo returns the console's.
+        assert!(client.token != 0 && console.token != 0 && client.token != console.token);
+        assert!(echo.token == console.token);
+        assert!(echo.sender_id == client.sender_id && echo.peer_id == client.peer_id);
+    }
+
+    /// The captured echo's tail is the console's endpoint reflected through the tag pair, and an Init
+    /// carries none. Skips without captures.
+    #[test]
+    fn captured_echo_tail_reflects_the_consoles_endpoint() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json(FIXTURE) else { return };
+        let address = captures::ipv4(&fixture, "consoleAddress");
+        let port = captures::number(&fixture, "consolePort") as u16;
+        let echo = Prelude::parse(&captures::hex(&fixture, "preludeClientCookieEcho")).unwrap();
+        assert!(reflect_peer_endpoint(address, port, echo.tag_pair) == echo.tail, "the echo's tail");
+        let init = Prelude::parse(&captures::hex(&fixture, "preludeClientInit")).unwrap();
+        assert!(init.tail == [0; PRELUDE_TAIL_LENGTH], "an Init reflects nothing");
+    }
+
+    /// Every captured chunk datagram is consumed to its last byte and carries the expected chunk types;
+    /// the request is an acknowledgement then the HTTP POST in one datagram. Skips without captures.
+    #[test]
+    fn captured_chunk_datagrams_parse_wholly_with_the_expected_types() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json(FIXTURE) else { return };
+        for (field, kinds) in [
+            ("helloClient", &[CHUNK_HELLO][..]),
+            ("cookieConsole", &[CHUNK_COOKIE]),
+            ("helloEchoClient", &[CHUNK_HELLO_ECHO]),
+            ("acceptConsole", &[CHUNK_ACCEPT]),
+            ("requestClient", &[CHUNK_ACK, CHUNK_DATA]),
+            ("responseConsole", &[CHUNK_DATA]),
+            ("closeConsole", &[CHUNK_CLOSE]),
+        ] {
+            let datagram = captures::hex(&fixture, field);
+            let mut consumed = 0;
+            let mut seen = Vec::new();
+            while let Some((chunk, used)) = datagram.get(consumed..).and_then(read_chunk) {
+                seen.push(chunk.kind);
+                consumed += used;
+            }
+            assert_eq!(seen, kinds, "{field}");
+            assert_eq!(consumed, datagram.len(), "{field} leaves nothing over");
+            assert_eq!(chunks(&datagram).count(), kinds.len(), "{field}");
+        }
+
+        // A data chunk's body is a 2-byte sequence, then the HTTP message itself.
+        let request = captures::hex(&fixture, "requestClient");
+        let post = chunks(&request).nth(1).unwrap().body;
+        assert!(post[2..].starts_with(b"POST /sie/ps5/rp/sess/rgst HTTP/1.1\r\n"));
+        assert!(http_complete(&post[2..]), "the request is whole in its one chunk");
+        let response = captures::hex(&fixture, "responseConsole");
+        let reply = single(&response).body;
+        assert!(reply[2..].starts_with(b"HTTP/1.1 200 OK\r\n"));
+        assert!(http_complete(&reply[2..]), "the reply is whole in its one chunk");
+    }
+
+    /// The captured hello echo is the hello's body followed by the cookie's body past its 8-byte header.
+    /// Skips without captures.
+    #[test]
+    fn captured_hello_echo_is_the_hello_then_the_cookie_past_its_header() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json(FIXTURE) else { return };
+        let (hello, cookie, echo) = (
+            captures::hex(&fixture, "helloClient"),
+            captures::hex(&fixture, "cookieConsole"),
+            captures::hex(&fixture, "helloEchoClient"),
+        );
+        let (hello, cookie, echo) = (single(&hello).body, single(&cookie).body, single(&echo).body);
+        assert_eq!(echo.len(), hello.len() + cookie.len() - 8);
+        assert!(echo == [hello, &cookie[8..]].concat(), "the echo's body");
+        assert!(cookie[..8] == [0, 0, 0, 2, 0, 0, 0, 0], "the header the echo skips");
+    }
 }

@@ -109,3 +109,88 @@ impl ControlField {
         modes::ofb(&self.key, &self.iv(counter), data);
     }
 }
+
+/// Captured ground truth (a gitignored fixture; each test skips without it).
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "interop-constants")]
+    use super::super::VERSION_SELECTOR_PS5;
+    use super::*;
+    use crate::testing::captures;
+
+    /// The bundled KDF tables are the captured ones, and the KDF reproduces the captured key and
+    /// material, each in its role.
+    #[cfg(feature = "interop-constants")]
+    #[test]
+    fn captured_kdf_outputs_reproduce() {
+        let Some(fixture) = captures::json("control_crypto_vectors.json") else { return };
+        assert!(c::KDF_TABLE1.as_ref().unwrap().to_vec() == captures::hex(&fixture, "kdfTable1"));
+        assert!(c::KDF_TABLE2.as_ref().unwrap().to_vec() == captures::hex(&fixture, "kdfTable2"));
+        let vectors = captures::array(&fixture, "kdfVectors");
+        assert!(!vectors.is_empty());
+        for v in &vectors {
+            let (nonce, companion) = (captures::block(v, "nonce"), captures::block(v, "companion"));
+            let keys = kdf(&nonce, &companion, VERSION_SELECTOR_PS5).unwrap();
+            assert!(keys.key == captures::block(v, "key"), "the key comes from the companion");
+            assert!(keys.material == captures::block(v, "material"), "the material comes from the nonce");
+        }
+    }
+
+    /// A captured session's nonce and companion open every captured `/sess/ctrl` field: the KDF's role
+    /// assignment, the context-key selection, the field IV and CFB128 together.
+    #[cfg(feature = "interop-constants")]
+    #[test]
+    fn captured_ctrl_fields_decrypt_from_the_handshake() {
+        let Some(fixture) = captures::json("control_crypto_vectors.json") else { return };
+        let Some(h) = fixture.get("ctrlHandshake") else {
+            captures::skip("the fixture has no ctrlHandshake section");
+            return;
+        };
+        let (nonce, companion) = (captures::block(h, "nonce"), captures::block(h, "companion"));
+        let field = ControlField::new(&nonce, &companion, 0, VERSION_SELECTOR_PS5).unwrap();
+        assert!(field.context_key == captures::block(h, "contextKey"));
+        let fields = captures::array(h, "fields");
+        assert!(!fields.is_empty());
+        for f in &fields {
+            let mut data = crate::base64::decode(captures::string(f, "wireBase64").as_bytes()).unwrap();
+            field.decrypt(captures::number(f, "counter"), &mut data);
+            assert!(data == captures::hex(f, "plaintext"), "{}", captures::string(f, "name"));
+        }
+    }
+
+    #[test]
+    fn captured_field_ivs_reproduce() {
+        let Some(fixture) = captures::json("control_crypto_vectors.json") else { return };
+        let vectors = captures::array(&fixture, "fieldIvVectors");
+        assert!(!vectors.is_empty());
+        for v in &vectors {
+            let iv = field_iv(
+                &captures::block(v, "contextKey"),
+                &captures::block(v, "material"),
+                captures::number(v, "counter"),
+            );
+            assert!(iv == captures::block(v, "iv"));
+        }
+    }
+
+    /// The field cipher reproduces captured ciphertext, and decrypts it back.
+    #[test]
+    fn captured_field_ciphertext_reproduces() {
+        let Some(fixture) = captures::json("control_crypto_vectors.json") else { return };
+        let vectors = captures::array(&fixture, "fieldVectors");
+        assert!(!vectors.is_empty());
+        for v in &vectors {
+            let field = ControlField {
+                key: captures::block(v, "key"),
+                material: captures::block(v, "material"),
+                context_key: captures::block(v, "contextKey"),
+            };
+            let counter = captures::number(v, "counter");
+            let mut data = captures::hex(v, "plaintext");
+            field.encrypt(counter, &mut data);
+            assert!(data == captures::hex(v, "ciphertext"));
+            field.decrypt(counter, &mut data);
+            assert!(data == captures::hex(v, "plaintext"));
+        }
+    }
+}

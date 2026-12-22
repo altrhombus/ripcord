@@ -140,8 +140,7 @@ There's no download yet, so this describes the release zip that 1.0 will ship, a
 ### What's next
 
 1. **Finishing the dotnet client's move to the Rust engine,** which comes before 1.0. The app already runs
-   on nothing else; the ARM64 hardware run and moving the capture-grounded tests to the engine are left (the
-   order is at the top of [`ROADMAP.md`](ROADMAP.md)).
+   on nothing else; the ARM64 hardware run is left (the order is at the top of [`ROADMAP.md`](ROADMAP.md)).
 2. **The dotnet client's 1.0:** a download a stranger can install, pair and play with. The short version and
    the checklist are in [`ROADMAP.md`](ROADMAP.md#10-the-short-version).
 3. **The Mac app's first hardware session,** then its first release.

@@ -230,4 +230,81 @@ mod tests {
         assert!(!c.verify(0, &[0; 12], AV_TAG_OFFSET, false), "too short to hold the tag");
         assert!(!c.seal(0, &mut [0; 12], AV_TAG_OFFSET, false));
     }
+
+    /// Every packet's tag reproduces with the keystream offset zeroed alongside the tag, and not with
+    /// the tag alone zeroed. Returns how many packets were checked.
+    fn assert_tags_zero_the_keystream_offset(directions: &[serde_json::Value], tag_offset: usize) -> usize {
+        use crate::testing::captures;
+        let mut checked = 0;
+        for direction in directions {
+            let mut crypto = PacketCrypto::new(
+                &captures::block(direction, "aesKey"),
+                &captures::block(direction, "baseIv"),
+            );
+            for v in &captures::array(direction, "packets") {
+                let (packet, keystream_offset) = (captures::hex(v, "packet"), captures::number(v, "keyPos"));
+                assert_ne!(keystream_offset, 0, "at 0 the two rules give the same AAD");
+                let both = crypto.compute_tag(keystream_offset, &packet, tag_offset, true);
+                assert!(both.map(|t| t.to_vec()) == Some(captures::hex(v, "tag")));
+                let tag_only = crypto.compute_tag(keystream_offset, &packet, tag_offset, false);
+                assert!(tag_only.map(|t| t.to_vec()) != Some(captures::hex(v, "tag")));
+                checked += 1;
+            }
+        }
+        checked
+    }
+
+    /// Captured ground truth (a gitignored fixture; skips without it): control packets in both
+    /// directions authenticate with the tag and the keystream offset zeroed, never the tag alone.
+    #[test]
+    fn captured_control_tags_zero_the_keystream_offset() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("stream_packet_vectors.json") else { return };
+        let tag_offset = captures::number(&fixture, "controlTagOffset") as usize;
+        let checked =
+            assert_tags_zero_the_keystream_offset(&captures::members(&fixture, "directions"), tag_offset);
+        assert!(checked > 0);
+    }
+
+    /// The same for captured loss reports, whose tag sits elsewhere. Skips without captures.
+    #[test]
+    fn captured_loss_report_tags_zero_the_keystream_offset() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("stream_packet_vectors.json") else { return };
+        let Some(reports) = fixture.get("congestion") else {
+            captures::skip("the fixture has no loss-report section");
+            return;
+        };
+        let tag_offset = captures::number(reports, "tagOffset") as usize;
+        let checked =
+            assert_tags_zero_the_keystream_offset(&captures::members(reports, "directions"), tag_offset);
+        assert!(checked > 0);
+    }
+
+    /// Captured packets whose keystream offset is an exact multiple of the rotation interval verify
+    /// under the window below, and not under the key of the window above, in both control planes and
+    /// both directions. Skips without captures.
+    #[test]
+    fn captured_boundary_packets_verify_in_the_window_below() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("gmac_boundary_vectors.json") else { return };
+        let packets = captures::array(&fixture, "packets");
+        assert!(!packets.is_empty());
+        let mut covered = std::collections::BTreeSet::new();
+        for p in &packets {
+            let keystream_offset = captures::number(p, "keyPos");
+            assert_eq!(keystream_offset % ROTATION_INTERVAL, 0);
+            let mut crypto = PacketCrypto::new(&captures::block(p, "aesKey"), &captures::block(p, "baseIv"));
+            let (packet, tag_offset) =
+                (captures::hex(p, "packet"), captures::number(p, "tagOffset") as usize);
+            let label = format!("{}/{}", captures::string(p, "plane"), captures::string(p, "direction"));
+            assert!(crypto.verify(keystream_offset, &packet, tag_offset, false), "{label}");
+
+            // One past the boundary is the first offset of the window above.
+            let above = crypto.compute_tag(keystream_offset + 1, &packet, tag_offset, false).unwrap();
+            assert!(above[..] != packet[tag_offset..tag_offset + TAG_LENGTH], "{label}");
+            covered.insert(label);
+        }
+        assert_eq!(covered.into_iter().collect::<Vec<_>>(), ["v1/c2s", "v1/s2c", "v2/c2s", "v2/s2c"]);
+    }
 }

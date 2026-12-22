@@ -833,13 +833,70 @@ mod tests {
             assert_eq!(u64::from(h.keystream_offset), keystream_offset, "the keystream offset is at 22");
             let mut crypto = PacketCrypto::new(&key, &iv);
             let tag = crypto.compute_tag(keystream_offset, &packet, PacketLayout::V2.av_tag_offset(), false);
-            assert_eq!(tag.map(|t| t.to_vec()), Some(captures::hex(v, "tag")));
+            assert!(tag.map(|t| t.to_vec()) == Some(captures::hex(v, "tag")));
+            assert!(crypto.verify(keystream_offset, &packet, PacketLayout::V2.av_tag_offset(), false));
             crypto.crypt_payload(keystream_offset, &mut packet[PacketLayout::V2.av_header_length()..]);
-            assert_eq!(packet[26..42].to_vec(), captures::hex(v, "plaintextHead"));
+            assert!(packet[26..42].to_vec() == captures::hex(v, "plaintextHead"));
             above_window_0 += usize::from(captures::number(v, "window") > 0);
         }
         eprintln!("v2 A/V: {} captured packets verified", packets.len());
         assert!(above_window_0 > 0, "the fixture should exercise the GMAC rotation");
+    }
+
+    /// One captured frame's opened packets, all but `withheld`, through a fresh demuxer; a unit of the
+    /// next frame index flushes it.
+    fn emit(packets: &[Vec<u8>], frame_index: u16, withheld: Option<usize>) -> Capture {
+        let mut d = StreamDemux::new(Passthrough);
+        let mut c = Capture::default();
+        for (u, packet) in packets.iter().enumerate() {
+            if Some(u) != withheld {
+                d.ingest(packet, &mut c);
+            }
+        }
+        d.ingest(&video_packet(frame_index.wrapping_add(1), 0, 1, 0, 0, &[0; 3]), &mut c);
+        c
+    }
+
+    /// Captured ground truth (a gitignored fixture; skips without it): whole v1 video frames with the
+    /// console's own parity. Whichever source unit is withheld, the demuxer rebuilds the identical frame
+    /// and reports no loss.
+    #[test]
+    fn captured_frames_rebuild_from_the_consoles_parity() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("fec_frame_vectors.json") else { return };
+        let frames = captures::array(&fixture, "frames");
+        assert!(!frames.is_empty());
+        let mut crypto =
+            PacketCrypto::new(&captures::block(&fixture, "aesKey"), &captures::block(&fixture, "baseIv"));
+        let mut rebuilt = 0;
+        for frame in &frames {
+            let packets: Vec<Vec<u8>> = captures::array(frame, "packets")
+                .iter()
+                .map(|p| {
+                    let mut packet = captures::hex_text(p.as_str().expect("a hex packet"));
+                    let h = StreamHeader::parse(&packet).unwrap();
+                    assert!(crypto.open(&mut packet, h.keystream_offset, h.payload_offset()));
+                    packet
+                })
+                .collect();
+            let source_units = captures::number(frame, "sourceUnits") as usize;
+            assert_eq!(packets.len(), source_units + captures::number(frame, "parityUnits") as usize);
+            let frame_index = captures::number(frame, "frameIndex") as u16;
+
+            let whole = emit(&packets, frame_index, None);
+            assert_eq!(whole.video.len(), 1);
+            assert!(!whole.video[0].0.is_empty());
+            assert!(whole.loss.is_empty());
+            for withheld in 0..source_units {
+                let recovered = emit(&packets, frame_index, Some(withheld));
+                assert_eq!(recovered.video.len(), 1);
+                assert!(recovered.video[0].0 == whole.video[0].0, "unit {withheld} was not rebuilt");
+                assert!(recovered.loss.is_empty(), "unit {withheld} was reported lost");
+                rebuilt += 1;
+            }
+        }
+        eprintln!("FEC: {rebuilt} withheld source units rebuilt");
+        assert!(rebuilt > 0);
     }
 
     /// A deterministic sweep of hostile packets: valid-looking headers with arbitrary geometry, lengths

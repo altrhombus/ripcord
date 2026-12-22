@@ -149,6 +149,7 @@ mod tests {
         assert_eq!(padded_host([192, 0, 2, 104], 9295), "192.  0.  2.104:9295");
     }
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn a_bad_nonce_is_a_hard_failure() {
         let companion = [0u8; 16];

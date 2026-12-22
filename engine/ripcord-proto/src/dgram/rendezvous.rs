@@ -358,6 +358,8 @@ impl ControlPlane {
     }
 }
 
+// An inert build compiles out the tests that need the bundled constants.
+#[cfg_attr(not(feature = "interop-constants"), allow(dead_code, unused_imports))]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +409,7 @@ mod tests {
     const INIT_REPLY: &[u8] =
         b"HTTP/1.1 200 OK\r\nRP-Nonce: AAAAAAAAAAAAAAAAAAAAAA==\r\nContent-Length: 0\r\n\r\n";
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn init_then_ctrl_then_the_binary_channel() {
         let mut console = ScriptedConsole::new();

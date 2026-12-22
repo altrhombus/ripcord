@@ -121,6 +121,7 @@ impl Rig {
 
 /// The console's own target reaches the stats in kbps, and a frame carries the time since its first packet:
 /// delivered when the next frame opens, so its age is the gap between the two.
+#[cfg(feature = "interop-constants")]
 #[test]
 fn the_consoles_target_and_a_frames_age_reach_the_host() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -151,6 +152,7 @@ fn the_consoles_target_and_a_frames_age_reach_the_host() {
     assert_eq!(ages, [16_000]);
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_lan_session_runs_from_the_arm_probe_to_video() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -232,6 +234,7 @@ fn drain(s: &mut Session) -> Vec<Io> {
 
 /// The arm probe goes from the control port, as the vendor's does (`docs/protocol/ps5-local-discovery.md`;
 /// whether that earns the console's reply is `[X]`).
+#[cfg(feature = "interop-constants")]
 #[test]
 fn the_arm_probe_is_sent_from_the_control_port() {
     let mut s = Session::new(config(), Box::new(RustCryptoEcdh), counting());
@@ -244,6 +247,7 @@ fn the_arm_probe_is_sent_from_the_control_port() {
 }
 
 /// With the control port taken, the probe still goes, from any port, rather than being skipped.
+#[cfg(feature = "interop-constants")]
 #[test]
 fn with_the_control_port_taken_the_arm_probe_goes_from_another() {
     let mut s = Session::new(config(), Box::new(RustCryptoEcdh), counting());
@@ -272,6 +276,7 @@ fn with_the_control_port_taken_the_arm_probe_goes_from_another() {
 }
 
 /// A loopback test's session (no broadcast) keeps an ephemeral port beside the scripted console's own.
+#[cfg(feature = "interop-constants")]
 #[test]
 fn without_the_broadcast_the_arm_probe_takes_any_port() {
     let mut cfg = config();
@@ -281,6 +286,7 @@ fn without_the_broadcast_the_arm_probe_takes_any_port() {
     assert!(drain(&mut s).contains(&Io::UdpOpen { socket: Socket::Arm, local_port: 0, rcvbuf: 0 }));
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn the_sign_in_gate_retries_a_refusal_and_then_streams() {
     let mut c = ScriptedLanConsole::new(true);
@@ -296,6 +302,7 @@ fn the_sign_in_gate_retries_a_refusal_and_then_streams() {
     assert_eq!(r.s.outcome().login_verdict, Some(true));
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_stored_passcode_is_used_first_and_a_cancel_ends_it() {
     let mut c = ScriptedLanConsole::new(true);
@@ -317,6 +324,7 @@ fn a_stored_passcode_is_used_first_and_a_cancel_ends_it() {
     assert_eq!(r.s.outcome().end_reason, Some(EndReason::SigninCancelled));
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn no_session_id_is_fatal_by_default_on_the_lan() {
     let mut c = ScriptedLanConsole::new(true);
@@ -330,6 +338,7 @@ fn no_session_id_is_fatal_by_default_on_the_lan() {
     assert!(r.now - start >= 20_000_000, "the whole prompt window");
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_console_refusing_the_stream_ends_it_with_its_reason() {
     let mut c = ScriptedLanConsole::new(true);
@@ -342,6 +351,7 @@ fn a_console_refusing_the_stream_ends_it_with_its_reason() {
     assert_eq!(r.s.stage(), Stage::TakionUp);
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_datagram_from_anyone_but_the_console_is_dropped() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -352,6 +362,7 @@ fn a_datagram_from_anyone_but_the_console_is_dropped() {
     assert_eq!(r.s.outcome().stray_dropped, 1);
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_console_that_hangs_up_mid_stream_ends_the_session() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -363,6 +374,7 @@ fn a_console_that_hangs_up_mid_stream_ends_the_session() {
     assert_eq!(r.s.outcome().end_reason, Some(EndReason::ConsoleClosed));
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn the_declared_mtu_follows_the_interface() {
     let mut cfg = config();
@@ -490,6 +502,7 @@ impl RvRig {
     }
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_rendezvous_session_runs_over_both_legs_to_the_stream() {
     let mut r = RvRig::new();
@@ -526,6 +539,7 @@ fn a_rendezvous_session_runs_over_both_legs_to_the_stream() {
     assert!(r.lan.disconnect_received);
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn senkusha_measures_the_round_trip_and_confirms_the_mtu() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -547,6 +561,7 @@ fn senkusha_measures_the_round_trip_and_confirms_the_mtu() {
     assert!(r.c.senkusha_done, "and a polite goodbye after the probes");
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn unanswered_probes_cost_time_but_never_the_session() {
     let mut c = ScriptedLanConsole::new(true);
@@ -564,6 +579,7 @@ fn unanswered_probes_cost_time_but_never_the_session() {
     assert!(r.c.probe_commands.iter().all(|p| p.0 != crate::takion::control::PROBE_CLIENT_MTU_COMMAND));
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_lost_frame_is_reported_as_corrupt_and_repaired() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -583,6 +599,7 @@ fn a_lost_frame_is_reported_as_corrupt_and_repaired() {
     assert!(r.c.idr_requests > asked, "and a keyframe asked for");
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn connection_quality_goes_out_only_when_asked_for() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -617,6 +634,7 @@ fn connection_quality_goes_out_only_when_asked_for() {
     assert_eq!(stats.target_height, 720);
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn the_control_echo_probe_is_read_and_answered_when_asked_for() {
     let mut cfg = config();
@@ -739,6 +757,7 @@ fn a_refused_v2_token_falls_back_to_v1() {
     assert_eq!(o.stream_version, crate::takion::negotiator::CLIENT_VERSION);
 }
 
+#[cfg(feature = "interop-constants")]
 #[test]
 fn v2_is_opt_in_and_needs_a_pairing_that_selects_it() {
     // Not asked for: a v1 session, even against a v2 console.
@@ -777,6 +796,7 @@ fn refusing(
 /// Every draw a LAN session makes on its way to streaming, refused in turn: each ends the session with
 /// RandomRefused rather than a panic or a weak key, nothing keyed reaches the console, and a refusal once
 /// the stream's Takion is up still says goodbye.
+#[cfg(feature = "interop-constants")]
 #[test]
 fn a_refused_draw_ends_the_session_with_its_own_reason() {
     use std::sync::Arc;
