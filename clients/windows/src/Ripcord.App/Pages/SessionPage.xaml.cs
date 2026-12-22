@@ -1407,7 +1407,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         LeaveImmersiveMode();
         // The window gets the console and the rest intent, so the consoles list can re-probe and watch it settle.
-        Shell.CloseStream(_console?.Host, restMode);
+        Shell.CloseStream(_console?.Id, restMode);
     }
 
     // ---- input ----

@@ -45,7 +45,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(Console("10.0.0.5"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(probe);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Online, card.Reachability);
     }
@@ -58,7 +58,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(Console("10.0.0.5"), new ImmediateUiDispatcher());
 
         await new ConsoleReachabilityMonitor(probe)
-            .RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+            .RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Single(probe.Probed);
     }
@@ -71,7 +71,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(Console("10.0.0.5"), new ImmediateUiDispatcher());
 
         await new ConsoleReachabilityMonitor(probe)
-            .RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+            .RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
         Assert.Equal(ConsoleReachabilityMonitor.DefaultSilenceRetries + 1, probe.Probed.Count);
@@ -84,7 +84,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(Console("10.0.0.5"), new ImmediateUiDispatcher());
 
         await new ConsoleReachabilityMonitor(new FakeProbe().Answers("10.0.0.5", (bool?)null))
-            .RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+            .RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
         Assert.False(card.State.IsReachable);
@@ -111,7 +111,7 @@ public class ConsoleReachabilityMonitorTests
                 [Discovered("host-abc", "10.0.0.7")]),
             addressChanged: moved => saved = moved);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Online, card.Reachability);
         Assert.Equal("host-abc", saved?.HostId);
@@ -135,7 +135,7 @@ public class ConsoleReachabilityMonitorTests
             },
             addressChanged: learned => saved = learned);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Online, card.Reachability);
         Assert.Equal("host-abc", card.Console.HostId);
@@ -143,7 +143,7 @@ public class ConsoleReachabilityMonitorTests
         Assert.Equal("10.0.0.5", saved?.Host);
 
         // Once learned, an answer costs no broadcast.
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
         Assert.Equal(1, broadcasts);
     }
 
@@ -158,7 +158,7 @@ public class ConsoleReachabilityMonitorTests
             rediscover: _ => Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>([Discovered("host-abc", "10.0.0.9")]),
             addressChanged: learned => saved = learned);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Online, card.Reachability);
         Assert.Null(card.Console.HostId);
@@ -178,7 +178,7 @@ public class ConsoleReachabilityMonitorTests
                 return Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>([]);
             });
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(0, broadcasts);
     }
@@ -194,7 +194,7 @@ public class ConsoleReachabilityMonitorTests
                 [Discovered("host-abc", "10.0.0.7"), Discovered("host-def", "10.0.0.8")]),
             addressChanged: moved => saved = moved);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Null(saved);
         Assert.Null(card.Console.HostId);
@@ -211,7 +211,7 @@ public class ConsoleReachabilityMonitorTests
                 [Discovered("host-abc", "10.0.0.99")]),
             addressChanged: moved => saved = moved);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Online, card.Reachability);
 
@@ -230,7 +230,7 @@ public class ConsoleReachabilityMonitorTests
             rediscover: _ => Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>(
                 [Discovered("host-abc", "10.0.0.99", awake: false)]));
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Resting, card.Reachability);
         Assert.Equal("10.0.0.99", card.Console.Host);
@@ -248,7 +248,7 @@ public class ConsoleReachabilityMonitorTests
                 [Discovered("host-somebody-else", "10.0.0.99")]),
             addressChanged: moved => saved = moved);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
         Assert.Equal("10.0.0.5", card.Console.Host);
@@ -269,7 +269,7 @@ public class ConsoleReachabilityMonitorTests
                 return Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>([]);
             });
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
         Assert.False(asked);
@@ -294,7 +294,7 @@ public class ConsoleReachabilityMonitorTests
             rediscover: _ => Task.FromResult<IReadOnlyCollection<DiscoveredConsole>>(
                 [Discovered("host-abc", "10.0.0.99")]));
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Online, card.Reachability);
         Assert.False(askedAccount);
@@ -316,7 +316,7 @@ public class ConsoleReachabilityMonitorTests
                     [Discovered("host-a", "10.0.0.98"), Discovered("host-b", "10.0.0.99")]);
             });
 
-        await monitor.RefreshAsync([first, second], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([first, second], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal("10.0.0.98", first.Console.Host);
         Assert.Equal("10.0.0.99", second.Console.Host);
@@ -334,7 +334,7 @@ public class ConsoleReachabilityMonitorTests
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
             accountConsoles: _ => Listed("duid-1"));
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Away, card.Reachability);
         Assert.True(card.State.IsReachable);
@@ -349,7 +349,7 @@ public class ConsoleReachabilityMonitorTests
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
             accountConsoles: _ => Listed("duid-other"));
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
         Assert.False(card.State.IsReachable);
@@ -372,7 +372,7 @@ public class ConsoleReachabilityMonitorTests
                 [new AccountConsole("duid-9", "Living room", RemotePlayEnabled: true, CanWakeRemotely: true)]),
             linked: c => saved = c);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Away, card.Reachability);
         Assert.Equal("duid-9", card.Console.CloudDeviceId);
@@ -394,7 +394,7 @@ public class ConsoleReachabilityMonitorTests
             ]),
             linked: c => saved = c);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
         Assert.Null(card.Console.CloudDeviceId);
@@ -410,7 +410,7 @@ public class ConsoleReachabilityMonitorTests
             accountConsoles: _ => Task.FromResult<IReadOnlyList<AccountConsole>>(
                 [new AccountConsole("duid-1", "listed", RemotePlayEnabled: false, CanWakeRemotely: true)]));
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
     }
@@ -425,7 +425,7 @@ public class ConsoleReachabilityMonitorTests
             accountConsoles: _ => Listed(),
             isOnThisNetwork: _ => false);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.HomeOnly, card.Reachability);
         Assert.False(card.State.IsReachable);
@@ -440,7 +440,7 @@ public class ConsoleReachabilityMonitorTests
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
             isOnThisNetwork: _ => true);
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
     }
@@ -459,7 +459,7 @@ public class ConsoleReachabilityMonitorTests
             });
 
         await monitor.RefreshAsync(
-            [Card("10.0.0.5"), Card("10.0.0.6")], restRequestedHost: null, CancellationToken.None);
+            [Card("10.0.0.5"), Card("10.0.0.6")], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(0, asked);
     }
@@ -480,7 +480,7 @@ public class ConsoleReachabilityMonitorTests
         var first = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var second = new ConsoleCardViewModel(CloudConsole("10.0.0.6", "duid-2"), new ImmediateUiDispatcher());
 
-        await monitor.RefreshAsync([first, second], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([first, second], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Away, first.Reachability);
         Assert.Equal(ConsoleReachability.Away, second.Reachability);
@@ -497,7 +497,7 @@ public class ConsoleReachabilityMonitorTests
             accountConsoles: _ => Task.FromException<IReadOnlyList<AccountConsole>>(
                 new InvalidOperationException("the account service is unreachable")));
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
     }
@@ -508,7 +508,7 @@ public class ConsoleReachabilityMonitorTests
         var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(new FakeProbe().Answers("10.0.0.5", (bool?)null));
 
-        await monitor.RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
     }
@@ -599,7 +599,7 @@ public class ConsoleReachabilityMonitorTests
         var probe = new FakeProbe().Answers("10.0.0.7", awake);
         var card = Card("10.0.0.7");
 
-        await NewMonitor(probe).RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await NewMonitor(probe).RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(expected, card.Reachability);
     }
@@ -611,7 +611,7 @@ public class ConsoleReachabilityMonitorTests
         var probe = new FakeProbe { Throws = _ => new OperationCanceledException() };
         var card = Card("10.0.0.7");
 
-        await NewMonitor(probe).RefreshAsync([card], restRequestedHost: null, CancellationToken.None);
+        await NewMonitor(probe).RefreshAsync([card], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Checking, card.Reachability);
     }
@@ -623,7 +623,7 @@ public class ConsoleReachabilityMonitorTests
         var probe = new FakeProbe().Answers("10.0.0.9", true);
         var ps4 = Card("10.0.0.9", platform: "Ps4");
 
-        await NewMonitor(probe).RefreshAsync([ps4], restRequestedHost: null, CancellationToken.None);
+        await NewMonitor(probe).RefreshAsync([ps4], restRequestedId: null, CancellationToken.None);
 
         Assert.Equal(ConsoleReachability.Online, ps4.Reachability);
     }
@@ -667,6 +667,22 @@ public class ConsoleReachabilityMonitorTests
     }
 
     // ---- the rest-settle watch ------------------------------------------------------------------
+
+    [Fact]
+    public async Task RestWatch_FollowsTheConsoleById_NotEveryConsoleWithoutAnAddress()
+    {
+        // Two consoles added from away: neither has an address, so only the id tells them apart.
+        var probe = new FakeProbe().Answers(string.Empty, false, false);
+        var rested = new ConsoleCardViewModel(Console(string.Empty) with { Id = "duid-1" }, new ImmediateUiDispatcher());
+        var other = new ConsoleCardViewModel(Console(string.Empty) with { Id = "duid-2" }, new ImmediateUiDispatcher());
+        var delay = new RecordingDelay();
+
+        await NewMonitor(probe, delay).RefreshAsync([rested, other], "DUID-1", CancellationToken.None);
+
+        // One watch, one wait: the other card was probed once, at once.
+        Assert.Single(delay.Requested);
+        Assert.Equal(ConsoleReachability.Resting, rested.Reachability);
+    }
 
     [Fact]
     public async Task RestWatch_ShowsTheTransitionImmediately()

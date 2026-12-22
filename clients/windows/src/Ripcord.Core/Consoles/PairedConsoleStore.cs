@@ -80,6 +80,19 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
     }
 
     /// <inheritdoc />
+    public PairedConsole Add(PairedConsole console)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+        lock (WriteGate)
+        {
+            List<PairedConsole> list = LoadForUpdate();
+            PairedConsole stored = AddInPlace(list, console);
+            SaveUnlocked(list);
+            return stored;
+        }
+    }
+
+    /// <inheritdoc />
     public List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change)
     {
         ArgumentNullException.ThrowIfNull(change);
@@ -194,15 +207,84 @@ public sealed partial class PairedConsoleStore : IPairedConsoleStore
     }
 
     /// <summary>
-    /// Whether two records are the same physical console: the same <see cref="PairedConsole.Id"/>, which is the
-    /// console's own host-id once discovery has supplied one, so it follows the console to a new DHCP lease. The
-    /// address counts only for a record written before host-ids were stored, whose id is its address. Counted for
-    /// every record, a console moving onto an address another had held would delete the other's record.
+    /// <see cref="IPairedConsoleStore.Add"/> on a list: merges into the stored record of the same console, where
+    /// it stands, or appends. Returns the record as stored.
     /// </summary>
-    internal static bool IsSameConsole(PairedConsole a, PairedConsole b) =>
-        string.Equals(a.Id, b.Id, StringComparison.OrdinalIgnoreCase)
-        || ((IsAddressKeyed(a) || IsAddressKeyed(b))
-            && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase));
+    internal static PairedConsole AddInPlace(List<PairedConsole> list, PairedConsole console)
+    {
+        int index = list.FindIndex(c => IsSameConsole(c, console));
+        if (index < 0)
+        {
+            list.Add(console);
+            return console;
+        }
+
+        PairedConsole merged = Merge(list[index], console);
+        list.RemoveAll(c => IsSameConsole(c, console));
+        list.Insert(index, merged);
+        return merged;
+    }
+
+    /// <summary>
+    /// The stored record after the same console is added or paired again. What the player owns stays: the id
+    /// other settings refer to, the nickname, when it was last played. What <paramref name="fresh"/> knows
+    /// replaces the rest; what it lacks (an away add carries no credential, address or host id) is kept.
+    /// </summary>
+    private static PairedConsole Merge(PairedConsole stored, PairedConsole fresh)
+    {
+        bool paired = !string.IsNullOrEmpty(fresh.StoredBlob);
+        return stored with
+        {
+            // An address is not an identity: a record keyed by one takes the id the console reports.
+            Id = IsAddressKeyed(stored) ? fresh.Id : stored.Id,
+            Name = fresh.Name,
+            Platform = fresh.Platform,
+            Host = string.IsNullOrEmpty(fresh.Host) ? stored.Host : fresh.Host,
+            CredentialBlob = paired ? fresh.CredentialBlob : stored.CredentialBlob,
+            LegacyCredentialBlobHex = paired ? fresh.LegacyCredentialBlobHex : stored.LegacyCredentialBlobHex,
+            PairedUtc = paired ? fresh.PairedUtc : stored.PairedUtc,
+            HostId = Known(fresh.HostId) ?? stored.HostId,
+            CloudDeviceId = Known(fresh.CloudDeviceId) ?? stored.CloudDeviceId,
+            ReportedName = Known(fresh.ReportedName) ?? stored.ReportedName,
+            SystemVersion = Known(fresh.SystemVersion) ?? stored.SystemVersion,
+        };
+    }
+
+    /// <summary>
+    /// Whether two records are the same physical console. The one place this is decided. They are when they
+    /// share an identifier: the <see cref="PairedConsole.Id"/>, the host-id the console reports on its network,
+    /// or the account's id for it, compared across all three because a record's id is whichever of the others
+    /// was known when it was made. Never by name: two consoles can share one. The address counts only for a
+    /// record written before host-ids were stored, whose id is its address; counted for every record, a console
+    /// moving onto an address another had held would delete the other's record.
+    /// </summary>
+    public static bool IsSameConsole(PairedConsole a, PairedConsole b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+
+        foreach (string? mine in (ReadOnlySpan<string?>)[a.Id, a.HostId, a.CloudDeviceId])
+        {
+            if (string.IsNullOrEmpty(mine))
+            {
+                continue;
+            }
+
+            foreach (string? theirs in (ReadOnlySpan<string?>)[b.Id, b.HostId, b.CloudDeviceId])
+            {
+                if (string.Equals(mine, theirs, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return (IsAddressKeyed(a) || IsAddressKeyed(b))
+            && !string.IsNullOrEmpty(a.Host)
+            && string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? Known(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     // A record from before host-ids were stored: its id is its address.
     private static bool IsAddressKeyed(PairedConsole c) => string.Equals(c.Id, c.Host, StringComparison.OrdinalIgnoreCase);

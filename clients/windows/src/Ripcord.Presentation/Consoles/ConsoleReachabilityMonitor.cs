@@ -86,14 +86,15 @@ public sealed class ConsoleReachabilityMonitor
     /// <see cref="ConsoleReachability.Checking"/> until its own probe resolves.
     /// </summary>
     /// <param name="cards">The cards to fill in.</param>
-    /// <param name="restRequestedHost">
-    /// The console (by host) we asked to rest as the last session ended. It gets the transition watch instead
+    /// <param name="restRequestedId">
+    /// The console, by its id, that we asked to rest as the last session ended. Not by address: a console added
+    /// from away has none, and every such card would match. It gets the transition watch instead
     /// of a single probe, because it is still awake for a few seconds afterwards.
     /// </param>
     /// <param name="cancellationToken">Cancelled when the page is left or the list rebuilt.</param>
     public Task RefreshAsync(
         IReadOnlyList<ConsoleCardViewModel> cards,
-        string? restRequestedHost,
+        string? restRequestedId,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(cards);
@@ -112,8 +113,8 @@ public sealed class ConsoleReachabilityMonitor
             LazyThreadSafetyMode.ExecutionAndPublication);
 
         return Task.WhenAll(cards.Select(card =>
-            restRequestedHost is not null
-            && string.Equals(card.Console.Host, restRequestedHost, StringComparison.OrdinalIgnoreCase)
+            restRequestedId is not null
+            && string.Equals(card.Console.Id, restRequestedId, StringComparison.OrdinalIgnoreCase)
                 ? WatchRestSettleAsync(card, cancellationToken)
                 : ProbeOnceAsync(card, rediscovered, remote, cancellationToken)));
     }

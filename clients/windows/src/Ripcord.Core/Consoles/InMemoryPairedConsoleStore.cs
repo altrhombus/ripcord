@@ -48,6 +48,15 @@ public sealed class InMemoryPairedConsoleStore : IPairedConsoleStore
         return list;
     }
 
+    public PairedConsole Add(PairedConsole console)
+    {
+        ArgumentNullException.ThrowIfNull(console);
+        var list = Load();
+        PairedConsole stored = PairedConsoleStore.AddInPlace(list, console);
+        Save(list);
+        return stored;
+    }
+
     public List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change)
     {
         ArgumentNullException.ThrowIfNull(change);

@@ -122,7 +122,7 @@ public class RipcordAppServicesTests
             new AwakeProbe());
 
         await services.CreateReachabilityMonitor().RefreshAsync(
-            [services.CreateConsoleCard(awayPaired)], restRequestedHost: null, CancellationToken.None);
+            [services.CreateConsoleCard(awayPaired)], restRequestedId: null, CancellationToken.None);
 
         PairedConsole saved = Assert.Single(store.Load());
         Assert.Equal("host-abc", saved.HostId);
@@ -215,7 +215,7 @@ public class RipcordAppServicesTests
         {
         }
 
-        public void CloseStream(string? closedConsoleHost = null, bool restRequested = false)
+        public void CloseStream(string? closedConsoleId = null, bool restRequested = false)
         {
         }
 
