@@ -308,7 +308,7 @@ mod tests {
                 (PURPOSE_CONSOLE_TO_CLIENT, "skConsoleToClient"),
             ] {
                 let keys = control_key(&z, &k16, purpose);
-                assert_eq!([keys.aes_key, keys.base_iv].concat(), hex(v, field), "{field}");
+                assert!([keys.aes_key, keys.base_iv].concat() == hex(v, field), "{field}");
                 checked += 1;
             }
         }
@@ -344,14 +344,14 @@ mod tests {
                 (DIRECTION_SERVER_TO_CLIENT, "skConsoleToClient"),
             ] {
                 let keys = key_schedule::derive_direction(&z, &x, direction);
-                assert_eq!([keys.aes_key, keys.base_iv].concat(), captures::hex(v, field), "{field}");
+                assert!([keys.aes_key, keys.base_iv].concat() == captures::hex(v, field), "{field}");
                 checked += 1;
             }
         }
         for v in &captures::array(&fixture, "ecdhSignatures") {
             let x: [u8; 16] = captures::hex(v, "x").try_into().unwrap();
             let signature = crate::crypto::ecdh::public_key_signature(&x, &captures::hex(v, "publicKey"));
-            assert_eq!(signature.to_vec(), captures::hex(v, "signature"));
+            assert!(signature.to_vec() == captures::hex(v, "signature"));
             checked += 1;
         }
         eprintln!("v2 stream keys: {checked} captured values reproduced");

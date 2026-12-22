@@ -79,4 +79,26 @@ mod tests {
         assert_eq!(recover(true, &d1, &d2, &[0; 15]), None);
         assert_eq!(decode_custom_data1(b"not base64!"), None);
     }
+
+    /// Captured ground truth (a gitignored fixture; skips without it): the console's own customData1
+    /// yields the seed the capture recorded, from a ciphertext one byte longer than the seed.
+    #[cfg(feature = "interop-constants")]
+    #[test]
+    fn captured_seed_deliveries_reproduce() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("registration_crypto_vectors.json") else { return };
+        let vectors = captures::array(&fixture, "SeedVectors");
+        if vectors.is_empty() {
+            captures::skip("the fixture carries no seed deliveries");
+            return;
+        }
+        for v in &vectors {
+            let key16 = |key| -> [u8; 16] { captures::hex(v, key).try_into().unwrap() };
+            let custom_data1 = captures::string(v, "CustomData1");
+            assert_eq!(decode_custom_data1(custom_data1.as_bytes()).unwrap().len(), SEED_LENGTH + 1);
+            let seed = recover_custom_data1(true, &key16("Data1"), &key16("Data2"), custom_data1.as_bytes());
+            assert!(seed == Some(key16("ExpectSeed")), "ExpectSeed");
+        }
+        eprintln!("account seed: {} captured deliveries reproduced", vectors.len());
+    }
 }

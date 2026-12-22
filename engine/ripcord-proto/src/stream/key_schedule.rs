@@ -42,3 +42,27 @@ pub fn derive_direction(shared_secret: &[u8], handshake_key: &[u8; 16], directio
     keys.base_iv.copy_from_slice(&block[16..32]);
     keys
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::captures;
+
+    /// Captured ground truth (gitignored dumps; skips without them): a console session's 66-byte ECDH
+    /// secret and handshake key give the keys in its dumped send and receive crypto objects (AES key at
+    /// 0x30, base IV at 0x40).
+    #[test]
+    fn dumped_console_keys_reproduce() {
+        let names = ["secret66.bin", "hkstruct.bin", "sendcrypt.bin", "recvcrypt.bin"];
+        let Some(folder) = captures::folder_with(&names) else { return };
+        let [secret, handshake_key, send, receive] =
+            names.map(|n| std::fs::read(folder.join(n)).expect("a readable dump"));
+        let handshake_key: [u8; 16] = handshake_key.try_into().unwrap();
+        for (direction, dump) in [(DIRECTION_CLIENT_TO_SERVER, &send), (DIRECTION_SERVER_TO_CLIENT, &receive)]
+        {
+            let keys = derive_direction(&secret, &handshake_key, direction);
+            assert!(keys.aes_key[..] == dump[0x30..0x40], "direction {direction}");
+            assert!(keys.base_iv[..] == dump[0x40..0x50], "direction {direction}");
+        }
+    }
+}

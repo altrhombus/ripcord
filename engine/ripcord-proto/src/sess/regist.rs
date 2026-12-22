@@ -392,4 +392,76 @@ mod tests {
         let plain = split_response(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
         assert!(!plain.supports_gcm);
     }
+
+    /// Captured ground truth (a gitignored fixture; skips without it): a captured reply opens to a
+    /// pairing record under the key from its context and PIN, through the field and through an exchange
+    /// rebuilt from the captured context and material. With the wrong material only the first block is
+    /// lost, and the record still parses.
+    #[cfg(feature = "interop-constants")]
+    #[test]
+    fn captured_pin_replies_open_to_a_pairing_record() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("registration_crypto_vectors.json") else { return };
+        let vectors = captures::array(&fixture, "ResponseVectors");
+        assert!(!vectors.is_empty());
+        for v in &vectors {
+            let context: [u8; CONTEXT_LENGTH] = captures::hex(v, "Context").try_into().unwrap();
+            let material: [u8; 16] = captures::hex(v, "Material").try_into().unwrap();
+            let passcode = captures::number(v, "Passcode") as u32;
+            let body = captures::hex(v, "ResponseBody");
+
+            let mut plain = body.clone();
+            registration::field(true, &context, passcode, &material)
+                .unwrap()
+                .decrypt(FIELD_COUNTER, &mut plain);
+            let expected = captures::string(v, "ExpectContains");
+            assert!(plain.windows(expected.len()).any(|w| w == expected.as_bytes()), "ExpectContains");
+            let record = parse_pairing_record(&plain).expect("a pairing record");
+
+            let (exchange, request) =
+                Exchange::pin(true, passcode, "1", "192.0.2.9", &context, &material).unwrap();
+            let body_at = request.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            assert!(
+                request[body_at..body_at + CONTEXT_LENGTH] == context,
+                "the rebuilt context is the captured one"
+            );
+            let response = [&b"HTTP/1.1 200 OK\r\n\r\n"[..], &body].concat();
+            assert!(exchange.open(&response).as_ref() == Ok(&record), "the exchange opens the reply");
+
+            let mut plain = body.clone();
+            registration::field(true, &context, passcode, &[0; 16])
+                .unwrap()
+                .decrypt(FIELD_COUNTER, &mut plain);
+            let record = parse_pairing_record(&plain).expect("a record despite the wrong material");
+            assert!(!record.registration_key.is_empty());
+        }
+        eprintln!("PIN registration: {} captured replies opened", vectors.len());
+    }
+
+    /// The captured account-route requests have the PIN route's body layout: a full context, then a
+    /// field as long as the one this builds.
+    #[test]
+    fn captured_account_requests_have_the_pin_route_layout() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("nopin_registration_vectors.json") else { return };
+        let vectors = captures::array(&fixture, "vectors");
+        assert!(!vectors.is_empty());
+        for v in &vectors {
+            assert_eq!(captures::hex(v, "context").len(), CONTEXT_LENGTH);
+            assert_eq!(captures::hex(v, "requestField").len(), field_plaintext("1").unwrap().len());
+        }
+    }
+
+    /// Captured ground truth (a gitignored fixture; skips without it): the console's registration reply,
+    /// as the account route's data chunk carries it, splits into a 200 and a body.
+    #[test]
+    fn a_captured_registration_reply_splits() {
+        use crate::testing::captures;
+        let Some(fixture) = captures::json("account_transport_vectors.json") else { return };
+        let datagram = captures::hex(&fixture, "responseConsole");
+        let chunk = crate::dgram::wire::chunks(&datagram).next().expect("a data chunk");
+        let reply = split_response(&chunk.body[2..]).expect("a whole reply");
+        assert_eq!(reply.status, 200);
+        assert!(!reply.body.is_empty());
+    }
 }
