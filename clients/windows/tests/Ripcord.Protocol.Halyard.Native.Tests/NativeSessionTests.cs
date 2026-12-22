@@ -72,6 +72,48 @@ public sealed class NativeSessionTests
     }
 
     [Fact]
+    public async Task ASubscriberThatThrowsEndsTheSession_NotTheProcess()
+    {
+        // The frame callback runs under the engine's call: an exception leaving it would end the process.
+        using var console = new LoopbackConsole(passcode: "2468");
+        await using var session = console.Session(Paired(), (_, _) => Task.FromResult<string?>("2468"));
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable video = session.VideoFrames.Subscribe(new Watch<EncodedVideoFrame>(
+            _ => throw new InvalidOperationException("the decoder fell over"),
+            () => ended.TrySetResult()));
+
+        await session.ConnectAsync(Config, CancellationToken.None);
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        await Until(() => session.State == SessionState.Closed);
+
+        Assert.Equal(SessionEndKind.ConnectionFailed, session.EndKind);
+        Assert.Equal("The session failed inside the app.", session.EndReason);
+    }
+
+    [Fact]
+    public async Task APairingThatCannotBeRead_EndsTheSession_SoDisposalWaitsForNothing()
+    {
+        await using var session = new NativeStreamingSession(ConsoleId, IPAddress.Loopback, new UnreadableCredentials());
+
+        await Assert.ThrowsAsync<IOException>(() => session.ConnectAsync(Config, CancellationToken.None));
+        var clock = Stopwatch.StartNew();
+        await session.DisposeAsync();
+
+        Assert.Equal(SessionState.Closed, session.State);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(1), "no session thread started, so nothing is waited for");
+    }
+
+    private sealed class UnreadableCredentials : IConsoleCredentialStore
+    {
+        public Task SaveAsync(string consoleId, byte[] registrationKey, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<byte[]?> LoadAsync(string consoleId, CancellationToken cancellationToken)
+            => Task.FromException<byte[]?>(new IOException("the store is locked"));
+
+        public Task RemoveAsync(string consoleId, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    [Fact]
     public void ThePowerStateReachesTheEngineOnceAndTheNewestWins()
     {
         var config = new SessionConfig(1920, 1080, 60, 15_000, VideoCodec.H264, LatencyMode.Lowest);
