@@ -1004,7 +1004,7 @@ public class SessionViewModelTests
 
         Assert.Equal("Waking your console…", vm.State.StatusHeadline);
         Assert.StartsWith(before, vm.State.StatusDetail);
-        Assert.Equal(1, CountOf(vm.State.StatusDetail, "a little longer"));
+        Assert.Equal(1, CountOf(vm.State.StatusDetail, Strings.Connect_WakeTakesAWhile));
     }
 
     private static int CountOf(string text, string part)
