@@ -399,12 +399,10 @@ the managed branches' entry points cut:
 
 **What has to happen before the managed code is deleted:**
 
-1. **Move the capture-grounded tests to the engine.** This is the real loss to avoid. The .NET suite checks
-   derivations against our own captures through about a dozen fixtures (control crypto, registration crypto,
-   stream packets and keys, the account key path and transport, FEC frames, the no-PIN correlation sweep, and
-   the v2 key schedule and envelopes); the engine reads one (`v2_control_key_vectors.json`), and the C core
-   none. A second implementation only agrees with the first; a capture is what the console did. Each fixture
-   gets an engine test (self-skipping, through `testing::captures`) before the .NET test that reads it goes.
+1. **Move the capture-grounded tests to the engine.** Done 2026-12-22: every fixture the engine has a
+   function for has an engine test (self-skipping, through `testing::captures`; `RIPCORD_REQUIRE_CAPTURES=1`
+   makes a skip a failure). The signalling frames stay with the .NET cloud tier's tests, and the C core
+   reads no capture.
 2. **Decide `v2-control.kat`.** Settled 2026-12-21, when the .NET generator went. The C core checks every
    record kind in the other eight vector files and never opens this one, so the parts of the v2 control
    plane no capture covers (the envelope sealing, RPCS framing, the HMACs) are checked only against

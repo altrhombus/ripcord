@@ -20,9 +20,8 @@ onto it before 1.0, so that 1.0 doesn't ship on an engine about to be left. The 
 4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. All four seams
    (discovery and the LAN wake, PIN pairing, the LAN session, the account route) passed on x64 hardware
    between 2026-12-16 and 2026-12-21, and since 2026-12-21 the Rust engine is the only engine the app can
-   run. Still owed: the ARM64 Surface run of all four, and moving the capture-grounded tests from the .NET
-   suite to the engine, which is what the managed code waits on before it's deleted
-   ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine").
+   run. Still owed: the ARM64 Surface run of all four, which is what the managed code waits on before it's
+   deleted ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine").
 
 Then 1.0 resumes, below. Most of its hardware checks need running again on the engine.
 
