@@ -661,7 +661,8 @@ impl Session {
     /// `init` and `ctrl` over one association); a second session moments after a pairing is one the console
     /// ignores (journal 2026-12-17). A client that has a key keeps it. False when nothing was adopted.
     pub fn adopt_registration(&mut self, record: &crate::sess::regist::PairingRecord) -> bool {
-        if self.started || !self.cfg.pairing.registration_key.is_empty() || record.registration_key.is_empty() {
+        if self.started || !self.cfg.pairing.registration_key.is_empty() || record.registration_key.is_empty()
+        {
             return false;
         }
         self.cfg.pairing.registration_key = record.registration_key.clone();
@@ -3035,7 +3036,13 @@ mod adopt_registration_tests {
     use crate::sess::regist::PairingRecord;
 
     fn record() -> PairingRecord {
-        PairingRecord { registration_key: vec![0x31; 8], companion: [7; 16], key_type: 2, is_ps5: true, supports_gcm: true }
+        PairingRecord {
+            registration_key: vec![0x31; 8],
+            companion: [7; 16],
+            key_type: 2,
+            is_ps5: true,
+            supports_gcm: true,
+        }
     }
 
     fn session(key: Vec<u8>) -> Session {

@@ -258,8 +258,7 @@ impl Exchange {
         field.encrypt(FIELD_COUNTER, &mut encrypted);
         let mut body = context.to_vec();
         body.extend_from_slice(&encrypted);
-        let request =
-            build_request_with(is_ps5, client_ip, &body, auth).ok_or(RegistError::BadParams)?;
+        let request = build_request_with(is_ps5, client_ip, &body, auth).ok_or(RegistError::BadParams)?;
         Ok((Self { field, is_ps5 }, request))
     }
 
