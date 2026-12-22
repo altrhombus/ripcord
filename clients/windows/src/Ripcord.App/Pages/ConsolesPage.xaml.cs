@@ -342,6 +342,12 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     /// <summary>A suggestion became a console: rebuilds the list and gives its card focus.</summary>
     private void OnSuggestionAdded(PairedConsole paired)
     {
+        // An Add can finish after this page was left. Its console is stored; the next load shows it.
+        if (!IsLoaded)
+        {
+            return;
+        }
+
         _focusConsoleId = paired.Id;
         Refresh();
         CelebrateWhenSettled(paired.Id, triesLeft: 10);

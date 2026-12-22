@@ -290,8 +290,9 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         if (!_adds.TryGetValue(console.Id, out SuggestedConsoleViewModel? add))
         {
             add = App.Services.CreateSuggestion(console);
-            add.Added += _ => RenderAccount(_account.State);
-            add.PropertyChanged += (_, _) => RenderAccount(_account.State);
+            // An Add can finish after this page was left: nothing to draw then.
+            add.Added += _ => { if (IsLoaded) { RenderAccount(_account.State); } };
+            add.PropertyChanged += (_, _) => { if (IsLoaded) { RenderAccount(_account.State); } };
             _adds[console.Id] = add;
         }
 
