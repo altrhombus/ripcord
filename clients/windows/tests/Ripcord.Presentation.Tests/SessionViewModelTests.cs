@@ -144,6 +144,23 @@ public class SessionViewModelTests
     }
 
     [Fact]
+    public void EndedByAConsoleThatCantBeAsked_SaysSo_AndOffersConnectAgain()
+    {
+        (SessionViewModel vm, _, _) = Build();
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Ended, "ended"));
+
+        vm.ReportConsoleEndedUnasked();
+
+        Assert.Equal(Strings.Session_ConsoleEndedUnasked, vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_ConnectAgain, vm.State.StatusRetryLabel);
+
+        // And, like an answer, it changes nothing once that screen has gone.
+        vm.ShowStatus("Connecting…", "Starting a new session…", terminal: false);
+        vm.ReportConsoleEndedUnasked();
+        Assert.Equal("Starting a new session…", vm.State.StatusDetail);
+    }
+
+    [Fact]
     public void AnAnswerAfterTheEndedScreenHasGone_ChangesNothing()
     {
         // The check outlives the screen. Its late answer must not rewrite a new connect's status.

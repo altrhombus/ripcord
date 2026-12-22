@@ -679,13 +679,22 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                     _startModeApplied = false;
 
                     // The console ended it: ask whether it is still awake, so the screen offers what will work.
-                    // Ends with the attempt, on a retry or on leaving.
+                    // Ends with the attempt, on a retry or on leaving. The record is read again: the session
+                    // may have saved an address this page's copy lacks.
                     if (status.Lifecycle == SessionLifecycle.Ended
                         && _console is { } ended
                         && _connectCts is { } attempt)
                     {
-                        _ = ConsoleEndCheck.WatchAsync(
-                            _services.ReachabilityProbe, ended, _viewModel.ReportConsoleAfterEnd, attempt.Token);
+                        PairedConsole now = _services.Consoles.Load().FirstOrDefault(c => PairedConsoleStore.IsSameConsole(c, ended)) ?? ended;
+                        if (ConsoleEndCheck.CanAsk(now, _services.IsOnThisNetwork))
+                        {
+                            _ = ConsoleEndCheck.WatchAsync(
+                                _services.ReachabilityProbe, now, _viewModel.ReportConsoleAfterEnd, attempt.Token);
+                        }
+                        else
+                        {
+                            _viewModel.ReportConsoleEndedUnasked();
+                        }
                     }
 
                     break;

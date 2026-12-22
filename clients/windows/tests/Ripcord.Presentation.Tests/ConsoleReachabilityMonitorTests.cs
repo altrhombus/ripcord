@@ -753,6 +753,20 @@ public class ConsoleReachabilityMonitorTests
     }
 
     [Fact]
+    public async Task RestWatch_OfAConsoleReachedThroughTheAccount_EndsAsAway_NotOffline()
+    {
+        // It never answers here: it is on another network. The account still lists it.
+        var probe = new FakeProbe();
+        var card = new ConsoleCardViewModel(CloudConsole("10.0.0.7", "duid-1"), new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            probe, new RecordingDelay().Delay, accountConsoles: _ => Listed("duid-1"), restSettleMaxChecks: 2);
+
+        await monitor.RefreshAsync([card], "10.0.0.7", CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.Away, card.Reachability);
+    }
+
+    [Fact]
     public async Task RestWatch_IsBounded_SoItCanNeverBecomeABackgroundPoll()
     {
         var probe = new FakeProbe().Answers("10.0.0.7", true);

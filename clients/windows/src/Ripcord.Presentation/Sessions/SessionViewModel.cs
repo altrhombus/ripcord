@@ -352,6 +352,22 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         };
     });
 
+    /// <summary>
+    /// The console ended the stream and can't be asked whether it is awake (<see cref="ConsoleEndCheck.CanAsk"/>):
+    /// the ended screen says so and offers Connect again. Ignored as <see cref="ReportConsoleAfterEnd"/> is.
+    /// </summary>
+    public void ReportConsoleEndedUnasked() => Mutate(() =>
+    {
+        if (!_statusEndedByConsole || !_statusTerminal)
+        {
+            return;
+        }
+
+        _endedConsoleAwake = null;
+        _endedConsoleAnswered = false;
+        _statusDetail = Strings.Session_ConsoleEndedUnasked;
+    });
+
     public void HideStatus() => Mutate(() =>
     {
         _statusVisible = false;

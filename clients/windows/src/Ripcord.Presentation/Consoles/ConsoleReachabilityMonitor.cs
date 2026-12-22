@@ -115,7 +115,7 @@ public sealed class ConsoleReachabilityMonitor
         return Task.WhenAll(cards.Select(card =>
             restRequestedId is not null
             && string.Equals(card.Console.Id, restRequestedId, StringComparison.OrdinalIgnoreCase)
-                ? WatchRestSettleAsync(card, cancellationToken)
+                ? WatchRestSettleAsync(card, rediscovered, remote, cancellationToken)
                 : ProbeOnceAsync(card, rediscovered, remote, cancellationToken)));
     }
 
@@ -166,9 +166,15 @@ public sealed class ConsoleReachabilityMonitor
 
     /// <summary>
     /// Watches a console we asked to rest until it settles. Ends early when it answers from standby. If the
-    /// budget runs out, the card shows what the last probe saw. Cancellation stops the watch silently.
+    /// budget runs out, the card shows what the last probe saw; silence then is read as for any other card
+    /// (<see cref="ClassifySilenceAsync"/>), so a console reached through the account ends as away, not offline.
+    /// Cancellation stops the watch silently.
     /// </summary>
-    private async Task WatchRestSettleAsync(ConsoleCardViewModel card, CancellationToken cancellationToken)
+    private async Task WatchRestSettleAsync(
+        ConsoleCardViewModel card,
+        Lazy<Task<IReadOnlyCollection<DiscoveredConsole>>> rediscovered,
+        Lazy<Task<IReadOnlyList<CloudConsole>>> remote,
+        CancellationToken cancellationToken)
     {
         card.Reachability = ConsoleReachability.PreparingForRest;
 
@@ -197,7 +203,9 @@ public sealed class ConsoleReachabilityMonitor
                 if (check == _restSettleMaxChecks - 1)
                 {
                     // Gave up: report what the last probe saw.
-                    card.Reachability = reach;
+                    card.Reachability = awake is null
+                        ? await ClassifySilenceAsync(card, rediscovered, remote, cancellationToken).ConfigureAwait(false)
+                        : reach;
                 }
             }
         }

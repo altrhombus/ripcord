@@ -102,4 +102,19 @@ public class ConsoleEndCheckTests
 
         Assert.Empty(seen);
     }
+
+    [Theory]
+    [InlineData("10.0.0.5", true, true)]
+    [InlineData("10.0.0.5", false, false)]
+    [InlineData("", true, false)]
+    public void TheConsoleCanBeAsked_OnlyAtAnAddressOnThisNetwork(string host, bool onThisNetwork, bool expected)
+    {
+        var console = new PairedConsole("id", "PlayStation 5", host, "Ps5", string.Empty);
+
+        Assert.Equal(expected, ConsoleEndCheck.CanAsk(console, _ => onThisNetwork));
+    }
+
+    [Fact]
+    public void WithNoNetworkCheck_AnyAddressCanBeAsked()
+        => Assert.True(ConsoleEndCheck.CanAsk(new PairedConsole("id", "PlayStation 5", "10.0.0.5", "Ps5", string.Empty), null));
 }
