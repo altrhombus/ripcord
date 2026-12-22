@@ -44,21 +44,32 @@ pub fn field_plaintext(account_id: &str) -> Option<Vec<u8>> {
     )
 }
 
+/// Which registration headers follow `RP-Version`, and so which pairing scheme the request announces.
+pub enum RegistAuth<'a> {
+    /// v1 PIN: nothing after `RP-Version`.
+    None,
+    /// v2 PIN: `RP-SupportCmd: 120000` and the real `RP-Hmac`, what makes a console pair the client as
+    /// v2-capable and answer `RP-SupportGcm` (docs/protocol/ps5-v2-control-plane.md §1).
+    V2Pin(&'a [u8; 32]),
+    /// The PS4 account (no-PIN) route: `RP-SupportCmd: 130000` and an all-zeros `RP-Hmac`, exactly as the
+    /// vendor's account-route request carries them (cap112). Their *presence* — not their value — is what
+    /// a console keys its decrypt path on; omitting them draws `403 / 80108b09`. [X] against a console.
+    Account,
+}
+
 /// The POST. The header order is the reference's, Content-Length before RP-Version, and `HOST` is
 /// uppercase with no port.
 pub fn build_request(is_ps5: bool, client_ip: &str, body: &[u8]) -> Option<Vec<u8>> {
-    build_request_with(is_ps5, client_ip, body, None)
+    build_request_with(is_ps5, client_ip, body, RegistAuth::None)
 }
 
-/// As [`build_request`], with the v2 PIN registration's `RP-Hmac` when given: then `RP-SupportCmd: 120000`
-/// and `RP-Hmac` (base64) follow `RP-Version`, as the .NET reference sends them. They are what makes a
-/// console pair the client as v2-capable and answer `RP-SupportGcm` (docs/protocol/ps5-v2-control-plane.md
-/// §1). The encoding and position are the reference's and [X] against a console.
+/// As [`build_request`], with the registration headers [`RegistAuth`] selects. The encoding and position
+/// are the reference's.
 pub fn build_request_with(
     is_ps5: bool,
     client_ip: &str,
     body: &[u8],
-    registration_hmac: Option<&[u8; 32]>,
+    auth: RegistAuth<'_>,
 ) -> Option<Vec<u8>> {
     if client_ip.is_empty() {
         return None;
@@ -69,9 +80,14 @@ pub fn build_request_with(
         body.len(),
         super::http::version(is_ps5),
     );
-    if let Some(hmac) = registration_hmac {
-        head.push_str("RP-SupportCmd: 120000\r\n");
-        head.push_str(&format!("RP-Hmac: {}\r\n", crate::base64::encode(hmac)));
+    let (support_cmd, hmac) = match auth {
+        RegistAuth::None => (None, None),
+        RegistAuth::V2Pin(h) => (Some("120000"), Some(*h)),
+        RegistAuth::Account => (Some("130000"), Some([0u8; 32])),
+    };
+    if let (Some(cmd), Some(h)) = (support_cmd, hmac) {
+        head.push_str(&format!("RP-SupportCmd: {cmd}\r\n"));
+        head.push_str(&format!("RP-Hmac: {}\r\n", crate::base64::encode(&h)));
     }
     head.push_str("\r\n");
     let mut out = head.into_bytes();
@@ -204,7 +220,11 @@ impl Exchange {
         registration::scatter(&wrapped, &mut context);
         let field =
             registration::field(is_ps5, &context, passcode, random_material).ok_or(RegistError::BadParams)?;
-        Self::finish(field, is_ps5, context, account_id, client_ip, registration_hmac)
+        let auth = match registration_hmac {
+            Some(hmac) => RegistAuth::V2Pin(hmac),
+            None => RegistAuth::None,
+        };
+        Self::finish(field, is_ps5, context, account_id, client_ip, auth)
     }
 
     /// The account (no-PIN) route: the seed the console published replaces the passcode, and the material
@@ -223,7 +243,7 @@ impl Exchange {
         registration::scatter(&wrapped, &mut context);
         let field = registration::account_field(is_ps5, &context, seed, random_material)
             .ok_or(RegistError::BadParams)?;
-        Self::finish(field, is_ps5, context, account_id, client_ip, None)
+        Self::finish(field, is_ps5, context, account_id, client_ip, RegistAuth::Account)
     }
 
     fn finish(
@@ -232,14 +252,14 @@ impl Exchange {
         context: [u8; CONTEXT_LENGTH],
         account_id: &str,
         client_ip: &str,
-        registration_hmac: Option<&[u8; 32]>,
+        auth: RegistAuth<'_>,
     ) -> Result<(Self, Vec<u8>), RegistError> {
         let mut encrypted = field_plaintext(account_id).ok_or(RegistError::BadParams)?;
         field.encrypt(FIELD_COUNTER, &mut encrypted);
         let mut body = context.to_vec();
         body.extend_from_slice(&encrypted);
         let request =
-            build_request_with(is_ps5, client_ip, &body, registration_hmac).ok_or(RegistError::BadParams)?;
+            build_request_with(is_ps5, client_ip, &body, auth).ok_or(RegistError::BadParams)?;
         Ok((Self { field, is_ps5 }, request))
     }
 
@@ -346,7 +366,9 @@ mod tests {
     #[test]
     fn v2_registration_carries_the_hmac_and_reads_support_gcm() {
         let hmac = [0x5a; 32];
-        let v2 = String::from_utf8(build_request_with(true, "192.0.2.5", b"", Some(&hmac)).unwrap()).unwrap();
+        let v2 =
+            String::from_utf8(build_request_with(true, "192.0.2.5", b"", RegistAuth::V2Pin(&hmac)).unwrap())
+                .unwrap();
         let expected = format!(
             "RP-Version: 1.0\r\nRP-SupportCmd: 120000\r\nRP-Hmac: {}\r\n\r\n",
             crate::base64::encode(&hmac)
@@ -354,6 +376,18 @@ mod tests {
         assert!(v2.ends_with(&expected), "{v2}");
         let v1 = String::from_utf8(build_request(true, "192.0.2.5", b"").unwrap()).unwrap();
         assert!(!v1.contains("RP-Hmac") && !v1.contains("RP-SupportCmd"));
+
+        // The PS4 account route carries RP-SupportCmd: 130000 and an all-zeros RP-Hmac (cap112).
+        let acct =
+            String::from_utf8(build_request_with(false, "192.0.2.5", b"", RegistAuth::Account).unwrap())
+                .unwrap();
+        assert!(
+            acct.ends_with(&format!(
+                "RP-SupportCmd: 130000\r\nRP-Hmac: {}\r\n\r\n",
+                crate::base64::encode(&[0u8; 32])
+            )),
+            "{acct}"
+        );
 
         let gcm =
             split_response(b"HTTP/1.1 200 OK\r\nrp-supportgcm: 1\r\nContent-Length: 0\r\n\r\n").unwrap();

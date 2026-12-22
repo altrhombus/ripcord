@@ -231,7 +231,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 .GetPushServerAsync(cancellationToken)
                 .ConfigureAwait(false);
 
-            byte[] localHashedId = HalyardLocalHashedId.For(_gateway.ClientDeviceId);
+            byte[] localHashedId = HalyardLocalHashedId.Fresh();
 
             // Chosen before the OFFER, because the OFFER must advertise the port the transport will actually
             // speak from — the vendor's does, and it is how the console ties the peer that offered to the peer

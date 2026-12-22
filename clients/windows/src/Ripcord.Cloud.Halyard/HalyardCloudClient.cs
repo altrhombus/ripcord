@@ -161,7 +161,11 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
             + $"\"sessionId\":{JsonSerializer.Serialize(sessionId, HalyardCloudJsonContext.Default.String)},"
             + $"\"clientType\": {JsonSerializer.Serialize(clientType, HalyardCloudJsonContext.Default.String)},"
             + $"\"data1\":{JsonSerializer.Serialize(seeds.Data1, HalyardCloudJsonContext.Default.String)},"
-            + $"\"data2\":{JsonSerializer.Serialize(seeds.Data2, HalyardCloudJsonContext.Default.String)}}}}}";
+            + $"\"data2\":{JsonSerializer.Serialize(seeds.Data2, HalyardCloudJsonContext.Default.String)},"
+            // supportCmd/protocolVer: the current vendor carries them here (cap124); an older capture (cap65) did
+            // not. Named scheme 130000 is what the registration request also announces (RP-SupportCmd). [X].
+            + $"\"supportCmd\":{JsonSerializer.Serialize(HalyardEndpoints.LegacyWakeSupportCmd, HalyardCloudJsonContext.Default.String)},"
+            + $"\"protocolVer\":{JsonSerializer.Serialize(HalyardEndpoints.LegacyWakeProtocolVersion, HalyardCloudJsonContext.Default.String)}}}}}";
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {

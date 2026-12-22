@@ -113,10 +113,11 @@ public class HalyardCloudClientWireTests
         }
     }
 
-    // A PS4's wake, as our capture of the vendor client sent it (cap65), down to the space after two colons.
+    // A PS4's wake, as our capture of the current vendor client sent it (cap124): the cap65 body plus the
+    // trailing supportCmd/protocolVer, down to the space after the roomId and clientType colons.
     private const string LegacyWake =
         """
-        {"dataTypeSuffix":"remotePlay","data":{"roomId": 0,"sessionId":"s-1","clientType": "Windows","data1":"a","data2":"b"}}
+        {"dataTypeSuffix":"remotePlay","data":{"roomId": 0,"sessionId":"s-1","clientType": "Windows","data1":"a","data2":"b","supportCmd":"130000","protocolVer":"10.0"}}
         """;
 
     [Fact]

@@ -23,7 +23,9 @@ internal static class LabEngine
         ["register"] = "seam 2: the engine's PIN registration, as the app's NativeConsoleRegistrar",
         ["connect"] = "seam 3: the engine's LAN session, as the app's NativeStreamingSession",
         ["account-pair"] = "seam 4: the engine's account-route association and registration, as the app's",
+        ["accountpair"] = "seam 4: the engine's account-route association and registration, as the app's",
         ["account-connect"] = "seam 4: the engine's account-route session, as the app's",
+        ["accountconnect"] = "seam 4: the engine's account-route session, as the app's",
         ["replay"] = "the engine's stream demuxer, passthrough",
     };
 

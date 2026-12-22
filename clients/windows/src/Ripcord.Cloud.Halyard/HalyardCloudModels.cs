@@ -62,6 +62,17 @@ public static class HalyardEndpoints
     /// <summary>The <c>protocolVer</c> value in the v2 <c>remotePlay</c> command's <c>initialParams</c> (captured verbatim).</summary>
     public const string V2ProtocolVersion = "1.0";
 
+    /// <summary>
+    /// The <c>supportCmd</c> the PS4 account-route wake body carries (current vendor, protocolVer 10.0). It is
+    /// the same scheme the registration request announces in <c>RP-SupportCmd</c>, so the wake most likely tells
+    /// the console which registration scheme to seal the published seed for. An older capture omitted it; the
+    /// current vendor sends it. <c>[X]</c> — captured, not yet proven to be what unblocks registration.
+    /// </summary>
+    public const string LegacyWakeSupportCmd = "130000";
+
+    /// <summary>The <c>protocolVer</c> the PS4 account-route wake body carries alongside <see cref="LegacyWakeSupportCmd"/>.</summary>
+    public const string LegacyWakeProtocolVersion = "10.0";
+
     /// <summary>Required signaling channel wire value.</summary>
     public const string SignalingChannel = "remote_play:1";
 

@@ -220,10 +220,12 @@ purchased signing certificate.
       - [ ] **Hardware:** pairing through the account from a network that maps per destination; an "Added" row on
             the add page landing on its card; the Link dialog, which only a console renamed since pairing offers.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
-      - [ ] **A PS4 pairs through the account, without a code: on hardware.** Built 2026-12-17 from cap65 (the
-            PS4 wake in place of `commands`, the console named by the member that joins). Unconfirmed: that the
-            push join names it `PS4`, and that its seed opens under the bundled context key. Then: the same wake
-            on the connect path, so a PS4 plays from away.
+      - [x] **A PS4 pairs through the account, without a code: the key.** Done 2026-12-21. The 403 `80108b09`
+            was the PS4 account **material wrap**: the engine applied the console's unwrap as the client's wrap
+            (non-involutive), corrupting the field IV and so the first block — the `Client-Type:` header. Fixed to
+            `((material - i) - 0x29) ^ table`, confirmed on hardware (paired and streamed); the seed context key
+            and transport key were right. Still open: the same wake on the **connect** path, so a paired PS4 plays
+            from away (pairing proven; the away-connect wake is untested).
 
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read
       from other threads without a fence. Neither has bitten; both are worth tidying.

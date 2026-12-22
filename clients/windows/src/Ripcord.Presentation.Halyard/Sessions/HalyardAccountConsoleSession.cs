@@ -186,7 +186,7 @@ public sealed class HalyardAccountConsoleSession
 
             _options.Log?.Invoke("push server resolved; discovering our reflexive address");
 
-            byte[] localHashedId = HalyardLocalHashedId.For(_gateway.ClientDeviceId);
+            byte[] localHashedId = HalyardLocalHashedId.Fresh();
 
             // Chosen before the OFFER, because the OFFER advertises the port the transport will speak from and
             // that is how the console ties the peer that offered to the peer that opens an association.
@@ -494,7 +494,7 @@ public sealed class HalyardAccountConsoleSession
                             AccountId: accountId,
                             ClientDeviceId: ReadOnlyMemory<byte>.Empty,
                             Platform: platform,
-                            LocalHashedId: HalyardLocalHashedId.For(_gateway.ClientDeviceId),
+                            LocalHashedId: HalyardLocalHashedId.Fresh(),
                             LocalEndpoint: (localAddress, leg.LocalPort),
                             ReflexiveEndpoint: leg.Reflexive),
                         pushChannel,

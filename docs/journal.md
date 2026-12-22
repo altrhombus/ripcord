@@ -10,6 +10,28 @@ different purpose.
 
 ## Session log
 
+### A PS4 pairs through the account, on hardware: the wrap was inverted (2026-12-21)
+
+The 403 `80108b09` from the 2026-12-17 run was the PS4 account route's **material wrap**, and nothing else.
+Captured the vendor client pairing a PS4 through the account with the push channel recorded, so the chain could
+be checked offline the way the PS5's was: seed recovery, the field key, the field contents (`Client-Type` and
+`Np-AccountId`), the headers, `localHashedId`, the stream ids and the NAT binding all matched the vendor
+byte-for-byte. What did not was the **first 16 bytes of the encrypted field** — the field IV, which comes from
+the per-pairing material the client wraps into the request context and the console unwraps. AES-CFB self-syncs
+after its first block, so a wrong IV corrupts only those first bytes — exactly where the `Client-Type:` header
+sits, so the console could not read the body.
+
+Solved the vendor's true field IV from the known first-block plaintext, then recovered the console's unwrap:
+`material[i] = ((wire[i] ^ table[i]) + 0x29 + i)` (a full-width match, not a fit). The engine had been using
+*that* formula as the client's **wrap** — but it is the console's unwrap, read off the PS4 context builder; the
+client must apply its inverse. Both sides applying the same non-involutive transform is why the material never
+round-tripped. The PS5 account wrap (same arithmetic-first-then-XOR shape, bias `+0x2b`, already confirmed on a
+console) had it right; PS4 had been made to borrow the PIN route's wrap instead. Corrected the PS4 account wrap
+to `wrapped[i] = ((material[i] - i) - 0x29) ^ table[i]` and its inverse in
+`engine/ripcord-proto/src/halyard/registration.rs`; now `[V]`. On hardware the PS4 paired through the account and
+the session streamed. The earlier `[X]` on the wrap is retired; the seed context key and transport key were
+right all along.
+
 ### A PS4 pairs through the account (2026-12-17, not yet on hardware)
 
 From our own capture of the vendor client adding a PS4 found by search (cap65), laid out request by request
@@ -25,6 +47,15 @@ signaling client, a PS4 counted as joining, the rendezvous learning the console'
 add step leading with the account route for a PS4 at a known address. The record keeps no account id, so the card
 stays home-network-only. Wire, rendezvous and flow tests added. Unconfirmed `[X]`: the push join's tag for a PS4,
 the seed opening under the bundled PS4 context key, and which PS4 answers when an account has two.
+
+On hardware, the same evening, twice (from rest, then awake): the wake woke the PS4, it joined as `PS4` within
+17 s from rest and under a second awake, its `customData1` arrived and passed our format check, the PS4 that
+answered was ours, and the whole OFFER/ACCEPT exchange and the 9303 association went through. Then the console
+refused the registration, 403 `80108b09`: it could not read the body, as the PS5 did before its account-route
+key was solved. So one of the PS4's account-route key steps is wrong: the seed's context key (`selectorZero`), the
+wrap (bias and order assumed the PS5's), or the transport key. cap65 has the registration on the wire and
+`data1`/`data2`, but not the `customData1` (Fiddler kept no push-channel frames), so the steps can't be checked
+offline yet.
 
 ### The console flow's loose ends (2026-12-17)
 
