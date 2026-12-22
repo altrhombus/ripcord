@@ -45,7 +45,11 @@ namespace Ripcord.Protocol.Halyard.Native;
 /// </summary>
 public sealed class NativeStreamingSession : IStreamingSession
 {
-    /// <summary>How long disposal waits for the engine to say goodbye and end before abandoning the thread.</summary>
+    /// <summary>
+    /// How long disposal waits for the engine to say goodbye and end before abandoning the thread. On the
+    /// account route the thread then leaves the cloud session, so disposal waits <see cref="TeardownBudget"/>
+    /// more (<see cref="DisposeBudget"/>).
+    /// </summary>
     internal static readonly TimeSpan GoodbyeBudget = TimeSpan.FromSeconds(5);
 
     /// <summary>How long one <c>pump</c> call may wait on the session's sockets.</summary>
@@ -75,6 +79,9 @@ public sealed class NativeStreamingSession : IStreamingSession
     private readonly NativeInputSink _input = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The first exception a callback caught (Contain). Set on the session thread, read there as it ends.
+    private Exception? _fault;
 
     private TaskCompletionSource<SessionHandshakeResult>? _handshake;
     private EngineBandwidthController? _bandwidth;
@@ -195,6 +202,9 @@ public sealed class NativeStreamingSession : IStreamingSession
     /// <summary>How long the end of a session waits for the cloud half to leave its session.</summary>
     internal static readonly TimeSpan TeardownBudget = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long disposal waits for the session thread: every wait that thread makes as it ends.</summary>
+    internal TimeSpan DisposeBudget => _account is null ? GoodbyeBudget : GoodbyeBudget + TeardownBudget;
+
     public IObservable<EncodedVideoFrame> VideoFrames => _video;
 
     public IObservable<EncodedAudioFrame> AudioFrames => _audio;
@@ -231,7 +241,20 @@ public sealed class NativeStreamingSession : IStreamingSession
         _bandwidth = new EngineBandwidthController(new AdaptiveBandwidthController(config));
         RestConsoleOnDisconnect = config.RestConsoleOnDisconnect;
 
-        HalyardPairingRecord? pairing = await LoadPairingAsync(cancellationToken).ConfigureAwait(false);
+        HalyardPairingRecord? pairing;
+        try
+        {
+            pairing = await LoadPairingAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // No session thread exists yet, so nothing else would end this session and disposal would wait.
+            _state = SessionState.Closed;
+            Finish();
+            _ended.TrySetResult();
+            throw;
+        }
+
         bool usable = pairing is { Companion.Length: 16, RegistrationKey.Length: > 0 };
 
         // The account route pairs as it connects. Every session on it registers on its own association anyway
@@ -299,12 +322,12 @@ public sealed class NativeStreamingSession : IStreamingSession
 
         try
         {
-            await _ended.Task.WaitAsync(GoodbyeBudget).ConfigureAwait(false);
+            await _ended.Task.WaitAsync(DisposeBudget).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
             // The thread is a background thread and frees the client when it ends; nothing waits on it longer.
-            Trace("engine: the session did not end within the goodbye budget");
+            Trace($"engine: the session did not end within {DisposeBudget.TotalSeconds:0} s");
         }
     }
 
@@ -424,11 +447,15 @@ public sealed class NativeStreamingSession : IStreamingSession
                 while (alive && NativeMethods.ripcord_client_pump(client, PumpWaitMs, &alive) == RipcordStatus.Ok);
 
                 NativeMethods.ripcord_client_result(client, &result);
-                (EndReason, EndKind) = Ending(result);
+                (EndReason, EndKind) = _fault is null
+                    ? Ending(result)
+                    : ("The session failed inside the app.", SessionEndKind.ConnectionFailed);
             }
             else
             {
-                (string reason, SessionFailureKind kind) = Failure(result);
+                (string reason, SessionFailureKind kind) = _fault is { } fault
+                    ? ($"The session failed inside the app: {fault.Message}", SessionFailureKind.Retryable)
+                    : Failure(result);
                 Trace($"engine: connect ended at {result.stage}, {result.end_reason}");
                 _handshake!.TrySetResult(new SessionHandshakeResult(false, reason, kind)
                 {
@@ -961,51 +988,138 @@ public sealed class NativeStreamingSession : IStreamingSession
         Debug.WriteLine($"Ripcord: {line}");
     }
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static unsafe void OnLog(void* user, uint level, byte* line)
+    // An exception that leaves an UnmanagedCallersOnly method ends the process, so each callback catches
+    // everything. A subscriber is the usual source: a decoder or a view-model, not this class.
+
+    /// <summary>What a callback does with an exception: the session is asked to end, and says why when it has.</summary>
+    private static unsafe void Contain(void* user, string where, Exception ex)
     {
-        // RIPCORD_LOG_DEBUG is 0; info and up go to the trace.
-        if (level > 0)
+        try
         {
-            Of(user).Trace("engine: " + Marshal.PtrToStringUTF8((nint)line));
+            NativeStreamingSession s = Of(user);
+            Interlocked.Or(ref s._commands, (int)ClientCommand.Cancel);
+            if (Interlocked.CompareExchange(ref s._fault, ex, null) is null)
+            {
+                s.Trace($"engine: {where} failed inside the app, so the session is ending: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        catch (Exception)
+        {
+            // The handle is gone or the trace threw: there is nobody left to tell.
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static unsafe void OnStage(void* user, RipcordClientStage stage) => Of(user)._stage = stage;
+    private static unsafe void OnLog(void* user, uint level, byte* line)
+    {
+        try
+        {
+            // RIPCORD_LOG_DEBUG is 0; info and up go to the trace.
+            if (level > 0)
+            {
+                Of(user).Trace("engine: " + Marshal.PtrToStringUTF8((nint)line));
+            }
+        }
+        catch (Exception)
+        {
+            // A log line that can't be written ends nothing.
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void OnStage(void* user, RipcordClientStage stage)
+    {
+        try
+        {
+            Of(user)._stage = stage;
+        }
+        catch (Exception ex)
+        {
+            Contain(user, "a stage change", ex);
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void OnVideo(void* user, byte* data, nuint length, bool keyframe, uint ageUs)
     {
-        NativeStreamingSession s = Of(user);
-        int n = checked((int)length);
-        if (n > s._frame.Length)
+        try
         {
-            s._frame = new byte[Math.Max(n, s._frame.Length * 2)];
+            NativeStreamingSession s = Of(user);
+            int n = checked((int)length);
+            if (n > s._frame.Length)
+            {
+                s._frame = new byte[Math.Max(n, s._frame.Length * 2)];
+            }
+
+            new ReadOnlySpan<byte>(data, n).CopyTo(s._frame);
+
+            // Stamped when its first packet arrived: the engine says how long ago that was.
+            long stamp = DateTime.UtcNow.Ticks - ageUs * (TimeSpan.TicksPerMillisecond / 1000);
+
+            // One buffer, reused: the frame is valid only during this call, and its consumer copies what it keeps.
+            s._video.OnNext(new EncodedVideoFrame(new ReadOnlyMemory<byte>(s._frame, 0, n), stamp, keyframe));
         }
-
-        new ReadOnlySpan<byte>(data, n).CopyTo(s._frame);
-
-        // Stamped when its first packet arrived: the engine says how long ago that was.
-        long stamp = DateTime.UtcNow.Ticks - ageUs * (TimeSpan.TicksPerMillisecond / 1000);
-
-        // One buffer, reused: the frame is valid only during this call, and its consumer copies what it keeps.
-        s._video.OnNext(new EncodedVideoFrame(new ReadOnlyMemory<byte>(s._frame, 0, n), stamp, keyframe));
+        catch (Exception ex)
+        {
+            Contain(user, "a video frame", ex);
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void OnAudio(void* user, byte* data, nuint length)
-        => Of(user)._audio.OnNext(new EncodedAudioFrame(new ReadOnlySpan<byte>(data, checked((int)length)).ToArray(), DateTime.UtcNow.Ticks));
+    {
+        try
+        {
+            Of(user)._audio.OnNext(new EncodedAudioFrame(
+                new ReadOnlySpan<byte>(data, checked((int)length)).ToArray(), DateTime.UtcNow.Ticks));
+        }
+        catch (Exception ex)
+        {
+            Contain(user, "an audio frame", ex);
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static unsafe bool OnPollInput(void* user, RipcordInputState* state) => Of(user)._input.TryRead(state);
+    private static unsafe bool OnPollInput(void* user, RipcordInputState* state)
+    {
+        try
+        {
+            return Of(user)._input.TryRead(state);
+        }
+        catch (Exception ex)
+        {
+            Contain(user, "reading the controller", ex);
+            return false;
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static unsafe uint OnPollCommands(void* user) => (uint)Interlocked.Exchange(ref Of(user)._commands, 0);
+    private static unsafe uint OnPollCommands(void* user)
+    {
+        try
+        {
+            return (uint)Interlocked.Exchange(ref Of(user)._commands, 0);
+        }
+        catch (Exception)
+        {
+            // Only a dead handle gets here, so the session has no owner: end it.
+            return (uint)ClientCommand.Cancel;
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe int OnPollMedia(void* user, RipcordLeg* leg, RipcordPeer* peer)
-        => leg is null || peer is null ? -1 : Of(user).PollMedia(leg, peer);
+    {
+        try
+        {
+            return leg is null || peer is null ? -1 : Of(user).PollMedia(leg, peer);
+        }
+        catch (Exception ex)
+        {
+            Contain(user, "the media negotiation", ex);
+            return -1;
+        }
+    }
 
     /// <summary>
     /// The passcode, asked for on the thread pool and polled: 0 while the person is still typing, 1 with the digits
@@ -1014,26 +1128,38 @@ public sealed class NativeStreamingSession : IStreamingSession
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe int OnPollPasscode(void* user, uint retry, byte* output, nuint size)
     {
-        NativeStreamingSession s = Of(user);
-        if (s._loginPin is not { } ask)
+        try
+        {
+            return Of(user).PollPasscode(retry, output, size);
+        }
+        catch (Exception ex)
+        {
+            Contain(user, "asking for the passcode", ex);
+            return -1;
+        }
+    }
+
+    private unsafe int PollPasscode(uint retry, byte* output, nuint size)
+    {
+        if (_loginPin is not { } ask)
         {
             return -1;
         }
 
-        if (s._pin is null || retry != s._pinRetry)
+        if (_pin is null || retry != _pinRetry)
         {
-            s._pinRetry = retry;
-            CancellationToken token = s._lifetime.Token;
-            s._pin = Task.Run(() => ask(retry > 0, token), token);
+            _pinRetry = retry;
+            CancellationToken token = _lifetime.Token;
+            _pin = Task.Run(() => ask(retry > 0, token), token);
             return 0;
         }
 
-        if (!s._pin.IsCompleted)
+        if (!_pin.IsCompleted)
         {
             return 0;
         }
 
-        if (!s._pin.IsCompletedSuccessfully || s._pin.Result is not { Length: > 0 } digits)
+        if (!_pin.IsCompletedSuccessfully || _pin.Result is not { Length: > 0 } digits)
         {
             return -1;
         }
@@ -1056,7 +1182,19 @@ public sealed class NativeStreamingSession : IStreamingSession
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void OnStats(void* user, RipcordClientStats* stats)
     {
-        NativeStreamingSession s = Of(user);
+        try
+        {
+            Of(user).Report(stats);
+        }
+        catch (Exception ex)
+        {
+            Contain(user, "a statistics window", ex);
+        }
+    }
+
+    private unsafe void Report(RipcordClientStats* stats)
+    {
+        NativeStreamingSession s = this;
         ulong received = stats->packets_received - s._lastReceived;
         ulong lost = stats->packets_lost - s._lastLost;
         (s._lastReceived, s._lastLost) = (stats->packets_received, stats->packets_lost);
