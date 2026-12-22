@@ -61,6 +61,13 @@ public sealed record SessionViewState(
     /// </summary>
     bool StatusLeadsBack,
 
+    /// <summary>
+    /// The failure says to sign in again, so the actions include the way to the account settings. Without it
+    /// the message names a place and offers no way there.
+    /// </summary>
+    bool StatusSignInVisible,
+    string StatusSignInLabel,
+
     /// <summary>What the try-again action says: "Try again" after a failure, "Wake &amp; play" once the console ended it.</summary>
     string StatusRetryLabel,
 
@@ -118,6 +125,8 @@ public sealed record SessionViewState(
         StatusBusy: true,
         StatusActionsVisible: false,
         StatusLeadsBack: false,
+        StatusSignInVisible: false,
+        StatusSignInLabel: Strings.Session_OpenSettings,
         StatusRetryLabel: Strings.Session_TryAgain,
         StatusOverPicture: false,
         ConnectEscapeLabel: Strings.Session_BackToConsoles,

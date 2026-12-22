@@ -51,8 +51,11 @@ public static class AccountSignIn
 
         if (account.State.Step != AccountStep.SignedIn)
         {
-            // The view-model has already put the reason in its own state, which the settings page renders.
-            return AccountSignInResult.Cancelled;
+            // The view-model holds the reason. Returned too, because only the settings page draws that state:
+            // any other caller would show nothing.
+            return account.State.Error is { Length: > 0 } reason
+                ? AccountSignInResult.Failed(reason)
+                : AccountSignInResult.Cancelled;
         }
 
         await account.LoadConsolesAsync();
@@ -62,17 +65,17 @@ public static class AccountSignIn
 }
 
 /// <summary>
-/// What came of a sign-in attempt. <c>Failure</c> is a sentence to show the user, set only when the sign-in
-/// surface itself could not run. A cancelled sign-in is neither signed in nor a failure.
+/// What came of a sign-in attempt. <c>Failure</c> is a sentence to show the user: the sign-in surface could
+/// not run, or the sign-in did not complete. A cancelled sign-in is neither signed in nor a failure.
 /// </summary>
 public readonly record struct AccountSignInResult(bool SignedIn, string? Failure)
 {
-    /// <summary>The user closed the sign-in page, or it ended without an identity and said why itself.</summary>
+    /// <summary>The user closed the sign-in page.</summary>
     public static AccountSignInResult Cancelled => new(false, null);
 
     /// <summary>Signed in, and the account's console list has been loaded.</summary>
     public static AccountSignInResult Succeeded => new(true, null);
 
-    /// <summary>The sign-in surface could not run, with a sentence saying so.</summary>
+    /// <summary>The sign-in did not happen, with a sentence saying why.</summary>
     public static AccountSignInResult Failed(string message) => new(false, message);
 }

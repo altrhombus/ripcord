@@ -196,6 +196,10 @@
                             x:Uid="SessionPage_TryAgain"
                             Style="{StaticResource AccentButtonStyle}" />
                         <Button
+                            x:Name="OpenSettingsButton"
+                            Click="OpenSettingsButton_Click"
+                            Visibility="Collapsed" />
+                        <Button
                             x:Name="LeaveButton"
                             Click="LeaveButton_Click"
                             x:Uid="SessionPage_BackConsoles" />

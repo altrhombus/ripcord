@@ -52,6 +52,13 @@ public class FailureCopyTests
     }
 
     [Theory]
+    [InlineData("Couldn't start a session: PlayStation Network refused the request (HTTP 401).", true)]
+    [InlineData("Couldn't start a session: Not signed in.", true)]
+    [InlineData("Control setup timed out after 20s at: /sess/init. The console did not answer.", false)]
+    public void Connect_AFailureThatSaysToSignInAgain_OffersTheWayThere(string raw, bool offers)
+        => Assert.Equal(offers, FailureCopy.ForConnect(raw).OffersSignIn);
+
+    [Theory]
     [InlineData("Sign-in failed: the console rejected the passcode 5 times.")]
     [InlineData("This console was paired without an account, so the account service has no name for it.")]
     [InlineData("The console accepted 6 connections and dropped each one immediately. It may be going into rest mode — wake it and try again.")]

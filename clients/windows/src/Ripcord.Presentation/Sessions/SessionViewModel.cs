@@ -55,6 +55,9 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     // The terminal status is the console ending the stream rather than a failure; see SessionViewState.StatusLeadsBack.
     private bool _statusEndedByConsole;
 
+    // The failure shown says to sign in again; see SessionViewState.StatusSignInVisible.
+    private bool _statusOffersSignIn;
+
     // After the console ended the stream: what it said when asked whether it is awake. Null while asking.
     // See ReportConsoleAfterEnd.
     private bool? _endedConsoleAwake;
@@ -230,6 +233,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         _statusHeadline = headline ?? string.Empty;
         _statusDetail = detail ?? string.Empty;
         _statusTechnical = string.Empty;
+        _statusOffersSignIn = false;
         _statusBusy = !terminal;
         _statusTerminal = terminal;
         _statusEndedByConsole = false;
@@ -432,6 +436,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
                     PlainFailure failure = FailureCopy.ForConnect(status.Detail);
                     _statusDetail = failure.Message;
                     _statusTechnical = failure.Technical;
+                    _statusOffersSignIn = failure.OffersSignIn;
                     _statusBusy = false;
                     _statusTerminal = true;
                     _statusEndedByConsole = false;
@@ -852,6 +857,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         StatusBusy: _statusBusy,
         StatusActionsVisible: _statusTerminal,
         StatusLeadsBack: _statusTerminal && _statusEndedByConsole,
+        StatusSignInVisible: _statusTerminal && _statusOffersSignIn,
+        StatusSignInLabel: Strings.Session_OpenSettings,
         StatusRetryLabel: !_statusEndedByConsole || (_endedConsoleAnswered && _endedConsoleAwake is null)
             ? Strings.Session_TryAgain
             : _endedConsoleAwake is false ? Strings.Console_WakeAndPlay : Strings.Session_ConnectAgain,
