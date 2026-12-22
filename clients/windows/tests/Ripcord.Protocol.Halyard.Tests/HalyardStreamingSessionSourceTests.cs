@@ -45,6 +45,20 @@ public class HalyardStreamingSessionSourceTests
         Assert.Contains("account", choice.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData(true, StreamingRoute.Account)]
+    [InlineData(false, StreamingRoute.Local)]
+    public async Task APs4Elsewhere_TakesTheAccountRoute_ThoughTheAccountHasNoIdForIt(bool hasAccount, StreamingRoute expected)
+    {
+        var ps4 = new PairedConsole("console-2", "PS4-1B3C", "10.0.0.8", "Ps4", "blob");
+
+        StreamingRouteChoice choice = await Build(onThisNetwork: false, hasAccount)
+            .ChooseRouteAsync(ps4, CancellationToken.None);
+
+        Assert.Equal(expected, choice.Route);
+        Assert.DoesNotContain("without an account", choice.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task AConsolePairedByCode_FallsBackToLocalAndSaysWhy()
     {

@@ -27,6 +27,7 @@ public sealed class ConsoleReachabilityMonitor
     private readonly Func<CancellationToken, Task<IReadOnlyList<CloudConsole>>>? _accountConsoles;
     private readonly Action<PairedConsole>? _linked;
     private readonly Func<string, bool>? _isOnThisNetwork;
+    private readonly Func<bool>? _signedIn;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly TimeSpan _restSettleInterval;
     private readonly int _restSettleMaxChecks;
@@ -57,6 +58,11 @@ public sealed class ConsoleReachabilityMonitor
     /// this network, and that the account can't reach, is <see cref="ConsoleReachability.HomeOnly"/>, not
     /// offline. Null keeps every silent console offline.
     /// </param>
+    /// <param name="signedIn">
+    /// Whether an account is signed in. With it, a console away from this network that the account could reach
+    /// is <see cref="ConsoleReachability.NeedsSignIn"/> when nobody is, and a PS4, which the account's list
+    /// never holds, is <see cref="ConsoleReachability.Away"/> when somebody is. Null keeps both home-only.
+    /// </param>
     public ConsoleReachabilityMonitor(
         IConsoleReachabilityProbe probe,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
@@ -67,8 +73,10 @@ public sealed class ConsoleReachabilityMonitor
         Func<CancellationToken, Task<IReadOnlyCollection<DiscoveredConsole>>>? rediscover = null,
         Action<PairedConsole>? addressChanged = null,
         Action<PairedConsole>? linked = null,
-        Func<string, bool>? isOnThisNetwork = null)
+        Func<string, bool>? isOnThisNetwork = null,
+        Func<bool>? signedIn = null)
     {
+        _signedIn = signedIn;
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
         _accountConsoles = accountConsoles;
         _linked = linked;
@@ -256,9 +264,26 @@ public sealed class ConsoleReachabilityMonitor
 
         // Nothing reaches it from here. A console whose address is on none of this PC's networks can't have
         // answered, whatever its power state.
-        return _isOnThisNetwork is { } onThisNetwork && !onThisNetwork(card.Console.Host)
-            ? ConsoleReachability.HomeOnly
-            : ConsoleReachability.Offline;
+        if (_isOnThisNetwork is not { } onThisNetwork || onThisNetwork(card.Console.Host))
+        {
+            return ConsoleReachability.Offline;
+        }
+
+        if (_signedIn is not { } signedIn)
+        {
+            return ConsoleReachability.HomeOnly;
+        }
+
+        // The account's list holds no PS4, so one is never an entry above: signed in, the account route is tried.
+        bool ps4 = card.Console.Platform.Equals("PS4", StringComparison.OrdinalIgnoreCase);
+        if (signedIn())
+        {
+            return ps4 ? ConsoleReachability.Away : ConsoleReachability.HomeOnly;
+        }
+
+        return ps4 || card.Console.CloudDeviceId is { Length: > 0 }
+            ? ConsoleReachability.NeedsSignIn
+            : ConsoleReachability.HomeOnly;
     }
 
     /// <summary>

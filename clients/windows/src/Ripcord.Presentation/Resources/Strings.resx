@@ -489,6 +489,10 @@ name.</comment>
     <value>Going to sleep…</value>
     <comment>Status label on a console card.</comment>
   </data>
+  <data name="Console_NeedsSignIn" xml:space="preserve">
+    <value>Sign in to reach it</value>
+    <comment>Status label on a console card when this PC is away from the console's network, the account could reach the console, and nobody is signed in.</comment>
+  </data>
   <data name="Console_HomeOnly" xml:space="preserve">
     <value>Home network only</value>
     <comment>Status label on a console card when this PC is away from the console's network and the console can't be reached through the account.</comment>

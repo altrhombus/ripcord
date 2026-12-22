@@ -26,6 +26,9 @@ public enum ConsoleReachability
     /// </summary>
     HomeOnly,
 
+    /// <summary>Away from its network, and the account could reach it, but nobody is signed in.</summary>
+    NeedsSignIn,
+
     /// <summary>
     /// We asked the console to rest as we disconnected and it has not settled yet. Transitional: a bounded
     /// re-check watches it until it reaches <see cref="Resting"/> or <see cref="Offline"/>.

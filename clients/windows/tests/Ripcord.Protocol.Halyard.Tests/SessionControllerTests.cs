@@ -264,6 +264,30 @@ public class SessionControllerTests
     }
 
     [Fact]
+    public async Task ASessionThatNeedsASignIn_IsNotTriedAgain()
+    {
+        var time = new VirtualTime();
+        int attempts = 0;
+
+        await using var controller = new SessionController(
+            _ =>
+            {
+                attempts++;
+                throw new InvalidOperationException(
+                    "Sign in to your PlayStation Network account to connect through your account.");
+            },
+            new FakePipeline(),
+            options: new SessionControllerOptions { MaxFirstConnectAttempts = 3, InitialBackoff = TimeSpan.Zero },
+            clock: time.Now,
+            delay: time.Delay);
+
+        await controller.StartAsync(Config);
+
+        await WaitFor(() => controller.Lifecycle == SessionLifecycle.Failed, "a missing sign-in should fail the connect");
+        Assert.Equal(1, attempts);
+    }
+
+    [Fact]
     public async Task ASessionThatCouldNotBeStartedForAnotherReason_IsStillTriedAgain()
     {
         var time = new VirtualTime();

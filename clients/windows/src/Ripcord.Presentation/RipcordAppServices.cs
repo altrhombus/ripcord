@@ -140,7 +140,8 @@ public sealed class RipcordAppServices
                 moved.Id, stored => stored with { Host = moved.Host, HostId = moved.HostId ?? stored.HostId }),
             linked: linked => Consoles.Update(
                 linked.Id, stored => stored with { CloudDeviceId = linked.CloudDeviceId }),
-            isOnThisNetwork: IsOnThisNetwork);
+            isOnThisNetwork: IsOnThisNetwork,
+            signedIn: () => Account.CanSignIn && Account.HasStoredSession);
 
     /// <summary>
     /// A broadcast sweep of this network, for following a console whose DHCP lease has moved it. Uses a shorter

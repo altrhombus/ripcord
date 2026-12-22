@@ -122,6 +122,7 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
 
             // Not "Offline": we don't know it's off, only that it can't be reached from this PC.
             ConsoleReachability.HomeOnly => Strings.Console_HomeOnly,
+            ConsoleReachability.NeedsSignIn => Strings.Console_NeedsSignIn,
             ConsoleReachability.PreparingForRest => Strings.Console_GoingToSleep,
             _ => Strings.Console_Checking,
         };
@@ -132,7 +133,7 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
             ConsoleReachability.Resting or ConsoleReachability.PreparingForRest => Strings.Console_WakeAndPlay,
 
             ConsoleReachability.Offline => Strings.Console_CannotReach,
-            ConsoleReachability.HomeOnly => Strings.Console_CannotReach,
+            ConsoleReachability.HomeOnly or ConsoleReachability.NeedsSignIn => Strings.Console_CannotReach,
 
             // The same verb as a local console.
             ConsoleReachability.Away => "Play",
@@ -153,7 +154,8 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
                 ConsoleReachability.Online => StatusTone.Positive,
                 // In transit shares rest's tone, so the dot does not jump hue when it lands.
                 ConsoleReachability.Resting or ConsoleReachability.PreparingForRest => StatusTone.Caution,
-                ConsoleReachability.Offline or ConsoleReachability.HomeOnly => StatusTone.Neutral,
+                ConsoleReachability.Offline or ConsoleReachability.HomeOnly or ConsoleReachability.NeedsSignIn
+                    => StatusTone.Neutral,
 
                 // Caution, not Positive: Away means the account lists the console, not that it is awake.
                 ConsoleReachability.Away => StatusTone.Caution,
@@ -170,7 +172,8 @@ public sealed class ConsoleCardViewModel : ObservableState<ConsoleCardState>
             // False only when the console did not answer at all. Presentation only: it dims the action. It does
             // not gate connecting, and a front end must not wire it to IsEnabled: one lost datagram can report
             // a powered-on console as unreachable. Away is reachable.
-            IsReachable: _reachability is not (ConsoleReachability.Offline or ConsoleReachability.HomeOnly),
+            IsReachable: _reachability is not
+                (ConsoleReachability.Offline or ConsoleReachability.HomeOnly or ConsoleReachability.NeedsSignIn),
             LastConnectedLabel: LastPlayed.Describe(_console.LastConnectedUtc, _clock()),
             IsHighlighted: _highlighted,
             Density: _density,

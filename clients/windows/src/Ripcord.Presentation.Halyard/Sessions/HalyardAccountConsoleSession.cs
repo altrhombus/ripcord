@@ -87,7 +87,7 @@ public sealed class HalyardAccountConsoleSession
     }
 
     /// <param name="consoleHost">The console's address, which also keys its pairing record.</param>
-    /// <param name="consoleDuid">The cloud device id, as the account's console list reports it.</param>
+    /// <param name="consoleDuid">The cloud device id, as the account's console list reports it. Empty for a PS4.</param>
     /// <param name="loginPinProvider">Supplies the console login passcode when the console's user is locked.</param>
     public Task<HalyardAccountSessionResult> ConnectAsync(
         string consoleHost,
@@ -116,7 +116,13 @@ public sealed class HalyardAccountConsoleSession
     {
         ArgumentException.ThrowIfNullOrEmpty(consoleId);
         ArgumentNullException.ThrowIfNull(consoleHost);
-        ArgumentException.ThrowIfNullOrEmpty(consoleDuid);
+        ArgumentNullException.ThrowIfNull(consoleDuid);
+
+        // A PS4 has no id on the account: it is woken by the account's online ID and named by what it joins as.
+        if (consoleDuid.Length == 0 && platform != HalyardConsolePlatform.Ps4)
+        {
+            throw new ArgumentException("Only a PS4 connects without the account's id for it.", nameof(consoleDuid));
+        }
 
         // Logged first, ahead of even the signed-in check, so the trace shows the route was entered.
         _options.Log?.Invoke("account route entered");
@@ -455,7 +461,8 @@ public sealed class HalyardAccountConsoleSession
                             Platform: platform,
                             LocalHashedId: HalyardLocalHashedId.Fresh(),
                             LocalEndpoint: (localAddress, leg.LocalPort),
-                            ReflexiveEndpoint: leg.Reflexive),
+                            ReflexiveEndpoint: leg.Reflexive,
+                            OnlineId: _gateway.Account!.OnlineId),
                         pushChannel,
                         pushServer,
                         accessToken,

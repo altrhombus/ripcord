@@ -92,7 +92,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 StreamingRoute.Local, "This console is on your network."));
         }
 
-        if (string.IsNullOrEmpty(console.CloudDeviceId))
+        if (string.IsNullOrEmpty(console.CloudDeviceId) && !IsPs4(console))
         {
             // Paired by code, not through the account, so the cloud has no name for it. Local is the only route.
             return Task.FromResult(new StreamingRouteChoice(
@@ -114,11 +114,20 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     }
 
     /// <summary>
+    /// A PS4 never has a <see cref="PairedConsole.CloudDeviceId"/>: the account's list holds no PS4, and the
+    /// account wakes one by the account's online ID, naming no console (docs/protocol/ps5-cloud-session-api.md,
+    /// "Asked for PS5s only, even for a PS4"). So the account route is open to any paired PS4. [X]: from another
+    /// network, unconfirmed on hardware.
+    /// </summary>
+    private static bool IsPs4(PairedConsole console)
+        => console.Platform.Equals("PS4", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Why a connect to a console's last address, from elsewhere, failed. Each names what a person can act on, and
     /// carries a phrase <c>FailureCopy</c> already shows as it is.
     /// </summary>
     internal static string LastAddressFailure(PairedConsole console)
-        => string.IsNullOrEmpty(console.CloudDeviceId)
+        => string.IsNullOrEmpty(console.CloudDeviceId) && !IsPs4(console)
             ? "Couldn't reach this console at its last known address. It was paired without an account, so it "
               + "can only be reached on its own network."
             : "Couldn't reach this console at its last known address. This build cannot connect through an "
@@ -165,7 +174,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 "This build cannot connect through an account, so this console can only be reached on its "
                 + "own network.");
 
-        if (string.IsNullOrEmpty(console.CloudDeviceId))
+        if (string.IsNullOrEmpty(console.CloudDeviceId) && !IsPs4(console))
         {
             throw new InvalidOperationException(
                 "This console was paired without an account, so the account service has no name for it. "
@@ -176,10 +185,8 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
             .ConnectAsync(
                 console.Id,
                 console.Host,
-                console.CloudDeviceId,
-                console.Platform.Equals("PS4", StringComparison.OrdinalIgnoreCase)
-                    ? HalyardConsolePlatform.Ps4
-                    : HalyardConsolePlatform.Ps5,
+                console.CloudDeviceId ?? string.Empty,
+                IsPs4(console) ? HalyardConsolePlatform.Ps4 : HalyardConsolePlatform.Ps5,
                 loginPin,
                 cancellationToken)
             .ConfigureAwait(false);

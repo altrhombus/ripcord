@@ -657,9 +657,10 @@ public sealed class SessionController : IAsyncDisposable
         {
             // Retryable: opening a session reaches the network, and a rendezvous that timed out or a busy console
             // can clear. Except an explicit refusal: on the account route a console that answers 401 or 403 has
-            // said no. Only those two codes.
+            // said no. Only those two codes. Nor a missing sign-in, which no second try supplies.
             bool refused = ex.Message.Contains("(HTTP 403", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("(HTTP 401", StringComparison.OrdinalIgnoreCase);
+                || ex.Message.Contains("(HTTP 401", StringComparison.OrdinalIgnoreCase)
+                || ex.Message.Contains("Sign in to your PlayStation Network account", StringComparison.OrdinalIgnoreCase);
 
             return new ConnectOutcome(false, Retryable: !refused, $"Couldn't start a session: {ex.Message}");
         }
