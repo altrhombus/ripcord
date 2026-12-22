@@ -337,6 +337,7 @@ mod tests {
         assert_eq!(encode_account_id("psn-name"), base64::encode(b"psn-name"));
     }
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn an_exchange_opens_its_own_reply_and_refuses_others() {
         let context: [u8; CONTEXT_LENGTH] = std::array::from_fn(|i| i as u8);

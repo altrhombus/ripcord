@@ -66,10 +66,13 @@ pub fn encode_custom_data1(ciphertext: &[u8]) -> String {
     base64::encode(base64::encode(ciphertext).as_bytes())
 }
 
+// An inert build compiles out the tests that need the bundled constants.
+#[cfg_attr(not(feature = "interop-constants"), allow(dead_code, unused_imports))]
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn seal_then_recover_through_the_wire_encoding() {
         let (d1, d2, seed) = ([1u8; 16], [2u8; 16], [0x5eu8; 16]);

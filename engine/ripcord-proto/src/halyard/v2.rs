@@ -219,6 +219,8 @@ impl std::fmt::Debug for Envelope {
     }
 }
 
+// An inert build compiles out the tests that need the bundled constants.
+#[cfg_attr(not(feature = "interop-constants"), allow(dead_code, unused_imports))]
 #[cfg(test)]
 mod tests {
     use super::*;

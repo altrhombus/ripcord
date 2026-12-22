@@ -249,6 +249,9 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: engine
         run: cargo test --workspace --release --all-features --exclude ripcord-diff
+      - name: Tests of the inert build, with the bundled constants left out
+        working-directory: engine
+        run: cargo test -p ripcord-proto --release --no-default-features
       - name: Clippy and formatting
         working-directory: engine
         shell: bash

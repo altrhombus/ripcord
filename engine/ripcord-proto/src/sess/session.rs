@@ -166,6 +166,8 @@ impl ControlSession {
     }
 }
 
+// An inert build compiles out the tests that need the bundled constants.
+#[cfg_attr(not(feature = "interop-constants"), allow(dead_code, unused_imports))]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,6 +183,7 @@ mod tests {
         ctrl::build(kind, &p)
     }
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn heartbeats_are_answered_and_spend_no_counter() {
         let mut s = ControlSession::new(field(), true, &ctrl::build(ctrl::HEARTBEAT_REQ, &[]));
@@ -194,6 +197,7 @@ mod tests {
         assert!(s.session_ready());
     }
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn frames_wait_for_their_bytes() {
         let f = console_frame(0x0016, b"abcdef", 1);
@@ -211,6 +215,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn logins_take_a_fresh_counter_each_time() {
         let mut s = ControlSession::new(field(), false, &[]);
@@ -227,6 +232,7 @@ mod tests {
         assert_eq!(plain, b"1234");
     }
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn an_out_of_step_stream_is_resynchronised() {
         let mut junk = vec![0xff; 8];

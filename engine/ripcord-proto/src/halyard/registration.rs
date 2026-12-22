@@ -178,6 +178,7 @@ pub(crate) fn seed_context_key(is_ps5: bool) -> Option<[u8; 16]> {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "interop-constants")]
     #[test]
     fn wraps_invert_and_scatter_round_trips() {
         let context: Vec<u8> = (0..CONTEXT_LENGTH).map(|i| (i * 7) as u8).collect();
