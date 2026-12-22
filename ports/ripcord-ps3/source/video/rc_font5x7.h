@@ -1,21 +1,11 @@
 /*
- * ripcord-ps3 - a 5x7 bitmap font, for the diagnostics overlay and nothing else.
+ * ripcord-ps3 - a monospaced 5x7 bitmap font for the diagnostics overlay.
  *
- * WHY A FONT IS IN THIS REPOSITORY AT ALL. PSL1GHT ships libfont and libfontFT, and both want a font
- * file from the console's flash - a dependency on firmware contents for the sake of drawing twenty
- * lines of fixed-width ASCII. This is 64 glyphs of 7 bytes, it is drawn by shifting a byte, and it
- * cannot fail to load.
+ * Original to this project: the shapes were written out by hand here. Nothing is taken from another
+ * font, and no font file is redistributed.
  *
- * Original to this project: the shapes were written out by hand here rather than taken from any
- * existing font. Nothing is taken from another font, and no font file is redistributed.
- *
- * EVERY CODE FROM 32 TO 95 HAS ITS OWN SHAPE. None falls through a default to the question mark's
- * glyph: text using '@' that drew a question mark would look like a bug in whatever produced the
- * string rather than in the font.
- *
- * One byte a row, low five bits, most significant of those five on the LEFT. Lower case is folded to
- * upper by the drawing code, because a diagnostics overlay has no use for two cases and 64 glyphs is
- * half the table.
+ * Codes 32..95, each with its own glyph. One byte a row, low five bits, most significant of those five
+ * on the left. The drawing code folds lower case to upper.
  */
 #ifndef RC_FONT5X7_H
 #define RC_FONT5X7_H

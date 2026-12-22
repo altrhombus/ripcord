@@ -6,9 +6,9 @@ using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 namespace Ripcord.Protocol.Halyard.Session;
 
 /// <summary>
-/// Establishing the v2 GCM control plane from the <c>/sess/init</c> response (spec §4): verify the console's
+/// Establishes the v2 GCM control plane from the <c>/sess/init</c> response (spec §4): verify the console's
 /// <c>RP-Hmac</c> over its <c>RP-Pubkey</c> (the console proving it holds the same K16), then ECDH against that
-/// pubkey under the session K16. Kept out of the big session file so it is testable against a synthetic console.
+/// pubkey under the session K16.
 /// </summary>
 internal static class HalyardV2Control
 {
@@ -17,15 +17,14 @@ internal static class HalyardV2Control
     private const int PointLength = HalyardStreamKeySchedule.PublicKeyLengthP521;
 
     /// <summary>
-    /// Verify the console's <c>RP-Hmac</c> and establish the control plane from the init response. Returns false
-    /// with a diagnosable <paramref name="problem"/> if a header is missing/malformed, the console's RP-Hmac does
-    /// not verify under <paramref name="k16"/>, or its pubkey is not a usable point.
+    /// Verifies the console's <c>RP-Hmac</c> and establishes the control plane from the init response. Returns
+    /// false with a <paramref name="problem"/> if a header is missing or malformed, the RP-Hmac does not verify
+    /// under <paramref name="k16"/>, or the pubkey is not a usable point.
     /// </summary>
     internal static bool TryEstablish(
         SessResponse initResponse, ReadOnlySpan<byte> k16, IHalyardV2ControlCrypto crypto, out string? problem)
     {
-        // The GCM control plane needs only the console's RP-Pubkey (+ its RP-Hmac to authenticate it). The
-        // response's RP-Nonce is consumed separately for the launchSpec M, not here.
+        // Only RP-Pubkey and RP-Hmac are used here. The response's RP-Nonce feeds the launchSpec M elsewhere.
         if (!TryDecodeHeader(initResponse, SessProtocol.HeaderPubKey, out byte[] consolePublicKey, out problem) ||
             !TryDecodeHeader(initResponse, SessProtocol.HeaderHmac, out byte[] consoleHmac, out problem))
         {
@@ -38,7 +37,7 @@ internal static class HalyardV2Control
             return false;
         }
 
-        // The console authenticates its pubkey with the same K16 we hold; verify it constant-time before using it.
+        // Verify the console's pubkey under our K16, in constant time, before using it.
         byte[] expected = crypto.ComputeRpHmac(k16, consolePublicKey);
         if (!CryptographicOperations.FixedTimeEquals(expected, consoleHmac))
         {

@@ -1,15 +1,12 @@
-// The persistent push connection: the WebSocket the console's signaling arrives on. Ported from
-// HalyardPushChannel.cs.
+// The persistent push connection: the WebSocket the console's signaling arrives on.
 //
 // The inbound half of the rendezvous. The client POSTs its OFFER through the REST surface; the console's
 // OFFER, carrying the candidates the client cannot otherwise learn, comes back here in a session-manager
 // notification, and so do the account-pairing seed (customData1) and the console's join. Everything else
 // (presence, other members) is dropped.
 //
-// EVENTS ARE SUBSCRIPTIONS. The .NET type raises C# events; the Swift one keeps a list of handlers under a
-// lock and calls them in order on the receive loop. They must be quick, and they cannot throw (a Swift
-// closure without `throws` cannot), which is the guarantee .NET buys by catching around each handler: a bad
-// consumer cannot take the connection, and the connect attempt, down with it.
+// Events are subscriptions: a list of handlers under a lock, called in order on the receive loop. They
+// must be quick, and they cannot throw.
 
 import Foundation
 import Synchronization
@@ -60,7 +57,7 @@ public final class PushChannel: Sendable {
     /// and every OFFER to it 404s.
     public func connected() async throws { try await connectedSignal.value() }
 
-    /// The upgrade headers, matched field for field to a captured vendor handshake (cap68). The
+    /// The upgrade headers, matched field for field to a captured vendor handshake. The
     /// Sec-WebSocket-Key, Version, Upgrade and Connection headers are the socket's own and are not set here.
     public static func upgradeHeaders(accessToken: String) -> [String: String] {
         [
@@ -79,8 +76,7 @@ public final class PushChannel: Sendable {
     /// Connects, then pumps frames until the peer closes (a normal return, as at session teardown) or the
     /// calling task is cancelled (a CancellationError). A caller can await the channel's lifetime directly.
     ///
-    /// - Parameter accessToken: sent as `Authorization: Bearer` on the upgrade, as a captured vendor
-    ///   handshake does (cap68).
+    /// - Parameter accessToken: sent as `Authorization: Bearer` on the upgrade.
     public func run(server: PushServerInfo, accessToken: String) async throws {
         guard !accessToken.isEmpty else { throw CloudError.invalidArgument("accessToken must not be empty") }
         guard let url = server.pushURL else { throw CloudError.invalidArgument("no push host") }
@@ -101,7 +97,7 @@ public final class PushChannel: Sendable {
         }
     }
 
-    /// Closes the socket. The .NET DisposeAsync.
+    /// Closes the socket.
     public func close() async { await socket.close() }
 
     func dispatch(_ frame: String) {

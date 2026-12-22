@@ -1,7 +1,5 @@
 //! The Takion association as a sans-IO state machine: the SCTP 4-way handshake, then reliable DATA with
-//! cumulative SACKs, fragmentation, reassembly and retransmission. Ported from
-//! `ports/libripcord/takion/takion_reliable_channel.c` and checked against `TakionAssociation.cs` and
-//! `TakionReliableChannel.cs`; the choices where the two differ are listed in `engine/README.md`.
+//! cumulative SACKs, fragmentation, reassembly and retransmission.
 //!
 //! The host owns the socket and the clock. It calls [`Connection::connect`], feeds every control
 //! datagram to [`Connection::on_datagram`], calls [`Connection::handle_timeout`] at or after
@@ -14,13 +12,11 @@ use std::collections::{HashMap, VecDeque};
 use super::chunks::{self, Header};
 use super::sealer::{Sealer, Verifier};
 
-/// Both references use 1000.
+/// The largest payload one DATA chunk carries.
 pub const MAX_PAYLOAD_PER_CHUNK: usize = 1000;
-/// Both references use 300 ms. Each chunk is resent once it is this old, as in C; .NET resends every
-/// unacknowledged chunk on each tick, including one sent a millisecond before it.
+/// Each chunk is resent once it is this old: 300 ms.
 pub const RETRANSMIT_INTERVAL_US: u64 = 300_000;
-/// A bound on one reassembled message against hostile growth. .NET has none; C's 2048 is a console-port
-/// memory limit.
+/// A bound on one reassembled message against hostile growth.
 pub const MAX_MESSAGE: usize = 64 * 1024;
 
 /// Whether a datagram is Takion control traffic (base type 0), as opposed to A/V, input or loss reports.
@@ -40,7 +36,7 @@ pub enum State {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
-    /// Sends per handshake phase (INIT, then COOKIE_ECHO), each phase with its own budget, as in both.
+    /// Sends per handshake phase (INIT, then COOKIE_ECHO), each phase with its own budget.
     pub max_attempts: u32,
     pub attempt_timeout_us: u64,
 }
@@ -67,7 +63,7 @@ struct Unacked {
     retransmitted: bool,
 }
 
-/// RFC 1982 serial comparison, so a SACK clears across a TSN wrap. .NET's sorted-key scan does not.
+/// RFC 1982 serial comparison, so a SACK clears across a TSN wrap.
 fn tsn_le(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) <= 0
 }
@@ -85,8 +81,8 @@ pub struct Connection {
     expected_recv_tsn: u32,
     have_received_any: bool,
     unacked: Vec<Unacked>,
-    /// Per-channel reassembly, as .NET keys it: a continuation carries its channel, so messages on
-    /// different channels can be in flight together.
+    /// Per-channel reassembly: a continuation carries its channel, so messages on different channels can
+    /// be in flight together.
     partial: HashMap<u16, Vec<u8>>,
     outbox: VecDeque<Vec<u8>>,
 
@@ -99,7 +95,7 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// `local_tag` must come from the host's CSPRNG, as .NET's does; zero is replaced by one.
+    /// `local_tag` must come from the host's CSPRNG; zero is replaced by one.
     pub fn new(local_tag: u32, config: Config) -> Self {
         Self {
             config,
@@ -133,8 +129,7 @@ impl Connection {
     }
 
     /// The smoothed round trip in microseconds and how many samples fed it (zero means no estimate).
-    /// Seeded by the first sample, then an EWMA with alpha 0.125, retransmitted chunks excluded (Karn):
-    /// .NET's estimator, which the stats need.
+    /// Seeded by the first sample, then an EWMA with alpha 0.125, retransmitted chunks excluded (Karn).
     pub fn round_trip(&self) -> (f64, u64) {
         (self.smoothed_rtt_us, self.rtt_samples)
     }
@@ -214,8 +209,8 @@ impl Connection {
         self.sealer = Some(Sealer::new(aes_key, base_iv));
     }
 
-    /// Authenticates incoming control packets, which .NET does not do. `enforce` false counts failures and
-    /// delivers anyway: start there on a new platform, so a wrong key schedule shows as a number.
+    /// Authenticates incoming control packets. `enforce` false counts failures and delivers anyway: start
+    /// there on a new platform, so a wrong key schedule shows as a number.
     pub fn enable_verification(&mut self, aes_key: &[u8; 16], base_iv: &[u8; 16], enforce: bool) {
         self.verifier = Some(Verifier::new(aes_key, base_iv));
         self.verify_enforces = enforce;
@@ -272,8 +267,7 @@ impl Connection {
     }
 
     /// Feeds one datagram. Returns a message when one completes. Non-control datagrams are ignored; use
-    /// [`is_control`] to route before calling. Only the first chunk after the header is examined, as in
-    /// both references.
+    /// [`is_control`] to route before calling. Only the first chunk after the header is examined.
     pub fn on_datagram(&mut self, now_us: u64, datagram: &[u8]) -> Option<Message> {
         if !is_control(datagram) {
             return None;
@@ -281,7 +275,7 @@ impl Connection {
         let (header, chunk) = Header::parse(datagram)?;
         match self.state {
             State::AwaitingInitAck => {
-                // .NET's checks: the INIT_ACK must carry our tag, and at least the INIT_ACK's length.
+                // The INIT_ACK must carry our tag, and at least the INIT_ACK's length.
                 let ack = parse_init_ack(chunk).filter(|_| header.verification_tag == self.local_tag)?;
                 self.peer_tag = ack.server_tag;
                 self.next_send_tsn = self.local_tag;
@@ -300,8 +294,7 @@ impl Connection {
                         self.state = State::Established;
                         None
                     }
-                    // DATA is proof of establishment too. C keeps it and processes it; .NET discards it and
-                    // waits for the retransmission. Nothing on the wire depends on the discard.
+                    // DATA is proof of establishment too, and is processed.
                     Some(chunks::CHUNK_DATA) => {
                         self.state = State::Established;
                         self.on_established(now_us, datagram, chunk)
@@ -310,7 +303,7 @@ impl Connection {
                 }
             }
             State::Established => {
-                // C's checks, which .NET lacks: our association, then (if armed) the GMAC.
+                // Our association, then (if armed) the GMAC.
                 if header.verification_tag != self.local_tag {
                     return None;
                 }
@@ -390,7 +383,7 @@ impl Connection {
     }
 }
 
-/// INIT_ACK with .NET's length rule: at least 52 bytes declared and present.
+/// INIT_ACK's length rule: at least 52 bytes declared and present.
 fn parse_init_ack(chunk: &[u8]) -> Option<chunks::InitAck> {
     let declared = usize::from(u16::from_be_bytes([*chunk.get(2)?, *chunk.get(3)?]));
     if chunk.first() != Some(&chunks::CHUNK_INIT_ACK) || declared < 52 || chunk.len() < declared {
@@ -402,7 +395,7 @@ fn parse_init_ack(chunk: &[u8]) -> Option<chunks::InitAck> {
     chunks::parse_init_ack(&fixed)
 }
 
-/// A SACK's cumulative TSN with .NET's length rule: at least 16 bytes declared and present.
+/// A SACK's cumulative TSN. The length rule: at least 16 bytes declared and present.
 fn parse_sack_at_least(chunk: &[u8]) -> Option<u32> {
     let declared = usize::from(u16::from_be_bytes([*chunk.get(2)?, *chunk.get(3)?]));
     (chunk.first() == Some(&chunks::CHUNK_SACK) && declared >= 16 && chunk.len() >= declared)
@@ -524,7 +517,7 @@ mod tests {
         c.poll_transmit();
         let wrong = Header::control(0x9999).build(&chunks::build_init_ack(1, 1, &[0; 32]));
         c.on_datagram(0, &wrong);
-        assert_eq!(c.state(), State::AwaitingInitAck, ".NET checks the INIT_ACK's tag");
+        assert_eq!(c.state(), State::AwaitingInitAck, "an INIT_ACK with the wrong tag is ignored");
     }
 
     #[test]
@@ -564,7 +557,7 @@ mod tests {
         let (rtt, samples) = c.round_trip();
         assert_eq!((rtt, samples), (1_000.0, 3));
 
-        // Two channels interleaved, which C's single slot cannot reassemble.
+        // Two channels interleaved.
         let a1 = p.data(0, b"ab", false, true);
         let b1 = p.data(9, b"XY", false, true);
         let a2 = p.data(0, b"cd", true, false);

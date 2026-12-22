@@ -1,6 +1,4 @@
 //! /sess/rgst: the registration request, PIN and account routes, and the pairing record it returns.
-//! Ported from `ports/libripcord/session/halyard_regist_message.c` and `halyard_account_regist.c`, following
-//! `HalyardRegistrationMessage.cs` where the two differ (listed in `engine/README.md`).
 //!
 //! The request body is a random 0x1e0-byte context with the wrapped material scattered into it, then the
 //! encrypted field `Client-Type: <hex>\r\nNp-AccountId: <base64>\r\n`. One transport key protects that
@@ -13,14 +11,14 @@ use crate::halyard::registration::{self, CONTEXT_LENGTH, FIELD_COUNTER};
 
 pub const PORT: u16 = 9295;
 
-/// The `Client-Type` value, read from the .NET reference at build time: the engine keeps no copy.
+/// The `Client-Type` value, read from the bundle at build time: the engine keeps no copy.
 pub fn client_type_hex() -> &'static str {
     CLIENT_TYPE_HEX
 }
 
 /// Np-AccountId: a numeric PSN id as the base64 of a little-endian u64; anything else, including a number
-/// past `u64::MAX`, as the base64 of its UTF-8. .NET's rule (`ulong.TryParse`: surrounding whitespace and a
-/// leading `+` allowed); the C core wraps an overflowing number silently.
+/// past `u64::MAX`, as the base64 of its UTF-8. Surrounding whitespace and a leading `+` are allowed on a
+/// number.
 pub fn encode_account_id(account_id: &str) -> String {
     let t = account_id.trim();
     let digits = t.strip_prefix('+').unwrap_or(t);
@@ -34,7 +32,7 @@ pub fn encode_account_id(account_id: &str) -> String {
 
 /// The field's plaintext. `None` for an empty account id.
 pub fn field_plaintext(account_id: &str) -> Option<Vec<u8>> {
-    // .NET sends an empty Np-AccountId for an empty id; an empty id is a caller's mistake, so refused as C does.
+    // An empty id is a caller's mistake, so refused.
     if account_id.is_empty() {
         return None;
     }
@@ -51,9 +49,9 @@ pub enum RegistAuth<'a> {
     /// v2 PIN: `RP-SupportCmd: 120000` and the real `RP-Hmac`, what makes a console pair the client as
     /// v2-capable and answer `RP-SupportGcm` (docs/protocol/ps5-v2-control-plane.md §1).
     V2Pin(&'a [u8; 32]),
-    /// The PS4 account (no-PIN) route: `RP-SupportCmd: 130000` and an all-zeros `RP-Hmac`, exactly as the
-    /// vendor's account-route request carries them (cap112). Their *presence* — not their value — is what
-    /// a console keys its decrypt path on; omitting them draws `403 / 80108b09`. [X] against a console.
+    /// The PS4 account (no-PIN) route: `RP-SupportCmd: 130000` and an all-zeros `RP-Hmac`, as the vendor's
+    /// account-route request carries them. Their presence, not their value, is what a console keys its
+    /// decrypt path on; omitting them draws `403 / 80108b09`. [X] against a console.
     Account,
 }
 
@@ -95,14 +93,14 @@ pub fn build_request_with(
     Some(out)
 }
 
-/// A response split into status, the console's own `RP-Application-Reason` (the first, as .NET keeps it),
-/// and the body. Without the reason every refusal reads alike.
+/// A response split into status, the console's own `RP-Application-Reason` (the first), and the body.
+/// Without the reason every refusal reads alike.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reply<'a> {
     pub status: i32,
     pub reason: Option<String>,
     /// The console advertised `RP-SupportGcm`: it speaks the v2 control plane (§1). Its presence is what
-    /// counts, as .NET reads it.
+    /// counts.
     pub supports_gcm: bool,
     pub body: &'a [u8],
 }
@@ -145,9 +143,9 @@ fn decode_hex(s: &str) -> Option<Vec<u8>> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
-/// Parses the decrypted body's `Key: Value` lines. .NET's rules: a repeated field takes the last value, a
-/// RegistKey that is not hex is taken as its ASCII, and an unparseable key type is 0. `None` without a
-/// RegistKey or a 16-byte RP-Key.
+/// Parses the decrypted body's `Key: Value` lines: a repeated field takes the last value, a RegistKey
+/// that is not hex is taken as its ASCII, and an unparseable key type is 0. `None` without a RegistKey or
+/// a 16-byte RP-Key.
 pub fn parse_pairing_record(decrypted: &[u8]) -> Option<PairingRecord> {
     let text = String::from_utf8_lossy(decrypted);
     let mut fields = std::collections::HashMap::new();
@@ -180,7 +178,7 @@ pub enum RegistError {
     Malformed,
     /// A non-2xx answer, with the console's own reason when it gave one.
     Refused { status: i32, reason: Option<String> },
-    /// 2xx, but the body does not decrypt to a record: a wrong PIN, or a wrong seed.
+    /// 2xx, but the body does not decrypt to a record. A wrong PIN is not this: the console refuses it.
     BadRecord,
 }
 
@@ -361,7 +359,7 @@ mod tests {
     }
 
     /// v2 PIN registration: `RP-SupportCmd` and `RP-Hmac` (base64) follow `RP-Version`, and only then; the
-    /// reply's `RP-SupportGcm` is read by its presence, as .NET reads it.
+    /// reply's `RP-SupportGcm` is read by its presence.
     #[test]
     fn v2_registration_carries_the_hmac_and_reads_support_gcm() {
         let hmac = [0x5a; 32];
@@ -376,7 +374,7 @@ mod tests {
         let v1 = String::from_utf8(build_request(true, "192.0.2.5", b"").unwrap()).unwrap();
         assert!(!v1.contains("RP-Hmac") && !v1.contains("RP-SupportCmd"));
 
-        // The PS4 account route carries RP-SupportCmd: 130000 and an all-zeros RP-Hmac (cap112).
+        // The PS4 account route carries RP-SupportCmd: 130000 and an all-zeros RP-Hmac.
         let acct =
             String::from_utf8(build_request_with(false, "192.0.2.5", b"", RegistAuth::Account).unwrap())
                 .unwrap();

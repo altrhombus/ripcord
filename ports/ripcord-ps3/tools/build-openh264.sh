@@ -1,35 +1,23 @@
 #!/bin/sh
 #
-# ripcord-ps3 - cross-build openh264's H.264 DECODER for the PS3's PPE, and nothing else.
+# ripcord-ps3: cross-build openh264's H.264 decoder for the PS3's PPE, and nothing else.
 #
-# WHY THIS EXISTS. DECODE.md section 1 settles the decoder base on openh264: CABAC is the one part of
-# H.264 that is both large and unforgiving - it has to be bit-exact or the stream desynchronises
-# silently - and a from-scratch decoder would spend its effort where that risk is concentrated.
+# openh264 is not vendored: it is fetched from a pinned, hash-verified upstream release at build time
+# into a gitignored directory. DECODE.md section 1 covers the choice of decoder.
 #
-# WHAT IT DOES NOT DO: vendor openh264 into this repository. Fetched from a pinned, hash-verified
-# upstream release at build time, into a gitignored directory - the same reasoning that keeps the interop
-# constants generated rather than copied, and the same shape as ports/libripcord/tools/build-mbedtls.sh. A
-# checked-in 23,000-line third-party codec would be a maintenance and provenance liability nobody asked
-# for.
+# Nothing in openh264 is patched. Two things it expects are missing on a bare newlib target and are
+# handled from outside: <stdio.h> is force-included, and <sys/sysctl.h> is supplied by tools/shim.
 #
-# NOTHING IN OPENH264 IS PATCHED. Two things it expects are missing on a bare newlib target, and both are
-# handled from outside: <stdio.h> is force-included because openh264 only pulls it in on Windows paths
-# while using vsnprintf on all of them, and <sys/sysctl.h> is supplied by tools/shim - see that header
-# for why a call that always fails is the correct answer here rather than a workaround.
-#
-# ONE FILE IS NOT BUILT: WelsThread.cpp, whose CWelsThread constructs a pte_handle_t from an int that
-# PSL1GHT's pthreads-embedded does not offer. Nothing the decoder needs refers to it. The mutex and
-# event primitives the decoder does call are built, and PSL1GHT's libpthread supplies what those rest
-# on. ProcessorCount resolves to 1 through openh264's own fallback path, which is the right answer:
-# this port's parallelism is SPEs, which openh264 knows nothing about.
+# One file is not built: WelsThread.cpp, which does not compile against PSL1GHT's pthreads-embedded.
+# Nothing the decoder needs refers to it. ProcessorCount resolves to 1 through openh264's own fallback.
 #
 #     PS3DEV=... PSL1GHT=... ./build-openh264.sh [output-dir]
 #
 # Produces libopenh264dec.a plus the include paths a caller needs, and prints them.
 #
-# [X] NOT YET RUN ON A CONSOLE. The library builds and links for the PPE, and openh264 decodes this
+# [X] Not yet run on a console. The library builds and links for the PPE, and openh264 decodes this
 # project's capture bit-exactly on big-endian PowerPC64 under qemu (DECODE.md section 1). Whether it
-# decodes on the PPE itself, within the PS3's memory, is the next thing to establish.
+# decodes on the PPE itself, within the PS3's memory, is not established.
 
 set -eu
 
@@ -62,14 +50,10 @@ fi
 INC="-I$SRC/codec/decoder/core/inc -I$SRC/codec/decoder/plus/inc -I$SRC/codec/common/inc \
      -I$SRC/codec/api/wels -I$SRC/codec/api -I$HERE/shim -I$PSL1GHT/ppu/include"
 
-# -O2 and nothing clever. openh264 is the file probe's decoder and the live path's fallback; the stream
-# is decoded by the console's own decoder (source/media/rc_decode_vdec.c), so tuning the PPE build is
-# effort spent where the stream does not go.
-# -std=gnu++11, NOT -std=c++11, and this is the same trap the port's C code hit with -std=c99. Strict ISO
-# mode defines __STRICT_ANSI__, under which newlib hides everything that is not ISO C++ - including
-# vsnprintf, which openh264 calls on every platform while only including <stdio.h> on the Windows paths.
-# The error names vsnprintf and suggests vsprintf, which reads like a missing include and is not one:
-# force-including <stdio.h> changes nothing while the declaration is hidden behind the feature test.
+# -O2 only: openh264 is the file probe's decoder and the live path's fallback; the stream is decoded by
+# the console's own decoder (source/media/rc_decode_vdec.c).
+# -std=gnu++11, not -std=c++11: strict ISO mode defines __STRICT_ANSI__, under which newlib hides
+# vsnprintf, which openh264 calls.
 FLAGS="-O2 -std=gnu++11 -include stdio.h $INC"
 
 OBJ="$OUT/obj"
@@ -80,11 +64,10 @@ for f in "$SRC"/codec/decoder/core/src/*.cpp \
          "$SRC"/codec/decoder/plus/src/*.cpp \
          "$SRC"/codec/common/src/*.cpp; do
     b=$(basename "$f" .cpp)
-    # The one file that genuinely cannot build here. CWelsThread constructs a pte_handle_t from an int,
-    # and PSL1GHT's pthreads-embedded defines that as a struct with no such constructor. Nothing the
-    # decoder needs refers to it - the class is openh264's worker-thread wrapper, and this port's
-    # parallelism is SPEs. WelsThreadLib.cpp, which DOES provide the mutex and event primitives the
-    # decoder calls, builds fine once tools/shim supplies <sys/sysctl.h>.
+    # WelsThread.cpp cannot build here: CWelsThread constructs a pte_handle_t from an int, and PSL1GHT's
+    # pthreads-embedded defines that as a struct with no such constructor. Nothing the decoder needs
+    # refers to it. WelsThreadLib.cpp, which provides the mutex and event primitives the decoder calls,
+    # builds once tools/shim supplies <sys/sysctl.h>.
     case "$b" in WelsThread) continue ;; esac
     $CXX -c $FLAGS -o "$OBJ/$b.o" "$f"
 done

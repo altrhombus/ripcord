@@ -8,13 +8,11 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Byte-exact check of the whole v2 control envelope against real console <c>/sess/ctrl</c> ciphertext (sessions
-/// 003/004): the captured RP-Data/RP-Tag decrypt only if the GCM key (sk_9[0:16]), the IV
-/// (HMAC(N16, sk_9[16:32]‖be64(0))), the AAD (empty), and — the point of this test — <b>N16 = the bundled
-/// selectorOne context key</b> are all correct. This is what the self-consistent round-trip in
-/// <see cref="V2ControlEnvelopeTests"/> cannot prove, and it is the regression guard for the control IV's key (N16
-/// is the fixed bundle constant, not the per-session RP-Nonce). Fixture
-/// <c>v2_control_key_vectors.json</c> is gitignored; skips when absent.
+/// Byte-exact check of the whole v2 control envelope against real console <c>/sess/ctrl</c> ciphertext: the
+/// captured RP-Data/RP-Tag decrypt only if the GCM key (sk_9[0:16]), the IV (HMAC(N16, sk_9[16:32]‖be64(0))), the
+/// AAD (empty) and <b>N16 = the bundled selectorOne context key</b> are all correct. N16 is the fixed bundle
+/// constant, not the per-session RP-Nonce. Fixture <c>v2_control_key_vectors.json</c> is gitignored; the test
+/// skips without it.
 /// </summary>
 public class V2ControlEnvelopeKatTests
 {
@@ -25,7 +23,7 @@ public class V2ControlEnvelopeKatTests
         Fixture fx = LoadOrSkip();
         Skip.If(fx.CtrlEnvelopes is not { Count: > 0 }, "Fixture carries no ctrl envelopes (regenerate it).");
 
-        // N16, the IV HMAC key, is the bundled selectorOne context key — not the per-session RP-Nonce.
+        // N16, the IV HMAC key, is the bundled selectorOne context key, not the per-session RP-Nonce.
         byte[] n16 = HalyardInteropConstants.Control()!.ContextKeys.SelectorOne.ToArray();
 
         foreach (CtrlEnvelope e in fx.CtrlEnvelopes!)

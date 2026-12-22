@@ -8,8 +8,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Keyframe detection (by slice NAL type) and per-IDR SPS/PPS re-send: the parameter sets arrive out-of-band
-/// in STREAM_INFO, so they must be prepended ahead of every IDR (not just the first) for a decoder to resync.
+/// Keyframe detection (by slice NAL type) and per-IDR SPS/PPS re-send: the parameter sets arrive out of band
+/// in STREAM_INFO, so they are prepended ahead of every IDR, not just the first.
 /// </summary>
 public class HalyardStreamDemuxerKeyframeTests
 {
@@ -40,9 +40,7 @@ public class HalyardStreamDemuxerKeyframeTests
         }
 
         var frames = new List<EncodedVideoFrame>();
-        // Copy on receipt. Payload is a slice of a buffer the demuxer reuses for the next frame, so retaining the
-        // frame as-handed-out would have these assertions read whatever arrived later. They passed regardless only
-        // because the buffer happened to still hold the frame under test.
+        // Copy on receipt: Payload is a slice of a buffer the demuxer reuses for the next frame.
         d.VideoFrameReady += f => frames.Add(f with { Payload = f.Payload.ToArray() });
         return (d, frames);
     }
@@ -50,15 +48,12 @@ public class HalyardStreamDemuxerKeyframeTests
     [Fact]
     public void ThePayloadBufferIsReusedBetweenFrames()
     {
-        // Asserts the lifetime contract rather than leaving it to a comment. The demuxer hands out a slice of a
-        // buffer it reuses, which removed an allocation and a full copy of every frame — the sole consumer already
-        // copies into its own pooled buffer. A subscriber that retains this memory sees it overwritten mid-decode
-        // and gets corruption indistinguishable from packet loss, so if this ever stops being true, the comment on
-        // VideoFrameReady is wrong and the copies in these tests can go.
+        // The lifetime contract: the demuxer hands out a slice of a buffer it reuses. A subscriber that
+        // retains the memory sees it overwritten and gets corruption that looks like packet loss.
         var d = new HalyardStreamDemuxer(new PassthroughHalyardSessionCrypto());
         var buffers = new List<int>();
 
-        // Identity of the UNDERLYING array, captured without copying.
+        // Identity of the underlying array, captured without copying.
         d.VideoFrameReady += f =>
         {
             Assert.True(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(f.Payload, out var segment));

@@ -10,7 +10,7 @@ struct StreamSettings: Codable, Equatable {
     var width = 1920
     var height = 1080
     var fps = 60
-    /// 25 Mb/s: the console grants resolution by bitrate (journal, 2026-09-25).
+    /// 25 Mb/s: the console grants resolution by bitrate [X].
     var bitrateKbps = 25_000
     var allowHEVC = true
     var hdr = false

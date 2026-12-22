@@ -15,10 +15,8 @@ public sealed class UdpChannel : IDisposable
     private readonly UdpClient _client;
 
     /// <param name="receiveBufferBytes">
-    /// SO_RCVBUF for the socket. The OS default (~64 KB) is far too small for a high-bitrate A/V stream: a
-    /// single receive-loop stall (GC pause, a slow decode dispatch) lets the kernel buffer overflow and drop
-    /// datagrams, which shows up as unrecoverable video-slice corruption and choppy audio. A few MB absorbs
-    /// those bursts. Ignored when 0 (leaves the OS default) — discovery/probe sockets don't need it.
+    /// SO_RCVBUF for the socket; 0 leaves the OS default. The default (~64 KB) is too small for a high-bitrate A/V
+    /// stream, where one receive-loop stall overflows it and drops datagrams. Use a few MB there.
     /// </param>
     public UdpChannel(int localPort = 0, bool enableBroadcast = false, int receiveBufferBytes = 0)
     {
@@ -28,10 +26,8 @@ public sealed class UdpChannel : IDisposable
             _client.Client.ReceiveBufferSize = receiveBufferBytes;
         }
 
-        // Off, on Windows. Left on, one ICMP "port unreachable" (a probe to a port the console has closed, a
-        // datagram that outlived the far end's socket) makes the next receive throw ConnectionReset, and every
-        // receive loop here ends on an exception, taking the session with it silently. A datagram socket has no
-        // connection to reset, so there is nothing this error could tell us.
+        // Off, on Windows. Left on, one ICMP "port unreachable" for an earlier send makes the next receive throw
+        // ConnectionReset, which ends the receive loop and the session with it.
         if (OperatingSystem.IsWindows())
         {
             _client.Client.IOControl(SioUdpConnReset, [0, 0, 0, 0], null);
@@ -47,8 +43,8 @@ public sealed class UdpChannel : IDisposable
         => _client.SendAsync(data, new IPEndPoint(IPAddress.Broadcast, port), cancellationToken);
 
     /// <summary>
-    /// The next datagram. A connection reset is not one, so it is skipped rather than thrown: the IOControl above
-    /// already prevents it on Windows, and this keeps every receive loop alive if a platform reports one anyway.
+    /// The next datagram. A connection reset is skipped, not thrown, so a receive loop survives a platform that
+    /// reports one.
     /// </summary>
     public async ValueTask<UdpReceiveResult> ReceiveAsync(CancellationToken cancellationToken)
     {

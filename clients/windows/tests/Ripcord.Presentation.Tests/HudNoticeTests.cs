@@ -5,21 +5,10 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// What rung 1 says, and to whom.
-///
-/// <para>
-/// Three defects are pinned here, all of them things that only show up on a running stream: the notice
-/// repeating a sentence rung 2 was already showing, the notice naming a keyboard key to someone holding a
-/// controller, and the notice stating a diagnosis with no remedy.
-/// </para>
-/// </summary>
+/// <summary>What rung 1 says, and to whom.</summary>
 public class HudNoticeTests
 {
-    /// <summary>
-    /// Rung 2 leads with the verdict in the same words. Leaving rung 1 up stacked the identical sentence
-    /// twice against the bottom edge — beneath the touch bar, on a handheld, while the stream was unwell.
-    /// </summary>
+    /// <summary>Rung 2 leads with the verdict in the same words, so the notice yields to an open HUD.</summary>
     [Theory]
     [InlineData(DiagnosticsRung.Hidden, true)]
     [InlineData(DiagnosticsRung.Summary, false)]
@@ -39,10 +28,7 @@ public class HudNoticeTests
         Assert.Equal(expected, shown);
     }
 
-    /// <summary>
-    /// A headline on its own is a diagnosis with no remedy. The remedy is a clause, not the full tip, because
-    /// rung 1 is one line over a running game.
-    /// </summary>
+    /// <summary>The notice carries a remedy, as a clause and not the full tip: rung 1 is one line.</summary>
     [Fact]
     public void ALossVerdictOffersSomethingToTry()
     {
@@ -52,14 +38,11 @@ public class HudNoticeTests
         Assert.NotEqual(verdict.Headline, verdict.Notice);
         Assert.Contains("wired", verdict.Notice, StringComparison.OrdinalIgnoreCase);
 
-        // Still one line: a clause, not the two-sentence tip that belongs a rung deeper.
+        // Still one line: a clause, not the two-sentence tip.
         Assert.True(verdict.Notice.Length < verdict.Tip.Length);
     }
 
-    /// <summary>
-    /// The headline has to stay identical at every rung, or rung 2 and rung 3 read as a second opinion rather
-    /// than the same verdict. That is the whole reason the remedy is a separate string.
-    /// </summary>
+    /// <summary>The headline stays identical at every rung, which is why the remedy is a separate string.</summary>
     [Fact]
     public void TheHeadlineIsUnchangedByTheRemedy()
     {
@@ -78,10 +61,7 @@ public class HudNoticeTests
         Assert.DoesNotContain("—", verdict.Notice, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// Nothing in the stream layer takes gamepad input by design, so every route out of rung 1 is one a pad
-    /// cannot walk. Naming one anyway is what the bare "F3" pill did on a handheld.
-    /// </summary>
+    /// <summary>Nothing in the stream layer takes gamepad input, so a pad is shown no route it cannot walk.</summary>
     [Theory]
     [InlineData(InputMode.Pointer, AlertHint.Key)]
     [InlineData(InputMode.Keyboard, AlertHint.Key)]
@@ -89,7 +69,7 @@ public class HudNoticeTests
     [InlineData(InputMode.Controller, AlertHint.None)]
     public void TheHintFollowsTheInputInTheirHands(InputMode mode, AlertHint expected)
     {
-        // Mirrors SessionViewModel.HintFor, which is private because nothing else should be deciding this.
+        // Mirrors SessionViewModel.HintFor, which is private.
         AlertHint hint = mode switch
         {
             InputMode.Touch => AlertHint.Tap,
@@ -100,11 +80,7 @@ public class HudNoticeTests
         Assert.Equal(expected, hint);
     }
 
-    /// <summary>
-    /// Every verdict a player can be shown at rung 1 — Warning or Critical, the two the gate raises — has to
-    /// carry something to try. A raised notice that offers no action is the case this whole change exists to
-    /// remove, so it is asserted across the assessor rather than on one example.
-    /// </summary>
+    /// <summary>Every verdict the gate can raise at rung 1 (Warning or Critical) carries something to try.</summary>
     [Fact]
     public void EveryRaisableVerdictCarriesARemedy()
     {

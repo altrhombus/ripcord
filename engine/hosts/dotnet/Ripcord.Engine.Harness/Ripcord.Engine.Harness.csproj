@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The .NET side of engine-plan.md's Phase 1 gate: the Rust engine reached through its generated bindings,
-    a differential run against the managed engine, and the per-packet benchmark on both. Outside Ripcord.slnx:
-    CI runs it from the engine job on every host.
+    The Rust engine reached through its generated bindings, a differential run against the managed engine,
+    and the per-packet benchmark on both (engine-plan.md). Outside Ripcord.slnx: CI runs it from the
+    engine job on every host.
 
     The bindings and the platform's key agreement (PlatformEcdh, CNG on Windows) are
     Ripcord.Protocol.Halyard.Native's, the one copy the dotnet client uses too; this harness reaches them

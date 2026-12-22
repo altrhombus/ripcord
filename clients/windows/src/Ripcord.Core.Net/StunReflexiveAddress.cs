@@ -5,32 +5,21 @@ using System.Security.Cryptography;
 
 namespace Ripcord.Core.Net;
 
-/// <summary>
-/// A reflexive address, and what the NAT's behaviour was measured to be.
-/// </summary>
+/// <summary>A reflexive address, and what the NAT's behaviour was measured to be.</summary>
 /// <param name="Reflexive">The address a peer must be told about.</param>
 /// <param name="EndpointIndependent">
 /// True when two different destinations saw the same mapping, so the address is usable by anyone. False when
-/// they did not — a per-destination (symmetric) NAT, where no advertised address can work. Null when only one
+/// they did not: a per-destination (symmetric) NAT, where no advertised address can work. Null when only one
 /// server answered and there was nothing to compare.
 /// </param>
 public sealed record StunMapping(IPEndPoint Reflexive, bool? EndpointIndependent);
 
 /// <summary>
 /// Discovers this machine's reflexive (public) address for a given local UDP port, by asking a STUN server:
-/// one RFC 5389 Binding Request, one <c>XOR-MAPPED-ADDRESS</c> back.
-///
-/// <para>
-/// <b>The port matters more than the address.</b> A NAT maps per source port, so this binds the caller's
-/// port rather than picking its own, and the same port must then carry the real traffic.
-/// </para>
-///
-/// <para>
-/// Which server is asked is an implementation choice and nothing to do with any console protocol: these are
-/// ordinary public STUN servers, tried in order because any one of them can be down. There is no
-/// authentication and nothing session-specific is sent — a Binding Request carries a random transaction id
+/// one RFC 5389 Binding Request, one <c>XOR-MAPPED-ADDRESS</c> back. A NAT maps per source port, so this binds
+/// the caller's port, and the same port must then carry the real traffic. The servers are ordinary public STUN
+/// servers, tried in order. There is no authentication, and a Binding Request carries a random transaction id
 /// and nothing else.
-/// </para>
 /// </summary>
 public static class StunReflexiveAddress
 {
@@ -41,9 +30,8 @@ public static class StunReflexiveAddress
     private const int HeaderLength = 20;
 
     /// <summary>
-    /// Public STUN servers. <b>Deliberately on different operators</b>, because the classification below turns
-    /// on asking two genuinely different addresses: two names belonging to the same provider can resolve to
-    /// the same host, and a NAT that maps per destination would then look endpoint-independent when it is not.
+    /// Public STUN servers, on different operators: the classification below needs two different addresses, and
+    /// two names of one provider can resolve to the same host.
     /// </summary>
     private static readonly (string Host, int Port)[] Servers =
     [
@@ -53,14 +41,14 @@ public static class StunReflexiveAddress
     ];
 
     /// <summary>
-    /// The same servers, for a client that asks them itself (the Rust engine binds its own legs and runs its own
-    /// STUN): one list, so the engine never reaches a server <c>PRIVACY.md</c> does not name.
+    /// The same servers, for a client that runs its own STUN (the Rust engine). One list, so nothing reaches a
+    /// server <c>PRIVACY.md</c> does not name.
     /// </summary>
     public static IReadOnlyList<(string Host, int Port)> ServerNames => Servers;
 
     /// <summary>
-    /// <see cref="ServerNames"/>, resolved to IPv4 endpoints. A name that does not resolve is left out, and a
-    /// network with no DNS gives an empty list, which is a working answer: the local candidate still stands.
+    /// <see cref="ServerNames"/>, resolved to IPv4 endpoints. A name that does not resolve is left out, so the
+    /// list may be empty.
     /// </summary>
     public static async Task<IReadOnlyList<IPEndPoint>> ResolveServersAsync(CancellationToken cancellationToken)
     {
@@ -87,9 +75,8 @@ public static class StunReflexiveAddress
     }
 
     /// <summary>
-    /// The reflexive endpoint for <paramref name="localPort"/>, or null when no server answered — which is a
-    /// normal outcome (a blocked network, a down server) and never an exception, because a caller that cannot
-    /// learn its reflexive address can still try everything else.
+    /// The reflexive endpoint for <paramref name="localPort"/>, or null when no server answered, which is a
+    /// normal outcome and never an exception.
     /// </summary>
     public static async Task<StunMapping?> DiscoverAsync(
         int localPort, TimeSpan timeout, CancellationToken cancellationToken)
@@ -112,11 +99,8 @@ public static class StunReflexiveAddress
                 continue;
             }
 
-            // Two answers from two different destinations, on one source port. If the NAT presents the same
-            // address and port to both, its mapping does not depend on who is being addressed, and the address
-            // we advertise will also be the one a console sees. If they differ, the NAT allocates per
-            // destination -- so the mapping a STUN server reports is worthless to anyone else, and no
-            // advertised candidate can be reached however correct it looked when it was measured.
+            // Two answers from two destinations on one source port. The same mapping means it does not depend on the
+            // destination; a different one means a per-destination NAT, where no advertised candidate can be reached.
             return new StunMapping(first, EndpointIndependent: first.Equals(mapped));
         }
 
@@ -208,8 +192,7 @@ public static class StunReflexiveAddress
             ReadOnlySpan<byte> value = attributes.Slice(4, valueLength);
             if (type == AttrXorMappedAddress && valueLength >= 8 && value[1] == 0x01)
             {
-                // Both halves are obscured with the magic cookie, so that a NAT rewriting payloads by pattern
-                // does not silently corrupt the very address being reported.
+                // Port and address are obscured with the magic cookie.
                 ushort port = (ushort)(BinaryPrimitives.ReadUInt16BigEndian(value[2..]) ^ (MagicCookie >> 16));
                 uint address = BinaryPrimitives.ReadUInt32BigEndian(value[4..]) ^ MagicCookie;
 

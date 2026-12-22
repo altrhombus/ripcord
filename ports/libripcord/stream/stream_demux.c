@@ -55,12 +55,10 @@ void stream_demux_init(stream_demux *demux, stream_demux_crypto crypto, stream_d
 }
 
 /*
- * Classify the out-of-band parameter sets as HEVC or H.264 - ported from
- * HalyardStreamDemuxer.LooksLikeHevcParameterSets. The parameter sets are the one place the two codecs
- * cannot be confused: H.264 carries a 1-byte NAL header whose 5-bit type is 7 (SPS) or 8 (PPS); HEVC
- * carries 2 bytes whose 6-bit type is 32 (VPS), 33 (SPS) or 34 (PPS) - values H.264 cannot express. Slice
- * headers are NOT safe to classify this way (an ordinary H.264 non-IDR slice byte can read as a valid
- * HEVC type), so this only ever runs over the parameter sets themselves.
+ * Classifies the out-of-band parameter sets as HEVC or H.264. H.264 carries a 1-byte NAL header whose
+ * 5-bit type is 7 (SPS) or 8 (PPS); HEVC carries 2 bytes whose 6-bit type is 32 (VPS), 33 (SPS) or 34
+ * (PPS), values H.264 cannot express. Slice headers are not safe to classify this way (an ordinary H.264
+ * non-IDR slice byte can read as a valid HEVC type), so run this only over the parameter sets.
  */
 static int looks_like_hevc_parameter_sets(const uint8_t *header, size_t length)
 {
@@ -138,9 +136,8 @@ static int try_open_media(stream_demux *demux, const stream_header *header, cons
     return 0;
 }
 
-/* Append to the assembly buffer. Unlike the reference's Array.Resize, this core never allocates: an
- * append that would overflow STREAM_DEMUX_ASSEMBLY_CAPACITY marks the frame overflowed (flush_video_frame
- * then drops it rather than emitting a truncated, corrupt Annex-B stream) instead of growing. */
+/* Append to the assembly buffer. This core never allocates: an append that would overflow
+ * STREAM_DEMUX_ASSEMBLY_CAPACITY marks the frame overflowed, and flush_video_frame then drops it. */
 static void append_to_assembly(stream_demux *demux, const uint8_t *data, size_t length)
 {
     if (demux->assembly_overflowed)
@@ -183,9 +180,8 @@ static void open_frame(stream_demux *demux, const stream_header *header, int dat
     if (source <= 0 || parity < 0)
         return;
     if (unit_count > STREAM_DEMUX_MAX_UNITS_PER_FRAME) {
-        /* Counted, not just refused. A frame that wants more units than this build provides is a
-         * configuration answer - raise STREAM_DEMUX_MAX_UNITS_PER_FRAME - and uncounted it looks
-         * exactly like a network that had lost everything. */
+        /* Counted, not just refused: uncounted, a frame that wants more units than this build provides
+         * looks like network loss. Raise STREAM_DEMUX_MAX_UNITS_PER_FRAME. */
         demux->stat_frames_too_many_units++;
         return;
     }
@@ -239,12 +235,8 @@ static int first_source_slice_is_idr(const stream_demux *demux)
 {
     int i;
 
-    /*
-     * Defence in depth, NOT a fix for anything observed. flush_video_frame already refuses to call this
-     * when frame_open is clear, so these values are sound by the time we get here. The check is
-     * cheap and this function indexes units by console-controlled geometry, which is the class of
-     * thing worth being unconditionally safe about - but it should not be mistaken for a diagnosis.
-     */
+    /* Defence in depth: flush_video_frame already refuses to call this when frame_open is clear, but this
+     * function indexes units by console-controlled geometry. */
     if (!demux->frame_open || demux->coded_length <= 0
         || demux->source_count <= 0
         || demux->source_count > STREAM_DEMUX_MAX_UNITS_PER_FRAME) {
@@ -422,10 +414,9 @@ static void ingest_audio(stream_demux *demux, const stream_header *header, const
         return;
 
     /* The audio payload packs total_units equal-size units back to back: unit 0 is the source Opus frame,
-     * the rest are redundant copies of the same 10ms for loss concealment. Feeding the whole payload to
-     * the decoder corrupts every band above ~5kHz (Opus/CELT sizes its bit budget from the packet length),
-     * so only unit 0 is ever emitted here. The redundant units are not used for loss concealment, same
-     * as the .NET reference. */
+     * the rest are redundant copies of the same 10ms. Only unit 0 is emitted: feeding the whole payload
+     * to the decoder corrupts every band above ~5kHz (Opus/CELT sizes its bit budget from the packet
+     * length). */
     payload_length = (int)(opened_length - (size_t)payload_offset);
     units = header->total_units > 1 ? header->total_units : 1;
     unit_size = payload_length / units;

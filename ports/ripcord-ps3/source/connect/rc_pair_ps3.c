@@ -26,23 +26,16 @@
 static rc_session_state s_state;
 
 /*
- * What a first pairing should ask for on this hardware.
+ * What a first pairing asks for on this hardware. The measurements are in DECODE.md.
  *
- * libripcord's defaults are 960x540 at 30 fps with software scaling, which is right for the 3DS port
- * that set them and wrong here: b324, paired from scratch, streamed at 29 fps through the SPE scaler.
+ *   1280x720 at 60    the level 4.2 decoder's ceiling
+ *   20,000 kbps       64 to 68 slices a picture; 25,000 saturates the decoder
+ *   RGB from vdec     removes the colour pass
+ *   RSX scaling       far cheaper than the SPE scaler
+ *   bilinear          free on the RSX
+ *   the system font   read from flash, with the drawn font behind it
  *
- * Every number below was measured on this console during bring-up and is recorded in DECODE.md:
- *
- *   1280x720 at 60    the level 4.2 decoder's ceiling; 1080p needs a DPB it cannot be opened with
- *   20,000 kbps       measured good - 64 to 68 slices a picture, where ~128 goes black and 25,000
- *                     saturates the decoder into keyframe storms
- *   RGB from vdec     removes the colour pass entirely
- *   RSX scaling       113 us of a 16,667 us frame, against 3,204 for the SPE scaler
- *   bilinear          free on the RSX, where it cost 21,038 us a frame on the SPEs
- *   the system font   Rodin, read from flash, with the drawn font still behind it
- *
- * Applied only when there was no record to load. A record that exists says what its owner chose, and
- * re-pairing is not the moment to overrule them.
+ * Applied only when there was no record to load.
  */
 void rc_pair_apply_port_defaults(halyard_pairing_record *record)
 {
@@ -57,8 +50,8 @@ void rc_pair_apply_port_defaults(halyard_pairing_record *record)
     rc_log("pair:  first pairing - applying this port's measured defaults (720p60, 20000 kbps)\n");
 }
 
-/* Drawn behind the keyboard, once a frame, so the dialog has something to composite over and the
- * viewer can still see which question is being asked. See rc_osk_set_present_hook. */
+/* Drawn behind the keyboard once a frame, so the dialog has something to composite over. See
+ * rc_osk_set_present_hook. */
 static void present_behind_keyboard(void)
 {
     rc_status_screen_draw(&s_state);
@@ -71,12 +64,8 @@ static void show(rc_phase phase, const char *headline, const char *detail, const
         rc_status_screen_draw(&s_state);
 }
 
-/*
- * Asks one question, and turns the ways it can go wrong into something on screen.
- *
- * Cancelling is NOT a failure and does not get an error card - somebody who backed out of a keyboard
- * knows why they did. It simply ends the flow.
- */
+/* Asks one question and puts a failure on screen. Returns 1 with a non-empty answer. Cancelling ends
+ * the flow without an error card. */
 static int ask(rc_osk_kind kind, const char *prompt, const char *initial, char *out, size_t out_size,
                const char *what)
 {
@@ -94,16 +83,10 @@ static int ask(rc_osk_kind kind, const char *prompt, const char *initial, char *
 }
 
 /*
- * Our own LAN address, which the registration request has to carry in its HOST header: the request
- * tells the console where the client speaking to it lives.
+ * Our own LAN address, which the registration request carries in its HOST header.
  *
- * Asked of a socket that routes to the console: opening a UDP socket towards the console and reading
- * back its local address gives the address on the interface that actually reaches it, which is the
- * right answer for a machine with two interfaces. No packet is sent: connect on a datagram socket only
- * fixes the peer and picks a route.
- *
- * netCtlGetInfo is the fallback, and it needs netCtlInit first (b322 called it without and got
- * nothing back).
+ * Read back from a UDP socket connected towards the console, which gives the address on the interface
+ * that reaches it. No packet is sent. netCtlGetInfo is the fallback, and it needs netCtlInit first.
  */
 static int local_address(const char *console_host, char *out, size_t out_size)
 {
@@ -148,11 +131,7 @@ static int local_address(const char *console_host, char *out, size_t out_size)
     return 0;
 }
 
-/*
- * WHERE THE RECORD LIVES, and it has to be the same place rc_connect looks or pairing succeeds and the
- * next launch says it is not paired. The port's own USRDIR, which is writable and travels with the
- * install; rc_connect searches its log-directory list for the same file.
- */
+/* Where the record lives: the port's own USRDIR. It must be a directory rc_connect searches. */
 #define RC_PAIR_DIR "/dev_hdd0/game/" RC_PS3_APPID "/USRDIR/"
 
 const char *rc_pair_record_dir(void)
@@ -163,13 +142,9 @@ const char *rc_pair_record_dir(void)
 /*
  * Which family is at this address, when nobody has said.
  *
- * The arming probe is already a family test: "SRC3" for a PS5 and "SRC2" for a PS4, on TCP 9295's own
- * UDP port, answered with "RES3"/"RES2". That is the same port the registration POST goes to, and
- * sending the probe is what arms its listener, which registration requires regardless.
- *
- * PS5 is tried first; the cost of the order being wrong is one two-second window. Returns 1 for PS5,
- * 0 for PS4, and -1 for "neither answered": an address that does not respond here is not going to
- * accept a registration, so the caller says so rather than guessing.
+ * The arming probe is "SRC3" for a PS5 and "SRC2" for a PS4, on TCP 9295's own UDP port, answered with
+ * "RES3"/"RES2". Sending it also arms the registration listener. PS5 is tried first; a wrong order
+ * costs one two-second window. Returns 1 for PS5, 0 for PS4, and -1 when neither answered.
  */
 static int detect_family(const char *host)
 {
@@ -196,10 +171,7 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
     rc_osk_set_present_hook(present_behind_keyboard);
     memset(&params, 0, sizeof(params));
 
-    /*
-     * LOADED FIRST, so settings somebody chose survive a re-pairing. A record that was never loaded
-     * saves defaults, which is right for a first pairing and wrong for every later one.
-     */
+    /* Loaded first, so settings somebody chose survive a re-pairing. */
     if (!halyard_pairing_file_load(RC_PAIR_DIR, &record))
         rc_pair_apply_port_defaults(&record);
 
@@ -210,16 +182,8 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
         return 0;
 
     /*
-     * The account id is pre-filled, and the PS3 itself is asked first when nothing is remembered:
-     * this console is signed in to that very account and keeps the number in
-     * /dev_hdd0/home/<user>/np_cache.dat - see rc_account_ps3.h for how that was established.
-     *
-     * The record still wins. A value somebody has already paired with beats one derived from the
-     * console, because it is confirmed and this is not.
-     *
-     * And it is still shown. The keyboard comes up with the number in it rather than being skipped, so
-     * a wrong one is a wrong number on a screen instead of a registration the console refuses for
-     * reasons it does not explain.
+     * The account id is pre-filled from the record, or from this PS3 when the record has none
+     * (rc_account_ps3.h). It is still shown, so a wrong one can be seen and corrected.
      */
     {
         const char *prefill = (record.account_id[0] != '\0') ? record.account_id : NULL;
@@ -236,13 +200,7 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
                 hint = "This PS3's own account id is filled in - check it and press Start";
                 rc_log("pair:  the account id came from this PS3 - check it before continuing\n");
             } else if (found == RC_ACCOUNT_NO_NP) {
-                /*
-                 * THE ONE FAILURE WITH AN EASY WAY OUT, and it is worth more than any other message on
-                 * this screen. A person who does not know their account id and has no way to find it is
-                 * stopped here for good - but this console will hand it over the moment it is signed in,
-                 * and signing a PS3 in to PSN is something its owner already knows how to do. Saying so
-                 * turns a dead end into a two-minute errand.
-                 */
+                /* The one failure with an easy way out: signing this PS3 in to PSN. */
                 hint = "Sign in to PSN on this PS3 and Ripcord will fill this in by itself";
             } else {
                 hint = "Ripcord could not read it from this PS3 - enter it yourself";
@@ -255,12 +213,8 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
                  "the account id is needed"))
             return 0;
 
-        /*
-         * READ BEFORE IT TRAVELS. An account id is a 64-bit number and guides quote it in three bases;
-         * halyard_regist_message encodes an all-decimal one as a number and anything else as its own
-         * characters, so hex typed into this box goes out as the text "1a2b..." and comes back as a
-         * refusal the console does not explain. See halyard_account_id.h.
-         */
+        /* Normalised before it is sent: anything not all-decimal would go out as its own characters
+         * and be refused. See halyard_account_id.h. */
         parsed = halyard_account_id_normalise(typed, params.account_id, sizeof(params.account_id));
         if (parsed != HALYARD_ACCOUNT_ID_OK) {
             rc_log("pair:  the account id was not usable - %s\n",
@@ -279,10 +233,8 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
         return 0;
     params.passcode = (uint32_t)strtoul(pin_text, NULL, 10);
 
-    /*
-     * THE FAMILY, from discovery when it found one and from the console itself when it did not. Never
-     * assumed: a PS4 taken for a PS5 can be paired with, prompted for a PIN, and is then refused.
-     */
+    /* The family, from discovery or else from the console itself. Never assumed: a PS4 taken for a PS5
+     * prompts for a PIN and is then refused. */
     if (host_type != NULL && host_type[0] != '\0') {
         params.is_ps5 = (strcmp(host_type, "PS4") != 0);
         rc_log("pair:  discovery says this is a %s\n", params.is_ps5 ? "PS5" : "PS4");
@@ -298,10 +250,7 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
         params.is_ps5 = family;
     }
     if (!local_address(params.host, params.client_ip, sizeof(params.client_ip))) {
-        /*
-         * Named as the PS3, because "this console" reads as the PS5 to anyone standing between the
-         * two - which is exactly who sees this.
-         */
+        /* Named as the PS3, because "this console" reads as the PS5. */
         show(RC_PHASE_FAILED, "This PS3 has no network address",
              "It could not find its own address on the network",
              "Check the PS3's network settings, not the PlayStation 5's");
@@ -314,25 +263,20 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
     if (!halyard_regist_run(&params, &result)) {
         char detail[96];
 
-        /*
-         * The console's own application reason is carried through when it gave one. It is a hex code
-         * and means nothing to a viewer, but it is the difference between a bug report that can be
-         * acted on and one that says "it didn't work".
-         */
-        if (result.console_reason[0] != '\0')
+        /* The console's own reason code is carried through when it gave one. On this route 80108b09 is how
+         * it refuses a wrong PIN. */
+        if (strcmp(result.console_reason, "80108b09") == 0)
+            snprintf(detail, sizeof(detail), "%s (console said %s) - check the PIN",
+                     halyard_regist_status_text(result.status), result.console_reason);
+        else if (result.console_reason[0] != '\0')
             snprintf(detail, sizeof(detail), "%s (console said %s)",
                      halyard_regist_status_text(result.status), result.console_reason);
         else
             snprintf(detail, sizeof(detail), "%s", halyard_regist_status_text(result.status));
 
         rc_log("pair:  failed - %s\n", detail);
-        /*
-         * Two facts for the log, not the television. "The console refused the registration" is
-         * HALYARD_REGIST_ERR_REFUSED, which means a non-2xx status, and the status is the diagnosis: a
-         * 404 says the PATH was wrong, which is a different fault from a 403 saying the key was.
-         * halyard_regist_message.h records that a console refuses a registration that was not preceded
-         * by a matching search probe, so a probe that went unanswered explains the refusal by itself.
-         */
+        /* For the log. HALYARD_REGIST_ERR_REFUSED means a non-2xx status, and a console refuses a
+         * registration that was not preceded by a matching search probe. */
         rc_log("       HTTP status %d; the search probe was %s\n",
                result.http_status,
                result.saw_search_reply ? "answered" : "NOT answered - the console ignores a"
@@ -344,15 +288,13 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
         return 0;
     }
 
-    /* The record is the product of all of this, and the only place it exists. */
     snprintf(record.host, sizeof(record.host), "%s", params.host);
-    /* What discovery called it, if discovery is how we got here. Never on the wire - see the header. */
+    /* What discovery called it, if anything. Never on the wire. */
     if (name != NULL && name[0] != '\0')
         snprintf(record.name, sizeof(record.name), "%s", name);
     else
         record.name[0] = '\0';
-    /* The one stable thing about a console. See the header: without it a moved console has to be
-     * paired again, with it the record can be re-pointed at wherever it turns up. */
+    /* The console's stable id, which lets the record follow a changed address. */
     if (console_id != NULL && console_id[0] != '\0')
         snprintf(record.console_id, sizeof(record.console_id), "%s", console_id);
     else
@@ -364,12 +306,8 @@ int rc_pair_run(const char *host, const char *name, const char *console_id, cons
     record.registkey_length = result.record.registration_key_length;
     memcpy(record.companion, result.record.companion, sizeof(record.companion));
 
-    /*
-     * SAVED WITHOUT LOSING THE OTHERS. halyard_pairing_file_save reads the file, adds or replaces the
-     * entry at this address, selects it and writes the whole set back - so pairing a second console
-     * keeps the first. Writing this one record straight out would destroy the first console's keys
-     * and say nothing about it.
-     */
+    /* halyard_pairing_file_save merges: it adds or replaces the entry at this address, selects it and
+     * keeps the others. */
     if (!halyard_pairing_file_save(RC_PAIR_DIR, &record)) {
         show(RC_PHASE_FAILED, "Paired, but could not save it",
              "The console accepted the pairing and the record could not be written",

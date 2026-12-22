@@ -9,19 +9,9 @@ using Ripcord.Protocol.Halyard.Session;
 namespace Ripcord.Presentation.Halyard.Sessions;
 
 /// <summary>
-/// Waking a PlayStation console, behind the portable seam.
-///
-/// <para>
-/// This is where the family-specific detail belongs and stays: a PS4 wakes on 987 with protocol 00020020
-/// (WAKEUP from 987, SRCH from an ephemeral port), a PS5 on 9302 with 00030010 (both from 9303). The discovery
-/// profile carries those, so one composition drives either — and the session surface above never learns that
-/// any of it exists.
-/// </para>
-///
-/// <para>
-/// It is also the only caller of <c>PairedConsole.ToPairingRecord</c>, the extension that keeps
-/// <c>Ripcord.Core</c> from having to know what a Halyard pairing record is.
-/// </para>
+/// Waking a PlayStation console, behind the portable seam. A PS4 wakes on 987 with protocol 00020020 (WAKEUP
+/// from 987, SRCH from an ephemeral port), a PS5 on 9302 with 00030010 (both from 9303); the discovery profile
+/// carries those. The only caller of <c>PairedConsole.ToPairingRecord</c>.
 /// </summary>
 public sealed class HalyardConsoleWakeCoordinator : IConsoleWakeCoordinator
 {
@@ -53,8 +43,7 @@ public sealed class HalyardConsoleWakeCoordinator : IConsoleWakeCoordinator
         HalyardPairingRecord? record = console.ToPairingRecord(_protector);
         if (record is null || !record.TryGetWakeCredential(out _))
         {
-            // No usable pairing record means no wake credential. Not a failure here: connect will fail with its
-            // own, far clearer "not paired / bad credential" message than anything this layer could invent.
+            // No usable pairing record means no wake credential. Connect will fail with its own, clearer message.
             return ConsoleWakeOutcome.Unknown;
         }
 
@@ -63,8 +52,7 @@ public sealed class HalyardConsoleWakeCoordinator : IConsoleWakeCoordinator
         var wake = new HalyardWakeClient(profile);
 
         var coordinator = new HalyardWakeCoordinator(
-            // Probe from the family's wake-search source port so the exchange matches the vendor's. This path is
-            // sequential, so there is no contention for a fixed port the way the console list has.
+            // Probe from the family's wake-search source port so the exchange matches the vendor's.
             probeAwake: async ct =>
                 (await search.ProbeAsync(address, _probeTimeout, ct, profile.WakeSearchSourcePort)
                     .ConfigureAwait(false))?.IsAwake,
@@ -80,8 +68,8 @@ public sealed class HalyardConsoleWakeCoordinator : IConsoleWakeCoordinator
             WakeOutcome.Woke => ConsoleWakeOutcome.Woken,
             WakeOutcome.TimedOut => ConsoleWakeOutcome.TimedOut,
 
-            // NotFound means the console did not answer discovery at all — which is not proof it is asleep. It
-            // may be awake but slow, or reachable only at its stored address, so the caller should still try.
+            // NotFound means the console did not answer discovery, which is not proof it is asleep: the caller
+            // should still try.
             _ => ConsoleWakeOutcome.Unknown,
         };
     }

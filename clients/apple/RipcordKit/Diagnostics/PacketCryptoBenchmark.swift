@@ -1,12 +1,9 @@
-// How long the stream crypto takes per A/V packet on this machine: the question the plan's "crypto
-// throughput" item asks (docs/macos-plan.md), answered by measurement rather than estimate. Both engines
-// were measured from this workload (C 7.71-8.11 us, Rust 0.53-0.57 us, engine/README.md); the Mac links
-// only the Rust engine, so only it is measured here.
+// How long the stream crypto takes per A/V packet on this machine, by measurement.
 //
-// Each iteration does what the demuxer does to every packet: verify the
-// 4-byte GMAC tag, then CTR-decrypt the payload. The keystream offset advances by the payload length times
-// 64, so every packet lands in its own GMAC rotation window and pays for a fresh key: the worst case. The
-// keys are synthetic, so nothing here depends on a console.
+// Each iteration does what the demuxer does to every packet: verify the 4-byte GMAC tag, then CTR-decrypt
+// the payload. The keystream offset advances by the payload length times 64, so every packet lands in its
+// own GMAC rotation window and pays for a fresh key: the worst case. The keys are synthetic, so nothing
+// here depends on a console.
 
 internal import CRipcordEngine
 import Foundation
@@ -37,7 +34,7 @@ public enum PacketCryptoBenchmark {
     }
 
     private static let headerLength = 18   // STREAM_HEADER_LENGTH: the tag and keystream offset live in it
-    private static let tagOffset = 10      // the A/V tag offset, in both engines
+    private static let tagOffset = 10   // the A/V tag offset
 
     private static func makeRust(key: [UInt8], iv: [UInt8]) -> Crypto {
         precondition(RipcordEngineLayout.matches(), "the Rust engine's ABI does not match the header RipcordKit was built against")

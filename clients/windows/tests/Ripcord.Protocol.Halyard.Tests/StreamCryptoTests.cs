@@ -5,13 +5,10 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The v1 stream-crypto known-answer / round-trip suite — the C# counterpart of the reference
-/// <c>stream_crypto_reimpl.py</c> self-test. The layer is [V] end-to-end (the key derivation reproduces a
-/// real console's keys byte-for-byte — see <c>LiveStreamKeyVectorTests</c>); these self-contained tests pin
-/// every step with synthetic keypairs: ecdhSignature construction and mutual verification, ECDH-P256 agreement,
-/// per-direction key derivation, the CTR/GMAC nonce relationship, encrypt-then-MAC round-trips,
-/// tamper-detection, and the GMAC-key rotation boundary. They are fully self-contained (synthetic
-/// keypairs) and require no secrets.
+/// The v1 stream-crypto known-answer and round-trip suite. The layer is [V] end-to-end (see
+/// <c>LiveStreamKeyVectorTests</c>); these tests pin each step with synthetic keypairs and need no secrets:
+/// ecdhSignature construction and mutual verification, ECDH-P256 agreement, per-direction key derivation, the
+/// CTR/GMAC nonce relationship, encrypt-then-MAC round-trips, tamper detection and the GMAC-key rotation boundary.
 /// </summary>
 public class StreamCryptoTests
 {
@@ -59,23 +56,17 @@ public class StreamCryptoTests
     [InlineData(0x0d)]
     [InlineData(0x0e)]
     [InlineData(0x10)]
-    [InlineData(17)] // 0x11 — the version our live capture negotiated
-    [InlineData(20)] // 0x14 — the v2 ack, with a 133-byte console key
+    [InlineData(17)] // 0x11, the version our live capture negotiated
+    [InlineData(20)] // 0x14, the v2 ack, with a 133-byte console key
     public void CurveForVersion_AnswersP521_ForTheVersionsWeHaveObserved(int version)
         => Assert.Equal(HalyardStreamCurve.NistP521, HalyardStreamKeySchedule.CurveForVersion(version));
 
     /// <summary>
-    /// Outside the observed range this must refuse rather than answer.
-    ///
-    /// <para>These cases do not assert <c>NistP256</c>. The spec withdrew that default explicitly
-    /// - "the earlier 'v1 uses P-256, the default' was a guess" - and only the P-521 range was ever
-    /// confirmed, so a test pinning it would present an open question as a documented answer.</para>
-    ///
-    /// <para>0x0c and 0x12 are the two that matter, being one step outside each end of the range, which is
-    /// where an off-by-one in the bound would show.</para>
+    /// Outside the observed range this must refuse, not answer. <c>NistP256</c> is not asserted: only the P-521
+    /// range was ever confirmed. 0x0c and 0x12 sit one step outside each end of the range.
     /// </summary>
     [Theory]
-    [InlineData(0)]     // the old default argument, which used to land silently on the guess
+    [InlineData(0)]     // the default argument
     [InlineData(9)]
     [InlineData(0x0c)]  // one below the validated range
     [InlineData(0x12)]  // one above it
@@ -87,8 +78,7 @@ public class StreamCryptoTests
         var ex = Assert.Throws<NotSupportedException>(
             () => HalyardStreamKeySchedule.CurveForVersion(version));
 
-        // The message has to name the version: the symptom this replaces is an unexplained session
-        // rejection, so the exception earns its place only by saying what could not be answered.
+        // The message names the version that could not be answered.
         Assert.Contains(version.ToString(), ex.Message);
     }
 

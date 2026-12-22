@@ -4,19 +4,9 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// Structural guard on modality: nothing calls <c>ContentDialog.ShowAsync</c> except <c>ModalHost</c>.
-///
-/// <para>
-/// A dialog shown without a Modal input scope leaves whatever is underneath still holding the pad, so on a
-/// handheld with no keyboard the user is looking at a prompt they cannot answer. A convention does not hold
-/// that across every call site that shows a dialog, so this is a test, as with
-/// <c>PageStyleTests</c> and <c>PresentationPortabilityTests</c>.
-/// </para>
-///
-/// <para>
-/// Text matching rather than reflection, because the app assembly is Windows-only and this suite is not — the
-/// same reason <c>PageStyleTests</c> reads XAML off disk instead of loading it.
-/// </para>
+/// Structural guard on modality: nothing calls <c>ContentDialog.ShowAsync</c> except <c>ModalHost</c>. A
+/// dialog shown without a Modal input scope leaves whatever is underneath still holding the pad. Text
+/// matching, not reflection, because the app assembly is Windows-only and this suite is not.
 /// </summary>
 public class ModalHostTests
 {
@@ -26,8 +16,8 @@ public class ModalHostTests
         string appRoot = Path.Combine(RepositoryRoot(), "clients", "windows", "src", "Ripcord.App");
         Assert.True(Directory.Exists(appRoot), $"Could not locate the app project at {appRoot}.");
 
-        // Any ShowAsync() with no arguments. ModalHost's own wrapper takes one, so calls THROUGH it read as
-        // ShowAsync(dialog) and do not match; the raw ContentDialog call reads as dialog.ShowAsync().
+        // Any ShowAsync() with no arguments. Calls through ModalHost's wrapper read as ShowAsync(dialog) and do
+        // not match; the raw ContentDialog call reads as dialog.ShowAsync().
         var rawShow = new Regex(@"\.ShowAsync\(\s*\)", RegexOptions.Singleline);
 
         List<string> offenders = [];
@@ -56,16 +46,8 @@ public class ModalHostTests
     }
 
     /// <summary>
-    /// The shell never puts focus into the page while a modal is up.
-    ///
-    /// <para>
-    /// Six paths seed focus — window activation, navigation, chrome scope activation, region cycling, a pad
-    /// direction with nothing focused, and the focus watchdog — and all six end at
-    /// <c>FocusFirstContentElement</c>, which focuses the content BEHIND the modal. The symptom is a PSN
-    /// password box that deselects the instant it is clicked, because a WebView2's native focus reads as no
-    /// XAML focus at all. Guarding callers one at a time is how one gets missed; the check belongs at the
-    /// chokepoint, and this asserts it is there.
-    /// </para>
+    /// The shell never puts focus into the page while a modal is up. Every path that seeds focus ends at
+    /// <c>FocusFirstContentElement</c>, so the guard belongs there, and this asserts it is.
     /// </summary>
     [Fact]
     public void ShellNeverSeedsFocusBehindAModal()
@@ -75,10 +57,8 @@ public class ModalHostTests
 
         string text = File.ReadAllText(window);
 
-        // [^;] rather than a newline class: it spans the leading comment block but stops at the first
-        // statement, so the guard has to BE that statement. Slide it below the ChromeFrame lookup and
-        // this fails, which is the case that matters — an earlier return would skip it. A closed-window check
-        // may share the condition, ahead of it: once the window has closed there is no modal to ask about.
+        // [^;] spans the leading comment block but stops at the first statement, so the guard has to be that
+        // statement. A closed-window check may share the condition, ahead of it.
         var guarded = new Regex(
             @"private void FocusFirstContentElement\(\)[^{]*\{[^;]*if \((_closed \|\| )?ModalOwnsFocus\)",
             RegexOptions.Singleline);
@@ -89,8 +69,7 @@ public class ModalHostTests
             + "ChromeFrame, which while a modal is showing is the content behind it — and every seeding path "
             + "in the shell ends here, so this is the only place the rule holds for all of them.");
 
-        // Nothing asks the pilot directly except the one shell predicate that adds the guard. The watchdog
-        // did, which is precisely how it slipped past.
+        // Nothing asks the pilot directly except the one shell predicate that adds the guard.
         var direct = new Regex(@"_focus\.NeedsFocusSeed\(\)");
         int asks = direct.Matches(text).Count;
 

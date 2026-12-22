@@ -8,9 +8,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Tests for the v1 handshake-assembly pieces: the persistent pairing record (serialize/deserialize) and
-/// the encrypted <c>/sess/ctrl</c> field construction (spec §2.1). Field plaintext shapes are checked
-/// against the confirmed [V] forms; a builder-through-seam round-trip checks the wiring.
+/// The v1 handshake-assembly pieces: the persistent pairing record (serialize/deserialize) and the encrypted
+/// <c>/sess/ctrl</c> field construction (spec §2.1). Field plaintext shapes are checked against the
+/// confirmed [V] forms; a builder-through-seam round trip checks the wiring.
 /// </summary>
 public class HandshakeAssemblyTests
 {
@@ -59,7 +59,7 @@ public class HandshakeAssemblyTests
         var deviceId = Hex.Bytes("00112233445566778899aabbccddeeff"); // 16-byte hex-decoded MachineGuid
         var plaintext = HalyardSessCtrlFields.BuildDidPlaintext(deviceId);
         // be16(24) + four header words + the 16 device bytes + 6 zero bytes = 32 bytes (the binary's default;
-        // cap22 has the same shape with 0x41 as the third word).
+        // a capture has the same shape with 0x41 as the third word).
         Assert.Equal(32, plaintext.Length);
         Assert.Equal(
             "00180000000700400080" + "00112233445566778899aabbccddeeff" + "000000000000",
@@ -87,8 +87,8 @@ public class HandshakeAssemblyTests
             new[] { SessProtocol.HeaderAuth, SessProtocol.HeaderDid, SessProtocol.HeaderOsType, SessProtocol.HeaderStartBitrate, SessProtocol.HeaderStreamingType },
             fields.Select(f => f.Key).ToArray());
 
-        // PS4 carries four headers, not five - RP-StreamingType is not one of them - which is what puts the
-        // login passcode at counter 4 instead of 5. A capture fact; see HalyardSessCtrlFields.LoginPinCounter.
+        // PS4 carries four headers, not five: RP-StreamingType is not one of them, which puts the login
+        // passcode at counter 4 instead of 5. See HalyardSessCtrlFields.LoginPinCounter.
         var ps4 = HalyardSessCtrlFields.Build(crypto, registrationKey, deviceId, 10, 0, startBitrate: 10_000, streamingType: 0, platform: HalyardConsolePlatform.Ps4);
         Assert.Equal(
             new[] { SessProtocol.HeaderAuth, SessProtocol.HeaderDid, SessProtocol.HeaderOsType, SessProtocol.HeaderStartBitrate },
@@ -112,9 +112,8 @@ public class HandshakeAssemblyTests
 internal static class TestSecrets
 {
     /// <summary>
-    /// A synthetic <see cref="HalyardControlSecrets"/> (random tables, zero context keys). The control
-    /// crypto only needs the KDF to be deterministic for round-trip tests; real-console values live in the
-    /// gitignored captures-folder fixture.
+    /// A synthetic <see cref="HalyardControlSecrets"/> (random tables, zero context keys), enough for
+    /// deterministic round-trip tests.
     /// </summary>
     public static HalyardControlSecrets SyntheticControlSecrets()
     {

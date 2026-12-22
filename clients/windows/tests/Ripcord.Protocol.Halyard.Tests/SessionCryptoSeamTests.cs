@@ -6,16 +6,14 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Integration tests for the reshaped crypto seam driven through the real <see cref="HalyardV1SessionCrypto"/>:
-/// control-field round-trips, the ECDH stream key agreement between two endpoints, and the whole-packet
-/// seal/open path the demuxer and input writer use. These lock the wiring end to end (a step above the
-/// primitive-level <see cref="StreamCryptoTests"/>).
+/// The crypto seam driven through the real <see cref="HalyardV1SessionCrypto"/>: control-field round-trips, the
+/// ECDH stream key agreement between two endpoints, and the whole-packet seal/open path. A step above the
+/// primitive-level <see cref="StreamCryptoTests"/>.
 /// </summary>
 public class SessionCryptoSeamTests
 {
-    // Synthetic extracted-constant container: the stream path never touches these, and the control path
-    // only needs the KDF to be deterministic (encrypt/decrypt round-trips regardless of whether the key
-    // matches a real console). Real-console values live in the gitignored captures-folder fixture.
+    // Synthetic constants: the stream path never touches them, and the control path only needs a deterministic
+    // KDF. Real-console values live in the gitignored captures-folder fixture.
     private static HalyardControlSecrets SyntheticSecrets()
     {
         var t1 = new byte[HalyardControlSecrets.KdfTableLength];
@@ -52,7 +50,7 @@ public class SessionCryptoSeamTests
 
     /// <summary>
     /// The protocol version our own capture negotiated, and the only one whose curve has been observed.
-    /// Passed explicitly because <c>CurveForVersion</c> has no fallback to be defaulted into.
+    /// <c>CurveForVersion</c> has no fallback.
     /// </summary>
     private const int LiveVersion = 17;
 

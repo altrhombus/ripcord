@@ -5,12 +5,12 @@ using Ripcord.ProtocolLab;
 //
 // Cloud commands read the OAuth client credential from the environment (RIPCORD_CLIENT_ID,
 // RIPCORD_CLIENT_SECRET, RIPCORD_REDIRECT_URI), from client.json in the config directory, or from the
-// credential this build bundles (NOTICE), in that order. `signin` stores a refresh token in the same account.json the app reads, so
-// signing in here signs the app in too; RIPCORD_REFRESH_TOKEN still works for a token obtained
-// out of band.
+// credential this build bundles (NOTICE), in that order. `signin` stores a refresh token in the same
+// account.json the app reads, so signing in here signs the app in too; RIPCORD_REFRESH_TOKEN works for a
+// token obtained out of band.
 
 // Console names, addresses, account ids, MACs and keys print as placeholders unless --show-identifiers is given
-// (LabOutput), so what a hardware run prints is already safe to copy into a record.
+// (LabOutput).
 args = LabOutput.Install(args);
 
 // --engine native|managed (LabEngine), for the commands that have both. Native is the default.

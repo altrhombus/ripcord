@@ -1,6 +1,5 @@
 //! The binary control channel that follows /sess/ctrl on the same connection: 8-byte headers
-//! (payload length u32, type u16, zero u16, big-endian) and a payload. Ported from
-//! `ports/libripcord/session/halyard_ctrl_message.c` (`HalyardCtrlMessage.cs`).
+//! (payload length u32, type u16, zero u16, big-endian) and a payload.
 
 use crate::halyard::control::ControlField;
 
@@ -20,7 +19,7 @@ pub const REST_MODE: u16 = 0x0050;
 pub const REST_MODE_ACK: u16 = 0x8050;
 pub const HEARTBEAT_REQ: u16 = 0x00fe;
 pub const HEARTBEAT_REP: u16 = 0x01fe;
-/// From .NET's list; the C core does not name these.
+/// The control channel's echo probe and its answer.
 pub const ECHO_PROBE: u16 = 0x0910;
 pub const ECHO_PROBE_ACK: u16 = 0x8910;
 /// Seen from the console, meaning unknown ([X]).
@@ -62,9 +61,9 @@ pub fn login_submit_payload(field: &ControlField, counter: u64, pin: &str) -> Op
 }
 
 /// PROBE_REPORT's plaintext, sent as a control field on the rendezvous route before waiting for
-/// STREAM_READY (without it the console never sends STREAM_READY). Four big-endian slots, as both
-/// references fill them: bitrate, declared MTU, 0, and the RTT clamped to 0..=1000 ms. [X] which slot means
-/// what: the console was indifferent to every value tried.
+/// STREAM_READY (without it the console never sends STREAM_READY). Four big-endian slots: bitrate,
+/// declared MTU, 0, and the RTT clamped to 0..=1000 ms. [X] which slot means what: the console was
+/// indifferent to every value tried.
 pub fn probe_report_plaintext(
     bitrate_kbps: u32,
     declared_mtu: u32,

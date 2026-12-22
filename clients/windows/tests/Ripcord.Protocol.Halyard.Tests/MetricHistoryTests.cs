@@ -4,9 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The rolling metric window behind the diagnostics graph. The property that matters is chronological ordering
-/// across the wrap point — get that wrong and the plot silently draws history in the wrong order, which looks
-/// like real oscillation and would send you chasing a bug that isn't there.
+/// The rolling metric window behind the diagnostics graph: samples stay in chronological order across the
+/// wrap point.
 /// </summary>
 public class MetricHistoryTests
 {
@@ -98,8 +97,8 @@ public class MetricHistoryTests
     [InlineData(30, 60, 0.5)]
     [InlineData(0, 60, 0.0)]
     [InlineData(60, 60, 1.0)]
-    [InlineData(120, 60, 1.0)]  // off-scale flattens at the top rather than escaping the plot
-    [InlineData(-5, 60, 0.0)]   // and a negative can never draw below the baseline
+    [InlineData(120, 60, 1.0)]  // off-scale flattens at the top
+    [InlineData(-5, 60, 0.0)]   // a negative never draws below the baseline
     public void NormalisedAt_ClampsToTheUnitRange(double sample, double fullScale, double expected)
     {
         var h = new MetricHistory(4);

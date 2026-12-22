@@ -2,9 +2,7 @@ namespace Ripcord.Core.Platform;
 
 /// <summary>
 /// Where this host keeps per-user configuration, data, and state. A seam because every one of these differs
-/// per platform (and because the alternative — hardcoding <c>%LocalAppData%</c> at each call site, or walking
-/// up parent directories hunting for a dev-tree file — leaves the app unable to find its own configuration
-/// once installed rather than run from the repo).
+/// per platform.
 /// </summary>
 public interface IPlatformPaths
 {
@@ -14,19 +12,18 @@ public interface IPlatformPaths
     /// <summary>Larger or regenerable per-user data (caches, captures).</summary>
     string DataDirectory { get; }
 
-    /// <summary>Logs and traces — losing these costs nothing but diagnostics.</summary>
+    /// <summary>Logs and traces: losing these costs nothing but diagnostics.</summary>
     string StateDirectory { get; }
 }
 
 /// <summary>
-/// Conventional per-platform locations, following each platform's own rules rather than imposing Windows'
-/// on all of them:
+/// Conventional per-platform locations:
 /// <list type="bullet">
-///   <item><description>Windows — <c>%LocalAppData%\Ripcord</c> (with <c>\state</c> for logs).</description></item>
-///   <item><description>Linux — the XDG base directory spec: <c>$XDG_CONFIG_HOME</c>, <c>$XDG_DATA_HOME</c>,
+///   <item><description>Windows: <c>%LocalAppData%\Ripcord</c> (with <c>\state</c> for logs).</description></item>
+///   <item><description>Linux: the XDG base directory spec: <c>$XDG_CONFIG_HOME</c>, <c>$XDG_DATA_HOME</c>,
 ///   <c>$XDG_STATE_HOME</c>, falling back to <c>~/.config</c>, <c>~/.local/share</c>,
 ///   <c>~/.local/state</c>.</description></item>
-///   <item><description>macOS — <c>~/Library/Application Support</c> and <c>~/Library/Logs</c>.</description></item>
+///   <item><description>macOS: <c>~/Library/Application Support</c> and <c>~/Library/Logs</c>.</description></item>
 /// </list>
 /// Directories are created on construction so callers never have to.
 /// </summary>
@@ -37,14 +34,8 @@ public sealed class DefaultPlatformPaths : IPlatformPaths
 
     /// <summary>
     /// The variable that puts all of it somewhere else: set to an absolute directory, configuration and data live
-    /// there and state in its <c>state</c> folder, on every platform.
-    ///
-    /// <para>
-    /// For a clean profile beside a real one. Windows resolves LocalApplicationData through the registered known
-    /// folder and ignores <c>LOCALAPPDATA</c>, so without this a first-run check has to rename the user's own
-    /// folder aside and restore it afterwards. Tests, screenshot passes and a second profile for debugging all
-    /// want the same thing. A relative or empty value is ignored, as the XDG variables are.
-    /// </para>
+    /// there and state in its <c>state</c> folder, on every platform. For a clean profile beside a real one
+    /// (tests, screenshot passes, debugging). A relative or empty value is ignored, as the XDG variables are.
     /// </summary>
     public const string DataDirectoryVariable = "RIPCORD_DATA_DIR";
 
@@ -96,8 +87,8 @@ public sealed class DefaultPlatformPaths : IPlatformPaths
     {
         string? value = Environment.GetEnvironmentVariable(variable);
 
-        // The spec requires an absolute path; a relative value must be ignored, not silently resolved against
-        // the process working directory (which would scatter config wherever the app happened to be launched).
+        // The spec requires an absolute path; a relative value is ignored, not resolved against the working
+        // directory.
         return !string.IsNullOrEmpty(value) && Path.IsPathRooted(value)
             ? value
             : Path.Combine(HomeDirectory(), relativeFallback);

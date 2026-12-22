@@ -5,8 +5,8 @@ namespace Ripcord.Core.Net.Stun;
 
 /// <summary>What a STUN binding attempt found.</summary>
 /// <param name="ReflexiveEndpoint">
-/// This host's public address as the server saw it — the reflexive candidate to advertise. Null when no
-/// server answered or none returned a mapped address.
+/// This host's public address as the server saw it. Null when no server answered or none returned a mapped
+/// address.
 /// </param>
 /// <param name="Server">The server that answered, for diagnostics.</param>
 public sealed record StunResult(IPEndPoint? ReflexiveEndpoint, IPEndPoint? Server)
@@ -15,19 +15,11 @@ public sealed record StunResult(IPEndPoint? ReflexiveEndpoint, IPEndPoint? Serve
 }
 
 /// <summary>
-/// A minimal STUN client: send a Binding Request, read back this host's reflexive address (RFC 5389).
-///
-/// <para>
-/// The result is the public <c>ip:port</c> a NAT assigns to us, which becomes the reflexive candidate in a
-/// signaling OFFER; only something outside the NAT can observe it.
-/// </para>
-///
-/// <para>
-/// <b>The socket is the caller's to reuse.</b> NAT maps per source port, so the candidate is only valid if the
-/// media transport later sends from that same socket. <see cref="GatherAsync(UdpClient, IReadOnlyList{IPEndPoint},
-/// TimeSpan, CancellationToken)"/> takes the socket to bind on for that reason; the convenience overload that
-/// makes its own socket is for discovery and tests, where the mapping is not carried forward.
-/// </para>
+/// A minimal STUN client (RFC 5389): send a Binding Request, read back this host's reflexive address, the
+/// public <c>ip:port</c> a NAT assigns to us. NAT maps per source port, so the result is valid only for the
+/// socket it was gathered on: pass the media socket to <see cref="GatherAsync(UdpClient,
+/// IReadOnlyList{IPEndPoint}, TimeSpan, CancellationToken)"/>. The overloads that make their own socket are for
+/// discovery and tests.
 /// </summary>
 public sealed class StunClient
 {
@@ -44,15 +36,14 @@ public sealed class StunClient
 
     public StunClient(TimeSpan? perServerTimeout = null, int attemptsPerServer = 3)
     {
-        // Short, because a signaling exchange should not stall on a slow server when another will answer, and
-        // retried a few times, because UDP to a public server drops the occasional datagram.
+        // A short timeout with a few retries: another server will answer, and UDP drops the occasional datagram.
         _perServerTimeout = perServerTimeout ?? TimeSpan.FromMilliseconds(500);
         _attemptsPerServer = Math.Max(1, attemptsPerServer);
     }
 
     /// <summary>
-    /// Discover the reflexive endpoint using a throwaway socket. For discovery and tests — the binding is not
-    /// carried into a later media flow, so the port it was gathered on does not matter.
+    /// Discover the reflexive endpoint on a throwaway socket. For discovery and tests: the mapping is not carried
+    /// into a later media flow.
     /// </summary>
     public async Task<StunResult> DiscoverAsync(
         IReadOnlyList<IPEndPoint> servers, CancellationToken cancellationToken)
@@ -71,8 +62,8 @@ public sealed class StunClient
     }
 
     /// <summary>
-    /// Gather the reflexive endpoint <b>on <paramref name="socket"/></b>, so the mapping stays valid for
-    /// whatever that socket sends next. Tries each server, and each a few times, until one answers.
+    /// Gather the reflexive endpoint on <paramref name="socket"/>, so the mapping stays valid for whatever that
+    /// socket sends next. Tries each server a few times until one answers.
     /// </summary>
     public async Task<StunResult> GatherAsync(
         UdpClient socket,
@@ -122,8 +113,8 @@ public sealed class StunClient
 
                 StunMessage? response = StunMessage.TryParse(received.Buffer);
 
-                // Match the transaction id: a datagram from something else on this socket, or a stale reply to
-                // a previous attempt, must not be read as this request's answer.
+                // Match the transaction id, so a stray datagram or a stale reply is not read as this
+                // request's answer.
                 if (response is { Type: StunMessageType.BindingSuccess }
                     && response.TransactionId.AsSpan().SequenceEqual(transactionId))
                 {
@@ -162,7 +153,7 @@ public sealed class StunClient
             }
             catch (SocketException)
             {
-                // A server whose name will not resolve is simply skipped; the next one is tried.
+                // A name that will not resolve is skipped.
             }
         }
 

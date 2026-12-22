@@ -1,21 +1,17 @@
 /*
- * libripcord - systematic Cauchy Reed-Solomon erasure coding over GF(2^8) (spec sec6.2 /
- * CauchyReedSolomon.cs): k source units followed by m parity units, parity unit i being
- * sum_j C[i][j] * source_j with C[i][j] = 1 / (i XOR (m+j)) - [C] confirmed from the console's own
- * decompiled coding-matrix builder, over the field fec_galois.h implements ([V] confirmed separately).
+ * libripcord - systematic Cauchy Reed-Solomon erasure coding over GF(2^8) (spec sec6.2): k source units
+ * followed by m parity units, parity unit i being sum_j C[i][j] * source_j with
+ * C[i][j] = 1 / (i XOR (m+j)) - [C] confirmed from the console's coding-matrix builder, over the field
+ * fec_galois.h implements ([V] confirmed separately).
  *
- * Units are laid out the way the console lays them out: one contiguous buffer, unit u at
- * u * coded_length, every unit exactly coded_length bytes. All coding is per byte position, so there is
- * no dependency on what the bytes mean (compressed video, Opus audio, anything).
+ * Units sit in one contiguous buffer, unit u at u * coded_length, every unit exactly coded_length bytes.
+ * Coding is per byte position.
  *
- * Recovery works on the missing source units only: with e of them missing, take e parity units that
- * arrived, remove the arrived source units' share from each, and solve the e*e system those parity rows
- * and the missing columns of C give. Every square submatrix of a Cauchy matrix is invertible, so the
- * system has a solution whenever e parity units arrived.
+ * Recovery rebuilds the missing source units only, and succeeds whenever at least as many parity units
+ * arrived as source units are missing.
  *
- * FEC_MAX_TOTAL_UNITS bounds k+m for this module's own fixed-size working buffers (no heap allocation
- * anywhere in this core). The wire header's unit_index field is 11 bits wide (spec sec6.1), so the wire
- * format itself permits more; a frame that exceeds the cap is refused rather than overflowing a buffer.
+ * FEC_MAX_TOTAL_UNITS bounds k+m for this module's fixed working buffers. The wire header's 11-bit
+ * unit_index (spec sec6.1) permits more; a frame over the cap is refused.
  */
 #ifndef FEC_REED_SOLOMON_H
 #define FEC_REED_SOLOMON_H
@@ -29,18 +25,16 @@
  * exceeds FEC_MAX_TOTAL_UNITS or either is 0; out must hold at least (size_t)m * (size_t)k bytes. */
 int fec_reed_solomon_build_matrix(int k, int m, uint8_t *out);
 
-/* Compute the m parity units (indices k..k+m-1) from the k source units already in units, in place.
- * m == 0 is a frame with no parity and succeeds without writing. Used to build test fixtures; the client
- * only ever recovers real console traffic. */
+/* Computes the m parity units (indices k..k+m-1) from the k source units already in units, in place.
+ * m == 0 succeeds without writing. Used to build test fixtures. */
 int fec_reed_solomon_encode(uint8_t *units, size_t coded_length, int k, int m);
 
-/* Rebuild the source units that did not arrive (index < k with arrived[index] == 0) in place. Returns 0
- * when fewer parity units arrived than source units are missing, or k+m exceeds FEC_MAX_TOTAL_UNITS;
- * arrived units are never written. arrived is an array of k+m flags (nonzero == arrived). A frame with
+/* Rebuilds the source units that did not arrive (index < k with arrived[index] == 0) in place. arrived
+ * is an array of k+m flags (nonzero == arrived); arrived units are never written. Returns 0 when fewer
+ * parity units arrived than source units are missing, or k+m exceeds FEC_MAX_TOTAL_UNITS. A frame with
  * nothing missing succeeds, whatever m is.
  *
- * Not reentrant: its e*e working matrices are static (see the .c), so only one call may run at a time
- * in the process. */
+ * Not reentrant: its working matrices are static, so only one call may run at a time in the process. */
 int fec_reed_solomon_recover_source(uint8_t *units, size_t coded_length, int k, int m,
     const uint8_t *arrived);
 

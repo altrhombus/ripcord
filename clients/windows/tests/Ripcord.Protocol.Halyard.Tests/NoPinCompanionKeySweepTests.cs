@@ -15,16 +15,15 @@ namespace Ripcord.Protocol.Halyard.Tests;
 ///
 /// <para>
 /// Each candidate replaces the PIN route's passcode fold with the <b>companion</b> (<c>RP-Key</c>, the stable
-/// per-console secret): <c>K = f(companion, context, …)</c>, one single-stage function per candidate. Because
-/// the response is AES-128-CFB and its plaintext (the registkey) is known, any candidate <c>K</c> is verified
-/// with certainty by the IV-free block oracle. This is a function search, not a cryptanalytic attack.
+/// per-console secret): <c>K = f(companion, context, …)</c>, one single-stage function per candidate. The
+/// response is AES-128-CFB and its plaintext (the registkey) is known, so any candidate <c>K</c> is checked
+/// with certainty by the IV-free block oracle.
 /// </para>
 ///
 /// <para>
 /// Fails, printing the label, if any candidate recovers a pairing record from the captured response. The
-/// derivation the account route does use (<c>seed XOR registrationTable[selector]</c>, the seed delivered
-/// over the cloud) is pinned by <see cref="LiveAccountKeyPathVectorTests"/>. Skips when the captures-folder
-/// fixture is absent.
+/// derivation the account route does use (<c>seed XOR registrationTable[selector]</c>) is pinned by
+/// <see cref="LiveAccountKeyPathVectorTests"/>. Skips when the gitignored captures-folder fixture is absent.
 /// </para>
 /// </summary>
 public class NoPinCompanionKeySweepTests(ITestOutputHelper output)
@@ -44,8 +43,8 @@ public class NoPinCompanionKeySweepTests(ITestOutputHelper output)
         byte[] accountId = Encoding.ASCII.GetBytes(fx.AccountId ?? string.Empty);
         string expected = Encoding.ASCII.GetString(registkey).TrimEnd('\0');
 
-        // The bundled PS5 registration constants: the table (for the selected entry + fold hypotheses), the
-        // wrap table (to recover the transmitted material), and the field context key.
+        // The bundled PS5 registration constants: the table, the wrap table (to recover the transmitted
+        // material), and the field context key.
         var bundled = HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps5);
         Skip.If(bundled is null, "Build omitted the interop constants.");
         HalyardRegistrationSecrets secrets = bundled!.Value.Secrets;
@@ -80,10 +79,8 @@ public class NoPinCompanionKeySweepTests(ITestOutputHelper output)
                 return;
             }
 
-            // Hit criterion is "the tail PARSES as a pairing record", not a string match — a wrong key yields
-            // garbage that never parses, and this avoids a false-negative from registkey representation
-            // (raw-hex vs ASCII). The recovered registkey is reported so a hit can be eyeballed against the
-            // expected value.
+            // A hit is a tail that parses as a pairing record, not a string match: a wrong key never parses,
+            // and this is independent of the registkey's representation (raw hex or ASCII).
             string? recovered = TryRecoverRegistkey(key, response);
             if (recovered is not null)
             {
@@ -120,9 +117,9 @@ public class NoPinCompanionKeySweepTests(ITestOutputHelper output)
             _output.WriteLine($"HIT: {hit}");
         }
 
-        // K is NOT a single-stage function of the companion + the inputs above (direct, reversed, table-XOR,
-        // table-fold, HMAC-SHA1/256, SHA-256, AES-ECB, and AES-CMAC over context / material / registkey /
-        // accountId / tableEntry). A failure here means one of them recovered a pairing record; its label is
+        // K is not a single-stage function of the companion and the inputs above (direct, reversed,
+        // table-XOR, table-fold, HMAC-SHA1/256, SHA-256, AES-ECB, and AES-CMAC over context / material /
+        // registkey / accountId / tableEntry). A failure means one recovered a pairing record; its label is
         // printed above.
         Assert.True(
             hits.Count == 0,
@@ -181,7 +178,7 @@ public class NoPinCompanionKeySweepTests(ITestOutputHelper output)
         return aes.EncryptEcb(block, PaddingMode.None);
     }
 
-    /// <summary>AES-CMAC (RFC 4493) over <paramref name="message"/> — a 16-byte MAC candidate for K.</summary>
+    /// <summary>AES-CMAC (RFC 4493) over <paramref name="message"/>: a 16-byte MAC candidate for K.</summary>
     private static byte[] AesCmac(byte[] key, byte[] message)
     {
         if (key.Length != 16)

@@ -6,14 +6,8 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// The account surface's state machine.
-///
-/// <para>
-/// The cases worth pinning here are the ones that are invisible until they go wrong in front of a user: a build
-/// with no credential must say so rather than offering a button that throws, a failed restore must read as
-/// "signed out" rather than as an error the user is expected to act on, and a result from an abandoned
-/// operation must not land on top of a newer one.
-/// </para>
+/// The account surface's state machine: a build with no credential says so, a failed restore reads as signed
+/// out, and a result from an abandoned operation does not land on top of a newer one.
 /// </summary>
 public class AccountViewModelTests
 {
@@ -23,9 +17,7 @@ public class AccountViewModelTests
     [Fact]
     public void WithoutCredential_ReportsUnavailableRatherThanSignedOut()
     {
-        // The distinction matters: "not signed in" invites the user to sign in, and in a build with no
-        // credential that invitation leads to a button that cannot work. They are different states and the
-        // surface must be able to tell them apart.
+        // Signed out invites a sign-in, which a build with no credential cannot perform, so the states differ.
         var session = new FakeAccountSession { CanSignIn = false };
 
         AccountViewState state = Build(session).State;
@@ -39,7 +31,7 @@ public class AccountViewModelTests
     [Fact]
     public void WithoutCredential_BeginSignInReturnsNullRatherThanThrowing()
     {
-        // The front end calls this from a click handler. Throwing there goes to the message loop.
+        // The front end calls this from a click handler.
         var session = new FakeAccountSession { CanSignIn = false };
 
         Assert.Null(Build(session).BeginSignIn());
@@ -77,7 +69,7 @@ public class AccountViewModelTests
     [Fact]
     public async Task SignedIn_NamesTheCountry_NotTheServicesCode()
     {
-        // The service reports a lowercase country code; printed verbatim it would read "Signed in — us.".
+        // The service reports a lowercase country code.
         var session = new FakeAccountSession
         {
             HasStoredSession = true,
@@ -106,7 +98,7 @@ public class AccountViewModelTests
 
         await vm.RestoreAsync();
 
-        // The region form is "Signed in — {country}."; without one the sentence carries no dash at all.
+        // The region form carries a dash before the country. Without a region the sentence has none.
         Assert.Equal(AccountStep.SignedIn, vm.State.Step);
         Assert.DoesNotContain("—", vm.State.Detail);
     }
@@ -144,8 +136,7 @@ public class AccountViewModelTests
     [Fact]
     public async Task SignOut_DuringRestore_IsNotUndoneWhenTheRestoreLands()
     {
-        // The generation check exists for exactly this. Without it the restore's continuation signs the user
-        // back in a moment after they signed out, which looks like the button did nothing.
+        // The generation check: without it the restore's continuation signs the user back in after a sign-out.
         var gate = new TaskCompletionSource();
         var session = new FakeAccountSession
         {
@@ -201,7 +192,7 @@ public class AccountViewModelTests
     [Fact]
     public async Task SignOut_ClearsTheConsoleList()
     {
-        // Showing the previous account's consoles to the next person to sign in would be a real leak.
+        // The previous account's consoles must not be shown to the next person to sign in.
         var session = new FakeAccountSession
         {
             HasStoredSession = true,

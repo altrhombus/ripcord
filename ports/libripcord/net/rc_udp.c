@@ -19,16 +19,16 @@ int rc_udp_open(const char *host, unsigned port, struct sockaddr_in *out_peer, i
     if (sock < 0)
         return -1;
 
-    /* See the header: this is the line that differs per platform, and getting it wrong hangs rather
-     * than fails. rc_socket_set_nonblocking tries SO_NBIO before fcntl for exactly that reason. */
+    /* This is the line that differs per platform, and getting it wrong hangs instead of failing. See the
+     * header. */
     if (!rc_socket_set_nonblocking(sock)) {
         (void)close(sock);
         return -1;
     }
 
     if (rcvbuf_bytes > 0) {
-        /* Best-effort: a platform that refuses the hint still gives a working socket, just a smaller
-         * cushion, and that is a performance fact rather than a correctness one. */
+        /* Best-effort: a platform that refuses the hint still gives a working socket with a smaller
+         * cushion. */
         (void)setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf_bytes, (socklen_t)sizeof(rcvbuf_bytes));
     }
 

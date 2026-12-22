@@ -67,7 +67,7 @@ public sealed class NativeSessionTests
         Assert.Equal(SessionState.Closed, session.State);
         Assert.True(completed, "the frames complete when the session ends");
         Assert.Null(session.EndReason);
-        // The loopback console reads the DISCONNECT on its own thread, so give it a moment, as the Rust test does.
+        // The loopback console reads the DISCONNECT on its own thread, so give it a moment.
         await Until(() => console.SawGoodbye);
     }
 
@@ -251,7 +251,7 @@ public sealed class NativeSessionTests
     /// <summary>
     /// A console added from the account's list: no pairing stored and no address. The session registers on its
     /// own association, connects on what that returned (/sess/init and /sess/ctrl in the same session), and saves
-    /// it, so one rendezvous pairs and streams (journal 2026-12-17).
+    /// it, so one rendezvous pairs and streams.
     /// </summary>
     [Fact]
     public async Task AnUnpairedConsoleIsPairedAndConnectedInOneSession()

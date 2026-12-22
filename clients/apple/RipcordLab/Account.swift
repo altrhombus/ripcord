@@ -1,5 +1,5 @@
 // The lab's account-route commands: pairing through the account (no PIN), and the two rendezvous routes of
-// `connect`. The counterparts of ProtocolLab's account pairing and wanconnect, over the Rust engine.
+// `connect`.
 //
 // Nothing here runs unless asked: every command needs a stored sign-in (`ripcord-lab signin`), talks to PSN
 // and to the console, and is the owner's live verification pass rather than anything a test runs.
@@ -134,7 +134,7 @@ func labRendezvousRoute(_ route: LabRoute, console: PairedConsole, duid duidArgu
                 throw error
             }
             if connection.registration != nil {
-                labLog("registered on the session's association (the record is not stored, as .NET does not)")
+                labLog("registered on the session's association (the record is not stored)")
             }
             link.proceed(media: { leg in
                 try await connection.negotiateMedia(localPort: leg.localPort, reflexive: leg.reflexive)
@@ -155,7 +155,7 @@ func labRendezvousRoute(_ route: LabRoute, console: PairedConsole, duid duidArgu
                                                           push: push, pushServer: pushServer, accessToken: token)
             candidates.value.withLock { $0 = connection.consoleCandidates }
             await connection.close()
-            link.abandon("the WAN rendezvous ends at the console's candidates, as .NET's wanconnect does: its OFFER "
+            link.abandon("the WAN rendezvous ends at the console's candidates: its OFFER "
                          + "carries no localHashedId, so no 9303 association can be tied to it")
         }
     }

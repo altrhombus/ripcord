@@ -1,6 +1,5 @@
 //! The private captures folder, for the tests that check a derivation against our own captured ground
-//! truth. Nothing in it is ever committed, so a checkout without it skips those tests with a message,
-//! as the .NET suite's `Live*VectorTests` do.
+//! truth. Nothing in it is ever committed, so a checkout without it skips those tests with a message.
 //!
 //! Where it is looked for, first match wins:
 //! 1. `RIPCORD_CAPTURES`, a path to the captures folder itself (a worktree has no junction);

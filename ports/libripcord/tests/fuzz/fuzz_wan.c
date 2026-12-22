@@ -1,10 +1,9 @@
 /*
  * libripcord fuzzing - candidate addresses as the cloud tier hands them over.
  *
- * The console's OFFER reaches the core as text the front end copied out of JSON, so the address parser
- * and the selection read bytes that came from the network. Each record fills one candidate's address
- * field verbatim - unterminated when the record is long enough, which is the case a C reader must survive -
- * and the whole offer is then chosen from, against interfaces built from the input as well.
+ * The console's OFFER reaches the core as text the front end copied out of JSON. Each record fills one
+ * candidate's address field verbatim, unterminated when the record is long enough, and the whole offer
+ * is then chosen from, against interfaces built from the input as well.
  */
 #include "../../session/halyard_wan_candidates.h"
 #include "fuzz_input.h"

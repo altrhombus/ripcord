@@ -8,13 +8,8 @@
 #include "rc_log.h"
 #include "rc_platform.h"
 
-/*
- * THE YEAR, IN COLOUR. Twelve hues and saturations, warm through the autumn and cold at either end of
- * the year, which is the shape the XMB's own background followed. Exact values are a matter of taste
- * rather than of fact, and they are here in one table so taste can be argued with in one place.
- *
- * Hue is degrees, saturation is 0-255. Both are used at a low lightness: this is a background.
- */
+/* The background's colour for each month. Hue is degrees, saturation is 0-255; both are used at a low
+ * lightness. */
 static const struct { short hue; unsigned char sat; const char *name; } RC_WAVE_MONTH[12] = {
     { 218, 158, "January"   },  /* deep winter blue                       */
     { 330, 107, "February"  },
@@ -48,13 +43,9 @@ static void build_sine(void)
 {
     int i;
 
-    /*
-     * Built from a polynomial rather than from libm, so nothing here pulls in floating point or a trig
-     * call. The table is filled once; the per-frame path only reads it.
-     */
+    /* A polynomial, not libm: no floating point and no trig call. Filled once. */
     for (i = 0; i <= RC_WAVE_SINE_STEPS; i++) {
-        /* A cubic approximation of sin over 0..pi/2, close enough for a gradient this soft. x is 0..1
-         * in 8.8. */
+        /* A cubic approximation of sin over 0..pi/2. x is 0..1 in 8.8. */
         int x = (i * 256) / RC_WAVE_SINE_STEPS;
         int xx = (x * x) >> 8;
 
@@ -101,11 +92,7 @@ void rc_wave_open(void)
             s_month = lt->tm_mon;
     }
 
-    /*
-     * LOGGED, because a colour in a photograph is otherwise unmatchable to a decision. "It looked
-     * orange" and "it was October" are the same observation only if something wrote down which month
-     * the console thought it was - and a console whose clock never got set thinks it is January.
-     */
+    /* Logged so a colour on screen can be matched to the month the console's clock reported. */
     rc_log("wave:  %s\n", RC_WAVE_MONTH[s_month].name);
 }
 
@@ -141,21 +128,12 @@ static uint32_t hsv(int h, int s, int v)
 }
 
 /*
- * THE ACCENT IS DESATURATED UNTIL IT CAN BE READ, AND NO FURTHER.
+ * The accent sets body-size text on the card's near-black fill, so it must clear WCAG's 4.5:1.
+ * rc_wave_accent lowers the saturation in steps until the colour is light enough; a hue that already
+ * clears the threshold keeps its saturation. tests/wave_test.c checks every month against the real WCAG
+ * figure.
  *
- * It sets the family tag on a card, the rule under the wordmark and the value in a settings row - all at
- * the body size, all on the card's near-black fill - so it has to clear the 4.5:1 that WCAG asks for
- * body text. Unadjusted, September's purple came out at 4.20:1 against the card and December's blue at
- * 3.82:1, because luminance is mostly green and a hue with no green in it is dark however bright you
- * ask for it. tests/wave_test.c checks every month.
- *
- * Saturation is what gives: dropping it mixes in white and lifts every channel, where raising the value
- * cannot help a channel that is already at its ceiling. It comes down in steps until the colour is light
- * enough, so a hue that already clears the threshold keeps exactly the saturation in the table.
- *
- * The luminance here approximates sRGB's gamma as a square rather than the standard's 2.4. It is
- * monotonic, which is all a threshold needs, and it keeps this file free of floating point - the test
- * checks the real WCAG figure, and the threshold below is set so every month clears it with room.
+ * The luminance here approximates sRGB's gamma as a square: monotonic, and free of floating point.
  */
 static unsigned linearise(unsigned c)
 {
@@ -177,7 +155,7 @@ uint32_t rc_wave_accent(void)
     int sat = 190;
     uint32_t c;
 
-    /* Brighter and more saturated than the background it sits on - it has to carry small text. */
+    /* Brighter and more saturated than the background: it has to carry small text. */
     for (;;) {
         c = hsv(RC_WAVE_MONTH[s_month].hue, sat, 245);
         if (accent_luminance(c) >= RC_WAVE_ACCENT_MIN_LUM || sat <= 60)
@@ -187,11 +165,8 @@ uint32_t rc_wave_accent(void)
     return c;
 }
 
-/*
- * THREE RIBBONS, AND THE RULE FOR ALL OF THEM: a soft vertical falloff around a slowly moving centre
- * line, added rather than drawn over, so where two cross they brighten. Additive is what makes it read
- * as light rather than as paint, and it is also the cheap option - no reads, no blending, one clamp.
- */
+/* Three ribbons: a soft vertical falloff around a slowly moving centre line, added so that where two
+ * cross they brighten. */
 #define RC_WAVE_RIBBONS 3
 static const struct {
     short y_permille;   /* where its centre sits, in thousandths of the height */
@@ -208,85 +183,42 @@ static const struct {
 
 #define RC_WAVE_MAX_W 1920
 
-/*
- * The three peaks are added, and the sum indexes a 256-entry palette with no clamp in the inner loop -
- * so the sum has to fit. Checked here rather than clamped there: a clamp is a branch, and the branch is
- * what this is getting rid of.
- */
+/* The three peaks are added and the sum indexes a 256-entry palette with no clamp in the inner loop, so
+ * the sum has to fit. */
 typedef char rc_wave_levels_fit[(46 + 38 + 26) < 256 ? 1 : -1];
 
-/*
- * THE INNER LOOP HAS NO DIVIDE AND NO BRANCH IN IT.
- *
- * Per pixel, per ribbon, taking |y - centre[x]|, testing it against the band and scaling it to a table
- * index with a divide is six million integer divides and six million unpredictable branches over two
- * million pixels and three ribbons. It measured 85,342 us a frame on hardware.
- *
- * Both go away by indexing a table with the SIGNED offset instead. Each ribbon gets one table spanning
- * every dy the screen can produce, with zeroes outside its band, so "is this pixel in the ribbon" is a
- * load and an add. The vertical lift is folded into a second table so composing the final pixel is one
- * more load rather than three clamps and three shifts.
- */
+/* Each ribbon has one table indexed by the signed offset y - centre[x], spanning every offset the
+ * screen can produce, with zeroes outside its band. The inner loop has no divide and no branch. */
 #define RC_WAVE_MAX_H 1088
 #define RC_WAVE_DY_BIAS RC_WAVE_MAX_H
 #define RC_WAVE_DY_SPAN (RC_WAVE_MAX_H * 2 + 1)
 
-/*
- * AND THEN IT IS DRAWN SMALL AND BLOWN UP, WHICH IS THE WHOLE REASON IT CAN RUN AT THE FLIP RATE.
- *
- * Removing the divides and the branches took the full-screen fill from 85 ms to 29, which is still
- * under 35 frames a second before a single card has been drawn. There is nothing in this picture above
- * a few cycles across the screen - three soft ribbons and a vertical gradient - so a quarter-scale
- * buffer holds all of it. 480x270 is a SIXTEENTH of the work.
- *
- * The blow-up back to full size is bilinear, and it is cheap because the ratio is exactly four: the
- * only weights that ever occur are 0, 1/4, 1/2 and 3/4, and all three non-zero ones are reachable by
- * halving twice. avg2 below is the whole of the arithmetic. No multiply, no divide, no per-pixel
- * weight, three averages per four output pixels.
- *
- * It is NOT handed to the RSX, which is the thing that stopped the GPU in b232. Everything here stays
- * in main memory; see rc_overlay.c.
- */
+/* The wave is drawn at quarter scale and expanded bilinearly. The ratio is exactly four, so the only
+ * weights are 0, 1/4, 1/2 and 3/4, all reachable with avg2. It stays in main memory and is never handed
+ * to the RSX. */
 #define RC_WAVE_SHRINK 4
-/*
- * 484, NOT 481, AND ALIGNED TO 128 - both so an SPE can be given this buffer.
- *
- * The MFC refuses a transfer whose size is not 1, 2, 4, 8 or a multiple of 16, and a strided transfer
- * needs every ROW to satisfy that too. 481 pixels is 1,924 bytes, which is not; 484 is 1,936, which is.
- * The extra three columns are never written or read - they cost twelve bytes a row and remove a class of
- * failure that on this hardware is a hang rather than an error. See rc_spu_yuv_job.h, where the same
- * rule is enforced by the compiler for the same reason.
- */
+/* The width is rounded up to a multiple of four pixels and the buffer aligned to 128, so an SPE can be
+ * given it: the MFC refuses a transfer whose size is not 1, 2, 4, 8 or a multiple of 16 bytes, and a
+ * strided transfer needs every row to satisfy that. A bad size hangs. See rc_spu_yuv_job.h. */
 #define RC_WAVE_SMALL_W (((RC_WAVE_MAX_W / RC_WAVE_SHRINK + 1) + 3) & ~3)
 #define RC_WAVE_SMALL_H (RC_WAVE_MAX_H / RC_WAVE_SHRINK + 1)
 
 static uint32_t s_small[RC_WAVE_SMALL_W * RC_WAVE_SMALL_H] __attribute__((aligned(128)));
 
-/*
- * The mean of two packed pixels without unpacking them: the bits they share, plus half the bits they do
- * not. The mask drops what would carry between channels, which is the only thing that makes this
- * different from an ordinary average and is why it needs no shifts per channel.
- */
+/* The mean of two packed pixels without unpacking them: the bits they share, plus half the bits they do
+ * not. The mask drops what would carry between channels. */
 static uint32_t avg2(uint32_t a, uint32_t b)
 {
     return (a & b) + (((a ^ b) >> 1) & 0x7f7f7f7fu);
 }
 
-/* The wave itself, at whatever size it is asked for. Every dimension below is proportional, so this is
- * the same picture at 480 wide as at 1920 - which is what makes drawing it small legitimate. */
+/* The wave, at whatever size it is asked for. Every dimension is proportional to the size. */
 static void wave_fill(uint32_t *dst, int w, int h, int stride_px, uint64_t ms)
 {
-    /*
-     * PER-COLUMN CENTRE LINES, COMPUTED ONCE. The sine is a function of x and time only, so evaluating
-     * it inside the pixel loop would be a lookup per pixel to produce a few hundred answers.
-     */
+    /* Per-column centre lines, computed once a frame. */
     static short centre[RC_WAVE_RIBBONS][RC_WAVE_MAX_W];
     static unsigned char band[RC_WAVE_RIBBONS][RC_WAVE_DY_SPAN];
-    /*
-     * The hue resolved once per brightness rather than once per pixel: hue and saturation are fixed for
-     * the whole month, so only the value varies, which turns a colour-space conversion in the inner
-     * loop into a table built once. The second index is the vertical lift, of which there are few.
-     */
+    /* The month's hue at every brightness, by vertical lift. Rebuilt when the month changes. */
     static uint32_t ramp[16][256];
     static int ramp_month = -1;
     int reach_lo[RC_WAVE_RIBBONS], reach_hi[RC_WAVE_RIBBONS];
@@ -324,8 +256,7 @@ static void wave_fill(uint32_t *dst, int w, int h, int stride_px, uint64_t ms)
             thick = 1;
 
         for (x = 0; x < w; x++) {
-            /* The fundamental, plus a faster harmonic at a fraction of the amplitude - one sine alone
-             * reads as a signal rather than as water. */
+            /* The fundamental, plus a faster harmonic at a fraction of the amplitude. */
             int p1 = (x * RC_WAVE_RIBBON[rib].freq * 64) / w + phase;
             int p2 = (x * RC_WAVE_RIBBON[rib].freq * 147) / w + (phase * 8) / 5;
 
@@ -333,11 +264,8 @@ static void wave_fill(uint32_t *dst, int w, int h, int stride_px, uint64_t ms)
                                         + (wave_sin(p2) * amp) / 896);
         }
 
-        /*
-         * The band table: zero everywhere, and a smooth shoulder inside. Squared rather than linear
-         * because a straight falloff has a visible edge where it reaches zero, and on a background this
-         * dark a visible edge is the whole of what you notice.
-         */
+        /* The band table: zero outside the band, and a squared falloff inside, which has no visible
+         * edge where it reaches zero. */
         memset(band[rib], 0, sizeof(band[rib]));
         for (i = -thick + 1; i < thick; i++) {
             int mag = (i < 0) ? -i : i;
@@ -347,12 +275,7 @@ static void wave_fill(uint32_t *dst, int w, int h, int stride_px, uint64_t ms)
             band[rib][i + RC_WAVE_DY_BIAS] = (unsigned char)((sq * RC_WAVE_RIBBON[rib].level) >> 8);
         }
 
-        /*
-         * THE TOP THIRD OF THE SCREEN HAS NO RIBBON ON IT AT ALL, and paying the full price for it is a
-         * third of the frame spent proving that. The ribbons sit low by design - their centres are at
-         * 55, 60 and 68 percent of the height - so everything above the highest one's reach is a flat
-         * vertical ramp, and a row of it is a fill rather than three table lookups a pixel.
-         */
+        /* The rows this ribbon can reach. A row outside every ribbon's reach is a flat fill. */
         {
             int lo = centre[rib][0], hi = centre[rib][0];
 
@@ -369,8 +292,7 @@ static void wave_fill(uint32_t *dst, int w, int h, int stride_px, uint64_t ms)
         uint32_t *row = dst + (size_t)y * (size_t)stride_px;
         const short *c0 = centre[0], *c1 = centre[1], *c2 = centre[2];
         const unsigned char *b0 = band[0], *b1 = band[1], *b2 = band[2];
-        /* The floor lifts very slightly towards the bottom, so the screen has a bottom edge rather
-         * than fading into the television's own black. */
+        /* The floor lifts very slightly towards the bottom. */
         const uint32_t *pal = ramp[(y * 14) / h];
         int yb = y + RC_WAVE_DY_BIAS;
 
@@ -388,13 +310,8 @@ static void wave_fill(uint32_t *dst, int w, int h, int stride_px, uint64_t ms)
     }
 }
 
-/*
- * One output row, four-times bilinear from two source rows. `fy` is which of the four vertical phases
- * this row is; phase 0 needs no vertical work at all, which is a quarter of the screen for free.
- *
- * No dcbz on the output: one every 128 bytes across this loop measured 13,774 us for the small fill
- * plus the expansion (b366) against 12,612 without (b363), so the line fetch is not what this pays for.
- */
+/* One output row, four-times bilinear from two source rows. `fy` is which of the four vertical phases
+ * this row is; phase 0 needs no vertical work. A dcbz on the output does not help here. */
 static void expand_row(uint32_t *out, int w, const uint32_t *a, const uint32_t *b, int sw, int fy)
 {
     static uint32_t tmp[RC_WAVE_SMALL_W];
@@ -423,7 +340,7 @@ static void expand_row(uint32_t *out, int w, const uint32_t *a, const uint32_t *
         out[x + 3] = avg2(m, t1);
         x += 4;
     }
-    /* The tail, a pixel at a time: whatever is left when the width is not a multiple of four. */
+    /* The tail, when the width is not a multiple of four. */
     for (; i < sw && x < w; i++) {
         uint32_t t0 = src[i], t1 = src[i + 1];
         uint32_t m = avg2(t0, t1);
@@ -440,32 +357,19 @@ static void expand_row(uint32_t *out, int w, const uint32_t *a, const uint32_t *
 }
 
 /*
- * MOTES THAT LEAVE THE RIBBON, AND HAVE A DEPTH.
+ * The motes: slow drifting points of light. Each is born in the band the ribbons occupy, drifts up or
+ * down, fades in and fades out.
  *
- * The XMB's background has slow drifting points of light in it, and these are a nod to them.
+ * They are drawn at full size, after the expansion, and added to what is under them with a clamp.
  *
- * THEY ARE DRAWN AT FULL SIZE. In the small buffer, a two-pixel splat at 480 wide becomes an
- * eight-pixel smear on screen once the 4x expansion has been over it. At a few dozen pixels each they
- * are nothing against the two million the expansion writes.
+ * Each has a depth: a far mote is small, bright and slow, a near one large, dim and quick. The peak
+ * falls as the square of the radius, so the total light is about the same.
  *
- * ADDITIVE, AND CLAMPED. They brighten what is under them rather than replacing it, so a mote crossing
- * a ribbon reads as being in the same light as the ribbon.
- *
- * THEY RISE FROM THE MIDDLE RATHER THAN THE FLOOR. Every mote starting at the bottom and travelling up
- * reads as carbonation in a glass. So each is born in the band the ribbons occupy, picks a direction -
- * some up, some down - fades in, drifts, and fades out.
- *
- * AND THEY HAVE A DEPTH. A far mote is small, bright and slow; a near one is large, dim and quick.
- * That is three numbers off one - the tent kernel's radius, the peak brightness, and the speed - and
- * the brightness falls as the SQUARE of the radius, because a mote's total light is its peak times its
- * area and the near ones should not be brighter for being bigger.
- *
- * The kernel is evaluated against the sub-pixel position, which is what keeps the motion smooth: a mote
- * placed on whole pixels hops, and at this size a hop is the whole dot.
+ * The tent kernel is evaluated against the sub-pixel position, which keeps the motion smooth.
  */
 #define RC_WAVE_MOTES 26
 
-/* The band they are born in, in percent of the height - where the ribbons actually are. */
+/* The band they are born in, in percent of the height. */
 #define RC_WAVE_MOTE_BAND_TOP 50
 #define RC_WAVE_MOTE_BAND_BOT 74
 
@@ -480,8 +384,7 @@ static struct {
 static int s_motes_ready;
 static uint64_t s_mote_ms;
 
-/* A small deterministic sequence - the motes want to be scattered, not random, and a table would be
- * eighteen lines of numbers nobody can check. */
+/* A small deterministic sequence, to scatter the motes. */
 static unsigned mote_rand(unsigned *state)
 {
     *state = (*state * 1664525u) + 1013904223u;
@@ -500,22 +403,19 @@ static void mote_spawn(int i, int w, int h, int stagger)
     s_mote[i].x = (int)(mote_rand(&s_mote_seed) % (unsigned)w) << 16;
     s_mote[i].y = (top + (int)(mote_rand(&s_mote_seed) % (unsigned)(bot - top))) << 16;
 
-    /* Near ones move faster, which is the parallax half of the depth. 65,536 is a pixel a second. */
+    /* Near ones move faster. 65,536 is a pixel a second. */
     s_mote[i].vy = (6 + (depth * 16) / 255) * 65536;
     if (up)
         s_mote[i].vy = -s_mote[i].vy;
     s_mote[i].vx = ((int)(mote_rand(&s_mote_seed) % 7u) - 3) * 65536;
 
-    /*
-     * Radius 1.5 px far to 3.5 near; the slope is 256/radius. The peak falls as the square of the
-     * radius so the total light is about the same either way - a near mote is not brighter for being
-     * bigger, it is fainter and wider, which is what out-of-focus looks like.
-     */
+    /* Radius 1.5 px far to 3.5 near; the slope is 256/radius. The peak falls as the square of the
+     * radius. */
     s_mote[i].slope = (short)(170 - (depth * 97) / 255);
     s_mote[i].level = (short)(92 - (depth * 72) / 255);
 
     s_mote[i].life = 9000 + (int)(mote_rand(&s_mote_seed) % 7000u);
-    /* At start-up they must not all be born together, or they breathe in unison for the first minute. */
+    /* Staggered at start-up, so they do not all fade together. */
     s_mote[i].age = stagger ? (int)(mote_rand(&s_mote_seed) % (unsigned)s_mote[i].life) : 0;
 }
 
@@ -530,7 +430,7 @@ static void motes_update(int w, int h, uint64_t ms)
         s_motes_ready = 1;
     }
 
-    /* Clamped: a first frame, or a clock that jumped, must not teleport every mote across the screen. */
+    /* Clamped: a first frame, or a clock that jumped, must not move every mote across the screen. */
     elapsed = (s_mote_ms == 0u || ms < s_mote_ms) ? 0u : (unsigned)(ms - s_mote_ms);
     if (elapsed > 200u)
         elapsed = 200u;
@@ -551,7 +451,7 @@ static void motes_update(int w, int h, uint64_t ms)
         if (s_mote[i].x >= (w << 16))
             s_mote[i].x -= w << 16;
 
-        /* In over the first fifth of its life, out over the last third. Nothing appears or vanishes. */
+        /* In over the first fifth of its life, out over the last third. */
         level = s_mote[i].level;
         t = (s_mote[i].age * 255) / s_mote[i].life;
         if (t < 51)
@@ -618,15 +518,7 @@ static void motes_row(uint32_t *dst, int w, int y)
     }
 }
 
-/*
- * BEGIN AND ROW, RATHER THAN ONE CALL THAT FILLS A SCREEN.
- *
- * The shell composites the interface over the background a row at a time rather than blending it over
- * a finished screen. This file supplies the row; see rc_shell.c for the rest of that pass.
- *
- * The small buffer is built once per frame by rc_wave_begin, which is where nearly all the arithmetic
- * lives; rc_wave_row is an expansion and nothing else.
- */
+/* rc_wave_begin builds the small buffer once a frame; rc_wave_row expands one row of it. */
 static int s_sw, s_sh;
 static uint64_t s_row_t0;
 
@@ -642,11 +534,8 @@ void rc_wave_begin(int w, int h, uint64_t ms)
     if (!s_sine_ready)
         build_sine();
 
-    /*
-     * One column and one row MORE than the division needs, because the right-hand and bottom output
-     * pixels interpolate towards a neighbour that has to exist. Generating it is cheaper than teaching
-     * the inner loop to notice it is at the edge.
-     */
+    /* One column and one row more than the division needs: the right-hand and bottom output pixels
+     * interpolate towards a neighbour that has to exist. */
     s_sw = w / RC_WAVE_SHRINK;
     s_sh = h / RC_WAVE_SHRINK;
     if (s_sw < 2) s_sw = 2;

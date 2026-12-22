@@ -1,4 +1,4 @@
-/* See halyard_registration.h, and HalyardRegistrationKdf.cs for the provenance of every constant here. */
+/* See halyard_registration.h. */
 #include "halyard_registration.h"
 
 #include "halyard_v1.h"
@@ -6,11 +6,10 @@
 #include <string.h>
 
 /*
- * THE PER-BYTE BIAS IN THE WRAP, and the only thing besides the tables that separates the families.
- * Both compute ((material[i] ^ table[i]) + bias + i); PS5 subtracts 0x2d and PS4 adds 0x29. They are not
- * interchangeable - the wrong one produces a material the console will not agree with, which corrupts
- * the field IV, which corrupts exactly the first 16 bytes of the encrypted field, which is where
- * "Client-Type: " sits. The console then answers 403 / 80108b09 and says nothing about why.
+ * The per-byte bias in the wrap, the only thing besides the tables that separates the families. Both
+ * compute ((material[i] ^ table[i]) + bias + i); PS5 subtracts 0x2d and PS4 adds 0x29. The wrong one
+ * corrupts the field IV and with it the first 16 bytes of the encrypted field, where "Client-Type: "
+ * sits, and the console answers 403 / 80108b09.
  */
 #define PS5_WRAP_BIAS  (-0x2d)
 #define PS4_WRAP_BIAS  (0x29)
@@ -56,11 +55,8 @@ int halyard_registration_derive_key(int is_ps5, const uint8_t *context, size_t c
     memcpy(out_key, table + (size_t)index * HALYARD_REGISTRATION_KEY_LENGTH,
            HALYARD_REGISTRATION_KEY_LENGTH);
 
-    /*
-     * The PIN, big-endian, into the LAST four bytes. Big-endian because that is what the console does,
-     * not because a byte order was chosen - and a client that folds it the other way derives a key that
-     * is wrong in four bytes and indistinguishable from a mistyped PIN.
-     */
+    /* The PIN, big-endian, into the last four bytes. Folded the other way, the key is wrong in four bytes
+     * and indistinguishable from a mistyped PIN. */
     for (i = 0; i < 4; i++) {
         unsigned shift = (unsigned)(24 - i * 8);
 
@@ -125,12 +121,8 @@ int halyard_registration_field_init(struct halyard_control_field_tag *field, int
         return 0;
 
     memcpy(field->material, material, HALYARD_MATERIAL_LENGTH);
-    /*
-     * NOT A FIFTH KEY. Registration's field-cipher context key is the control plane's selector_one for a
-     * PS5 and selector_zero for a PS4 - see the note in halyard_v1.h. The bundle stores the PS5 one
-     * twice under two names and the build checks the copies agree, so reading it from here carries no
-     * risk of using the other one by mistake.
-     */
+    /* Not a fifth key: registration's field-cipher context key is the control plane's selector_one for a
+     * PS5 and selector_zero for a PS4 (halyard_v1.h). */
     memcpy(field->context_key,
            is_ps5 ? halyard_v1_ctx_selector_one : halyard_v1_ctx_selector_zero,
            HALYARD_CONTEXT_KEY_LENGTH);
@@ -147,13 +139,12 @@ int halyard_registration_gather(const uint8_t *context, size_t context_length, u
     return 1;
 }
 
-/* ---- The account ("web"/no-PIN) route - see the header for why it is a sibling, not a flag ---- */
+/* ---- The account ("web"/no-PIN) route ---- */
 
 /*
- * The account route's wrap, as the engine defines it (engine/ripcord-proto/src/halyard/registration.rs,
- * where the provenance lives). Both families scramble the material arithmetic-first and XOR the table
- * last; they differ in the constant and its sign. A PS5 adds 0x2b. A PS4 subtracts 0x29, the PIN route's
- * PS4 constant, which is what the console's inverse adds back.
+ * The account route's wrap, as the engine defines it (engine/ripcord-proto/src/halyard/registration.rs).
+ * Both families scramble the material arithmetic-first and XOR the table last; they differ in the
+ * constant and its sign. A PS5 adds 0x2b. A PS4 subtracts 0x29, the PIN route's PS4 constant.
  */
 #define PS5_ACCOUNT_WRAP_BIAS 0x2b
 
@@ -170,7 +161,7 @@ int halyard_registration_wrap_account_material(int is_ps5, const uint8_t materia
 
     table += (size_t)(context[MATERIAL_SELECTOR_OFFSET] >> 3) * HALYARD_REGISTRATION_KEY_LENGTH;
     for (i = 0; i < HALYARD_REGISTRATION_KEY_LENGTH; i++) {
-        /* Truncated to a byte BEFORE the XOR. */
+        /* Truncated to a byte before the XOR. */
         uint8_t shifted = is_ps5 ? (uint8_t)(material[i] - i + PS5_ACCOUNT_WRAP_BIAS)
                                  : (uint8_t)(material[i] - i - PS4_WRAP_BIAS);
 

@@ -1,13 +1,9 @@
 namespace Ripcord.Presentation.Settings;
 
 /// <summary>One graphics adapter, as much of it as a settings picker needs.</summary>
-/// <param name="SupportsHardwareDecode">
-/// False means streaming would fall back to the CPU on this adapter. Worth saying plainly next to the entry
-/// rather than letting someone pick it and wonder why their laptop is hot.
-/// </param>
+/// <param name="SupportsHardwareDecode">False means streaming would fall back to the CPU on this adapter.</param>
 /// <param name="DrivesADisplay">
-/// False means an extra copy per frame, because the decoded surface has to cross to whichever adapter is
-/// actually presenting.
+/// False means an extra copy per frame: the decoded surface has to cross to the adapter that presents.
 /// </param>
 public readonly record struct VideoAdapterOption(
     string Description,
@@ -16,27 +12,17 @@ public readonly record struct VideoAdapterOption(
     bool DrivesADisplay);
 
 /// <summary>
-/// What this machine can actually do, for the settings page to offer honestly.
+/// What this machine can do, for the settings page: the device seam over the native decoder, display and
+/// adapter queries.
 ///
 /// <para>
-/// A seam because every answer comes from native code — a decoder enumeration, a DXGI HDR query, and an adapter
-/// walk that creates and destroys a D3D12 device per adapter to test decode capability. What the app does with
-/// the answers is judgement, and is tested: whether HEVC is offered at all, which HDR prerequisite to point
-/// at, and whether to warn that no installed GPU can decode.
+/// Asynchronous as a correctness requirement. On Windows these are Media Foundation and D3D12 calls that must
+/// not be made from the WinUI UI thread: doing so takes the process down with a stowed <c>E_UNEXPECTED</c>
+/// that no <c>try</c>/<c>catch</c> can intercept. Implementations move the work off-thread.
 /// </para>
 ///
 /// <para>
-/// <b>Asynchronous on purpose, as a correctness requirement.</b> On Windows these resolve to Media Foundation
-/// and D3D12 calls that <em>cannot be made from the WinUI UI thread</em>: doing so takes the whole process
-/// down with a stowed <c>E_UNEXPECTED</c> out of <c>Microsoft.UI.Xaml.dll</c>, which no
-/// <c>try</c>/<c>catch</c> can intercept. Returning Tasks lets an implementation move the work off-thread,
-/// and no call site can accidentally block the UI thread on it.
-/// </para>
-///
-/// <para>
-/// <b>Implementations may still fault</b>, and callers must expect it — each of these reaches a driver, and the
-/// settings page is also where a user goes to fix a bad configuration, so it has to stay reachable. The
-/// view-model degrades each answer independently rather than failing as a whole.
+/// Implementations may throw. Callers degrade each answer on its own.
 /// </para>
 /// </summary>
 public interface IVideoCapabilitiesProbe
@@ -46,21 +32,16 @@ public interface IVideoCapabilitiesProbe
 
     /// <summary>
     /// Whether hardware video decoding is available at all. False means streaming falls back to the CPU, which
-    /// works and costs far more power — a fact to report, not a failure.
+    /// works and costs far more power.
     /// </summary>
     Task<bool> IsHardwareDecodeSupportedAsync();
 
     /// <summary>
-    /// Whether the display the app's window is on is in HDR mode. That display, not any display: on a desk
-    /// with an HDR laptop panel and an SDR monitor, the answer is about the one showing the app. True only
-    /// while Windows' "Use HDR" is actually on, so this doubles as a check of the OS setting — the part users
-    /// most often miss.
+    /// Whether the display the app's window is on is in HDR mode. That display, not any display. True only
+    /// while Windows' "Use HDR" is on.
     /// </summary>
     Task<bool> IsHdrDisplayAvailableAsync();
 
-    /// <summary>
-    /// Every installed adapter. Expensive — a device per adapter — so callers should ask once, and only when
-    /// the answer is going to be shown.
-    /// </summary>
+    /// <summary>Every installed adapter. Expensive (a device per adapter), so ask once and only when it will be shown.</summary>
     Task<IReadOnlyList<VideoAdapterOption>> EnumerateAdaptersAsync();
 }

@@ -1,14 +1,12 @@
 //! The rendezvous route's control plane over the 9303 association: one request and its answer on a
 //! fresh connection ([`Exchange`], which is how /sess/rgst travels on this route), and the whole
-//! /sess/init → /sess/ctrl → binary channel sequence ([`ControlPlane`]). Composed from
-//! `HalyardDatagramSessionControlChannel.cs` and `HalyardDatagramRegistrationTransport.cs`, and
-//! `ports/libripcord/session/halyard_dgram_session.c`, which agree on the order: init on its own connection,
-//! which the console closes after answering; a reopened connection for /sess/ctrl, which the console
-//! keeps; and every byte after the /sess/ctrl response belongs to the [`ControlSession`].
+//! /sess/init → /sess/ctrl → binary channel sequence ([`ControlPlane`]). The order: init on its own
+//! connection, which the console closes after answering; a reopened connection for /sess/ctrl, which the
+//! console keeps; and every byte after the /sess/ctrl response belongs to the [`ControlSession`].
 //!
-//! What is deliberately not here: the cloud signaling that must finish before the console will answer
-//! (the host's), sockets, and the overall deadline, which the connect sequence owns. Each stage keeps
-//! the channel's own 30 s limit, as .NET's per-read wait does; the C core waits 5 s per /sess response.
+//! Not here: the cloud signaling that must finish before the console will answer (the host's), sockets,
+//! and the overall deadline, which the connect sequence owns. Each stage keeps the channel's own 30 s
+//! limit.
 
 use std::collections::VecDeque;
 
@@ -42,7 +40,7 @@ enum ExchangeStep {
 }
 
 /// One request on a new connection and its complete answer. The connection is left for the console to
-/// close, as both references do.
+/// close.
 pub struct Exchange {
     channel: Channel,
     request: Vec<u8>,
@@ -133,8 +131,8 @@ pub enum Event {
     Connected,
     /// Something the console said on the binary channel.
     Session(session::Event),
-    /// The console closed the binary channel. Latched, as the C pipe does: .NET loses a close that
-    /// arrives in the same read as data.
+    /// The console closed the binary channel. Latched, so a close that arrives in the same read as data
+    /// is not lost.
     Closed,
     /// The sequence stopped before the channel ran.
     Failed(Error),

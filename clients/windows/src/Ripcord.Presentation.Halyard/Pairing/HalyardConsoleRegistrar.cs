@@ -45,9 +45,8 @@ public sealed class HalyardConsoleRegistrar : IConsoleRegistrar
             Passcode: registration.Passcode,
 
             // 32 bytes, even though HalyardRegistrationRequest's own doc comment says "16-byte device id
-            // (RP-Did material)". The discrepancy is real and wire-affecting, and pairing demonstrably works
-            // at 32 — so changing it behaves as a protocol change. Do not "tidy" this without deriving the
-            // answer first.
+            // (RP-Did material)". Pairing works at 32 and the value is wire-affecting: do not change it without
+            // deriving the answer first.
             ClientDeviceId: RandomNumberGenerator.GetBytes(32),
             Platform: platform);
 

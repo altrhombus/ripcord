@@ -9,15 +9,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Which route a console takes, and why.
-///
-/// <para>
-/// Worth testing on its own because every wrong answer here is expensive in a different way: sending a
-/// same-network console out through the cloud adds tens of seconds to a connect that should be instant, and
-/// sending a distant one at its last known LAN address fails after a timeout with nothing useful said. The
-/// reason string is asserted too — it is shown to the user, and a route decision the UI cannot explain is how
-/// a slow connect becomes a bug report.
-/// </para>
+/// Which route a console takes, and why. The reason string is asserted too: it is shown to the user.
 /// </summary>
 public class HalyardStreamingSessionSourceTests
 {
@@ -35,7 +27,7 @@ public class HalyardStreamingSessionSourceTests
     [Fact]
     public async Task AConsoleOnThisNetwork_TakesTheLocalRoute()
     {
-        // Even with an account available: the rendezvous is strictly slower and buys nothing here.
+        // Even with an account available: the rendezvous is slower and buys nothing here.
         StreamingRouteChoice choice = await Build(onThisNetwork: true, hasAccount: true)
             .ChooseRouteAsync(Console("10.0.0.7", "duid"), CancellationToken.None);
 
@@ -56,8 +48,7 @@ public class HalyardStreamingSessionSourceTests
     [Fact]
     public async Task AConsolePairedByCode_FallsBackToLocalAndSaysWhy()
     {
-        // No cloud id means the account service has no name for this console, so the rendezvous cannot ask for
-        // it. Trying the last known address and failing says more than refusing up front would.
+        // No cloud id means the rendezvous cannot ask for this console, so the last known address is tried.
         StreamingRouteChoice choice = await Build(onThisNetwork: false, hasAccount: true)
             .ChooseRouteAsync(Console("10.0.0.7", cloudId: null), CancellationToken.None);
 
@@ -80,7 +71,7 @@ public class HalyardStreamingSessionSourceTests
     [InlineData(false)]
     public async Task AConsoleAddedFromTheAccount_TakesTheAccountRouteToPairAsItConnects(bool onThisNetwork)
     {
-        // Listed, not paired (Add from away): only the account route can pair as it connects, here too.
+        // Listed, not paired: only the account route can pair as it connects.
         PairedConsole unpaired = new("duid-lr", "PlayStation 5", "", "Ps5", "") { CloudDeviceId = "duid-lr" };
 
         StreamingRouteChoice choice = await Build(onThisNetwork, hasAccount: true)
@@ -93,7 +84,7 @@ public class HalyardStreamingSessionSourceTests
     [Fact]
     public void WithoutTheControlConstants_StreamingReportsUnavailableWithTheDetail()
     {
-        // The page renders this verbatim instead of connecting, so it has to name what is missing.
+        // The page renders this verbatim instead of connecting, so it names what is missing.
         StreamingAvailability availability = Build(onThisNetwork: true, hasAccount: false).Availability;
 
         Assert.False(availability.Available);
@@ -210,8 +201,7 @@ public class HalyardStreamingSessionSourceTests
     [Fact]
     public async Task TheLastAddressFromElsewhere_IsTriedOnce_AndItsFailureSaidPlainly()
     {
-        // Hardware, 2026-12-17: a code-paired PS4 from a hotspot took three attempts of 20 s each to fail. The
-        // controller stops at a permanent failure, so this is what makes it one attempt.
+        // A failure at the last address from elsewhere is permanent, so the controller makes one attempt.
         (HalyardStreamingSessionSource source, List<ScriptedSession> opened) = Scripted(
             onThisNetwork: false,
             new SessionHandshakeResult(false, "The connection to the console failed while starting.", SessionFailureKind.Retryable));
@@ -229,7 +219,7 @@ public class HalyardStreamingSessionSourceTests
     [Fact]
     public async Task TheLastAddressFromElsewhere_StillStreamsWhenItCan()
     {
-        // A VPN, or a route to the console's network: worth the one try.
+        // A VPN, or a route to the console's network: one try.
         (HalyardStreamingSessionSource source, _) = Scripted(onThisNetwork: false, new SessionHandshakeResult(true, null));
 
         IStreamingSession session = await source.OpenAsync(
@@ -241,7 +231,7 @@ public class HalyardStreamingSessionSourceTests
     [Fact]
     public async Task TheLastAddressFromElsewhere_KeepsAConsolesOwnRefusal()
     {
-        // The console answered, so what it said is the news, not that it couldn't be reached.
+        // The console answered, so its refusal is reported, not that it couldn't be reached.
         (HalyardStreamingSessionSource source, _) = Scripted(onThisNetwork: false, Refused);
 
         IStreamingSession session = await source.OpenAsync(

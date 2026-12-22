@@ -6,9 +6,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Pins the LAN wake against the byte shape captured in cap49 (2026-08-03). These are not self-consistency
-/// checks: the expected payload shape is transcribed from a real vendor-client WAKEUP that woke a
-/// real console with its internet blocked, so a change that drifts from the wire fails here.
+/// Pins the LAN wake against a captured byte shape: the expected payload is transcribed from a real vendor-client
+/// WAKEUP that woke a real console with its internet blocked. These are not self-consistency checks.
 /// </summary>
 public class WakeClientTests
 {
@@ -54,7 +53,7 @@ public class WakeClientTests
     [Fact]
     public void BuildWakePayload_MatchesTheCapturedBytesExactly()
     {
-        // Shape transcribed verbatim from cap49, including the LF (not CRLF) line endings; the key is synthetic.
+        // Shape transcribed verbatim from our capture, including the LF (not CRLF) line endings; the key is synthetic.
         const string expected =
             "WAKEUP * HTTP/1.1\n" +
             "client-type:vr\n" +
@@ -71,7 +70,7 @@ public class WakeClientTests
     [Fact]
     public void BuildWakePayload_UsesBareLineFeeds()
     {
-        // The vendor's WAKEUP uses \n while its SRCH uses \r\n; guard against a well-meaning "consistency" fix.
+        // The vendor's WAKEUP uses \n while its SRCH uses \r\n. Do not make them consistent.
         byte[] payload = HalyardWakeClient.BuildWakePayload("439041101");
         Assert.DoesNotContain((byte)'\r', payload);
         Assert.Contains((byte)'\n', payload);
@@ -80,7 +79,7 @@ public class WakeClientTests
     [Fact]
     public void BuildWakePayload_Ps4UsesTheFamilyProtocolVersion()
     {
-        // A PS4 WAKEUP is identical to PS5 bar the version token (cap53–cap57): 00020020, not 00030010.
+        // A PS4 WAKEUP is identical to PS5 bar the version token: 00020020, not 00030010.
         byte[] payload = HalyardWakeClient.BuildWakePayload("439041101", HalyardDiscoveryProfile.Ps4.ProtocolVersion);
         string text = Encoding.ASCII.GetString(payload);
         Assert.Contains("device-discovery-protocol-version:00020020\n", text);
@@ -90,8 +89,7 @@ public class WakeClientTests
     [Fact]
     public void DiscoveryProfile_PinsTheFamilyPortsAndVersions()
     {
-        // Wire-confirmed: PS5 = 9302/00030010, both from 9303 (cap49); PS4 = 987/00020020, WAKEUP from 987,
-        // SRCH ephemeral (cap53–cap57).
+        // Wire-confirmed: PS5 = 9302/00030010, both from 9303; PS4 = 987/00020020, WAKEUP from 987, SRCH ephemeral.
         Assert.Equal((9302, "00030010", 9303, 9303),
             (HalyardDiscoveryProfile.Ps5.DiscoveryPort, HalyardDiscoveryProfile.Ps5.ProtocolVersion,
              HalyardDiscoveryProfile.Ps5.WakeSourcePort, HalyardDiscoveryProfile.Ps5.WakeSearchSourcePort));

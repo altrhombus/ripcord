@@ -6,18 +6,16 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Self-contained tests for the v1 control-plane crypto construction: the per-field IV formula, the
-/// context-key selection rule, and the CFB/OFB field/streaminfo round-trips. These use synthetic keys so
-/// they carry no extracted secrets and always run. Validation against the real captured KDF/IV/RP-Auth
-/// ground truth lives in <see cref="LiveControlVectorTests"/>, which self-skips when the captures-folder
-/// fixture is absent.
+/// The v1 control-plane crypto construction: the per-field IV formula, the context-key selection rule, and
+/// the CFB/OFB field and streaminfo round trips. Synthetic keys, so these always run. The captured ground
+/// truth is checked in <see cref="LiveControlVectorTests"/>.
 /// </summary>
 public class ControlCryptoTests
 {
     [Fact]
     public void FieldIv_MatchesExplicitHmacConstruction()
     {
-        var contextKey = Hex.Bytes("0a1b2c3d4e5f60718293a4b5c6d7e8f9"); // shape only; value is arbitrary here
+        var contextKey = Hex.Bytes("0a1b2c3d4e5f60718293a4b5c6d7e8f9"); // arbitrary value
         var material = Hex.Bytes("3a4b5c6d7e8f9001a2b3c4d5e6f70819");
         const ulong counter = 7;
 
@@ -41,7 +39,7 @@ public class ControlCryptoTests
             selectorZero: Hex.Bytes("0c1d2e3f405162738495a6b7c8d9eafb"),
             fallbackZero: Hex.Bytes("00000000000000000000000000000000"));
 
-        // Codec high band wins regardless of version selector.
+        // The codec high band wins regardless of version selector.
         Assert.Equal(Hex.String(keys.CodecInHigh.Span), Hex.String(keys.Select(8, 1).Span));
         Assert.Equal(Hex.String(keys.CodecInHigh.Span), Hex.String(keys.Select(9, 0).Span));
         // Otherwise the version selector decides.
@@ -53,8 +51,7 @@ public class ControlCryptoTests
     [Fact]
     public void Kdf_Ps4Variant_MatchesFormulaAndDiffersFromPs5()
     {
-        // Synthetic tables (arbitrary bytes — no extracted material) so the PS4 (mode-0) arithmetic and its
-        // dispatch are exercised in isolation. Both PS5 and PS4 pairs are supplied so either mode can run.
+        // Synthetic tables, arbitrary bytes. Both the PS5 and PS4 pairs are supplied so either mode can run.
         byte[] ps5Table1 = Pattern(0x10), ps5Table2 = Pattern(0x40);
         byte[] ps4Table1 = Pattern(0x80), ps4Table2 = Pattern(0xC0);
         var secrets = new HalyardControlSecrets(
@@ -66,8 +63,8 @@ public class ControlCryptoTests
         byte[] nonce = Hex.Bytes("101112131415161718191a1b1c1d1e1f");
         byte[] companion = Hex.Bytes("202122232425262728292a2b2c2d2e2f");
 
-        // Explicit re-derivation of the mode-0 formula (the vendor control DLL, FUN_1fdd80): the key is
-        // companion-derived (table1 by nonce[7]>>3), the material nonce-derived (table2 by nonce[0]>>3).
+        // The mode-0 formula (FUN_1fdd80) re-derived: the key is companion-derived (table1 by nonce[7]>>3),
+        // the material nonce-derived (table2 by nonce[0]>>3).
         var t1 = secrets.Ps4KdfTable1Entry(nonce[7] >> 3);
         var t2 = secrets.Ps4KdfTable2Entry(nonce[0] >> 3);
         var expKey = new byte[16];
@@ -82,7 +79,7 @@ public class ControlCryptoTests
         Assert.Equal(Hex.String(expKey), Hex.String(key));
         Assert.Equal(Hex.String(expMat), Hex.String(material));
 
-        // The mode-0 variant must actually differ from the PS5 (mode-1) path over the same inputs.
+        // The mode-0 variant differs from the PS5 (mode-1) path over the same inputs.
         var (ps5Key, ps5Mat) = kdf.Derive(nonce, companion, versionSelector: 1);
         Assert.NotEqual(Hex.String(key), Hex.String(ps5Key));
         Assert.NotEqual(Hex.String(material), Hex.String(ps5Mat));
@@ -91,7 +88,7 @@ public class ControlCryptoTests
     [Fact]
     public void Kdf_Ps4Variant_ThrowsWhenTablesAbsent()
     {
-        // A PS5-only secrets object must fail loudly if asked for the PS4 variant, not silently mis-key.
+        // A PS5-only secrets object throws when asked for the PS4 variant.
         var secrets = new HalyardControlSecrets(
             Pattern(0x10), Pattern(0x40),
             new HalyardFieldContextKeys(new byte[16], new byte[16], new byte[16], new byte[16]));

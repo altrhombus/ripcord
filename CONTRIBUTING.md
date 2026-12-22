@@ -124,5 +124,4 @@ unflagged one found later puts every line around it under suspicion.
 - **Style.** Match the code around you. Comments explain *why*, and in protocol code cite the evidence for a
   value: a capture, a spec section, or an address in the vendor binary. A comment that calls something
   confirmed when it isn't counts as a bug.
-- **When work lands,** take it off [`ROADMAP.md`](ROADMAP.md) and record it in
-  [`docs/journal.md`](docs/journal.md).
+- **When work lands,** take it off [`ROADMAP.md`](ROADMAP.md). The commit message records it.

@@ -1,4 +1,4 @@
-/* See senkusha_echo.h for the wire format and where every field came from. */
+/* See senkusha_echo.h for the wire format. */
 
 #include "senkusha_echo.h"
 
@@ -29,8 +29,8 @@ size_t senkusha_echo_build(uint8_t sequence, uint64_t microseconds, size_t paylo
     buf[ECHO_MARKER1_OFF] = ECHO_MARKER;
     buf[ECHO_MARKER2_OFF] = ECHO_MARKER;
 
-    /* Five bytes, matching the observed width: a 32-bit microsecond counter wraps in about 71 minutes,
-     * and the capture's high byte was clearly the top of a wider value. */
+    /* Five bytes, matching the observed width: the observed high byte was the top of a value wider than
+     * 32 bits. */
     value = microseconds & 0xFFFFFFFFFFull;
     buf[ECHO_TIMESTAMP_OFF]     = (uint8_t)(value >> 32);
     buf[ECHO_TIMESTAMP_OFF + 1] = (uint8_t)(value >> 24);

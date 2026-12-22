@@ -1,11 +1,10 @@
 namespace Ripcord.Media.Audio;
 
 /// <summary>
-/// Adapts the decoder's 48 kHz stereo float PCM to the WASAPI endpoint's mix format (sample rate + channel
-/// count). The common case (48 kHz stereo device) is a straight passthrough. Rate mismatches use a stateful
-/// linear resampler (continuous across calls, so no per-frame click); channel counts are mapped simply
-/// (stereo → mono downmix, or stereo into the first two of N with the rest silent).
-/// Stateful — call from a single thread (the audio submit path).
+/// Adapts the decoder's 48 kHz stereo float PCM to the WASAPI endpoint's mix format (sample rate and channel
+/// count). A 48 kHz stereo device is a passthrough. Rate mismatches use a linear resampler that is continuous
+/// across calls; channels map as stereo → mono downmix, or stereo into the first two of N with the rest silent.
+/// Stateful: call from a single thread (the audio submit path).
 /// </summary>
 public sealed class AudioFormatConverter
 {
@@ -20,10 +19,8 @@ public sealed class AudioFormatConverter
     private double _offset = 1.0;       // next output position in the [history, buffer...] index space
     private bool _primed;
 
-    // Reusable de-interleave/resample scratch. This runs ~50x/second for the life of a session, so allocating
-    // per call would hand the GC a steady stream of short-lived arrays on the audio path — and a GC pause there is
-    // audible (and also what the 4 MB UDP receive buffer elsewhere exists to survive). Grown on demand, never
-    // shrunk. Single-threaded by contract, like the rest of this class.
+    // Reusable de-interleave/resample scratch, so the audio path allocates nothing per call. Grown on demand,
+    // never shrunk.
     private float[] _left = [];
     private float[] _right = [];
 
@@ -53,9 +50,8 @@ public sealed class AudioFormatConverter
 
     /// <summary>
     /// Allocation-free conversion for the live audio path: writes interleaved target-format samples into
-    /// <paramref name="destination"/> (grown via <see cref="Array.Resize"/> only when too small, so steady state
-    /// allocates nothing) and returns the number of floats written — i.e. samples-per-channel × target channels.
-    /// Pass the same array back on every call.
+    /// <paramref name="destination"/>, grown only when too small, and returns the number of floats written
+    /// (samples per channel × target channels). Pass the same array back on every call.
     /// </summary>
     public int Convert(ReadOnlySpan<float> stereo48k, int samplesPerChannel, ref float[] destination)
     {
@@ -89,7 +85,7 @@ public sealed class AudioFormatConverter
         int total = outSamples * _targetChannels;
         EnsureCapacity(ref destination, total);
 
-        // Channels 2..N-1 must be silent rather than whatever the buffer held last call: the buffer is reused.
+        // The buffer is reused, so channels 2..N-1 must be cleared to silence.
         if (_targetChannels > SourceChannels)
         {
             destination.AsSpan(0, total).Clear();
@@ -134,7 +130,7 @@ public sealed class AudioFormatConverter
             _primed = true;
         }
 
-        // Upper bound on outputs this call (grows/shrinks buffers exactly via a list-free two-pass count).
+        // Upper bound on outputs this call.
         int capacity = (int)((n - _offset) / _step) + 2;
         if (capacity < 0)
         {

@@ -22,10 +22,8 @@ public sealed class PairedConsoleCredentialStore : IConsoleCredentialStore
             string.Equals(c.Id, consoleId, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(c.Host, consoleId, StringComparison.OrdinalIgnoreCase));
 
-        // Decrypt through the store's protector; null (wrong user/machine, corrupt entry) surfaces as
-        // "not paired", which the session reports cleanly instead of throwing mid-connect.
-        // StoredBlob, not CredentialBlob: it falls back to the pre-encryption property name so an existing
-        // consoles.json keeps working after the upgrade.
+        // Null (wrong user or machine, corrupt entry) surfaces as "not paired". StoredBlob, not CredentialBlob: it
+        // falls back to the pre-encryption property name.
         byte[]? blob = string.IsNullOrEmpty(console?.StoredBlob)
             ? null
             : _store.DecodeBlob(console!.StoredBlob);

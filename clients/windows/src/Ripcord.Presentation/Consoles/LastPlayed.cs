@@ -3,19 +3,12 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
-/// Phrases when a console was last streamed to, for a caption under its name.
-///
-/// <para>
-/// A separate static with the clock passed in, rather than a property reading <c>DateTimeOffset.UtcNow</c>:
-/// every boundary in the ladder below is a place this can be off by one unit, and none of them is testable
-/// while "now" is ambient.
-/// </para>
+/// Phrases when a console was last streamed to, for a caption under its name. The clock is passed in.
 /// </summary>
 public static class LastPlayed
 {
     /// <summary>
-    /// The caption for <paramref name="lastConnectedUtc"/>, or null when the console has never been played —
-    /// which the card renders as nothing at all rather than as "never".
+    /// The caption for <paramref name="lastConnectedUtc"/>, or null when the console has never been played.
     /// </summary>
     public static string? Describe(DateTimeOffset? lastConnectedUtc, DateTimeOffset now)
     {
@@ -27,8 +20,7 @@ public static class LastPlayed
         TimeSpan ago = now - last;
         return ago switch
         {
-            // A clock that has gone backwards (an NTP correction, or a record written on another machine) must
-            // not produce "Played -3 min ago". It reads as just now, which is the least wrong thing to say.
+            // A clock that has gone backwards reads as just now, never as a negative time.
             { TotalMinutes: < 2 } => Strings.LastPlayed_JustNow,
             { TotalMinutes: < 60 } => string.Format(Strings.LastPlayed_MinutesAgo, (int)ago.TotalMinutes),
             { TotalHours: < 24 } => Hours((int)ago.TotalHours),
@@ -37,8 +29,7 @@ public static class LastPlayed
         };
     }
 
-    // Separate keys rather than appending an "s": pluralisation is not a suffix in most languages, and a
-    // helper that assumes it is cannot be translated correctly however carefully the values are written.
+    // Separate keys for singular and plural: pluralisation is not a suffix in most languages.
     private static string Hours(int n) =>
         n == 1 ? Strings.LastPlayed_OneHourAgo : string.Format(Strings.LastPlayed_HoursAgo, n);
 

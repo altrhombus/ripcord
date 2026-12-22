@@ -3,67 +3,44 @@ namespace Ripcord.Presentation.Sessions;
 /// <summary>Where the full instrument panel sits, given how the video fits the window.</summary>
 public enum DiagnosticsPlacement
 {
-    /// <summary>
-    /// In the pillarbox beside the picture. Nothing is covered, so it can stay up indefinitely.
-    /// </summary>
+    /// <summary>In the pillarbox beside the picture. Nothing is covered.</summary>
     Rail,
 
-    /// <summary>In the letterbox bar beneath the picture. Also free.</summary>
+    /// <summary>In the letterbox bar beneath the picture. Nothing is covered.</summary>
     Sheet,
 
-    /// <summary>Over the picture, because there is no dead space to claim.</summary>
+    /// <summary>Over the picture, when there is no bar large enough.</summary>
     Overlay,
 }
 
-/// <summary>
-/// The panel's placement and the dead space it has to work with.
-/// </summary>
+/// <summary>The panel's placement and the dead space it has to work with.</summary>
 /// <param name="Placement">Where it goes.</param>
-/// <param name="PillarWidth">Width of ONE pillarbox bar, in the same units as the viewport.</param>
-/// <param name="BarHeight">Height of ONE letterbox bar.</param>
+/// <param name="PillarWidth">Width of one pillarbox bar, in the same units as the viewport.</param>
+/// <param name="BarHeight">Height of one letterbox bar.</param>
 public readonly record struct HudLayout(DiagnosticsPlacement Placement, double PillarWidth, double BarHeight);
 
 /// <summary>
-/// Decides where the full instrument panel goes.
-///
-/// <para>
-/// <b>The panel claims dead space first and overlays only when there is none.</b> The stream is 16:9 and the
-/// window usually is not, so there is nearly always a bar that is already black — an ultrawide leaves 440 px
-/// down each side of a 16:9 picture. Putting the instruments there costs the player no picture at all.
-/// </para>
-///
-/// <para>
-/// Pure and unit-tested: the inputs are the video size and the panel's bounds, and the rule has to hold at
-/// every aspect ratio.
-/// </para>
+/// Decides where the full instrument panel goes: in a pillarbox or letterbox bar when one is large enough,
+/// over the picture otherwise.
 /// </summary>
 public static class HudPlacement
 {
     /// <summary>
-    /// Narrowest pillar the rail will accept. The rail is a column of label/value rows and four sparklines;
-    /// below this it would wrap its own labels, at which point the overlay is the better answer because at
-    /// least it is legible. A 3440×1440 display leaves 440 per side and a 2560×1080 leaves 320, so the
-    /// common ultrawides clear it and a merely-wide desktop window does not.
+    /// Narrowest pillar the rail will accept; below it the rail's labels would wrap. A 16:9 picture leaves
+    /// 440 per side on 3440×1440 and 320 on 2560×1080.
     /// </summary>
     public const double RailMinimumWidth = 300;
 
     /// <summary>
-    /// Shortest letterbox bar the sheet will accept. Roughly what the four column groups need before they
-    /// start scrolling, which is the thing the sheet exists to avoid. A 1280×800 handheld shows a 16:9
-    /// picture at 1280×720, leaving 40 px at each end, so it overlays — correctly, because forty pixels of
-    /// instruments would be neither readable nor free.
+    /// Shortest letterbox bar the sheet will accept: roughly what its four column groups need without
+    /// scrolling. A 1280×800 handheld leaves 40 px at each end of a 16:9 picture, so it overlays.
     /// </summary>
     public const double SheetMinimumHeight = 200;
 
     /// <summary>
-    /// Where the panel goes for a given viewport and video size.
-    ///
-    /// <para>
-    /// <b>Only one bar can exist at a time.</b> The picture is scaled uniformly to fit, so whichever axis is
-    /// the tighter constraint fills the viewport exactly and the other is where the slack goes — a window is
-    /// pillarboxed or letterboxed, never both. The order the two are tested in is therefore not a preference
-    /// between them, and writing it as one would invite someone to "fix" a tie that cannot happen.
-    /// </para>
+    /// Where the panel goes for a given viewport and video size. The picture is scaled uniformly to fit, so a
+    /// window is pillarboxed or letterboxed, never both: the order of the two tests is not a preference.
+    /// Returns <see cref="DiagnosticsPlacement.Overlay"/> with zero bars while there is no picture.
     /// </summary>
     /// <param name="viewportWidth">Width available to the stream layer.</param>
     /// <param name="viewportHeight">Height available to the stream layer.</param>
@@ -72,16 +49,14 @@ public static class HudPlacement
     public static HudLayout For(
         double viewportWidth, double viewportHeight, double videoWidth, double videoHeight)
     {
-        // No picture yet, or a degenerate viewport: there is no letterbox to reason about, and guessing at
-        // one would move the panel the moment the first frame disagreed.
+        // No picture yet, or a degenerate viewport.
         if (!IsPositive(viewportWidth) || !IsPositive(viewportHeight)
             || !IsPositive(videoWidth) || !IsPositive(videoHeight))
         {
             return new HudLayout(DiagnosticsPlacement.Overlay, 0, 0);
         }
 
-        // The picture is scaled to fit, preserving aspect — so one axis fills the viewport and the other
-        // leaves an equal bar at each end.
+        // Scaled to fit, preserving aspect: one axis fills the viewport, the other leaves an equal bar at each end.
         double scale = Math.Min(viewportWidth / videoWidth, viewportHeight / videoHeight);
         double shownWidth = videoWidth * scale;
         double shownHeight = videoHeight * scale;

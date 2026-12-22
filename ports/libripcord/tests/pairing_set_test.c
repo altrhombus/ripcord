@@ -1,12 +1,10 @@
 /*
  * ripcord - the paired-console list, on a host, against real files.
  *
- * The file it parses holds the only copy of material that cannot be regenerated without standing in
- * front of a console reading a PIN off its screen.
- *
- * So the cases below are about PRESERVATION - that a file written before sections existed still loads,
- * that adding a console keeps the others, that removing one moves the cursor to the right place, and
- * that a full set is refused rather than quietly dropping the oldest.
+ * The file holds pairing material that cannot be regenerated without a PIN from the console's screen,
+ * so the cases are about preservation: a file written before sections existed still loads, adding a
+ * console keeps the others, removing one moves the cursor to the right place, and a full set is refused,
+ * not trimmed of its oldest.
  */
 #include "../session/halyard_pairing_file.h"
 
@@ -25,10 +23,7 @@ static void check(int ok, const char *what)
     }
 }
 
-/*
- * NOT ANYBODY'S KEYS. Sixteen bytes of 0xAB and eight of 0xCD - the shapes the loader requires, chosen
- * so nothing in this file resembles real material.
- */
+/* Not anybody's keys: sixteen bytes of 0xAB and eight of 0xCD, the shapes the loader requires. */
 #define FAKE_REGISTKEY "cdcdcdcdcdcdcdcd"
 #define FAKE_COMPANION "abababababababababababababababab"
 
@@ -103,7 +98,7 @@ static void test_pairing_a_second_console_keeps_the_first(void)
     halyard_pairing_set set;
     halyard_pairing_record rec;
 
-    /* This is the bug the whole change exists for: the old save wrote one record over the file. */
+    /* Saving one console must not overwrite the others in the file. */
     write_file("fps=60\n"
                "\n[console]\nhost=10.0.0.1\nname=Front room\n"
                "registkey=" FAKE_REGISTKEY "\ncompanion=" FAKE_COMPANION "\n");
@@ -186,13 +181,9 @@ static void test_settings_can_be_applied_from_outside_the_set(void)
 }
 
 /*
- * A SHARED SETTING SURVIVES SAVE THEN LOAD, which is the half apply_settings does not cover.
- *
- * Each shared field is written by name in save_set and read by name in the loader, and a key string that
- * disagrees between the two - `restondisconnect` written, `rest_on_disconnect` parsed - drops the setting
- * silently. copy_shared_settings, the writer and the parser are three lists that must agree; this
- * asserts the two that touch the file do, over a spread of fields across the record (including
- * rest_on_disconnect and skip_until_keyframe).
+ * A shared setting survives save then load. Each shared field is written by name in save_set and read
+ * by name in the loader, and key strings that disagree drop the setting silently. copy_shared_settings,
+ * the writer and the parser are three lists that must agree.
  */
 static void test_shared_settings_survive_the_file(void)
 {
@@ -202,8 +193,7 @@ static void test_shared_settings_survive_the_file(void)
     write_file("\n[console]\nhost=10.0.0.9\nregistkey=" FAKE_REGISTKEY "\ncompanion=" FAKE_COMPANION "\n");
     check(halyard_pairing_file_load(g_dir, &rec) == 1, "a console to carry the settings");
 
-    /* Values chosen so a default would not accidentally pass: rest=2 (not the 0 default), skip=1,
-     * non-default fps/bitrate/hold, and both toggles off their defaults. */
+    /* Values off their defaults, so a default cannot pass by accident. */
     rec.rest_on_disconnect = 2;
     rec.skip_until_keyframe = 1;
     rec.fps = 30;

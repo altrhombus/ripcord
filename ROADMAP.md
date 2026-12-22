@@ -1,16 +1,15 @@
 # Ripcord roadmap
 
-This is what's left to do. Finished work moves to [`docs/journal.md`](docs/journal.md).
+This is what's left to do. Finished work comes off the list; the commit records it.
 
-`[X]` still means what it means everywhere else here: assumed, never confirmed against a console.
+`[X]` means what it means everywhere else here: assumed, never confirmed against a console.
 
 ---
 
 ## On hold: 1.0, while Windows moves onto the engine
 
-As of 2026-11-30, 1.0 is paused. The Rust engine is now the reference implementation, and the dotnet client
-moves onto it *before* 1.0 instead of after. Shipping 1.0 on an engine I'm about to leave didn't make much
-sense, and there were bigger v1 blockers to work through anyway. Here's the order:
+1.0 is paused since 2026-11-30. The Rust engine is the reference implementation, and the dotnet client moves
+onto it before 1.0, so that 1.0 doesn't ship on an engine about to be left. The order:
 
 1. **Record the direction.** This section, [`docs/engine-plan.md`](docs/engine-plan.md) and the architecture doc.
 2. **Line the folders up with the languages:** `engine/` (Rust), `clients/windows/` (C# and C++),
@@ -25,20 +24,19 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
    suite to the engine, which is what the managed code waits on before it's deleted
    ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine").
 
-Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
-engine. (I knew that going in!)
+Then 1.0 resumes, below. Most of its hardware checks need running again on the engine.
 
 ## 1.0: the short version
 
-Here's the bar: someone who isn't me downloads Ripcord, pairs their own PS5 or PS4, and plays—without hitting
-a bug I already know about. 1.0 is the dotnet client's. The console ports version on their own (a `ps3-v*`
-tag is the PS3 port's release, not Ripcord's).
+The bar: someone other than the owner downloads Ripcord, pairs their own PS5 or PS4, and plays without
+hitting a known bug. 1.0 is the dotnet client's. The console ports version on their own (a `ps3-v*` tag is the
+PS3 port's release, not Ripcord's).
 
-We're close, but not one check away. Here's what's left, in order:
+What's left, in order:
 
 1. **The person-driven pass:** one checklist covering connect, the HUD, pairing, the first-run setup, input,
    the HDR display drag, Light theme, high contrast, scale and text size, and Narrator. The first part ran on
-   2026-10-02; the journal lists what it found.
+   2026-10-02.
 2. **Tag a release candidate.** A `v1.0-rc1` tag builds the x64 and ARM64 zips into a draft release, which
    nobody sees until it's published. Those are what the next two steps install.
 3. **Smoke-check it on ARM64.** The full run passed on 2026-10-05 from a local build, so the CI-built ARM64 zip
@@ -46,9 +44,9 @@ We're close, but not one check away. Here's what's left, in order:
 4. **Install it on a clean machine.** Pair, stream, sign in, and use a pad with and without GameInput, from the
    zip CI built. It's also the first fresh install of the first-run setup. On a PC that can decode HEVC it
    preselects HEVC with HDR, and Skip setup leaves the defaults (1080p60 at 20 Mbps, H.264). Try both.
-5. **Tag `v1.0`,** with `SECURITY.md`'s version row and the release notes. Then celebrate.
+5. **Tag `v1.0`,** with `SECURITY.md`'s version row and the release notes.
 
-Everything else in this file is real, and it can wait. (Yes, even the Apple TV app.)
+Everything else in this file can wait.
 
 ---
 
@@ -65,6 +63,8 @@ Everything else in this file is real, and it can wait. (Yes, even the Apple TV a
 
 CI is green on every job, the nightly engine run (Miri plus the fuzzers) passes daily, and the engine
 measures 0.92 µs a packet on Windows x64 against the managed engine's 14.29 µs.
+
+Out of scope: PS Plus cloud streaming, which is a hosted instance and not your own console.
 
 ---
 
@@ -83,14 +83,14 @@ measures 0.92 µs a packet on Windows x64 against the managed engine's 14.29 µs
 - [ ] The README states the limits a first-time user meets in their first ten minutes. Written; check it
       against the release candidate.
 
-Already true, with the dates in the journal: CI passes on a clean clone for every job; the GMAC window boundary
+Already true: CI passes on a clean clone for every job; the GMAC window boundary
 and the non-P521 curve gap are resolved; the ARM64 build starts, pairs and streams with both pads; the three
 known defects (an Xbox pad beside a DualSense, HDR from the wrong display, a two-line console name) are fixed
 and confirmed on hardware; and the defaults are 1080p60 at 20 Mbps, H.264 and no HDR, with HEVC and HDR a choice
 in Settings.
 
 **Decided.** The zip leads and an MSIX is optional. Signing is still open: a self-signed package asks each
-user to trust a certificate as administrator, so I'd like to try Azure Artifact Signing. The account tier
+user to trust a certificate as administrator, so Azure Artifact Signing is the one to try. The account tier
 (sign-in, the account's console list, cloud wake and account pairing) is part of 1.0. The package requires
 Windows 11 25H2 (build 26200). Every release ships an x64 zip and an ARM64 one.
 
@@ -120,17 +120,10 @@ purchased signing certificate.
 - [ ] **The console list shows a reachable console as away or offline** (seen 2026-10-22). A previously paired
       console showed as "away" and a freshly re-paired one as "offline", while the same session's capture has
       its mDNS responses, the SRC3 probe and a successful LAN connect. Re-pairing also left two entries instead
-      of updating one. Connectivity is fine; the status display is wrong. Bisect the scan and console-list
-      status path. Not related to v2. One candidate, unconfirmed: a single lost SRCH, which the reachability probe
-      read as silence. Since 2026-12-16 the dotnet client sends SRCH three times per window; see whether this
-      still happens.
-
-### Stated as a limit, not fixed for 1.0
-
-- **Internet play to a console in rest mode** probably fails in the dotnet client: `EnsureSignedInAsync`
-  fails the session when SESSION_ID doesn't follow a passcode, and a woken console sent it only after the A/V
-  leg on the Mac (journal, 2026-09-25) `[X]`. The README says so. Confirm on the dotnet client, then port the
-  Mac's continuation.
+      of updating one. Connectivity is fine; the status display is wrong, and it is not related to v2. One
+      candidate, unconfirmed: a single lost SRCH, which the reachability probe read as silence. Since
+      2026-12-16 the dotnet client sends SRCH three times per window. Next: see whether it still happens, and
+      if so bisect the scan and console-list status path.
 
 ---
 
@@ -148,15 +141,14 @@ purchased signing certificate.
 - [ ] **The title bar's gap at 200% scale** is WinUI's
       ([microsoft-ui-xaml#10344](https://github.com/microsoft/microsoft-ui-xaml/issues/10344)). Check each
       Windows App SDK release for the fix, and don't work around it before then.
-- [ ] **Let people arrange their console list.** The list keeps pairing order (since 2026-12-16; before that,
-      each connect moved the console to the bottom). Drag to reorder, with a keyboard and gamepad way to move a
-      card too, saved through the store, which already keeps an updated console in its place.
+- [ ] **Let people arrange their console list.** The list keeps pairing order (since 2026-12-16). Drag to
+      reorder, with a keyboard and gamepad way to move a card too, saved through the store, which already
+      keeps an updated console in its place.
 - [ ] **Ask about signing in before the console scan?** Signed in, the account already knows your consoles,
-      so finding them could become picking one. Worth deciding when the Xbox backend reshapes setup.
+      so finding them could become picking one. Decide when the Xbox backend reshapes setup.
 - [ ] **A two-word name trims on a regular card at 150% text** ("Bedroom PS4" shows as "Bedroom…"): at that
       size the card has room for one line of name. Nothing is lost (the status line is kept, and the full name
-      is in the tooltip), but taller cards or a smaller name at large text sizes would read better. A design
-      call.
+      is in the tooltip). A design call: taller cards, or a smaller name at large text sizes.
 - [ ] **Pad focus inside dialogs.** Directional focus doesn't reach into `ContentDialog`s: the rename dialog,
       the remove confirmation and `LoginPinDialog`.
 - [ ] **The page renames** from the app plan: `ConsolesPage` → `HomePage`, `AddConsolePage` → `PairPage`,
@@ -165,7 +157,7 @@ purchased signing certificate.
       not decoded ones. Needs a decoded-frame count from `D3D12VideoDecodePipeline`.
 - [ ] **Does the console card rejoin the tile?** A dark-theme look decision for a real screen (~30 minutes).
 - [ ] **HDR through a second GPU.** Render on a GPU that doesn't drive the display, and HDR presents black
-      while SDR comes through fine. Why is `[X]`; my guess is the SwapChainPanel's 10-bit format through the
+      while SDR comes through fine. Why is `[X]`; the guess is the SwapChainPanel's 10-bit format through the
       copy between GPUs, and an FP16 scRGB back buffer is the experiment. Until then that case is tone-mapped
       to SDR by Ripcord (since 2026-10-03), so nobody sees black, and Auto doesn't go there.
 - [ ] **HDR set-ups nobody's tried yet:** a machine with only an NVIDIA GPU, and Auto on a laptop with a
@@ -178,17 +170,11 @@ purchased signing certificate.
       come from the title bar (`FocusPilot`'s straight-line fallback), and why full screen leaves the content
       host a pixel down (`ContentBridge`).
 - [ ] **Why a discovery family went quiet** on 2026-08-05 is still unexplained. The spinner fix stays.
-- [ ] **Verify the GMAC on inbound control packets** once the stream keys exist. Our tag check now drops
-      packets from outside the association, but anyone who can see the tag can still forge control DATA; the C
-      core already checks the GMAC (review, H2).
 - [ ] **`MFStartup` from an STA** is the suspected exact cause of the 2026-08-06 Settings crash `[X]`. The
       native-class guard holds either way.
-- [ ] **Smaller hardening from the reviews:** the TCP control channel spinning on EOF, unbounded control-plane
-      reassembly (and `HalyardCtrlMessage.TryParse`'s length sum overflowing near `int.MaxValue`), Takion's
-      retransmit with no backoff or cap and its unbounded inbound queue, an audio device change keeping the old
-      format, pointer-only on-screen buttons, and GameInput's microsecond timestamps where the input writer
-      expects `DateTime` ticks (now mixed, since its neutral frame uses `DateTime` ticks). Details in the
-      captures-folder reviews.
+- [ ] **Smaller hardening from the reviews:** an audio device change keeping the old format, pointer-only
+      on-screen buttons, and GameInput's microsecond timestamps where the input writer expects `DateTime`
+      ticks (now mixed, since its neutral frame uses `DateTime` ticks). Details in the captures-folder reviews.
 - [ ] **Threading, from the second review:** `InputRouter`'s lock and `SessionController`'s gate are both
       taken on the UI thread, and the decode pipeline's lock is held across decode bursts. The rule that held
       for the observables ("no lock the UI thread can contend") needs applying, not `SpinGate` everywhere.
@@ -197,49 +183,50 @@ purchased signing certificate.
       pads, and its poll timer isn't waited for on dispose.
 - [ ] **A race in adding a console:** `AddConsoleFlow`'s scan cancellation (`_scanCts`) is read and replaced
       across threads.
-- [ ] **Surface `DroppedPacketCount`** in the diagnostics overlay, so a burst of rejected control packets is
-      visible.
 - [ ] **A test for the session page's input wiring,** or move it into Presentation. The pads went unwired
       for two months with nothing noticing.
 - [ ] **Trimming.** The app code trims clean; CsWinRT's ABI layer still produces 37 warnings that need
       understanding first. Buys download size only.
 - [ ] **The Windows App SDK metapackage brings unused AI, ML and Search components** into the publish (~45 MB
       of the 270 MB on 2.2; 2.5 added Search). Reference the component packages instead.
+- [ ] **Follow a console paired by typed address.** `UseTypedAddress` records no `HostId` and no reported
+      name, so that pairing can't be relocated after a DHCP change.
 
 ### Sign-in and the cloud tier
 
 - [ ] **One console, wherever it is** ([`docs/console-flow.md`](docs/console-flow.md), agreed 2026-12-16). Steps
-      1 to 3 are built (journal, 2026-12-16). Next:
-      - [ ] **Step 4:** built (changes 1–5) and run on hardware (journal 2026-12-17): H1, H2 and H4 passed, so
+      1 to 3 are built (2026-12-16). Next:
+      - [ ] **Step 4:** built (changes 1–5) and run on hardware (2026-12-17): H1, H2 and H4 passed, so
             change 6 isn't needed. The fixes from that run (fail fast when the console never joins, plain progress
             on an account connect, one try at a last address, learning and saving a host id) are rechecked on
             hardware. The Link dialog has never been opened.
-      - [ ] **A first Play that never got a passcode verdict** (journal 2026-12-17): once in four Add-then-Play
+      - [ ] **A first Play that never got a passcode verdict** (2026-12-17): once in four Add-then-Play
             runs, not repeated. Watch for it.
       - [ ] **The console sometimes ignores a connect shortly after a session** `[X]`: four times 2–24 s after,
             yet once joined 15 s after a stream ended. Find what separates them before building a wait for it.
       - [ ] **Hardware:** pairing through the account from a network that maps per destination; an "Added" row on
             the add page landing on its card; the Link dialog, which only a console renamed since pairing offers.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
-      - [x] **A PS4 pairs through the account, without a code: the key.** Done 2026-12-21. The 403 `80108b09`
-            was the PS4 account **material wrap**: the engine applied the console's unwrap as the client's wrap
-            (non-involutive), corrupting the field IV and so the first block — the `Client-Type:` header. Fixed to
-            `((material - i) - 0x29) ^ table`, confirmed on hardware (paired and streamed); the seed context key
-            and transport key were right. Still open: the same wake on the **connect** path, so a paired PS4 plays
+      - [x] **A PS4 pairs through the account, without a code: the key.** Done 2026-12-21, confirmed on hardware
+            (paired and streamed). The 403 `80108b09` was the PS4 account material wrap: the engine applied the
+            console's unwrap as the client's wrap (non-involutive), corrupting the field IV and so the first
+            block, the `Client-Type:` header. Fixed to `((material - i) - 0x29) ^ table`; the seed context key
+            and transport key were right. Still open: the same wake on the connect path, so a paired PS4 plays
             from away (pairing proven; the away-connect wake is untested).
       - [ ] **A PS4 paired through the account keeps offering "Link to account."** After a successful account-route
-            pairing the card still shows Link in its menu (cap131, 2026-12-21). `ConsoleLinking.CanLink` is true
-            whenever a stored console has no `CloudDeviceId`, and a PS4 never gets one: the account list is queried
-            `?platform=PS5`, so the PS4 isn't in it, and the account route wakes it by online ID, not a per-console
-            cloud id (`AddConsoleFlow.cs` pairs it with an empty `cloudDeviceId`). The option is cosmetic, not
-            blocking — the online-ID wake needs no `CloudDeviceId` — and offers no valid target (the list is
-            PS5-only). Decide: hide Link for a console already paired through the account, or record a PS4 account
-            identity at pairing time (needs a PS4 account-list query first, `[X]` whether one exists).
+            pairing the card still shows Link in its menu (our own capture, 2026-12-21). `ConsoleLinking.CanLink`
+            is true whenever a stored console has no `CloudDeviceId`, and a PS4 never gets one: the account list
+            is queried `?platform=PS5`, so the PS4 isn't in it, and the account route wakes it by online ID, not
+            a per-console cloud id (`AddConsoleFlow.cs` pairs it with an empty `cloudDeviceId`). The option is
+            cosmetic, not blocking: the online-ID wake needs no `CloudDeviceId`, and it offers no valid target
+            (the list is PS5-only). Decide: hide Link for a console already paired through the account, or record
+            a PS4 account identity at pairing time (needs a PS4 account-list query first, `[X]` whether one
+            exists).
       - [ ] **Does a PS4 go to rest when the session ends?** After streaming, "put to rest" left the PS4 awake
             (observed 2026-12-21). It is not a cloud call (the session DELETE is a bare teardown); the standby
-            signal rides the encrypted stream (9295–9297), which cap131 didn't record. Capture a full-stream PS4
-            session to see whether we send a standby the PS4 refuses, or never send one — then wire it on the PS4
-            teardown path if it's missing. `[X]`.
+            signal rides the encrypted stream (9295–9297), which our own capture didn't record. Capture a
+            full-stream PS4 session to see whether we send a standby the PS4 refuses, or never send one. Then
+            wire it on the PS4 teardown path if it's missing. `[X]`.
 
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read
       from other threads without a fence. Neither has bitten; both are worth tidying.
@@ -256,7 +243,9 @@ purchased signing certificate.
 ### Streaming quality and the protocol
 
 - [ ] **v2 (the PS5 GCM control plane): get the stream up,** now on the Rust engine, where it is implemented
-      and opt-in (`Config::control_v2`, the ABI's `control_v2`) and **untested on hardware**. Specified in
+      and opt-in (`Config::control_v2`, the ABI's `control_v2`). On hardware (2026-12-16) it stops where the .NET
+      attempt did: after a fresh PIN pairing with v2 first, `/sess/init`, init2 and `/sess/ctrl` were accepted,
+      no RPCS session id came in 5 s, and the console's `SESSION_REPLY` failed its signature check. Specified in
       [`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md). The .NET attempt
       (`RIPCORD_V2_HANDSHAKE`, frozen) got through `/sess/rgst`, `init`, `init2`, `ctrl`, RPCS and senkusha on
       2026-10-22, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't verify. Its
@@ -264,9 +253,10 @@ purchased signing certificate.
       a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Since
       2026-12-16 the dotnet client's native session asks for it under the same `RIPCORD_V2_HANDSHAKE` (LAN, PS5),
       passes the pairing's rolled token, and keeps the token it rolls to once the stream is up; the console list's
-      own writes no longer put an older credential back. Next: pair by PIN on the Rust engine (it records
-      `RP-SupportGcm`), connect with `RIPCORD_ENGINE=rust` and `RIPCORD_V2_HANDSHAKE=1`, capture it, and see
-      whether the console acks 20 and the signature verifies; then connect again on the kept token.
+      own writes no longer put an older credential back. Next: pair by PIN (the engine records
+      `RP-SupportGcm`), connect with `RIPCORD_V2_HANDSHAKE=1` as the pairing's first session, capture it, and see
+      what the console acks for the version offer and why the signature fails; then connect again on the kept
+      token.
 - [ ] **Do the senkusha probes succeed, or fall back silently?** `MtuConfirmed` answers the MTU half in two
       minutes; the echo half needs a new signal, since the RTT always has a fallback behind it.
 - [ ] **Capture `BANDWIDTH_COMMAND`**, the one senkusha piece never seen (absent from two LAN captures). Try
@@ -279,22 +269,22 @@ purchased signing certificate.
 - [ ] **Make a reconnect start from the recommendation.** The adaptive controller works out a lower quality
       under loss, and nothing acts on it: a reconnect starts at the configured settings. Start the next session's
       launchSpec from the recommendation, and bring back the setting ("Adapt quality automatically") and the
-      diagnostics panel's adaptive line with it. Both were hidden for 1.0 on 2026-10-02, because all they did was
-      show a recommendation nothing used; the stored setting is kept for this.
+      diagnostics panel's adaptive line with it. Both were hidden for 1.0 on 2026-10-02; the stored setting is
+      kept for this.
 - [ ] **The PS4's 16-byte MTU frame after the passcode.** We never send it and both families stream anyway.
       Drive a locked PS4 to a stream to be sure.
 - [ ] **Which loss report size do we get?** We send the 15-byte form; an older capture used 23 bytes.
 - [ ] **The presented/decoded ratio under pure network loss**, from any lossy session's trace.
 - [ ] **The stream SESSION_REQUEST's `encryptedKey`:** we send four zero bytes, the vendor sends it empty
       (`22 00`). A one-line change in each implementation, wanting one hardware run.
-- [ ] **Check resolution against bitrate.** The console grants resolution by bitrate, and the default is
-      20,000 kb/s. Measure what a default session actually gets.
+- [ ] **Check resolution against bitrate.** The console grants resolution by bitrate `[X]` (two runs), and the default
+      is 20,000 kb/s. Measure what a default session actually gets.
 - [ ] **Latency polish, only if measurement says so:** D3D12-native decode, PTS-based A/V sync, an early demuxer
       flush, `CODECAPI_AVLowLatencyMode`, the unused `LatencyMode`, GHASH aggregation, caching the GMAC key per
       rotation window, and the A/V loop's allocation churn.
 - [ ] **`AdaptiveBandwidthController` blames the network for loss we caused ourselves** (a full A/V queue).
 - [ ] **WAN relay.** Rendezvous, push, STUN and cloud wake are done; the relay carries media at the same ports
-      and framing, so it's re-addressing, not a new transport.
+      and framing, so it's re-addressing, not a new transport. How a relay address is delivered is `[X]`.
 
 ### Controllers
 
@@ -314,23 +304,19 @@ purchased signing certificate.
       2026-12-16) did not change that on hardware: neither console answered a probe from any port, and both
       accepted TCP 9295 in <25 ms without one (`ps5-local-discovery.md`, "The arm probe's source port and
       timing"). Next: connect after the 200 ms settle without waiting for the reply, keeping the full wait only
-      as a retry after a refused connect, in the engine, the managed client and the C core. And find what earns
-      the vendor its reply `[X]`, and whether a resting console needs the probe.
+      as a retry after a refused connect, in the engine and the C core. And find what earns the vendor its
+      reply `[X]`, and whether a resting console needs the probe.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.
-- [ ] **Windows onto the engine,** one seam at a time, the default since 2026-12-16, now ahead of 1.0 (see "On
-      hold" at the top). **Seam 1** (`IConsoleScanner`, `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`:
-      the SRCH probe and the LAN wake) and **seam 2** (`IConsoleRegistrar`: PIN pairing, ABI 8) passed on x64
-      hardware on 2026-12-16, matching managed (see the journal). Left for both: the run on the ARM64 Surface
-      (steps 11 and 12 of their checklists), and seam 1's address-change step. **Seam 3** (the LAN route's
-      `IStreamingSession`, `NativeStreamingSession`) streamed on x64 hardware on 2026-12-16, a PS5 and a PS4
-      (see the journal); left for it: every input, the ARM64 machine, and a hardware look at ABI 9's two
-      figures (the overlay's end-to-end time and the console's target, both built since). Left out of it: v2
-      sessions. **Seam 4** (the account route: its pairing's association and its sessions, with the cloud half
-      still in .NET) was built on 2026-12-16 and has not met a console; it needs a hardware checklist of its
-      own: account pairing on each family, an account connect on the LAN and from another network, and a
-      reconnect. After that, the Phase 4 exit.
+- [ ] **Windows onto the engine: what is left** (see "On hold" at the top). All four seams passed on x64
+      hardware and the engine is the only one the app runs. **Seam 1** (`IConsoleScanner`,
+      `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`: the SRCH probe and the LAN wake) and **seam 2**
+      (`IConsoleRegistrar`: PIN pairing, ABI 8): left for both, the run on the ARM64 Surface (steps 11 and 12
+      of their checklists), and seam 1's address-change step. **Seam 3** (the LAN route's `IStreamingSession`,
+      `NativeStreamingSession`) streamed from a PS5 and a PS4; left for it: the ARM64 machine. Left
+      out of it: v2 sessions. **Seam 4** (the account route: its pairing's association and its sessions, with
+      the cloud half still in .NET): left for it, the ARM64 run. After that, the Phase 4 exit.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a
@@ -349,7 +335,14 @@ purchased signing certificate.
       route, and every `[X]` the hardware run settles:
       RPCS's send schedule, whether 0x0033 gates the stream, the v2 input header's bytes 1 to 11 and the loss
       report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
-      v1's offsets (a v2 session counts failures instead of dropping). The .NET v2 path is frozen as it is.
+      v1's offsets (a v2 session counts failures instead of dropping; enforce the check once that is
+      settled). The .NET v2 path is frozen as it is.
+- [ ] **Takion retransmission never backs off or gives up.** Every unacknowledged chunk is resent each
+      300 ms for as long as the session lives, and the unacknowledged list is unbounded
+      (`takion/connection.rs`). The dotnet client's stall watchdog is the only limit. Add a backoff, a
+      give-up that ends the session, and a bound on the list.
+- [ ] **Show the engine's `verify_dropped` count** in the diagnostics overlay, so a burst of rejected control
+      packets is visible. The stats carry it; no client reads it.
 - [ ] **`protocol-lab`'s LAN commands on hardware.** `discover`, `pair`, `wake` and `connect` are in, on
       Windows, macOS and Linux, tested on loopback only; run them against a console and compare with the
       dotnet lab.
@@ -382,6 +375,8 @@ purchased signing certificate.
 - [ ] **Pair a port from the desktop app.** Design note for review: [`docs/port-pairing.md`](docs/port-pairing.md).
 - [ ] **Build the new socket code for the console SDKs** `[X]`: `select()`, `suseconds_t`, `rc_udp_open_bound`.
 - [ ] **An inert build for the C ports**, without the interop constants, if a port ever needs one.
+- [ ] **Split the portable orchestration out of `ports/ripcord-3ds/source/connect/main.c`** into the core.
+- [ ] **Nothing in CI builds the 3DS port.**
 
 ### Decisions and checks
 
@@ -397,13 +392,17 @@ purchased signing certificate.
 - [ ] **`halyard_client.c` has no production consumer** (second review). Freeze it or delete it. The rest of
       what that review found untracked (the engine's re-entrancy and its `free` case, the CSPRNG refusal, the
       build script reaching into the C# tree, `overflow-checks` in release) has landed.
-- [ ] **The Mac reads the engine's new end reason as `.none`.** `RIPCORD_CLIENT_END_RANDOM_REFUSED` (ABI 7) has
+- [ ] **The Mac reads the engine's new end reason as `.none`.** `RIPCORD_CLIENT_END_RANDOM_REFUSED` (ABI 6) has
       no `SessionEndReason` case yet, so a refusal by `SecRandomCopyBytes` (not seen in practice) would end a
       session with no reason given.
 
 - [ ] **Verify the review's store and market claims** before acting on any of them.
 - [ ] **Signing the MSIX:** try Azure Artifact Signing.
-- [ ] **Bring the Vita port onto `main`,** or retire it. It was built against an older core.
+- [ ] **Bring the Vita port onto `main`,** or retire it. It was built against an older core. Hardware checks
+      owed:
+      - [ ] whether the loader honours `sceUserMainThreadStackSize`;
+      - [ ] whether `sceKernelGetRandomNumber` short-fills past 64 bytes (P-521 keys are 66);
+      - [ ] whether `bind()` to port 0 is accepted `[X]`.
 
 ---
 

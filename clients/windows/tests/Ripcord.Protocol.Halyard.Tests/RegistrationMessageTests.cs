@@ -5,9 +5,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Structural registration tests (spec §2.0) - endpoint selection, HTTP request framing, response splitting,
-/// and pairing-record parsing. This half carries no secret, so it is fully exercised here with synthetic
-/// fixtures. The body cipher (<see cref="IHalyardRegistrationCipher"/>) is validated separately in
+/// Structural registration tests (spec §2.0): endpoint selection, HTTP request framing, response splitting and
+/// pairing-record parsing, on synthetic fixtures. The body cipher is covered by
 /// <see cref="LiveRegistrationVectorTests"/>.
 /// </summary>
 public class RegistrationMessageTests

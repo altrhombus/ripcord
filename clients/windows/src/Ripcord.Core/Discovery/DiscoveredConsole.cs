@@ -11,9 +11,8 @@ public enum DiscoveryTransport
 
 /// <param name="Id">The console's own stable identifier, where the transport supplies one.</param>
 /// <param name="SystemVersion">
-/// The firmware version the console reported, when it reported one. Optional and trailing so adding it did
-/// not disturb existing callers; null for any transport that does not carry it (the cloud console list, for
-/// one). Informational only — nothing branches on it.
+/// The firmware version the console reported, or null for a transport that does not carry it. Informational
+/// only.
 /// </param>
 public sealed record DiscoveredConsole(
     string Id,

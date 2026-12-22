@@ -7,9 +7,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
 /// Controller-input serialization: the writer emits input state (type 6) and history (type 1) packets.
-/// These assert the byte layout against spec §6.3 — re-derived from our own instrumented capture
-/// (<c>cap48</c>) on 2026-07-29 — covering the header, the 0x1c state payload, button-history events, and
-/// re-send behaviour, so a wire-format regression is caught off-device.
+/// These assert the byte layout against spec §6.3: the header, the 0x1c state payload, button-history
+/// events, and re-send behaviour.
 /// </summary>
 public class HalyardInputPacketWriterTests
 {
@@ -40,7 +39,7 @@ public class HalyardInputPacketWriterTests
     public void StatePacketHeaderAndPayloadLayout()
     {
         var writer = NewWriter();
-        // Full-right (lx +1) and full-up (ly +1). Y is inverted at the wire boundary, so ly +1 -> +0x7fff.
+        // Full right (lx +1) and full up (ly +1). Y is inverted at the wire boundary.
         byte[] state = writer.BuildPackets(Frame(lx: 1f, ly: 1f, rx: 0f, ry: 0f))[0];
 
         Assert.Equal(0x06, state[0]);
@@ -48,23 +47,20 @@ public class HalyardInputPacketWriterTests
         Assert.Equal(0x00, state[2]); // seq low (first packet)
         Assert.Equal(0x00, state[3]);
 
-        // Layout per spec §6.3, re-derived from our own capture cap48 (2026-07-29).
+        // Layout per spec §6.3.
         ReadOnlySpan<byte> p = state.AsSpan(HeaderLength);
-        Assert.Equal(0xa0, p[0]);                       // lead byte: 0xa0 in 100% of captured state packets
-        // Absent gyro/accel encode to the observed resting value 0x7fff (u16 little-endian) — the value the
-        // three gyro axes sit at on stationary hardware.
+        Assert.Equal(0xa0, p[0]);                       // lead byte: 0xa0 in every captured state packet
+        // Absent gyro/accel encode to the resting value 0x7fff (u16 little-endian).
         Assert.Equal(0xff, p[0x1]);
         Assert.Equal(0x7f, p[0x2]);
-        // left_x = +1.0 -> 0x7fff big-endian. left_y neutral = +1.0 (up); Y is inverted at the wire boundary,
-        // so it encodes -32767 = 0x8001 big-endian (stick-up = negative on the console wire — confirmed in
-        // cap48, where the scripted "full up" excursion drove this field to -32767).
+        // left_x = +1.0 -> 0x7fff big-endian. left_y = +1.0 (up) encodes -32767 = 0x8001 big-endian: stick-up
+        // is negative on the console wire.
         Assert.Equal(0x7f, p[0x11]);
         Assert.Equal(0xff, p[0x12]);
         Assert.Equal(0x80, p[0x13]);
         Assert.Equal(0x01, p[0x14]);
-        // Tail. [0x19]/[0x1a] are zero in 100% of captured packets; [0x1b] is 0xca in 98% of them.
-        // This last byte is deliberately NOT 0x01: that was the pre-2026-07-29 value, taken from an outside
-        // reference, and our own hardware does not send it. Don't "fix" this back without new evidence.
+        // Tail. [0x19]/[0x1a] are zero in every captured packet; [0x1b] is 0xca in 98% of them. Our own
+        // hardware does not send 0x01 here: do not change it without new evidence.
         Assert.Equal(0x00, p[0x19]);
         Assert.Equal(0x00, p[0x1a]);
         Assert.Equal(0xca, p[0x1b]);
@@ -121,7 +117,7 @@ public class HalyardInputPacketWriterTests
             .Single(pkt => pkt[0] == 0x01);
         Assert.Equal(new byte[] { 0x80, 0xac }, press.AsSpan(HeaderLength).ToArray());
 
-        // Release -> 0x8c, newest-first, with the prior press (0xac) re-sent for loss resilience.
+        // Release -> 0x8c, newest first, with the prior press (0xac) re-sent.
         byte[] release = writer.BuildPackets(Frame(ticks: 10 * Ms, buttons: ControllerButtons.None))
             .Single(pkt => pkt[0] == 0x01);
         Assert.Equal(new byte[] { 0x80, 0x8c, 0x80, 0xac }, release.AsSpan(HeaderLength).ToArray());
@@ -147,7 +143,7 @@ public class HalyardInputPacketWriterTests
             buttons: ControllerButtons.South | ControllerButtons.East)) // event B (East press)
             .Single(pkt => pkt[0] == 0x01);
 
-        // Newest-first: East press (0x89) then the re-sent Cross press (0x88).
+        // Newest first: East press (0x89) then the re-sent Cross press (0x88).
         Assert.Equal(new byte[] { 0x80, 0x89, 0xff, 0x80, 0x88, 0xff }, second.AsSpan(HeaderLength).ToArray());
     }
 

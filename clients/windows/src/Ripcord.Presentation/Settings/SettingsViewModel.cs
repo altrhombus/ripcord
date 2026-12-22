@@ -9,22 +9,9 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Settings;
 
 /// <summary>
-/// The settings page's state and its save policy.
-///
-/// <para>
-/// <b>There is no <c>_loading</c> flag, and none is needed.</b> XAML parsing raises change events on its own:
-/// setting <c>Slider.Minimum="2"</c> during <c>InitializeComponent</c> moves <c>Value</c> from 0 to 2 and fires
-/// <c>ValueChanged</c> before the controls declared later in the file exist. Saving does not read controls — the
-/// draft record is the truth, complete from the moment it is loaded — and it is <b>on change rather than on
-/// event</b>: every setter below compares against what is already held and does nothing when they agree, so a
-/// duplicate event is a no-op.
-/// </para>
-///
-/// <para>
-/// That same property is what stops the render loop. A front end projects this state onto its controls, and any
-/// change event that projection provokes necessarily reports a value this view-model already holds — so it
-/// terminates on the first pass without anyone having to suppress anything.
-/// </para>
+/// The settings page's state and its save policy. The draft record is the truth; saving never reads controls.
+/// Every setter is a no-op when the value is already held, which makes the change events XAML raises while
+/// parsing and while this state is projected onto controls harmless. Do not add a loading flag.
 /// </summary>
 public sealed class SettingsViewModel : ObservableState<SettingsViewState>
 {
@@ -38,18 +25,13 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
     private bool _hevcAvailable;
     private bool _displayHdr;
 
-    // Enumerated lazily — see EnsureAdapters. Building this list creates and destroys a D3D12 device per adapter
-    // to test decode capability, which is far too much work to do on every visit to a page almost nobody uses to
-    // pin a GPU.
+    // Enumerated lazily (EnsureAdaptersAsync): building the list creates and destroys a D3D12 device per adapter.
     private IReadOnlyList<VideoAdapterOption>? _adapters;
 
     private string? _loadError;
     private string? _adapterError;
 
-    /// <summary>
-    /// The resolutions offered, and the only place the label/geometry pairing lives. A user picks a row; nothing
-    /// above this type ever converts between an index and a width.
-    /// </summary>
+    /// <summary>The resolutions offered: the only place an index is paired with a geometry.</summary>
     private static readonly (int Width, int Height, int Fps)[] Resolutions =
     [
         (1920, 1080, 60),
@@ -60,12 +42,8 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
     ];
 
     /// <summary>
-    /// Labels for <see cref="Resolutions"/>, in the same index order.
-    ///
-    /// <para>A property rather than a static array on purpose: a static initialiser would resolve the
-    /// catalogue once, against whichever culture happened to be current when this type was first touched,
-    /// and keep that for the life of the process. Every option table below is a property for the same
-    /// reason.</para>
+    /// Labels for <see cref="Resolutions"/>, in the same index order. A property, like every option table
+    /// below: a static array would fix the strings to the culture current when the type was first touched.
     /// </summary>
     private static string[] ResolutionLabels =>
     [
@@ -120,18 +98,12 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
     public static IReadOnlyList<string> ExitGestureLabels => ExitGestureOptions;
 
     /// <summary>
-    /// Read the stored settings and probe what this machine can do.
-    ///
-    /// <para>
-    /// Each probe is guarded on its own. A driver query that fails degrades to "not available" — which is the
-    /// honest answer and the safe one — rather than taking down the page a user came to in order to fix
-    /// something.
-    /// </para>
+    /// Read the stored settings and probe what this machine can do. Never throws: a probe that fails counts
+    /// as "not available", and a store that cannot be read sets the load error.
     /// </summary>
     public async Task LoadAsync()
     {
-        // The stored settings first and synchronously, so the page has something real to render immediately
-        // rather than flashing defaults while a driver is questioned.
+        // The stored settings first and synchronously, so the page never renders defaults while the probes run.
         Mutate(() =>
         {
             _loadError = null;
@@ -147,8 +119,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
             }
         });
 
-        // Then the capabilities, which are native and must not run on the UI thread — see
-        // IVideoCapabilitiesProbe, where that is a correctness requirement rather than a preference.
+        // Then the capabilities, which are native and must not run on the UI thread (IVideoCapabilitiesProbe).
         bool hevc = await ProbeAsync(_capabilities.IsHevcDecodeAvailableAsync).ConfigureAwait(false);
         bool hdr = await ProbeAsync(_capabilities.IsHdrDisplayAvailableAsync).ConfigureAwait(false);
 
@@ -157,9 +128,8 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
             _hevcAvailable = hevc;
             _displayHdr = hdr;
 
-            // HDR rides on HEVC, so a machine that cannot decode HEVC cannot honour a stored HDR request.
-            // Correcting the draft rather than only the toggle keeps the saved record from claiming something
-            // untrue the moment anything else on the page is changed.
+            // HDR needs HEVC. The draft is corrected, not only the toggle, so the next save does not store
+            // a codec this machine cannot decode.
             if (!_hevcAvailable && (_draft.Codec == VideoCodec.Hevc || _draft.RequestHdr))
             {
                 _draft = _draft with { Codec = VideoCodec.H264, RequestHdr = false };
@@ -174,9 +144,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
 
     // ---- setters -------------------------------------------------------------------------------
     //
-    // Each takes the value the user chose, not an event. Each is a no-op when the value is what is already held
-    // — see the note at the top of the class for why that, rather than a flag, is what makes parse-time and
-    // render-time events harmless.
+    // Each takes the value the user chose, not an event, and is a no-op when that value is already held.
 
     public void SetResolution(int index) => Apply(() =>
     {
@@ -194,15 +162,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
 
     public void SetReportConnectionQuality(bool on) => Apply(() => _draft with { ReportConnectionQuality = on });
 
-    /// <summary>
-    /// Choose a codec.
-    ///
-    /// <para>
-    /// Switching away from HEVC clears the HDR request rather than leaving it set-but-disabled, which would
-    /// silently reappear on a later switch back. Both are changed in one record, so the state cannot be observed
-    /// mid-way with HDR still requested over H.264.
-    /// </para>
-    /// </summary>
+    /// <summary>Choose a codec. Switching away from HEVC also clears the HDR request, in the same record.</summary>
     public void SetCodec(int index) => Apply(() =>
     {
         bool hevc = index == 1 && _hevcAvailable;
@@ -216,21 +176,14 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
     public void SetRequestHdr(bool on) => Apply(() => _draft with { RequestHdr = on && HdrSelectable });
 
     /// <summary>
-    /// Choose how the GPU is picked.
-    ///
-    /// <para>
-    /// Returns a Task because choosing "a specific GPU" is the one setting whose consequences have to be
-    /// fetched: the adapter list is a native walk that cannot run on the UI thread. The preference itself
-    /// applies immediately, so the picker responds at once and the options fill in behind it.
-    /// </para>
+    /// Choose how the GPU is picked. The preference applies immediately; the task completes once the adapter
+    /// list has been fetched, which only "a specific GPU" needs.
     /// </summary>
     public async Task SetGpuPreferenceAsync(int index)
     {
         var preference = (GpuPreference)Math.Clamp(index, 0, GpuOptions.Length - 1);
 
-        // Drop a pinned LUID when the preference stops being "specific": leaving it set means a stale adapter id
-        // rides along in the saved record and comes back if the user ever returns to Specific, pointing at a GPU
-        // that may no longer be installed.
+        // A pinned LUID is dropped when the preference stops being "specific", so no stale adapter id is saved.
         Apply(() => _draft with
         {
             GpuPreference = preference,
@@ -254,8 +207,8 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         => Apply(() => _draft with { InputBindings = _draft.InputBindings with { KeyboardEnabled = on } });
 
     /// <summary>
-    /// Accept edited bindings from the rebinding dialog. The keyboard toggle lives in the same record, so the
-    /// dialog's result is merged onto the current toggle state rather than replacing the whole thing.
+    /// Accept edited bindings from the rebinding dialog. The keyboard toggle lives in the same record and
+    /// keeps its current state.
     /// </summary>
     public void SetInputBindings(InputBindings bindings)
     {
@@ -284,8 +237,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
 
     /// <summary>
     /// Pick how much of the HUD a stream opens at. Goes through
-    /// <see cref="RipcordSettings.WithDiagnosticsRung"/> so the legacy bool stays in step — a user who moves
-    /// between builds should not lose the preference in either direction.
+    /// <see cref="RipcordSettings.WithDiagnosticsRung"/> so the legacy bool stays in step.
     /// </summary>
     public void SetDiagnosticsRung(int index) => Apply(
         () => _draft.WithDiagnosticsRung(DiagnosticsRungs[Math.Clamp(index, 0, DiagnosticsRungs.Length - 1)]));
@@ -303,10 +255,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         Strings.Settings_DiagnosticsFull,
     ];
 
-    /// <summary>
-    /// Adopt a new draft and persist it — but only if it differs. This is the one place a save happens, and the
-    /// equality check is the whole reason no caller needs a suppression flag.
-    /// </summary>
+    /// <summary>Adopt a new draft and persist it, only if it differs. The one place a save happens.</summary>
     private void Apply(Func<RipcordSettings> next) => Mutate(() =>
     {
         RipcordSettings candidate = next();
@@ -323,8 +272,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         }
         catch (Exception ex)
         {
-            // A settings file that cannot be written is worth saying so about — silently discarding the user's
-            // choice while the control shows it applied is the worst of both.
+            // A failed save is shown, never swallowed: the control already shows the choice as applied.
             _loadError = string.Format(Strings.Settings_SaveFailed, ex.Message);
         }
     });
@@ -365,13 +313,12 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         }
         catch (Exception)
         {
-            // Degrade to "not available", which is both the honest answer when we cannot tell and the one that
-            // cannot promise something the stream will fail to deliver.
+            // A probe that fails counts as "not available".
             return false;
         }
     }
 
-    /// <summary>HDR is only offerable with HEVC selected AND available: 10-bit is the prerequisite.</summary>
+    /// <summary>HDR is only offerable with HEVC both selected and available: 10-bit is the prerequisite.</summary>
     private bool HdrSelectable => _hevcAvailable && _draft.Codec == VideoCodec.Hevc;
 
     protected override SettingsViewState Compose()
@@ -384,8 +331,8 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         IReadOnlyList<VideoAdapterOption> adapters = _adapters ?? [];
         bool specific = _draft.GpuPreference == GpuPreference.Specific;
 
-        // Warn only once the list has actually been read, and only when nothing on it would work — an empty list
-        // means "not enumerated yet", which is not a finding.
+        // Warn only when the list has been read and nothing on it can decode. An empty list means "not
+        // enumerated yet".
         bool noneUsable = adapters.Count > 0 && adapters.All(a => !a.SupportsHardwareDecode);
         string adapterWarning = _adapterError ?? (noneUsable
             ? Strings.Settings_NoHardwareDecode
@@ -401,8 +348,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
             ReportConnectionQuality: _draft.ReportConnectionQuality,
 
             // HEVC is offered only where a decoder exists: the codec is requested in the launchSpec at connect,
-            // so offering it on a machine that cannot decode it produces a stream that arrives and never
-            // displays.
+            // and a stream this machine cannot decode never displays.
             CodecOptions: _hevcAvailable ? [H264Label, HevcLabel] : [H264Label],
             CodecIndex: hevcSelected ? 1 : 0,
             CodecPickerEnabled: _hevcAvailable,
@@ -412,9 +358,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
             HdrChecks: ComposeHdrChecks(hevcSelected),
             HdrHelp: !(_hevcAvailable && hevcSelected)
                 ? Strings.Settings_HdrToneMapped
-                // Say so when the machine is ready. Three ticks plus a sentence about what happens if something
-                // is missing leaves the reader to work out that nothing is; an affirmative line is shorter and
-                // is the answer they came for. An SDR display is ready too: Ripcord tone-maps.
+                // An affirmative line when the machine is ready. An SDR display is ready too: Ripcord tone-maps.
                 : _displayHdr ? Strings.Settings_HdrReady : Strings.Settings_HdrReadySdrDisplay,
             HdrDescription: HdrSelectable ? Strings.Settings_HdrDescription
                 : _hevcAvailable ? Strings.Settings_HdrNeedsHevc
@@ -432,8 +376,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
             ExitGestureIndex: (int)_draft.ExitGesture,
             ExitGestureDescription: ComposeExitGestureDescription(),
             UiStickDeadzone: _draft.UiStickDeadzone,
-            // As a share of the stick's travel ("50%"), which is what the row's question is about. The raw
-            // fraction, "0.50", reads as a measurement nobody can picture.
+            // As a share of the stick's travel ("50%"), not the raw fraction.
             DeadzoneLabel: _draft.UiStickDeadzone.ToString("P0", System.Globalization.CultureInfo.CurrentCulture),
 
             FullScreenOnConnect: _draft.FullScreenOnConnect,
@@ -460,21 +403,14 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
     }
 
     /// <summary>
-    /// <b>What HEVC actually buys, measured rather than assumed:</b> nothing in resolution terms. The console
-    /// picks its resolution rung from the declared bandwidth and gives the codec no credit for efficiency —
-    /// tested at a 5 Mbps cap, both H.264 and HEVC settled on 960×540. At a 40 Mbps cap HEVC spent MORE
-    /// bandwidth than H.264 (35.9 vs 22.2 Mbps): it banks its efficiency as picture quality at the same
-    /// resolution rather than as savings. So this is a quality option, not a way to get a higher resolution on a
-    /// limited connection, and the help text must not promise the latter.
+    /// The codec row's help text. HEVC is a quality option: the console picks its resolution from the declared
+    /// bandwidth whatever the codec, so the text must not promise a higher resolution on a limited connection.
     /// </summary>
     private string ComposeCodecHelp() => _hevcAvailable
         ? Strings.Settings_HevcExplained
         : Strings.Settings_HevcUnavailable;
 
-    /// <summary>
-    /// Four prerequisites for HDR, of which this app controls one — so a user whose picture stays SDR needs to
-    /// see WHICH is missing rather than a sentence listing all of them.
-    /// </summary>
+    /// <summary>The HDR prerequisites, one row each, so the page shows which one is missing.</summary>
     private IReadOnlyList<HdrCheck> ComposeHdrChecks(bool hevcSelected) =>
     [
         new HdrCheck(
@@ -513,7 +449,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
             ExitGestureDetector.Buttons(_draft.ExitGesture, PadFamily.Vendor),
             ExitGestureDetector.Buttons(_draft.ExitGesture, PadFamily.Generic));
 
-    /// <summary>Say plainly why an adapter is a poor choice rather than letting someone pick one that fails.</summary>
+    /// <summary>The adapter's name, with a note when it cannot hardware-decode or drives no display.</summary>
     private static string DescribeAdapter(VideoAdapterOption adapter)
     {
         string note = !adapter.SupportsHardwareDecode

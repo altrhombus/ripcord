@@ -1,6 +1,5 @@
-// The push socket, as a seam: Ripcord.Core.Net's IWebSocketChannel, and URLSessionWebSocketTask behind it.
-// The seam is what lets the push channel's dispatch, and the whole rendezvous above it, run against scripted
-// frames in the tests with no server.
+// The push socket, as a seam, with URLSessionWebSocketTask behind it. The seam lets the push channel's
+// dispatch, and the whole rendezvous above it, run against scripted frames in the tests with no server.
 
 import Foundation
 import Synchronization
@@ -17,13 +16,9 @@ public protocol WebSocketChannel: Sendable {
 
 /// The real channel, over URLSessionWebSocketTask.
 ///
-/// Three things differ from .NET's ClientWebSocket:
-///
-/// - **The keepalive is a loop of ours.** ClientWebSocket's KeepAliveInterval sends frames on a cadence
-///   by itself (unsolicited PONGs, in .NET's implementation); URLSessionWebSocketTask sends nothing unless
-///   asked. So a task sends a PING every `keepAlive`. A PING rather than a PONG is [X] untested against the
-///   push service; RFC 6455 lets a server answer either, and nothing in our captures says which the vendor's
-///   WebSocket++ client sends.
+/// - **The keepalive is a loop of ours.** URLSessionWebSocketTask sends nothing unless asked, so a task
+///   sends a PING every `keepAlive`. A PING rather than a PONG is [X] untested against the push service;
+///   RFC 6455 lets a server answer either.
 /// - **"Connected" is the delegate's didOpen**, not the return of resume(). The session must not be created
 ///   until the upgrade has succeeded (see PushChannel), so connect() waits for the 101 or the failure.
 /// - **The subprotocol is a request header.** The one URLSession call that takes a URLRequest (needed for
@@ -90,8 +85,8 @@ public final class URLSessionWebSocketChannel: WebSocketChannel {
                     task.cancel(with: .goingAway, reason: nil)
                 }
             } catch {
-                // An abnormal close (the service's 4101 teardown) and a normal one both read as end of stream,
-                // as ClientWebSocketChannel reports them. Cancellation is the caller's own and stays an error.
+                // An abnormal close (the service's 4101 teardown) and a normal one both read as end of
+                // stream. Cancellation is the caller's own and stays an error.
                 if Task.isCancelled { throw CancellationError() }
                 return nil
             }

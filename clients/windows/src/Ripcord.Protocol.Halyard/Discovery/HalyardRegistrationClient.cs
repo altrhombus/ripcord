@@ -7,30 +7,23 @@ using Ripcord.Protocol.Halyard.Session;
 namespace Ripcord.Protocol.Halyard.Discovery;
 
 /// <summary>
-/// The real first-time registration flow (spec §2.0): POST the PIN-authenticated registration request to the
-/// console over HTTP/1.1 on TCP 9295 and decrypt the pairing record from the reply. The structural HTTP work
-/// is <see cref="HalyardRegistrationMessage"/>; the body crypto is the injected
-/// <see cref="IHalyardRegistrationCipher"/> (a single transport key K = f(request-context, passcode) protects
-/// both directions — see the cipher's remarks).
+/// The first-time registration flow (spec §2.0): POST the PIN-authenticated registration request to the
+/// console over HTTP/1.1 on TCP 9295 and decrypt the pairing record (registkey + companion) from the reply.
+/// The HTTP structure is <see cref="HalyardRegistrationMessage"/>; the body crypto is the injected
+/// <see cref="IHalyardRegistrationCipher"/> (one transport key K = f(request-context, passcode) protects both
+/// directions). The client sends its per-pairing material inside the request context in wrapped form, so the
+/// console recovers it and derives the same field IV.
 ///
 /// <para>
-/// The client transmits its per-pairing material inside the request context in wrapped form (so the
-/// console recovers it and derives the same field IV), then decrypts the console's reply into the pairing
-/// record (registkey + companion). See <see cref="IHalyardRegistrationCipher"/>.
-/// </para>
-///
-/// <para>
-/// <b>Precondition — the registration search.</b> The console will not honour a registration POST from a client
-/// it has not just heard from: the flow begins with a UDP <c>SRC3</c> probe to :9295 (PS5; <c>SRC2</c> for PS4),
-/// to which the console replies <c>RES3</c>/<c>RES2</c>. Skipping this yields a byte-perfect POST that is still
-/// rejected with <c>RP-Application-Reason: 80108bff</c> (wire-confirmed: the vendor client always
-/// searches first). We mirror the vendor's search → brief settle → POST sequence.
+/// Precondition: the registration search. The flow begins with a UDP <c>SRC3</c> probe to :9295 (PS5;
+/// <c>SRC2</c> for PS4), which the console may answer with <c>RES3</c>/<c>RES2</c>. [X] Whether a correct POST
+/// without it is rejected, with <c>RP-Application-Reason: 80108bff</c>, has not been isolated on hardware. The
+/// sequence is search, brief settle, POST.
 /// </para>
 /// </summary>
 /// <param name="transport">
 /// How the request reaches the console. Defaults to the PIN route's TCP 9295; the account route supplies the
-/// UDP 9303 transport instead. Everything else in this class is identical either way — see
-/// <see cref="IHalyardRegistrationTransport"/>.
+/// UDP 9303 transport instead (<see cref="IHalyardRegistrationTransport"/>).
 /// </param>
 public sealed class HalyardRegistrationClient(
     IHalyardRegistrationCipher cipher,
@@ -71,8 +64,8 @@ public sealed class HalyardRegistrationClient(
             }
         }
 
-        // The console must first hear a UDP search probe (SRC3/SRC2) or it rejects the POST as 80108bff
-        // (and won't have the control TCP listener armed). Shared with the session connect path.
+        // The UDP search probe (SRC3/SRC2) goes first, as the vendor's does. [X] Whether the console rejects a
+        // POST without it, as 80108bff, has not been isolated. Shared with the session connect path.
         try
         {
             await HalyardControlSearch.ProbeAsync(
@@ -82,8 +75,7 @@ public sealed class HalyardRegistrationClient(
         catch (SocketException) { /* best-effort: the SRC probe arms the console even if the reply is lost */ }
 
         // Build the request: a random context + random material, with the material transmitted in wrapped
-        // form (scattered into the context) so the console recovers it and derives the same field IV.
-        // The exchange retains the context + material needed to decrypt the response.
+        // form (scattered into the context). The exchange keeps what is needed to decrypt the response.
         byte[] fieldPlain = HalyardRegistrationMessage.BuildRequestFieldPlaintext(request);
         HalyardRegistrationExchange exchange = request.AccountSeed.Length == 16
             ? _cipher.BuildAccountRequest(request.AccountSeed.Span, fieldPlain)   // account ("web") route
@@ -104,8 +96,8 @@ public sealed class HalyardRegistrationClient(
         if (!HalyardRegistrationMessage.TrySplitResponse(
                 response, out int status, out byte[] respBody, out string? reason))
         {
-            // The console's own application reason when it gives one — see TrySplitResponse. Without it every
-            // rejection reads identically, and a wrong-transport 403 looks like a wrong-key failure.
+            // The console's own application reason when it gives one (TrySplitResponse). Without it a
+            // wrong-transport 403 looks like a wrong-key failure.
             return Fail(reason is null
                 ? $"Registration was rejected by the console (HTTP {status})."
                 : $"Registration was rejected by the console (HTTP {status}, RP-Application-Reason {reason}).");

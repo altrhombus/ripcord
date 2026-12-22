@@ -10,22 +10,9 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Sessions;
 
 /// <summary>
-/// What the streaming surface says, as opposed to what it draws: the status overlay's wording and the
-/// diagnostics readout's formatting, arithmetic and threshold judgement. Nothing in here needs a GPU, a console
-/// or a window, so these rules are tested rather than watched for on real hardware:
-///
-/// <list type="bullet">
-///   <item>the sampling-interval floor that stops a delayed timer tick reporting an impossible frame rate;</item>
-///   <item>"resolution pending" versus "resolution unknown", which are different faults with the same symptom;</item>
-///   <item>when the adaptive-quality row has anything to say, and when it is noise;</item>
-///   <item>which of three reasons the picture is smaller than requested.</item>
-/// </list>
-///
-/// <para>
-/// What deliberately stays behind: the device itself (via <see cref="IVideoPipelineStats"/>), the swap chain,
-/// the fullscreen presenter, keep-display-awake, input routing and the connected animation. Anything producing
-/// a string, bool or enum comes up here; anything touching a device, a presenter or a native handle does not.
-/// </para>
+/// What the streaming surface says: the status overlay's wording and the diagnostics readout's formatting,
+/// arithmetic and threshold judgement. The device is read through <see cref="IVideoPipelineStats"/>; anything
+/// touching a device, a presenter or a native handle stays in the front end.
 /// </summary>
 public sealed class SessionViewModel : ObservableState<SessionViewState>
 {
@@ -38,15 +25,12 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     private DateTimeOffset? _connectStartedAt;
     private bool _connectEscapeVisible;
 
-    /// <summary>Decides which health verdicts are worth interrupting the player about. See the class note.</summary>
+    /// <summary>Decides which health verdicts raise the notice over the game.</summary>
     private readonly HealthAlertGate _alertGate = new();
 
     private bool _alertRaised;
 
-    /// <summary>
-    /// How the player is driving right now, so the rung-1 notice can offer a route they can actually walk.
-    /// Pointer is the startup assumption, the same one <c>InputModeTracker</c> makes.
-    /// </summary>
+    /// <summary>How the player is driving, for the rung-1 notice's hint. Starts as pointer.</summary>
     private InputMode _inputMode = InputMode.Pointer;
 
     private DiagnosticsRung _rung;
@@ -55,10 +39,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
     private DateTimeOffset? _traceStartedAt;
 
-    /// <summary>
-    /// Which rung to come back to. Someone who lives at rung 3 gets rung 3, which is the whole reason the
-    /// key is a toggle rather than a cycle: it returns you where you were, not one step further in.
-    /// </summary>
+    /// <summary>Which rung the toggle comes back to.</summary>
     private DiagnosticsRung _lastShown = DiagnosticsRung.Summary;
 
     private RipcordSettings _settings;
@@ -102,22 +83,18 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     private long _prevAudioFrames;
     private long _prevSampleTicks;
 
-    // Held so an unchanged pill set keeps the SAME list instance across recompositions. Record equality is
-    // reference equality for a list, so a fresh list each tick would make every state "changed" and notify
-    // twice a second forever — the exact binding churn ObservableState's value-equality check exists to avoid.
+    // An unchanged pill set must keep the same list instance: record equality is reference equality for a
+    // list, so a fresh list each tick would make every state "changed".
     private IReadOnlyList<CapabilityPill> _pills = [];
     private string _pillSignature = string.Empty;
 
-    // Every currently-attached pad, keyed by id. A set rather than "last event wins", because every input engine
-    // runs at once and several pads can be attached — which of them are contributing is otherwise invisible.
+    // Every currently-attached pad, keyed by id. Several can be attached at once.
     private readonly Dictionary<string, string> _controllers = [];
 
     /// <summary>
-    /// Shortest sampling interval that yields a meaningful rate. The stats timer nominally fires every 500 ms, so
-    /// anything under half that is a bunched tick after a delay rather than a real observation window — dividing a
-    /// burst of frames by a ~37 ms gap reported 1610 fps, which is impossible, and it poisoned the 30-second peak
-    /// permanently because a maximum never decays. The sample is skipped rather than clamped, so the next interval
-    /// is measured from the last GOOD sample and the frames are still counted, just over an honest window.
+    /// Shortest sampling interval that yields a meaningful rate: half the stats timer's nominal 500 ms. A
+    /// shorter one is a bunched tick and is skipped, not clamped, so the next interval is measured from the
+    /// last good sample.
     /// </summary>
     public static readonly TimeSpan MinimumSampleInterval = TimeSpan.FromMilliseconds(250);
 
@@ -132,28 +109,19 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
 
-        // The setting is "how much of the HUD is up when a stream starts", so it is read once here rather
-        // than watched: changing it mid-session and having the panel appear over the game would be a
-        // surprise, and the key that shows it is one press away regardless.
+        // Read once: the setting is how much of the HUD is up when a stream starts.
         _rung = _settings.DiagnosticsRungOnConnect;
     }
 
     /// <summary>
-    /// Rolling history for the sparklines. 60 samples at the 500 ms cadence is 30 seconds.
-    ///
-    /// <para>
-    /// Exposed rather than folded into the state record because a front end plots these by walking the samples,
-    /// and copying 240 doubles into an immutable record twice a second to hand back the same numbers would be
-    /// pure ceremony. <see cref="MetricHistory"/> is already a portable type.
-    /// </para>
+    /// Rolling history for the sparklines. 60 samples at the 500 ms cadence is 30 seconds. Outside the state
+    /// record: the front end plots it by walking the samples.
     /// </summary>
     public MetricHistory FpsHistory { get; } = new(60);
 
     /// <summary>
     /// The most recent sample as raw numbers, for the session trace. Null until a live sample has been
-    /// taken. Outside the state record for the same reason the histories are: the front end reads it on
-    /// the tick that produced it, and copying it into an immutable record twice a second to hand back the
-    /// same values would be ceremony.
+    /// taken. Outside the state record, like the histories: the front end reads it on the tick that produced it.
     /// </summary>
     public SessionSample? LastSample { get; private set; }
 
@@ -164,18 +132,17 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     public MetricHistory BitrateHistory { get; } = new(60);
 
     /// <summary>
-    /// Full scale for the bitrate plot: a little above the configured cap, so a stream sitting at its ceiling
-    /// draws near the top rather than off it. No threshold rule — bitrate is a magnitude, not a verdict.
+    /// Full scale for the bitrate plot: a little above the configured cap, so a stream at its ceiling draws
+    /// near the top.
     /// </summary>
     public double BitrateFullScaleMbps => Math.Max(1, _settings.BitrateKbps / 1000.0 * 1.2);
 
-    /// <summary>The bitrate plot. Never carries a severity: there is no bitrate that is wrong by itself.</summary>
+    /// <summary>The bitrate plot. No threshold rule and no severity.</summary>
     public MetricPlot BitratePlot => new(BitrateFullScaleMbps, WarnFraction: null);
 
     /// <summary>
-    /// The frame-rate plot. Scaled to the requested rate with headroom, so "at target" sits high but not
-    /// clipped and a shortfall reads as a drop. This is the one plot whose threshold is not its ceiling, so
-    /// the rule is drawn where a shortfall actually begins.
+    /// The frame-rate plot, scaled to the requested rate with headroom. The one plot whose threshold is not
+    /// its ceiling: the rule is drawn where a shortfall begins.
     /// </summary>
     public MetricPlot FramesPlot => new(
         FramesFullScale,
@@ -194,9 +161,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
     /// <summary>
     /// Full scale for the loss plot: the health assessor's warn threshold, so the line touching the top means
-    /// exactly "loss is now a problem". It was 20%, against which a real 0.4% blip drew as 2% of the row height —
-    /// i.e. invisible, so the row could not distinguish "no loss" from "a little loss", which is the distinction
-    /// that matters most on a wireless link.
+    /// "loss is now a problem" and a small loss is still visible.
     /// </summary>
     public static double LossFullScalePercent => StreamHealthAssessor.LossWarnRatio * 100.0;
 
@@ -206,15 +171,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     // ---- transitions ---------------------------------------------------------------------------
 
     /// <summary>
-    /// Show the HUD, or hide it. <b>It never reveals more.</b>
-    ///
-    /// <para>
-    /// Toggling is the learned convention for a debug overlay everywhere else, so a key that cycled deeper on
-    /// its second press would do the opposite of what the muscle expects - and the failure is the worst one
-    /// available: MORE of the game covered at the moment someone was trying to uncover it. Going deeper is a
-    /// visible control instead, which is also what makes rung 3 discoverable; a hidden second keypress is not
-    /// an affordance.
-    /// </para>
+    /// Show the HUD at the rung it was last on, or hide it. A toggle, never a cycle: it does not go a rung
+    /// deeper (<see cref="ShowDiagnosticsDetail"/> does).
     /// </summary>
     public void ToggleDiagnostics() => Mutate(() =>
     {
@@ -229,21 +187,12 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         }
     });
 
-    /// <summary>
-    /// Tell the surface how the player is driving. Called from the front end's input-mode tracker, which
-    /// already exists and already debounces — this layer takes the answer rather than deciding it.
-    /// </summary>
+    /// <summary>Tell the surface how the player is driving. The front end's input-mode tracker decides and debounces.</summary>
     public void SetInputMode(InputMode mode) => Mutate(() => _inputMode = mode);
 
     /// <summary>
-    /// Which hint rung 1 may offer, given the input in the player's hands.
-    ///
-    /// <para>
-    /// <b>The controller case is deliberately none.</b> Nothing in the stream layer takes gamepad input, by
-    /// design, so naming any route at all would name one the pad cannot walk. The honest answer for a pad-only
-    /// player is the three-way diagnostics setting they chose before connecting — and, on a handheld, the
-    /// touch route below, which needs no foresight at all.
-    /// </para>
+    /// Which hint rung 1 may offer, given the input in the player's hands. None for a controller: nothing in
+    /// the stream layer takes gamepad input.
     /// </summary>
     private static AlertHint HintFor(InputMode mode) => mode switch
     {
@@ -267,7 +216,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
     /// <summary>
     /// Something this connect changed from what the user chose (<see cref="ConnectPlan.Notice"/>), or null. Call it
-    /// before the session starts: the session's first status replaces the flow's last stage, which carried it.
+    /// on the UI thread before the session starts.
     /// </summary>
     public void SetConnectNotice(string? notice) => _connectNotice = notice;
 
@@ -285,24 +234,19 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         _statusTerminal = terminal;
         _statusEndedByConsole = false;
 
-        // Cleared, not kept. This overload is what a reconnect, a stall and a close all go through, and a
-        // trail still sitting at "waking" during a reconnect is claiming progress that belongs to a
-        // sequence which already finished.
+        // A reconnect, a stall and a close all come through here, and none is a connect phase.
         _phase = null;
     });
 
     /// <summary>
-    /// Show one step of the connect sequence. Separate from <see cref="ShowStatus"/> because only these
-    /// carry a phase — see the note on <see cref="SessionViewState.Phase"/>.
+    /// Show one step of the connect sequence. Unlike <see cref="ShowStatus"/>, it carries a phase
+    /// (<see cref="SessionViewState.Phase"/>).
     /// </summary>
     public void ShowConnectStage(ConnectStage stage)
     {
         ArgumentNullException.ThrowIfNull(stage);
 
-        // Offered to the gate rather than shown. A warm connect reports three stages inside a second and the
-        // player sees a flicker they cannot read; the gate holds each line long enough to be read, and drops
-        // a line that was overtaken before anyone could. Null means nothing has earned the screen yet, so
-        // whatever is up stays up.
+        // Offered to the gate, not shown directly. Null means nothing is due yet, so what is up stays up.
         if (_gate.Offer(stage, _clock()) is { } shown)
         {
             Apply(shown);
@@ -310,13 +254,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     }
 
     /// <summary>
-    /// Let the connect gate see the clock.
-    ///
-    /// <para>
-    /// Called from the same timer that samples telemetry. <see cref="ConnectFlow"/> reports only when
-    /// something changes, so a stage that hangs reports once and then goes quiet - and without this, a
-    /// four-second stall would never be named, which is exactly backwards.
-    /// </para>
+    /// Let the connect gate see the clock, so a stage that hangs is shown. Call it from the timer that samples
+    /// telemetry.
     /// </summary>
     public void TickConnect()
     {
@@ -325,9 +264,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
             Apply(shown);
         }
 
-        // One line, once, on a wake that has run long: the headline stays "Waking your console…" and the
-        // detail says the wait is expected. Changing the headline to another wording of the same wait would
-        // say nothing new and read as a different, worse state.
+        // One line, once, on a wake that has run long: the headline stays and the detail says the wait is
+        // expected.
         string note = Strings.Connect_WakeTakesAWhile;
         if (_phase == ConnectPhase.Waking
             && !_statusTerminal
@@ -339,9 +277,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
             Mutate(() => _statusDetail = detail);
         }
 
-        // The way out, once a connect has run long enough to feel stuck. Not offered on entry: a Cancel
-        // shown the instant you press Play is the ceremony this composition exists to avoid, and it invites
-        // abandoning a connect that was about to succeed.
+        // The way out, once a connect has run long enough to feel stuck. Not offered on entry.
         bool escape = _statusVisible
                       && !_statusTerminal
                       && _connectStartedAt is { } started
@@ -356,7 +292,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     /// <summary>How long a connect runs before it offers a way out of itself.</summary>
     public static readonly TimeSpan ConnectEscapeAfter = TimeSpan.FromSeconds(3);
 
-    /// <summary>Forget the previous attempt. Its last line must not be up while the next one decides.</summary>
+    /// <summary>Forget the previous attempt and restart the connect clock.</summary>
     public void ResetConnect()
     {
         _gate.Reset();
@@ -369,7 +305,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
     private void Apply(ConnectStage stage)
     {
-        // Decided here, not in the posted closure: when this wake began is a fact about now.
+        // Decided here, not in the posted closure: freshness is decided before posting.
         DateTimeOffset now = _clock();
         DateTimeOffset? wakingSince = stage.Phase == ConnectPhase.Waking && !stage.Terminal
             ? _wakingSince ?? now
@@ -391,18 +327,13 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         _phase = stage.Phase;
     }
 
-    /// <summary>
-    /// How long a wake runs before the screen says that is normal. Most wakes finish inside it; one that does not
-    /// is the twenty-second kind that reads as stuck if nothing on screen changes.
-    /// </summary>
+    /// <summary>How long a wake runs before the screen says that is normal.</summary>
     public static readonly TimeSpan WakeNoteAfter = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// What the console said, asked after it ended the stream: true awake, false in rest mode, null silent. The
-    /// ended screen then offers what will work: Connect again, Wake &amp; play, or Try again
-    /// (docs/console-flow.md, "The connect sequence follows the same rules"). Each answer replaces the last,
-    /// because a console going to rest is still awake for a few seconds. Ignored unless the console ended the
-    /// stream and that screen is still up.
+    /// ended screen then offers Connect again, Wake &amp; play, or Try again (docs/console-flow.md). Each answer
+    /// replaces the last. Ignored unless the console ended the stream and that screen is still up.
     /// </summary>
     public void ReportConsoleAfterEnd(bool? awake) => Mutate(() =>
     {
@@ -428,22 +359,15 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     });
 
     /// <summary>
-    /// Translate a lifecycle change into what the overlay says.
-    ///
-    /// <para>
-    /// Note what <see cref="SessionLifecycle.Degraded"/> does <em>not</em> do: most stalls recover in under a
-    /// second, and flashing a frightening overlay over a picture that is about to come back is worse than saying
-    /// nothing loudly. It reports quietly and keeps the stream considered live.
-    /// </para>
+    /// Translate a lifecycle change into what the overlay says. <see cref="SessionLifecycle.Degraded"/> shows
+    /// a non-terminal status and keeps the stream considered live.
     /// </summary>
     public void ApplyLifecycle(SessionStatus status)
     {
         ArgumentNullException.ThrowIfNull(status);
 
-        // The controller has the screen from its first real status on, so the flow's last stage leaves the gate.
-        // Left there, TickConnect hands it back twice a second over anything with a different headline: a
-        // cancelled passcode prompt reads "Couldn't connect" for one tick and "Connecting to your console" after
-        // it.
+        // The controller has the screen from its first real status on. Without the reset, TickConnect would
+        // put the flow's last stage back over any status with a different headline.
         if (status.Lifecycle != SessionLifecycle.Idle)
         {
             _gate.Reset();
@@ -468,17 +392,14 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
             case SessionLifecycle.Connecting:
             case SessionLifecycle.Reconnecting:
-                // A fresh attempt starts with nothing sustained, so the previous session's notice cannot
-                // survive into a stream that has not been measured.
+                // A fresh attempt starts with no notice raised.
                 Mutate(() =>
                 {
                     _alertGate.Reset();
                     _alertRaised = false;
                 });
-                // The controller's sentence leads; its raw reason, when it gives one, is kept small for a bug
-                // report. And when the reason is that this PC has no network, say that instead of the socket's
-                // words: "A socket operation was attempted to an unreachable host" is what a dropped Wi-Fi reads
-                // as otherwise.
+                // The controller's sentence leads and its raw reason is kept as the technical line. When this
+                // PC has no network, the detail says that in place of the socket's wording.
                 string detail = IsOffline(status.Reason)
                     ? Strings.Session_Offline
                     : status.Detail;
@@ -489,9 +410,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
                         : Strings.Session_Reconnecting,
                     _connectNotice is null ? detail : $"{detail} {_connectNotice}".Trim(),
                     terminal: false);
-                // The trail stays up, at its third dash, breathing: the session's own "Connecting" is the
-                // handshake the connect sequence was leading to, and a reconnect is that handshake again. An
-                // indeterminate bar here would change one connect's composition halfway.
+                // The trail stays up at its third phase: the session's "Connecting" is the handshake the
+                // connect sequence led to, and a reconnect is that handshake again.
                 bool reconnecting = status.Lifecycle == SessionLifecycle.Reconnecting;
                 Mutate(() =>
                 {
@@ -522,19 +442,16 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
                 break;
 
             case SessionLifecycle.Ended:
-                // As a failure, with its actions, but not called one: the console chose this, and most often
-                // because the player just put it into rest mode. So the screen says so in plain words, keeps the
-                // console's own reason ("Server shutting down") small for a bug report, and leads with going back
-                // rather than with a retry that would wake the console they had just put to sleep.
+                // Terminal like a failure, but worded as the console's choice. Its own reason is kept as the
+                // technical line, and going back leads (SessionViewState.StatusLeadsBack).
                 Mutate(() =>
                 {
                     _isStreamLive = false;
                     _statusVisible = true;
                     _statusHeadline = Strings.Session_ConsoleEnded;
 
-                    // The console's reason is the same whether the player ended it from the controller or the
-                    // console went to rest, so the detail waits for the console's own answer
-                    // (ReportConsoleAfterEnd) rather than guessing between them.
+                    // The console's reason does not say whether it went to rest, so the detail waits for its
+                    // answer (ReportConsoleAfterEnd).
                     _statusDetail = Strings.Session_ConsoleEndedChecking;
                     _endedConsoleAwake = null;
                     _endedConsoleAnswered = false;
@@ -558,14 +475,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     }
 
     /// <summary>
-    /// A pad was attached or detached. Records the engine, the transport and the device id, not merely
-    /// "connected": a hardware test is inconclusive without all three.
-    ///
-    /// <para>
-    /// Takes the facts rather than the front end's connection event, because that type lives in the Windows-only
-    /// input assembly. The front end maps its own transport enum onto <see cref="ControllerLink"/>; everything
-    /// after that — tracking the set, and what the label says for none, one or several — is here.
-    /// </para>
+    /// A pad was attached or detached. Records the device id, the transport and the engine. The front end maps
+    /// its own transport enum onto <see cref="ControllerLink"/>.
     /// </summary>
     public void ApplyControllerConnection(string controllerId, bool connected, ControllerLink link, string? engine)
     {
@@ -592,13 +503,9 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     }
 
     /// <summary>
-    /// Take one diagnostics sample.
-    ///
-    /// <para>
-    /// Returns false when the sample was skipped — either because there is no pipeline to read yet, or because
-    /// too little time has passed since the last one for a rate to mean anything. A caller that redraws graphs
-    /// can use that to skip the redraw too.
-    /// </para>
+    /// Take one diagnostics sample. Returns false when the histories did not change, so a caller can skip
+    /// redrawing graphs: no pipeline yet, less than <see cref="MinimumSampleInterval"/> since the last sample,
+    /// or no session.
     /// </summary>
     public bool Sample(SessionTelemetry telemetry)
     {
@@ -634,7 +541,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
         if (telemetry.HasSession)
         {
-            // Recorded BEFORE composing, so the newest sample is in the history the front end is about to plot.
+            // Recorded before composing, so the newest sample is in the history the front end is about to plot.
             FpsHistory.Add(presentFps);
             LossHistory.Add(stats.PacketLossRatio * 100.0);
             RttHistory.Add(stats.RoundTripTimeMs);
@@ -645,14 +552,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         {
             _diagnostics = ComposeDiagnostics(s, telemetry, decodeFps, presentFps, audioFps);
 
-            // The same numbers, unformatted, for the trace. Built here rather than in the front end because
-            // every one of them has already been computed at this point, and a second implementation of
-            // "frames over the interval" is a second chance to disagree with the panel.
-            //
-            // Written AFTER the recompose above, and that ordering is the whole point: reading
-            // _diagnostics.HealthLevel before it is recomposed puts the PREVIOUS tick's verdict next to this
-            // tick's numbers, so every trace disagrees with itself by one row - a sample logging 11.48% loss
-            // carries the verdict from the calm sample half a second earlier.
+            // The same numbers, unformatted, for the trace. Must come after the recompose above: before it,
+            // _diagnostics.HealthLevel is still the previous tick's verdict.
             if (telemetry.HasSession)
             {
                 _traceStartedAt ??= now;
@@ -671,9 +572,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
                     ConsoleTargetKbps: stats.ConsoleTargetBitrateKbps);
             }
 
-            // The verdict is recomputed twice a second and is right to be twitchy - the panel wants the live
-            // value. The notice over the game is not: the gate is what stops a two-second wobble becoming a
-            // banner, and a banner nobody trusts is worse than none.
+            // The panel shows the live verdict; the notice over the game goes through the gate.
             _alertRaised = _alertGate.Update(_diagnostics.HealthLevel, now);
         });
         return telemetry.HasSession;
@@ -692,8 +591,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
         UpdatePills(s);
 
-        // "pending" and "the decoder never told us" are different problems: the second renders a black screen
-        // while every counter looks healthy, so it must not hide behind a word that means "wait a moment".
+        // "pending" and "unknown" are different faults: with frames decoded but no size, the screen is black
+        // while every counter looks healthy.
         string resolution = (s.DecodedWidth, s.DecodedHeight, s.DecodedFrames) switch
         {
             ( > 0, > 0, _) => $"{s.DecodedWidth}×{s.DecodedHeight}",
@@ -701,8 +600,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
             _ => "resolution pending",
         };
 
-        // The raw counters are shown only while the decoded size is unknown — i.e. exactly when nothing is
-        // reaching the screen and the ordinary readouts all look healthy. Noise the rest of the time.
+        // The raw decode counters are shown only while the decoded size is unknown.
         bool geometryUnknown = s.DecodedWidth == 0 || s.DecodedHeight == 0;
         string decoder = string.IsNullOrEmpty(s.Decoder)
             ? "—"
@@ -710,20 +608,19 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
                 ? $"{s.Decoder}\n{s.DecoderDiagnostic}"
                 : s.Decoder;
 
-        // The controller's recommendation is not shown: nothing acts on it, and the console's own target
-        // beside the cap answers the same question for real.
+        // The controller's recommendation is not shown: nothing acts on it.
         const string adaptive = "";
         const bool adaptiveVisible = false;
         string reason = ComposeReason(s);
 
-        // "probed" vs "assumed" is the whole point of the senkusha work: one is a measurement of the real path
-        // in both directions, the other is the local interface's MTU minus an allowance.
+        // "probed" is a measurement of the real path in both directions; "assumed" is the local interface's
+        // MTU minus an allowance.
         string declaredRtt = stats.DeclaredRttMs is double d ? $"{d:F1} ms" : "not measured";
         string link = stats.DeclaredMtu > 0
             ? $"MTU {stats.DeclaredMtu} ({(stats.MtuConfirmed ? "probed" : "assumed")}) · handshake {declaredRtt}"
             : "—";
 
-        // Headroom against the cap, which is the question two bare numbers never answered.
+        // Headroom against the cap.
         double capMbps = Math.Max(0.1, _settings.BitrateKbps / 1000.0);
         double usedFraction = Math.Clamp(stats.BitrateKbps / 1000.0 / capMbps, 0, 1);
 
@@ -759,15 +656,14 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
                           : string.Empty),
             Power: ComposePower(telemetry.Power),
 
-            // The frame rate is the useful part: 480 samples at 48 kHz means ~100/s, so a figure well below that
-            // is audio falling behind, and zero is audio stopped — neither of which is audible as such.
+            // 480 samples at 48 kHz is about 100 frames/s: well below that is audio falling behind, zero is
+            // audio stopped.
             Audio: s.AudioFramesDecoded == 0 && s.AudioFramesSkipped == 0
                 ? s.AudioFormat
                 : $"{s.AudioFormat} · {audioFps:F0}/s"
                   + (s.AudioFramesSkipped > 0 ? $" · {s.AudioFramesSkipped} skipped" : string.Empty),
 
-            // rtt and loss are deliberately absent here: each has its own labelled sparkline with a value and a
-            // peak, and repeating them made this a wall of text.
+            // No rtt or loss here: each has its own sparkline.
             Decode: $"{decodeFps:F0} fps · {s.PipelineLatencyMs:F0} ms end to end",
             Queues: $"decode {s.QueueDepth} · receive {stats.ReceiveQueueDepth}",
             Path: DescribeDecodePath(s.DecodeMode),
@@ -775,7 +671,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
             Health: health,
             HealthTip: healthTip,
 
-            // The rung-1 line. Same verdict, plus the one clause a player can act on - see StreamHealthVerdict.
+            // The rung-1 line: the same verdict plus the one clause a player can act on.
             HealthNotice: healthNotice,
             HealthLevel: level,
             HeroLoss: $"{stats.PacketLossRatio * 100:F1}%",
@@ -788,9 +684,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     }
 
     /// <summary>
-    /// Where the frame rate stands. Warning only: there is no "catastrophically low but still arriving" frame
-    /// rate that is worse than the shortfall the assessor already names, and a stream with no frames at all is
-    /// a verdict about the stream, not about this row.
+    /// Where the frame rate stands against the assessor's shortfall factor. Warning only; this row has no
+    /// critical level.
     /// </summary>
     private MetricSeverity FramesSeverityFor(double presentFps)
         => presentFps < _settings.TargetFps * StreamHealthAssessor.FpsShortfallFactor
@@ -798,8 +693,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
             : MetricSeverity.Normal;
 
     /// <summary>
-    /// Where latency stands. Thresholds come from the assessor rather than being restated here: the row and
-    /// the verdict must agree, and two copies of a threshold is how they stop agreeing.
+    /// Where latency stands. The thresholds are the assessor's and must not be restated here, so the row and
+    /// the verdict agree.
     /// </summary>
     private static MetricSeverity LatencySeverityFor(double rttMs) => rttMs switch
     {
@@ -808,7 +703,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         _ => MetricSeverity.Normal,
     };
 
-    /// <summary>Where loss stands, on the assessor's thresholds for the same reason as latency.</summary>
+    /// <summary>Where loss stands, on the assessor's thresholds.</summary>
     private static MetricSeverity LossSeverityFor(double lossRatio) => lossRatio switch
     {
         >= StreamHealthAssessor.LossBadRatio => MetricSeverity.Critical,
@@ -817,13 +712,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     };
 
     /// <summary>
-    /// Which capabilities the picture currently has.
-    ///
-    /// <para>
-    /// Real flags, never substring matches. The decoder description contains "PQ" whenever the
-    /// <em>stream</em> is PQ — so a pill driven by it would light even while the picture is tone-mapped to SDR
-    /// on an SDR display, claiming a capability that is not in effect.
-    /// </para>
+    /// Which capabilities the picture currently has. The HDR pill comes from the output flag, never from the
+    /// decoder description, which says "PQ" even while the picture is tone-mapped to SDR.
     /// </summary>
     private void UpdatePills(VideoPipelineSnapshot s)
     {
@@ -835,7 +725,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         }
         else if (s.IsTenBit)
         {
-            // 10-bit without HDR is still worth surfacing: it is the gradient-precision win on its own.
+            // 10-bit without HDR still gets a pill.
             pills.Add(new CapabilityPill("10-bit", Accent: false));
         }
 
@@ -852,7 +742,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         string signature = string.Join("|", pills.Select(p => p.Label + (p.Accent ? "*" : string.Empty)));
         if (signature == _pillSignature)
         {
-            return; // keep the existing instance — see the field's note
+            return; // keep the existing instance; see the field's note
         }
 
         _pillSignature = signature;
@@ -865,8 +755,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     /// </summary>
     private string ComposeReason(VideoPipelineSnapshot s)
     {
-        // A decoder that reports frames but no geometry outranks everything else here: it is the one case where
-        // the screen is black while every other number looks healthy.
+        // Frames but no geometry outranks everything else: the screen is black while every other number looks
+        // healthy.
         if (s.DecodedWidth == 0 && s.DecodedFrames > 0)
         {
             return "decoder reported no frame size — see the video row below";
@@ -892,8 +782,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     {
         if (!telemetry.HasSession)
         {
-            // The assessor's inputs are all zero without a session, and "frame rate is below target" is a
-            // misleading thing to say about a stream that has not started.
+            // Without a session the assessor's inputs are all zero and its verdict would mislead.
             return (Strings.Session_NotConnectedYet, Strings.Session_WaitingToStart,
                 Strings.Session_NotConnectedYet, StreamHealthLevel.Info);
         }
@@ -917,10 +806,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         return (verdict.Headline, verdict.Tip, verdict.Notice, verdict.Level);
     }
 
-    /// <summary>
-    /// Power state, reported as the monitor sees it — so a device cap is visibly attributable rather than
-    /// looking like an unexplained quality drop.
-    /// </summary>
+    /// <summary>Power state as the monitor sees it; empty when there is none.</summary>
     private static string ComposePower(PowerState? power) => power is null
         ? string.Empty
         : (power.Source == PowerSource.Battery ? "battery" : "mains")
@@ -940,8 +826,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
 
     /// <summary>
     /// Whether a retry's reason is the network itself being unreachable: Windows' socket wording for no route to
-    /// the host or the network, or a network that is down. That is the case worth naming plainly, because it is
-    /// the one the player can do something about.
+    /// the host or the network, or a network that is down.
     /// </summary>
     internal static bool IsOffline(string? reason)
         => reason is not null
@@ -952,9 +837,8 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
                || reason.Contains("No route to host", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The peak row: what the tone-map's curve starts from, and what this frame measured. The two differ while the
-    /// curve is catching up, and a curve that disagrees with the frame for long is the thing to notice. Empty
-    /// when there is no tone-map peak.
+    /// The peak row: what the tone-map's curve starts from, and what this frame measured. Empty when there is
+    /// no tone-map peak.
     /// </summary>
     internal static string ToneMapPeak(VideoPipelineSnapshot s) => s.ToneMapPeakNits > 0
         ? string.Create(CultureInfo.InvariantCulture, $"{s.ToneMapPeakNits:F0} nits · this frame {s.FramePeakNits:F0}")
@@ -976,22 +860,14 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         ConnectEscapeVisible: _connectEscapeVisible,
         IsStreamLive: _isStreamLive,
 
-        // Suppressed while the status overlay is up: that overlay is a stronger statement about the same
-        // situation, and two notices about one problem read as two problems.
-        //
-        // And suppressed once the HUD itself is open, for the same reason one layer down. Rung 2 leads with
-        // the verdict, in the same words, so leaving rung 1 up would stack the identical sentence twice against
-        // the bottom edge — under the touch bar, on a handheld, at the moment the stream is already unwell.
+        // Suppressed while the status overlay is up and once the HUD is open: each already says the same thing.
         AlertVisible: _alertRaised && !_statusVisible && _rung == DiagnosticsRung.Hidden,
 
-        // Which hint the notice may offer, given how the player is actually driving. A bare "F3" pill
-        // whatever is in their hands would, on a handheld, name a key the device does not have.
         AlertHint: HintFor(_inputMode),
         Rung: _rung,
         Phase: _phase,
 
-        // All of them, one per line: with several pads merged into one virtual controller, which devices are
-        // contributing is exactly the thing that is otherwise invisible.
+        // All of them, one per line.
         ConnectedControllers: _controllers.Count switch
         {
             0 => Strings.Session_NoControllers,

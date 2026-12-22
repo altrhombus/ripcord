@@ -1,5 +1,4 @@
-//! v1 registration (PIN pairing), and the account (no-PIN) route beside it. Ported from
-//! `ports/libripcord/halyard/halyard_registration.c`; the provenance is in `HalyardRegistrationKdf.cs`.
+//! v1 registration (PIN pairing), and the account (no-PIN) route beside it.
 //!
 //! One 16-byte transport key protects the request field and the reply carrying the pairing record:
 //!
@@ -112,20 +111,16 @@ pub fn field(is_ps5: bool, context: &[u8], passcode: u32, material: &[u8; 16]) -
 
 // ---- The account ("web"/no-PIN) route ----
 //
-// The wrap transform is family-specific, not route-specific -- but both families' account wraps share one
-// shape: scramble the material arithmetic-first, THEN XOR the table. That is the opposite order from the PIN
-// route's `wrap_material` (`(material ^ table) + bias + i`), and the two do not interchange.
+// Both families' account wraps scramble the material arithmetic-first, then XOR the table: the opposite
+// order from the PIN route's `wrap_material` (`(material ^ table) + bias + i`). The two do not interchange.
 //
 // PS4: `wrapped[i] = ((material[i] - i) - 0x29) ^ table[i]`; the console's inverse recomputes the field-IV
-// material as `((wire[i] ^ table[i]) + 0x29 + i)`. [V] — confirmed on the wire against the vendor's own
-// account registration (cap124): decrypting the vendor's rgst field's first block (`"Client-Type: dab"`)
-// pins its true field IV, and that IV is `HMAC(ctxKey, ((wire ^ table) + 0x29 + i) || be64(0))` exactly, a
-// full-16-byte match. An earlier reading had PS4 delegating to the PIN-route wrap (`(in ^ table) + 0x29 + i`,
-// read off the console context builder `FUN_1801c2b80`); that is the console's UNWRAP, so using it as the
-// client's wrap left the console unable to recover the material and decrypt the field -> 403/80108b09.
+// material as `((wire[i] ^ table[i]) + 0x29 + i)`. [V] on the wire against the vendor's own account
+// registration: its field IV is `HMAC(ctxKey, ((wire ^ table) + 0x29 + i) || be64(0))`, a full 16-byte
+// match. `(in ^ table) + 0x29 + i` (the console context builder `FUN_1801c2b80`) is the console's unwrap,
+// not the client's wrap: sending it draws 403/80108b09.
 //
-// PS5: `wrapped[i] = ((material[i] - i) + 0x2b) ^ table[i]` — same shape, constant 0x2b. PS5 is [V],
-// confirmed against a console. The two families differ only in the bias; neither folds into the PIN path.
+// PS5: `wrapped[i] = ((material[i] - i) + 0x2b) ^ table[i]`, [V] against a console.
 
 pub fn wrap_account_material(is_ps5: bool, material: &[u8; 16], context: &[u8]) -> Option<[u8; 16]> {
     let t = wrap_entry(is_ps5, context)?;
@@ -194,9 +189,7 @@ mod tests {
             let w = wrap_material(is_ps5, &material, &context).unwrap();
             assert_eq!(unwrap_material(is_ps5, &w, &context), Some(material));
             let a = wrap_account_material(is_ps5, &material, &context).unwrap();
-            // Both families' account wraps are arithmetic-first-then-XOR, the opposite order from the
-            // PIN route, so neither equals the PIN-route wrap. PS5 adds 0x2b, PS4 subtracts 0x29. The PS4
-            // form is confirmed on the wire against the vendor (cap124); see wrap_account_material.
+            // Neither family's account wrap equals the PIN-route wrap.
             assert_ne!(a, w, "the account wrap is a different transform from the PIN route");
             assert_eq!(unwrap_account_material(is_ps5, &a, &context), Some(material));
             let mut scattered = context.clone();

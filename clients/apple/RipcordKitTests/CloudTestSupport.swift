@@ -1,9 +1,9 @@
-// What the cloud tests share: an HTTP stub under URLSession, a scriptable WebSocket, and the push frames the
-// .NET tests build. Nothing here reaches the network: the stub answers every request itself, and a test
-// session is built with it as its only protocol class.
+// What the cloud tests share: an HTTP stub under URLSession, a scriptable WebSocket, and push frames.
+// Nothing here reaches the network: the stub answers every request itself, and a test session is built
+// with it as its only protocol class.
 //
-// Values are synthetic throughout: documentation and private addresses, made-up ids, the .NET tests' own
-// placeholder base64. No real token, account id, device id or credential appears in any test.
+// Values are synthetic throughout: documentation and private addresses, made-up ids, placeholder base64.
+// No real token, account id, device id or credential appears in any test.
 
 import Foundation
 @testable import RipcordKit
@@ -93,7 +93,7 @@ func seededTokens(session: URLSession, accessToken: String = "access-1") async -
 
 let testConfig = ClientConfig(clientID: "test-client", clientSecret: "test-secret")
 
-/// The synthetic device id the .NET tests use: the bytes 0 through 15.
+/// The synthetic device id: the bytes 0 through 15.
 let syntheticDeviceID: [UInt8] = Array(0..<16)
 
 /// Its hex, written independently of the code under test.
@@ -133,7 +133,7 @@ final class FakeWebSocket: WebSocketChannel {
         state.withLock { $0.connection = Connection(url: url, headers: headers, keepAlive: keepAlive) }
     }
 
-    /// Once the peer has closed, every later receive is nil too, as a completed .NET Channel reads.
+    /// Once the peer has closed, every later receive is nil too.
     func receive() async throws -> String? {
         if state.withLock({ $0.finished }) { return nil }
         let frame = try await frames.next()
@@ -144,7 +144,7 @@ final class FakeWebSocket: WebSocketChannel {
     func close() async { state.withLock { $0.closed = true } }
 }
 
-// MARK: - Push frames, as the .NET tests build them
+// MARK: - Push frames
 
 enum Frames {
     /// A sessionMessage notification carrying `innerBody` (a JSON document, as text) in its payload. The
@@ -159,7 +159,7 @@ enum Frames {
             + #""sessionMessage":{"channel":""# + channel + #"","payload":"# + payload + "}}}}"
     }
 
-    /// HalyardSignalingMessageTests.ConsoleOffer's inner body.
+    /// A console OFFER's inner body.
     static let consoleOfferBody =
         #"{"action":"OFFER","reqId":1,"error":0,"connRequest":{"sid":16531,"peerSid":0,"#
         + #""skey":"3DlNoSVIIrMt0LZJUsljaQ==","natType":2,"candidate":["#

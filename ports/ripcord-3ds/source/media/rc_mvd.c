@@ -1,35 +1,17 @@
 /*
- * See rc_mvd.h. The call sequence follows devkitPro's own MVD example plus 3dbrew's MVD_Services and
- * MVDSTD:* pages - the hardware documentation libctru's own header cites for every one of these
- * functions.
+ * See rc_mvd.h. The call sequence follows devkitPro's MVD example and 3dbrew's MVD_Services and
+ * MVDSTD:* pages, the hardware documentation libctru's header cites.
  *
- * ON READING THOSE AT ALL, since this repository has an independence rule: that rule is scoped to "another
- * implementation of these protocols" - the PS5 Remote Play wire protocol that docs/protocol/ specifies. MVD is a Nintendo hardware decoder and 3dbrew is hardware
- * documentation; neither touches the protocol spec. Reading them is no more an independence concern than
- * reading the ARM architecture reference. The rule WOULD apply to another Remote Play client, for
- * protocol detail. Separately, Ripcord is Apache-2.0, so COPYING code from a GPL homebrew player would
- * be a licensing problem even though reading its documentation is not - the distinction is copying, not
- * looking.
+ * What the hardware enforces:
  *
- * What the hardware runs established beyond the one narrow path the devkitPro example exercises:
- *
- *   1. Input buffer via linearAlloc rather than linearMemAlign(size, 0x40): every NAL unit rejected
- *      (1105 fed, 1105 errors). All units failing is the block refusing the buffer; a bad bitstream
- *      fails only some.
- *   2. MVD DOES NOT SCALE. Config with input 640x360 and output 240x400: MVD_STATUS_OK on process, one
- *      render error per keyframe.
- *
- * THE OUTPUT PATH IS THE CONFIG, AND mvdstdSetupOutputBuffers IS DELIBERATELY NOT CALLED. 3dbrew states
- * that "once this command is used, each rendered frame will be written into the output buffers specified
- * by the entry-list INSTEAD OF the output buffers from configuration". So an entrylist diverts output
- * away from the config path, which is the path a known-working 3DS H.264 player uses (that player sets
- * physaddr_outdata0 through MVDSTD_SetConfig and never touches the entrylist; 3dbrew notes the Internet
- * Browser does not use it either). With the entrylist registered, a full run produced zero render
- * errors, 1,753 FRAMEREADY results, and a sentinel that never changed.
- *
- * The stream cannot be made screen-sized: the console refuses 400x240 outright with its own encoder
- * error, so a 640x360 frame reaches the screen through an intermediate buffer and an ARM11 scale
- * (blit_to_screen).
+ *   1. The input buffer must be 0x40-aligned (linearMemAlign). Otherwise MVD rejects every NAL unit.
+ *   2. MVD does not scale. With output dimensions other than the input's, each keyframe is a render
+ *      error.
+ *   3. Output goes through the config's physaddr_outdata0. mvdstdSetupOutputBuffers is not called: an
+ *      entry list diverts output away from the config path, and with one registered nothing was
+ *      written.
+ *   4. The console refuses a 400x240 stream, so the frame reaches the screen through an intermediate
+ *      buffer and an ARM11 scale (blit_to_screen).
  */
 
 #include "rc_mvd.h"
@@ -42,17 +24,13 @@
 #include <stdint.h>
 #include <string.h>
 
-/* One NAL unit's staging buffer. A screen-sized IDR is comfortably under this; anything larger is
- * counted and dropped rather than overrunning. */
+/* One NAL unit's staging buffer. A larger unit is counted and dropped. */
 #define MVD_INPUT_STAGING 0x40000
 
-/* The value stamp_sentinel writes. blit_to_screen's probe skips it. See the note above stamp_sentinel. */
+/* Written by stamp_sentinel; blit_to_screen's probe skips it. */
 #define MVD_SENTINEL 0x1111u
 
-/*
- * 0x40-BYTE ALIGNMENT IS REQUIRED, NOT PREFERRED - see finding (1) above. MVD reads this through a
- * physical address and plain linearAlloc does not promise the alignment.
- */
+/* Required: MVD reads the buffer through a physical address and rejects every unit without it. */
 #define MVD_BUFFER_ALIGN 0x40
 
 /* The top screen is 400x240 to look at and 240x400 in memory (column-major, see blit_to_screen). */
@@ -60,18 +38,13 @@
 #define SCREEN_HEIGHT 240
 
 /*
- * Widescreen. The 400-wide mode point-samples a 640-wide stream down 1.6:1, dropping 37.5% of its
- * columns, which destroys thin vertical strokes: on-screen text is the first thing to become unreadable.
- * The panel is physically 800 subpixels across; gfxSetWide gives all 800 to one 2D image, so 640 -> 800
- * is an upscale and no column is discarded. The only cost is that the blit writes twice as many pixels.
- *
- * Pixels are then half-width, so the letterbox height must still be computed against the PHYSICAL
- * 400-wide aspect or the picture comes out stretched to twice its proper height.
+ * Widescreen: gfxSetWide gives all 800 subpixel columns to one 2D image, so a 640-wide stream is
+ * upscaled and no column is dropped. Pixels are half-width, so the letterbox height is still computed
+ * against the 400-wide aspect.
  */
 #define SCREEN_WIDTH_MAX 800
 
-/* Output tile edge for the blit. 32x32 of BGR565 output is 2 KB and pulls a ~26x51 source region - a few
- * kilobytes, sized to stay in ARM11 L1 across the whole tile. See blit_to_screen. */
+/* Output tile edge for the blit, sized so a tile's source region stays in the ARM11 L1 cache. */
 #define BLIT_TILE 32
 
 static int s_screen_w = SCREEN_WIDTH;
@@ -90,14 +63,12 @@ void rc_mvd_set_smoothing(int enabled)
     s_smooth = enabled;
 }
 
-/* Output buffers are page-aligned, as a framebuffer is, which removes alignment as a variable. */
+/* Output buffers are page-aligned, as a framebuffer is. */
 #define MVD_OUTPUT_ALIGN 0x1000
 
 /*
- * MVD REPORTS SUCCESS AS 0x17000, NOT 0. Its result codes are a private 0x17000-0x17007 range
- * (MVD_STATUS_OK, PARAMSET, BUSY, FRAMEREADY...), and entry points differ in which convention they use:
- * mvdstdInit returns a plain 0, while mvdstdSetupOutputBuffers returns MVD_STATUS_OK. Anything that
- * checks an MVD result should go through here.
+ * MVD reports success as 0x17000 (MVD_STATUS_OK) from some entry points and as plain 0 from others
+ * (mvdstdInit). Check every MVD result through here.
  */
 static int mvd_ok(Result res)
 {
@@ -108,11 +79,8 @@ static int mvd_ok(Result res)
 static u32 s_workbuf_size;
 static u8 *s_staging;
 /*
- * Two output buffers, alternating, so the scale can run on another core: decode writes
- * s_output_buf[s_decode_index] while the worker scales the other. With one buffer the worker reads the
- * picture MVD is already decoding the next one into, which produced a flat grey field with only moving
- * macroblocks carrying content. apply_output_config already runs once per access unit, so pointing MVD
- * at the current buffer costs nothing extra.
+ * Two output buffers, alternating: decode writes s_output_buf[s_decode_index] while the scale worker
+ * reads the other. With one buffer the worker reads a picture MVD is already overwriting.
  */
 static u8 *s_output_buf[2];
 static int s_decode_index;
@@ -131,8 +99,7 @@ static struct {
     unsigned detail;
     uint16_t lo, hi, corner[4];
 } s_probe;
-/* Set by rc_mvd_init. While set, the first keyframe's access unit is fed twice - see
- * rc_mvd_decode_frame. */
+/* Set by rc_mvd_init. While set, the first keyframe's access unit is fed twice. */
 static int s_first_sequence;
 static unsigned s_last_detail;
 static int s_reported_setconfig;
@@ -152,8 +119,7 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
     out->input_width = input_width;
     out->input_height = input_height;
 
-    /* The original 3DS has no MVD block at all. Saying so plainly here is worth more than any later
-     * error, because every symptom downstream looks like a decode bug instead of a missing device. */
+    /* The original 3DS has no MVD block. */
     APT_CheckNew3DS(&is_new_3ds);
     if (!is_new_3ds) {
         rc_log("\x1b[31mFAIL\x1b[0m MVD needs a New 3DS - this hardware has no video decoder\n");
@@ -163,9 +129,7 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
     if (input_width <= 0 || input_height <= 0) {
         return 0;
     }
-    /* 16-bit output, and the height rounded up to a macroblock: 360 is not a multiple of 16, and the
-     * decoder's own picture buffer is padded to 368 rows. Sizing to the unpadded height is how a
-     * legitimate write lands partly outside the buffer. */
+    /* 16-bit output, with the height rounded up to a macroblock: the decoder pads 360 rows to 368. */
     s_output_size = (size_t)input_width * (size_t)(((input_height + 15) / 16) * 16) * 2u;
 
     s_staging = (u8 *)linearMemAlign(MVD_INPUT_STAGING, MVD_BUFFER_ALIGN);
@@ -181,16 +145,10 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
     memset(s_output_buf[1], 0, s_output_size);
 
     /*
-     * MVD ONLY ACCEPTS LINEAR MEMORY FROM THE 0x30* REGION. 3dbrew's MVD_Services page, which libctru's
-     * own header cites: "Linear memory virtual addresses must be in the 0x30* region; the system doesn't
-     * support the 0x14* region." A buffer in the wrong mapping is refused SILENTLY -
-     * mvdstdRenderVideoFrame still reports MVD_STATUS_OK. Which of the two linear-heap mappings
-     * linearAlloc hands out depends on the kernel and how the process was launched, so it is logged
-     * rather than assumed.
-     *
-     * Linear headroom is logged as well: this module asks for ~6.5 MB of linear, and three identical
-     * data aborts pointed at an unmapped page inside the work buffer, which is what an allocation that
-     * did not get its memory looks like.
+     * MVD accepts linear memory from the 0x30* region only (3dbrew, MVD_Services). A buffer in the 0x14*
+     * mapping is refused silently: mvdstdRenderVideoFrame still reports MVD_STATUS_OK. Which mapping
+     * linearAlloc returns depends on the kernel and the launch method, so it is logged, with the linear
+     * headroom.
      */
     rc_log("linear free: %u KB before MVD allocations\n", (unsigned)(linearSpaceFree() / 1024u));
 
@@ -205,9 +163,7 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
         u32 needed = 0;
 
         memset(&calc, 0, sizeof(calc));
-        /* 640x360 at the bitrates this port negotiates sits comfortably inside level 3.1; asking by
-         * level is the coarser of the two methods but does not require knowing the stream's actual
-         * reference-frame count, which we would have to parse the SPS to learn. */
+        /* Sized by level: 3.1 covers 640x360, and needs no reference-frame count from the SPS. */
         calc.level.enable = 1;
         calc.level.flag = MVD_CALC_WITH_LEVEL_FLAG_ENABLE_CALC;
         calc.level.level = MVD_H264_LEVEL_3_1;
@@ -215,16 +171,10 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
         calc.height = (u32)input_height;
 
         /*
-         * WHICHEVER IS LARGER of the browser default and the calculated size. The calculated figure is a
-         * floor and nothing more: mvdstdCalculateBufferSize under-reports, and the failure is not
-         * graceful. At 640x360 it asks for 5868 KB against the browser's 9217 KB; at 960x540 it asks for
-         * 6888 KB, mvdstdInit accepts that, and a slice of the first keyframe comes back 0xD86170CC -
-         * module 92 (MVD), summary OutOfResource, level Permanent - after which continuing to feed took
-         * the process down with a data abort. The browser default is the proven number and covers up to
-         * 720p.
-         *
-         * Do not clamp down to either figure. The larger buffer is not what causes a grey picture at
-         * 640x360.
+         * The larger of the browser default and the calculated size. mvdstdCalculateBufferSize
+         * under-reports: at 960x540 mvdstdInit accepts its figure, then a slice of the first keyframe
+         * fails with 0xD86170CC (MVD, OutOfResource, Permanent). The browser default covers up to 720p.
+         * Do not clamp down to either figure.
          */
         s_workbuf_size = MVD_DEFAULT_WORKBUF_SIZE;
         if (R_SUCCEEDED(mvdstdCalculateBufferSize(&calc, &needed))
@@ -236,8 +186,7 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
             (unsigned)(MVD_DEFAULT_WORKBUF_SIZE / 1024u));
     }
 
-    /* BGR565 by default, matching the devkitPro example's pairing with an RGB565 screen. If reds and
-     * blues come out swapped, RGB565 is the other option and the blit is innocent. */
+    /* BGR565 by default. If reds and blues come out swapped, RGB565 is the other option. */
     res = mvdstdInit(MVDMODE_VIDEOPROCESSING, MVD_INPUT_H264,
                      rgb565 ? MVD_OUTPUT_RGB565 : MVD_OUTPUT_BGR565,
                      s_workbuf_size, NULL);
@@ -249,18 +198,14 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
     }
 
     /*
-     * DIMENSIONS ARE MACROBLOCK-ALIGNED BEFORE THEY REACH THE CONFIG. H.264 codes in 16x16 macroblocks,
-     * so a 640x360 stream is really 640x368 of decoded picture with the bottom eight rows discarded at
-     * display time. A known-working player rounds both dimensions up to a multiple of 16 before calling
-     * mvdstdGenerateDefaultConfig; given the raw 360, the block accepts the config without complaint and
-     * then writes nothing. The buffer is already sized for the padded height.
+     * Dimensions are rounded up to a multiple of 16 before they reach the config. Given the raw 360, MVD
+     * accepts the config and then writes nothing. The buffer is already sized for the padded height.
      */
     {
         u32 aligned_w = (u32)((input_width + 15) & ~15);
         u32 aligned_h = (u32)((input_height + 15) & ~15);
 
-        /* outdata0 and outdata1 alias one buffer. A separate outdata1 buffer tested negative (the
-         * picture degraded identically) and cost 460 KB of linear memory. */
+        /* outdata0 and outdata1 alias one buffer. */
         mvdstdGenerateDefaultConfig(&s_config, aligned_w, aligned_h, aligned_w, aligned_h, NULL,
                                    (u32 *)s_output, (u32 *)s_output);
         rc_log("MVD config dims: %ux%u (source %dx%d, macroblock-aligned)\n",
@@ -268,8 +213,7 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
     }
 
 
-    /* Start awaiting a keyframe: the first frame offered is otherwise whatever happens to arrive, which
-     * mid-stream is an inter-frame referencing pictures MVD has never seen. */
+    /* Start awaiting a keyframe: a mid-stream inter-frame references pictures MVD has not seen. */
     s_awaiting_keyframe = 1;
     s_first_sequence = 1;
     s_reported_output = 0;
@@ -288,9 +232,8 @@ int rc_mvd_init(rc_mvd *out, int input_width, int input_height, int rgb565)
 }
 
 
-/* Finds the next Annex-B start code at or after `from`. Returns the offset, or `length` if none. Handles
- * both the 4-byte 00 00 00 01 and the 3-byte 00 00 01 forms - the demuxer emits 4-byte prefixes, but the
- * parameter sets copied out of STREAM_INFO come from the console and are not guaranteed to. */
+/* Finds the next Annex-B start code at or after `from`, in its 4-byte (00 00 00 01) or 3-byte (00 00 01)
+ * form. Returns the offset, or `length` if none. */
 static size_t next_start_code(const uint8_t *data, size_t length, size_t from, size_t *out_prefix)
 {
     size_t i;
@@ -311,11 +254,9 @@ static size_t next_start_code(const uint8_t *data, size_t length, size_t from, s
 }
 
 /*
- * Per-frame scale tables. Rebuilt only when the geometry changes, which in practice means once.
- *
- * map_x[x] is the source column for output column x. map_y[y] is the source row's offset in 16-bit
- * pixels (sy * src_w), not the row number, so the inner loop needs neither a multiply nor a division.
- * map_y2[y] is the same for the next source row, which the vertical average reads.
+ * Scale tables, rebuilt only when the geometry changes. map_x[x] is the source column for output
+ * column x. map_y[y] is the source row's offset in 16-bit pixels (sy * src_w), and map_y2[y] the same
+ * for the next source row, which the vertical average reads.
  */
 static uint16_t s_map_x[SCREEN_WIDTH_MAX];
 static uint32_t s_map_y[SCREEN_HEIGHT];
@@ -337,7 +278,7 @@ static void build_scale_maps(int src_w, int src_h, int draw_h, int y_offset, int
         int sy = 0, sy2 = 0;
         if (i >= y_offset && i < y_offset + draw_h && draw_h > 0) {
             sy = ((i - y_offset) * src_h) / draw_h;
-            /* The next source row, for the optional vertical average. Clamped at the last row. */
+            /* The next source row, clamped at the last row. */
             sy2 = (sy + 1 < src_h) ? sy + 1 : sy;
         }
         s_map_y[i] = (uint32_t)sy * (uint32_t)src_w;
@@ -355,27 +296,13 @@ static void build_scale_maps(int src_w, int src_h, int draw_h, int y_offset, int
 static int s_picture_ready;
 
 /*
- * blit_to_screen is a nearest-neighbour scale of the decoded frame into the top framebuffer, with the
- * transpose the hardware layout requires: the screen is 400x240 to look at but stored column-major, so
- * pixel (x, y) lives at fb[x * 240 + (239 - y)].
+ * Nearest-neighbour scale of the decoded frame into the top framebuffer, letterboxed. The screen is
+ * stored column-major: pixel (x, y) lives at fb[x * 240 + (239 - y)]. Table-driven because the ARM11 has
+ * no hardware divider. y is innermost so the write walks the framebuffer sequentially.
  *
- * It is table-driven because the ARM11 has no hardware divider. Computing the source row inline as
- * `((y - y_offset) * src_h) / draw_h` is a call to __aeabi_idiv 96,000 times per frame, and that form
- * measured 12.7 ms on hardware. The maps move 96,000 divisions and 96,000 multiplies to 640 of each,
- * done once.
- *
- * y is innermost so the WRITE walks the column-major framebuffer sequentially; the reads are the strided
- * side. Aspect is preserved by letterboxing - 640x360 is 16:9 against a 5:3 screen - and the bands are
- * written as their own runs rather than tested for inside the pixel loop.
- *
- * NO GFX OR GSP CALL HAPPENS IN HERE, and that is a hard requirement. With a scale worker this runs on
- * the worker while the receive core calls gfxSwapBuffers, and libctru's gfx API is not thread-safe:
- * calling gfxGetFramebuffer and gfxFlushBuffers from here took the whole console down hard enough to
- * need the power button held.
- *
- * So the caller, on the receive core, resolves the framebuffer and passes it in, and cache maintenance
- * uses the kernel syscalls (svcFlush/InvalidateProcessDataCache) rather than the GSP service. Those act
- * on the calling core's own cache: the core that wrote the pixels is the core that must flush them.
+ * No gfx or GSP call may happen in here: with a scale worker this runs off the receive core, and
+ * libctru's gfx API is not thread-safe. The caller resolves the framebuffer and passes it in, and cache
+ * maintenance uses the kernel syscalls, which act on the calling core's own cache.
  */
 static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
 {
@@ -388,26 +315,19 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
     if (framebuffer == NULL || src_w <= 0 || src_h <= 0)
         return;
 
-    /*
-     * BOUNDS THE READ. crash_dump_00000002 was a data abort at 0x30347c98 - roughly 1.9 MB past the end
-     * of a 460 KB output buffer - with dfsr=0x805, an unmapped-page translation fault. Whatever drives
-     * the geometry out of range, the read is refused and logged rather than attempted.
-     */
+    /* Bounds the read: a geometry larger than the output buffer is refused and logged. */
     if ((size_t)src_w * (size_t)src_h * 2u > s_output_size) {
-        s_refused_geometry = 1;   /* logged on the receive core - see the probe note below */
+        s_refused_geometry = 1;   /* logged on the receive core */
         return;
     }
 
-    /* MVD wrote this through hardware, which does not go through the ARM11 data cache - without the
-     * invalidate the CPU can read stale lines and blit whatever was there before. */
+    /* MVD wrote this through hardware, bypassing the ARM11 data cache: invalidate before reading. */
     svcInvalidateProcessDataCache(CUR_PROCESS_HANDLE, (u32)(uintptr_t)source, (u32)s_output_size);
 
     /*
-     * HOW MUCH OF THE FRAME CARRIES DETAIL: the fraction of 256 samples whose luminance sits more than a
-     * few levels away from the frame's own mean. Two passes: mean first, then the count.
-     *
-     * Not luminance spread (max minus min). A flat grey field with a few bright moving pixels has the
-     * same spread as a real picture, and a spread probe reported exactly that as healthy.
+     * Detail: the percentage of 256 samples whose luminance is more than a few levels from the frame's
+     * mean. Luminance spread (max minus min) does not work: a flat grey field with a few bright pixels
+     * has the same spread as a real picture.
      */
     {
         size_t total = s_output_size / 2u;
@@ -436,11 +356,8 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
 
     if (s_reported_output < 3) {
         /*
-         * IS THIS A PICTURE, OR A FLAT FIELD? Counts distinct sampled values: a real 640x360 frame has
-         * hundreds, the decoder's initialised state has one or two. Counting non-zero samples does not
-         * separate them - a uniform grey buffer reported "14720/14720 non-zero". Corners are printed
-         * individually because "top-left never written" is a very different fault from "nothing
-         * written".
+         * Picture or flat field: counts distinct sampled values. A real frame has hundreds, the
+         * decoder's initialised state one or two. Corners are reported individually.
          */
         size_t total = s_output_size / 2u;
         size_t step = total / 1024u ? total / 1024u : 1u;
@@ -454,8 +371,7 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
             uint16_t v = src[i];
             int j, known = 0;
 
-            /* Skip the sentinel value (see stamp_sentinel): it is darker than any decoded grey and
-             * would widen the range. */
+            /* Skip the sentinel value, which would widen the range. */
             if (v == MVD_SENTINEL)
                 continue;
             if (v < lo) lo = v;
@@ -468,9 +384,8 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
         }
 
         /*
-         * CAPTURED HERE, LOGGED ON THE RECEIVE CORE. This function runs on the scale worker, and rc_log
-         * writes to the console AND to a file on the SD card - two threads inside newlib stdio and the
-         * 3DS filesystem with no lock between them. Logging from here locked up on the first frame.
+         * Captured here, logged on the receive core: this can run on the scale worker, and rc_log
+         * (console and SD card) is not safe from two threads.
          */
         s_probe.frame = s_reported_output;
         s_probe.distinct = distinct;
@@ -485,11 +400,8 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
         s_reported_output++;
     }
 
-    /*
-     * Against the PHYSICAL 400-wide aspect, not s_screen_w: in widescreen the pixels are half as wide,
-     * so 800 columns still spans the same panel and the letterbox height is unchanged. Computing this
-     * from 800 would double draw_h and stretch the picture vertically.
-     */
+    /* Against the physical 400-wide aspect, not s_screen_w: widescreen pixels are half-width, so the
+     * letterbox height is unchanged. */
     draw_h = (SCREEN_WIDTH * src_h) / src_w;
     if (draw_h > SCREEN_HEIGHT)
         draw_h = SCREEN_HEIGHT;
@@ -497,8 +409,7 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
 
     build_scale_maps(src_w, src_h, draw_h, y_offset, s_screen_w);
 
-    /* The letterbox bands, written once per column as their own runs rather than tested for inside the
-     * pixel loop. Cheap: 15 rows of 800 at 640x360. */
+    /* The letterbox bands, one run per column. */
     for (x = 0; x < s_screen_w; x++) {
         uint16_t *col = &dst[x * SCREEN_HEIGHT];
 
@@ -509,17 +420,8 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
     }
 
     /*
-     * THE PICTURE, IN TILES - because this loop is memory-bound, not compute-bound. The destination is
-     * column-major, so walking a column means walking the SOURCE down a row-major image with a 1280-byte
-     * stride - a different cache line for every pixel.
-     *
-     * Untiled it measured 12.07 ms a frame: 192,000 output pixels at ~16.9 ARM11 cycles each. At 60 fps
-     * the scale alone was 33.7 s of a 60 s window, the receive core hit 90%, and 40% of A/V units were
-     * lost to a drain that could not keep up - while MVD decoded 2,795 pictures without a single error.
-     *
-     * Within a 32x32 output tile the source region is ~26 columns by ~51 rows - a few kilobytes, which
-     * stays in L1 across all 32 columns of the tile. Same reads, same writes, same result; roughly six
-     * times fewer cache line fetches.
+     * The picture, in tiles. The destination is column-major, so an untiled column walk reads the
+     * row-major source at a different cache line for every pixel. A tile's source region stays in L1.
      */
     for (x = 0; x < s_screen_w; x += BLIT_TILE) {
         int x_end = (x + BLIT_TILE < s_screen_w) ? x + BLIT_TILE : s_screen_w;
@@ -534,15 +436,8 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
                 unsigned sx = s_map_x[tx];
 
                 if (s_smooth) {
-                    /*
-                     * Vertical pair-average. Widescreen removes the horizontal loss entirely, leaving
-                     * the 360 -> 225 vertical squeeze as the only axis still discarding rows. Averaging
-                     * the two source rows recovers the dropped one instead of ignoring it.
-                     *
-                     * The mask is the standard 565 half-sum: 0x0821 is the low bit of each of the R/G/B
-                     * fields (bits 11, 5 and 0), so clearing them before the shift keeps each channel's
-                     * carry inside its own field.
-                     */
+                    /* Average of the two source rows. 0xF7DE clears the low bit of each 565 field, so
+                     * each channel's carry stays inside its own field. */
                     for (y = ty; y < y_end; y++) {
                         uint16_t a = src[s_map_y[y] + sx];
                         uint16_t b = src[s_map_y2[y] + sx];
@@ -558,27 +453,17 @@ static void blit_to_screen(const rc_mvd *mvd, const u8 *source, u8 *framebuffer)
 }
 
 /*
- * stamp_sentinel AND sentinel_changed ARE NOT CALLED. They stay so that MVD_SENTINEL, which the probe
- * in blit_to_screen skips, has its meaning next to it.
+ * stamp_sentinel and sentinel_changed are not called. They stay to give MVD_SENTINEL its meaning.
  *
- * Stamping writes 0x1111 into four corners of the output buffer before an access unit, to detect that
- * MVD has written a picture. The stream has refs=1, so that buffer is exactly what the next P-frame
- * predicts from: intra prediction and motion compensation spread the four wrong pixels outward every
- * frame, resetting only at an IDR. On hardware that is a clean picture after each keyframe decaying into
- * streaks and then a flat field. It also flushes the whole 460 KB buffer from the CPU cache on every
- * frame, writing back stale lines over memory the hardware owns.
- *
- * MVD's status codes are reliable: the block correctly returned OutOfResource for an undersized work
- * buffer and Internal for slices fed without parameter sets. mvdstdRenderVideoFrame returning success is
- * the picture-ready signal. Do not write into a buffer the decoder is predicting from.
+ * Do not write into a buffer the decoder predicts from: the stamped pixels spread through every P-frame
+ * until the next IDR. mvdstdRenderVideoFrame returning success is the picture-ready signal.
  */
 static void stamp_sentinel(const rc_mvd *mvd) __attribute__((unused));
 
 static void stamp_sentinel(const rc_mvd *mvd)
 {
     uint16_t *out = (uint16_t *)(void *)s_output;
-    /* Visible dimensions, not the padded ones: the corners of the picture are what a real frame
-     * overwrites, and the padding rows may legitimately stay untouched. */
+    /* Visible dimensions, not the padded ones: the padding rows may stay untouched. */
     size_t w = (size_t)mvd->input_width;
     size_t h = (size_t)mvd->input_height;
 
@@ -586,8 +471,7 @@ static void stamp_sentinel(const rc_mvd *mvd)
     out[w - 1] = MVD_SENTINEL;
     out[(h - 1) * w] = MVD_SENTINEL;
     out[(h - 1) * w + (w - 1)] = MVD_SENTINEL;
-    /* The stamp is a CPU write to a buffer the hardware reads and writes, so it has to reach memory
-     * before MVD looks at it. */
+    /* A CPU write to a buffer the hardware reads: flush it to memory. */
     GSPGPU_FlushDataCache(s_output, (u32)s_output_size);
 }
 
@@ -610,19 +494,15 @@ static int sentinel_changed(const rc_mvd *mvd)
 }
 
 /*
- * POINT MVD AT THE OUTPUT BUFFER - once per access unit, before its first slice. Not per NAL unit: the
- * console sends one slice per MTU, so a keyframe is ~20 units, and reconfiguring the decoder between the
- * slices of a picture it is still assembling kept the IDR from completing.
- *
- * The return value matters: if SetConfig fails the output address is never applied, and then decode
- * succeeds, render succeeds, and nothing is written anywhere. Failures are counted; the result is
- * logged once.
+ * Points MVD at the output buffer. Call once per access unit, before its first slice: reconfiguring
+ * between the slices of one picture keeps the IDR from completing. If SetConfig fails, decode and render
+ * still succeed and nothing is written, so failures are counted and the first result is logged.
  */
 static void apply_output_config(void)
 {
     Result cfg;
 
-    /* outdata0 only. outdata1 keeps whatever mvdstdGenerateDefaultConfig gave it - see rc_mvd_init. */
+    /* outdata0 only. outdata1 keeps what mvdstdGenerateDefaultConfig gave it. */
     s_config.physaddr_outdata0 = osConvertVirtToPhys(s_output);
     cfg = MVDSTD_SetConfig(&s_config);
 
@@ -636,12 +516,8 @@ static void apply_output_config(void)
 }
 
 /*
- * Feeds one NAL unit behind a three-byte 00 00 01 start-code prefix. The prefix is deliberate: a working
- * player passes the unit with it, and MVD produced no pictures with it stripped.
- *
- * The output address is set through MVDSTD_SetConfig BEFORE the unit is processed, not merely at render
- * time: if MVD writes the decoded picture during processing rather than during render, an output address
- * applied only at render arrives after the write has already happened.
+ * Feeds one NAL unit behind a three-byte 00 00 01 start code. MVD produces no pictures without the
+ * prefix. The output config is applied before the unit is processed, not only at render time.
  */
 static int feed_nal_unit(rc_mvd *mvd, const uint8_t *unit, size_t length)
 {
@@ -655,12 +531,9 @@ static int feed_nal_unit(rc_mvd *mvd, const uint8_t *unit, size_t length)
     }
 
     /*
-     * Logs the first units fed, to check the decoder's INPUT. FRAMEREADY on every frame with a flat grey
-     * field is what a decoder does with slices it cannot decode - which is what happens when the
-     * parameter sets (SPS type 7, PPS type 8) never arrive, or arrive after the IDR that needs them.
-     *
-     * H.264 NAL types worth recognising here: 1 = non-IDR slice, 5 = IDR slice, 6 = SEI, 7 = SPS,
-     * 8 = PPS, 9 = access unit delimiter.
+     * Logs the first units fed. FRAMEREADY on every frame with a flat grey field means the parameter
+     * sets (SPS, PPS) never arrived, or arrived after the IDR that needs them.
+     * NAL types: 1 = non-IDR slice, 5 = IDR slice, 6 = SEI, 7 = SPS, 8 = PPS, 9 = access unit delimiter.
      */
     if (s_units_logged < 12) {
         unsigned nal_type = (unsigned)(unit[0] & 0x1Fu);
@@ -689,10 +562,8 @@ static int feed_nal_unit(rc_mvd *mvd, const uint8_t *unit, size_t length)
     mvd->nal_units_fed++;
 
     /*
-     * LIBCTRU'S SUCCESS LIST IS INCOMPLETE. MVD_CHECKNALUPROC_SUCCESS enumerates 0x17000-0x17004 and
-     * 0x17007, and hardware returned 0x17005 - level 0 (Success), module 92 (MVD), description 5, which
-     * mvd.h has no name for. So a result outside the list is an error only if its level field, the
-     * Horizon-wide convention, is non-zero; 3dbrew documents the enumeration as incomplete.
+     * libctru's success list is incomplete: hardware returns 0x17005, which mvd.h does not name. A
+     * result outside the list is an error only if its level field is non-zero.
      */
     if (!MVD_CHECKNALUPROC_SUCCESS(res) && (((unsigned)res >> 27) & 0x1Fu) != 0u) {
         mvd->process_errors++;
@@ -704,10 +575,9 @@ static int feed_nal_unit(rc_mvd *mvd, const uint8_t *unit, size_t length)
         }
 
         /*
-         * Level 27 (Permanent) covers the OutOfResource case that a too-small work buffer produces. The
-         * block will not recover by being given more data, and feeding it anyway is what turned an
-         * out-of-resource report into a system exception. Shut the decoder down and let the session
-         * carry on headless.
+         * Level 27 (Permanent) covers the OutOfResource a too-small work buffer produces. Feeding more
+         * data after it ends in a system exception, so the decoder is shut down and the session carries
+         * on headless.
          */
         if (((unsigned)res >> 27) == 27u && mvd->ready) {
             rc_log("\x1b[31mMVD DISABLED\x1b[0m permanent failure 0x%08x (summary %u) - decoder "
@@ -733,14 +603,11 @@ static int feed_nal_unit(rc_mvd *mvd, const uint8_t *unit, size_t length)
 }
 
 /*
- * Drives rendering until the block stops reporting MVD_STATUS_BUSY. The loop is bounded so a decoder
- * that never finishes cannot hang the caller. Returns 1 if a picture was rendered.
+ * Drives rendering until MVD stops reporting MVD_STATUS_BUSY, in a bounded loop. Returns 1 if a picture
+ * was rendered.
  *
- * THE CONFIG POINTER MUST BE NON-NULL, whatever libctru's own documentation says. mvd.h describes it as
- * "Optional pointer to the configuration to use. When NULL, MVDSTD_SetConfig() should have been used
- * previously" - and the compiled function disagrees: its third instruction is `cmp r0, #0` branching to
- * `mvn r0, #0`, so a NULL config returns 0xFFFFFFFF immediately without touching the hardware. Passing
- * NULL here produced 1,753 instant "render errors" in a single hardware run and no pictures at all.
+ * The config pointer must be non-NULL, although mvd.h calls it optional: given NULL, the compiled
+ * function returns 0xFFFFFFFF without touching the hardware.
  */
 #define MVD_RENDER_POLL_LIMIT 16
 
@@ -749,14 +616,9 @@ static int render_until_frame(rc_mvd *mvd)
     int attempt;
 
     /*
-     * NON-BLOCKING, POLLED ON BUSY - the usage mvd.h documents: "When false, you can manually call this
-     * function repeatedly until it stops returning MVD_STATUS_BUSY." A blocking call (wait=true)
-     * coincided with five system exceptions whose register context is identical across builds - the MVD
-     * module itself faulting, not this process.
-     *
-     * A BARE RETRY IS NOT THE DOCUMENTED RETRY. 3dbrew's MVD_Services page, on status 0x17002: "When
-     * returned by command 0x00090042 during video processing, SKATER uses the {GetConfig, SetConfig, and
-     * 0x00090042} commands again." So the configuration is re-applied before each retry.
+     * Non-blocking and polled on BUSY, as mvd.h documents; a blocking call (wait=true) coincided with
+     * system exceptions inside the MVD module. The config is re-applied before each retry, as 3dbrew's
+     * MVD_Services page describes for status 0x17002.
      */
     for (attempt = 0; attempt < MVD_RENDER_POLL_LIMIT; attempt++) {
         Result res;
@@ -781,7 +643,7 @@ static int render_until_frame(rc_mvd *mvd)
             return 0;
         }
         if (res != (Result)MVD_STATUS_BUSY)
-            break; /* finished, but produced nothing - one more sentinel check above already ran */
+            break; /* finished without a picture */
     }
     return 0;
 }
@@ -792,29 +654,18 @@ void rc_mvd_set_profile(rc_profile *profile)
 }
 
 /*
- * THE SCALE CAN RUN ON ANOTHER CORE (rc_mvd_start_scale_thread). On core 0, sharing with the receive
- * loop at 960x540, the profile came to 77% of one core with the scale alone at 13.1 ms a frame, and 22%
- * of A/V units were lost to socket-buffer overflow.
+ * The scale can run on another core (rc_mvd_start_scale_thread): it reads MVD's output buffer, writes
+ * the framebuffer and touches nothing else. The worker flushes the framebuffer before it signals,
+ * because the core that dirtied the cache lines must flush them. The main thread only swaps.
  *
- * The scale is the stage that can move: it reads MVD's output buffer and writes the framebuffer, and
- * touches nothing else. In particular it does NOT touch fec_reed_solomon_recover_source's 8 KB of static
- * scratch; that constraint applies to threading the demux path, not here.
- *
- * THE FLUSH HAPPENS ON THE WORKER, DELIBERATELY: it is the core that DIRTIED the framebuffer's cache
- * lines whose cache has to be flushed. The worker flushes before it signals and the main thread only
- * swaps.
- *
- * rc_mvd_decode_frame scales every decoded picture. Measured at 60 fps with one scale per decoded
- * picture: 3,176 scales against 390 swaps, so seven out of every eight scaled frames were overwritten
- * in the back buffer before anything presented them. The decoder outruns a 60 Hz display whenever it is
- * keeping up at all.
+ * The decoder outruns a 60 Hz display, so the caller presents at display rate (rc_mvd_scale_begin).
  */
 static Thread s_scale_thread;
 static LightEvent s_scale_req, s_scale_done;
 static volatile int s_scale_running;
 static rc_mvd *s_scale_target;
-static const u8 *s_scale_source;
-static u8 *s_scale_framebuffer;   /* resolved by the receive core; the worker never calls gfx */   /* the buffer handed to the worker; never the one decode is using */
+static const u8 *s_scale_source;  /* the buffer handed to the worker; never the one decode is using */
+static u8 *s_scale_framebuffer;   /* resolved by the receive core; the worker never calls gfx */
 static volatile int s_scale_inflight;
 static volatile int s_scale_swap_pending;  /* a completed blit the caller has not swapped yet */
 
@@ -844,7 +695,7 @@ int rc_mvd_start_scale_thread(unsigned core_mask)
     if (s_scale_thread != NULL)
         return 1;
 
-    /* Prefer core 2, then 3. Core 1 is the system core and core 0 is the one we are trying to unload. */
+    /* Prefer core 2, then 3. Core 1 is the system core and core 0 runs the receive loop. */
     if (core_mask & (1u << 2))
         core = 2;
     else if (core_mask & (1u << 3))
@@ -915,11 +766,7 @@ int rc_mvd_scale_begin(rc_mvd *mvd)
         return 0;
 
     if (s_scale_thread != NULL) {
-        /*
-         * Threaded: the blit is already running, or has finished, on the worker. Report a frame ready to
-         * swap only when one has actually been drawn - either collected by rc_mvd_decode_frame, or
-         * completing now. Never blocks the receive loop.
-         */
+        /* Threaded: reports a frame only when a blit has completed. Never blocks the receive loop. */
         if (s_scale_swap_pending) {
             s_scale_swap_pending = 0;
             return 1;
@@ -934,8 +781,7 @@ int rc_mvd_scale_begin(rc_mvd *mvd)
     if (!s_picture_ready)
         return 0;
     s_picture_ready = 0;
-    /* Inline: the blit already ran inside rc_mvd_decode_frame, next to the decode it belongs with. All
-     * that is left is pushing those CPU writes out to the framebuffer before the caller swaps. */
+    /* Inline: the blit ran inside rc_mvd_decode_frame. Flush it before the caller swaps. */
     gfxFlushBuffers();
     return 1;
 }
@@ -948,13 +794,8 @@ int rc_mvd_scale_complete(void)
 }
 
 /*
- * WHETHER TO DROP EVERYTHING AFTER A LOSS until the next keyframe. The default is "no". Measured on
- * hardware at 6000 kbps: 7% unit loss produced 113 loss events, and those caused 1,739 of 1,789 frames
- * to be skipped - the picture updated less than once a second while the decoder sat idle at 10% of one
- * core.
- *
- * Decoding through the damage instead gives a moving picture with occasional corruption that the next
- * IDR clears. skipuntilkeyframe=1 in the pairing file selects the skipping behaviour.
+ * Whether a loss drops every frame until the next keyframe. Default off: decoding through the damage
+ * keeps the picture moving, and the next IDR clears the corruption.
  */
 static int s_skip_until_keyframe;
 
@@ -993,19 +834,12 @@ int rc_mvd_decode_frame(rc_mvd *mvd, const uint8_t *annexb, size_t length, int i
     if (offset == length)
         return 0;
 
-    /*
-     * NOTHING IS WRITTEN INTO THE PICTURE BUFFER HERE - see stamp_sentinel's note. SetConfig is called
-     * below, after any parameter sets in this access unit and immediately before its first slice. See
-     * applied_config.
-     */
+    /* SetConfig is called below, after this access unit's parameter sets and before its first slice. */
 
     /*
-     * THE FIRST ACCESS UNIT IS FED TWICE, WHOLE: SPS, PPS and all 21 IDR slices. A cold decoder renders
-     * a flat grey field with only moving macroblocks carrying content for an entire pass, while every
-     * pass after a rewind is perfect from byte-identical input - and what a rewind does is hand MVD the
-     * complete first access unit a second time. Repeating only the parameter sets changed nothing.
-     *
-     * Only the first keyframe, only once per decoder lifetime.
+     * The first keyframe's access unit is fed twice, whole, once per decoder lifetime. A cold decoder
+     * otherwise renders a flat grey field with only moving macroblocks carrying content. Repeating only
+     * the parameter sets does not fix it.
      */
     {
         int feed_pass;
@@ -1022,12 +856,8 @@ int rc_mvd_decode_frame(rc_mvd *mvd, const uint8_t *annexb, size_t length, int i
         size_t unit_length = next - unit_start;
         unsigned nal_type = unit_length > 0 ? (unsigned)(annexb[unit_start] & 0x1Fu) : 0u;
 
-        /*
-         * CONFIGURE AFTER THE PARAMETER SETS, NOT BEFORE THEM. 3dbrew's H.264 procedure is explicit
-         * about the order: process the NAL units for the Sequence and Picture Parameter Sets, and THEN
-         * begin the main video processing. With SetConfig called before anything is fed, the
-         * configuration is applied while a fresh decoder still knows nothing about the sequence.
-         */
+        /* Configure after the parameter sets and before the first slice, the order 3dbrew's H.264
+         * procedure gives. */
         if (!applied_config && (nal_type == 1u || nal_type == 5u)) {
             apply_output_config();
             applied_config = 1;
@@ -1036,9 +866,7 @@ int rc_mvd_decode_frame(rc_mvd *mvd, const uint8_t *annexb, size_t length, int i
 
         (void)feed_nal_unit(mvd, annexb + unit_start, unit_length);
 
-        /* A permanent failure clears ready. Stop NOW rather than finishing the access unit: continuing
-         * hands slices to a decoder that has already given up, and a run that did so ended in a data
-         * abort. */
+        /* A permanent failure clears ready. Stop now: feeding a stopped decoder ends in a data abort. */
         if (!mvd->ready)
             return rendered;
 
@@ -1050,24 +878,16 @@ int rc_mvd_decode_frame(rc_mvd *mvd, const uint8_t *annexb, size_t length, int i
     }
 
     /*
-     * ONE ACCESS UNIT IS ONE PICTURE: render once, after all of its units. The console emits ONE SLICE
-     * PER MTU - a 25 KB keyframe arrives as ~20 IDR NAL units of ~1250 bytes, at 640x360 as much as at
-     * 960x540 - so checking for a picture after every unit blits ~20 partial frames per keyframe and
-     * the IDR never completes.
+     * One access unit is one picture: render once, after all of its units. The console sends one slice
+     * per MTU, so a keyframe is about 20 NAL units, and rendering per unit keeps the IDR from completing.
      *
-     * RENDER UNCONDITIONALLY. MVD clears the output buffer during ProcessVideoFrame, and a buffer that
-     * is cleared and never rendered reads as EXACTLY neutral grey (R==B, G==2R) in every sample.
-     *
-     * THE RENDER RESULT IS THE PICTURE-READY SIGNAL - see stamp_sentinel's note.
+     * Render unconditionally: MVD clears the output buffer during processing, and a cleared buffer that
+     * is never rendered reads as neutral grey. The render result is the picture-ready signal.
      */
     if (render_until_frame(mvd)) {
         if (s_scale_thread != NULL) {
-            /*
-             * HAND THE JUST-DECODED BUFFER TO THE WORKER, then decode into the other one. The wait below
-             * is what makes two buffers sufficient: a buffer is not reused until the worker has finished
-             * with it. At 60 fps the worker has a 16.7 ms frame period to do a 7.7 ms blit, so this
-             * almost never blocks.
-             */
+            /* Hand the decoded buffer to the worker, then decode into the other. The wait is what makes
+             * two buffers enough: a buffer is not reused until the worker has finished with it. */
             if (s_scale_inflight) {
                 LightEvent_Wait(&s_scale_done);
                 s_scale_inflight = 0;
@@ -1097,13 +917,8 @@ void rc_mvd_exit(rc_mvd *mvd)
     stop_scale_thread();
 
     if (mvd != NULL && mvd->ready) {
-        /*
-         * DRAIN RENDERING BEFORE TEARING THE DECODER DOWN. 3dbrew's shutdown procedure loops
-         * ControlFrameRendering (0x00090042) until it returns something other than 0x17002 (BUSY).
-         * libctru's mvdstdExit does issue that command - confirmed by disassembling mvd.o - but not as a
-         * loop that waits for the hardware to go idle. It is NOT established that the loop's absence
-         * caused the crashes seen while re-initialising; that remains unexplained.
-         */
+        /* Drain rendering before shutdown: 3dbrew's procedure loops the render command until it stops
+         * returning BUSY, and libctru's mvdstdExit issues it once without looping. */
         {
             int drain;
             for (drain = 0; drain < 64; drain++) {

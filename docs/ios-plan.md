@@ -1,17 +1,16 @@
 # Ripcord for iPhone, iPad, Apple TV and Apple Watch — the plan
 
-Started 2026-09-27, when the scaffolding went in. `engine-plan.md` said each later platform would get a plan file
-in the shape of `macos-plan.md` when it started; this is iPhone and iPad's, and Apple TV and Apple Watch's with
-them, because all four sit on the same Swift layer.
+Started 2026-09-27, when the scaffolding went in. A plan file in the shape of `macos-plan.md`, covering all
+four platforms because they sit on the same Swift layer.
 
 `[X]` here means what it means in the protocol docs: assumed and never confirmed. Most of the platform facts
 below are that, because nothing has run on a device yet.
 
 ## The position
 
-**One Apple codebase over one engine.** The Mac client already reaches the Rust engine through RipcordKit, and
-RipcordKit's code turned out to be almost free of AppKit. So the other Apple platforms are the same framework
-built for more SDKs, plus an app per form factor, not a port.
+**One Apple codebase over one engine.** The Mac client reaches the Rust engine through RipcordKit, which is
+almost free of AppKit. So the other Apple platforms are the same framework built for more SDKs, plus an app
+per form factor, not a port.
 
 - **RipcordKit** is one framework for macOS, iOS and tvOS. The only macOS-only file is the sign-in window, which
   is AppKit's.
@@ -19,8 +18,8 @@ built for more SDKs, plus an app per form factor, not a port.
   health verdict, the network watch, settings, the audio output and the video hand-off are all used by the
   mobile app already.
 - **The engine** is built for each SDK by the same Xcode phase, into `engine/target/shipping/<rust-target>`, and
-  linked by an SDK-conditional setting. The XCFramework `engine-plan.md` describes becomes worth it when
-  something outside this project links the engine. Until then, per-SDK builds do the same job with less.
+  linked by an SDK-conditional setting. The XCFramework `engine-plan.md` describes waits until something
+  outside this project links the engine.
 
 ## What the scaffolding is (2026-09-27)
 
@@ -78,8 +77,8 @@ lighter review of its own.
 - **The App Store analysis.** `macos-plan.md`'s "The App Store" section applies unchanged. Guideline 4.2.7
   names consoles, 5.2.2 needs PSN's permission, and 5.2.1 makes the submitter warrant the rights, the bundled
   OAuth credential above all.
-- **What that means for the Mac.** There, the Store was "not the primary release, and not ruled out".
-- **What it means here.** The Store is the release, so its answer decides whether these apps ship at all.
+- **What it means here.** On the Mac the Store is "not the primary release, and not ruled out". Here it is
+  the release, so its answer decides whether these apps ship at all.
 - **The candidate** is the same reduced edition: LAN only, built without the OAuth credential.
 - **Other routes.** The EU's alternative marketplaces and side-loading are `[X]`, not researched.
 
@@ -89,12 +88,11 @@ lighter review of its own.
 be restricted to a few kinds of app, so it could not run the engine's sockets even if it could decode
 `[X]`, from Apple's watchOS networking guidance, to read before anything relies on it.
 
-What it can usefully be is a remote for the iPhone that is streaming, or about to:
+It can be a remote for the iPhone that is streaming, or about to:
 
 - **A few buttons during a stream on the iPhone:** PS, Options and Create, and perhaps rest-the-console. The
-  press goes over WatchConnectivity to the phone, which puts it on the live session as the pad would. This is
-  the "button while using another device" idea, and the one with a clear use: the PS button is awkward on a
-  phone with a clip-on controller, and useful to have on the wrist.
+  press goes over WatchConnectivity to the phone, which puts it on the live session as the pad would. The
+  clear use: the PS button is awkward on a phone with a clip-on controller, and handy on the wrist.
 - **Wake or rest a console**, by asking the phone to send the datagram. Whether the phone app can be woken in
   the background to do it is `[X]`.
 - **A console's state** in the Smart Stack or a complication, from a snapshot the phone shares, as the Mac's
@@ -103,8 +101,8 @@ What it can usefully be is a remote for the iPhone that is streaming, or about t
 **The Mac is out of reach here.** WatchConnectivity pairs a watch with its iPhone only. A watch-to-Mac remote
 would need a route through iCloud or the network, which is slower and a separate decision.
 
-The watch gets a target when its first feature is built, not before. A target that does nothing is not
-scaffolding, just something to keep building.
+The watch gets a target when its first feature is built, not before: an empty target is only something to
+keep building.
 
 ## Order of work
 

@@ -20,7 +20,7 @@
          of the interop constants wins for which console family. -->
     <ProjectReference Include="..\..\src\Ripcord.Presentation.Halyard\Ripcord.Presentation.Halyard.csproj" />
     <!-- The Rust engine, for the lab's native engine switch: the same seam implementations the app runs,
-         so a command run through both engines compares what the app would do (docs/engine-plan.md, Phase 4). -->
+         so a command run through both engines compares what the app would do. -->
     <ProjectReference Include="..\..\src\Ripcord.Protocol.Halyard.Native\Ripcord.Protocol.Halyard.Native.csproj" />
   </ItemGroup>
 

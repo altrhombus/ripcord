@@ -4,16 +4,7 @@ using Xunit;
 
 namespace Ripcord.Protocol.Halyard.Tests;
 
-/// <summary>
-/// The STUN message codec, validated against the canonical RFC 5769 test vector for XOR-MAPPED-ADDRESS.
-///
-/// <para>
-/// RFC 5769 exists precisely so a STUN implementation can be checked without a live server: its sample
-/// response decodes to a known address, and getting that exact value out is proof the XOR arithmetic (port
-/// against the cookie's high half, address against the whole cookie) is right rather than merely
-/// plausible-looking. This is the same "validate against a published vector" discipline the crypto KDFs use.
-/// </para>
-/// </summary>
+/// <summary>The STUN message codec, checked against the RFC 5769 test vector for XOR-MAPPED-ADDRESS.</summary>
 public class StunMessageTests
 {
     // RFC 5769 §2.2 "Sample IPv4 Response": transaction id b7e7a701 bc34d686 fa87dfae, one XOR-MAPPED-ADDRESS
@@ -40,7 +31,7 @@ public class StunMessageTests
     [Fact]
     public void DecodesPlainMappedAddress()
     {
-        // The RFC 3489 form some servers still return — same address, not XORed.
+        // The RFC 3489 form some servers still return: same address, not XORed.
         byte[] response = Convert.FromHexString(
             "0101000c" + "2112a442" + "b7e7a701bc34d686fa87dfae" +
             "00010008" + "00018055c0000201"); // MAPPED-ADDRESS: family IPv4, port 0x8055=32853, 192.0.2.1
@@ -54,8 +45,8 @@ public class StunMessageTests
     [Fact]
     public void DecodesTheLegacyXorMappedAddressAttribute()
     {
-        // 0x8020 (comprehension-optional) is the pre-standardization XOR form, and is what the vendor's own
-        // relay returns — it must decode identically to 0x0020.
+        // 0x8020 (comprehension-optional) is the pre-standardization XOR form, which the vendor's own relay
+        // returns. It must decode identically to 0x0020.
         byte[] response = Convert.FromHexString(
             "0101000c" + "2112a442" + "b7e7a701bc34d686fa87dfae" +
             "80200008" + "0001a147e112a643");
@@ -69,8 +60,7 @@ public class StunMessageTests
     [Fact]
     public void SkipsUnknownAttributesAndStillFindsTheAddress()
     {
-        // A real response also carries SOURCE-ADDRESS, MESSAGE-INTEGRITY, etc. An unknown or unhandled
-        // attribute must be stepped over (respecting 4-byte padding), not fatal.
+        // An unknown or unhandled attribute is stepped over (respecting 4-byte padding), not fatal.
         byte[] response = Convert.FromHexString(
             "01010014" + "2112a442" + "b7e7a701bc34d686fa87dfae" +   // 0x14 = 20 bytes of attributes
             "80220003" + "414243" + "00" +          // SOFTWARE "ABC" (3 bytes + 1 pad) = 8 bytes
@@ -99,8 +89,7 @@ public class StunMessageTests
     [Fact]
     public void FreshRequestsHaveDistinctTransactionIds()
     {
-        // The transaction id is how a response is matched to its request; a repeated id would let a stale reply
-        // satisfy the wrong attempt.
+        // The transaction id matches a response to its request, so ids must not repeat.
         Assert.NotEqual(
             StunMessage.CreateBindingRequest().TransactionId,
             StunMessage.CreateBindingRequest().TransactionId);
@@ -116,9 +105,8 @@ public class StunMessageTests
     [Fact]
     public void AttributeRunningPastTheEndDoesNotThrow()
     {
-        // The declared attributes region is 8 bytes, but the attribute inside it claims an 8-byte value with
-        // only 4 bytes to hold it. A hostile or corrupt packet must not crash the receive loop; the address is
-        // simply unreadable.
+        // The attributes region is 8 bytes, but the attribute inside it claims an 8-byte value with only 4 bytes
+        // to hold it. The address is unreadable; nothing throws.
         byte[] malformed = Convert.FromHexString(
             "01010008" + "2112a442" + "b7e7a701bc34d686fa87dfae" + "00200008" + "00010001");
 

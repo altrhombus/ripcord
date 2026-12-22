@@ -15,8 +15,7 @@ namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
 /// The v2 control handshake (init → establish → init2 → ctrl) driven end-to-end against a <see cref="MockV2Console"/>
-/// that plays the console side of Path A. This validates the whole control sequence offline, before the live
-/// ConnectAsync wiring and the hardware run.
+/// that plays the console side of Path A.
 /// </summary>
 public class V2ControlHandshakeTests
 {

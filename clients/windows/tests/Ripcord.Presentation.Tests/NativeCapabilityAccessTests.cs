@@ -4,15 +4,10 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// Structural guard: the native video-capability queries must be reached through exactly one adapter, which
-/// marshals them off the UI thread.
-///
-/// <para>
-/// <c>VideoCapabilities.IsCodecDecodeAvailable</c> is <c>MFStartup</c> plus <c>MFTEnumEx</c>, and calling it on
-/// the WinUI UI thread terminates the process with a stowed <c>E_UNEXPECTED</c> — no managed exception, nothing
-/// in the crash log, the window simply gone. A call site that does not wrap its calls in <c>Task.Run</c>
-/// crashes on every open. So there is one call site, and this fails the build if a second appears.
-/// </para>
+/// Structural guard: each native runtime class is reached from one owner file. The native video-capability
+/// queries go through one adapter, which marshals them off the UI thread: calling
+/// <c>VideoCapabilities.IsCodecDecodeAvailable</c> on the WinUI UI thread terminates the process with a stowed
+/// <c>E_UNEXPECTED</c> and no managed exception.
 /// </summary>
 public class NativeCapabilityAccessTests
 {
@@ -25,8 +20,7 @@ public class NativeCapabilityAccessTests
         string appRoot = Path.Combine(RepositoryRoot(), "clients", "windows", "src", "Ripcord.App");
         Assert.True(Directory.Exists(appRoot), $"Could not locate the app project at {appRoot}.");
 
-        // Word-boundary match on the type name, so a comment mentioning "video capabilities" in prose does not
-        // trip it but `VideoCapabilities.Anything(` does.
+        // Word-boundary match on the type name followed by a dot, so prose mentioning it does not trip it.
         var pattern = new Regex(@"\bVideoCapabilities\s*\.", RegexOptions.Compiled);
 
         List<string> offenders = [];
@@ -54,14 +48,8 @@ public class NativeCapabilityAccessTests
 
     /// <summary>
     /// Every native runtime class, and the one managed file allowed to name it. Each owner is where the class's
-    /// thread is decided, and the reason says which thread that is.
-    ///
-    /// <para>
-    /// The capability query above is one of four native classes, all held to the same rule. Which call exactly
-    /// cannot run on the UI thread is <c>[X]</c> (<c>MFStartup</c> from an STA is the suspect). This guard
-    /// does not need the answer: it keeps each class behind one owner whose threading is stated, so there is
-    /// one place per class to apply it.
-    /// </para>
+    /// thread is decided, and the reason says which thread that is. Which call exactly cannot run on the UI
+    /// thread is <c>[X]</c> (<c>MFStartup</c> from an STA is the suspect).
     /// </summary>
     private static readonly Dictionary<string, (string File, string Thread)> NativeOwners = new()
     {
@@ -74,8 +62,7 @@ public class NativeCapabilityAccessTests
     [Fact]
     public void EveryNativeClass_HasAnOwner()
     {
-        // Read from the IDL rather than listed by hand, so a fifth native class fails here until someone decides
-        // which file owns it and on which thread.
+        // Read from the IDL, so a new native class fails here until it has an owner file and a thread.
         var runtimeClass = new Regex(@"^\s*runtimeclass\s+(\w+)", RegexOptions.Multiline);
         string[] declared = [.. Directory
             .EnumerateFiles(Path.Combine(RepositoryRoot(), "clients", "windows", "src"), "*.idl", SearchOption.AllDirectories)
@@ -131,10 +118,7 @@ public class NativeCapabilityAccessTests
            || path.EndsWith(".g.cs", StringComparison.Ordinal)
            || path.EndsWith(".g.i.cs", StringComparison.Ordinal);
 
-    /// <summary>
-    /// Walk up from the test binary until the solution file appears. The test needs to read source rather than
-    /// metadata, because the rule is about how code is written, not about what it compiles to.
-    /// </summary>
+    /// <summary>Walks up from the test binary to the solution file. The test reads source, not metadata.</summary>
     private static string RepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

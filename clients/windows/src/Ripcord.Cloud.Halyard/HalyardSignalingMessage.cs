@@ -3,43 +3,35 @@ using System.Text.RegularExpressions;
 
 namespace Ripcord.Cloud.Halyard;
 
-/// <summary>One candidate a peer advertises in a signaling OFFER — how it can be reached.</summary>
+/// <summary>One candidate a peer advertises in a signaling OFFER.</summary>
 /// <param name="Type">
 /// <c>LOCAL</c> (LAN address), <c>STATIC</c> (reflexive/relay address), or <c>STUN</c> (a STUN-gathered
-/// reflexive candidate). Kept as the wire string rather than an enum: an unknown type must round-trip and be
-/// ignored rather than fail the parse, since the console may add candidate kinds we have not seen.
+/// reflexive candidate). Kept as the wire string so an unknown type round-trips and is ignored.
 /// </param>
 /// <param name="Address">The candidate address.</param>
 /// <param name="Port">The candidate port. The console advertises on 9303 (the account-route port).</param>
 public sealed record HalyardSignalingCandidate(string Type, string Address, int Port);
 
 /// <summary>
-/// A signaling message from the peer, recovered from the push channel — the inbound half of the rendezvous
-/// that <see cref="HalyardCloudClient.SendOfferAsync"/> is the outbound half of.
-///
-/// <para>
-/// The console does not answer an OFFER with an ANSWER; the exchange is symmetric — <b>each side sends its own
-/// OFFER carrying its own candidates</b>, then acknowledges with RESULT and ACCEPT. So the message we care about
-/// most is the console's <c>OFFER</c>: it is where the console's reachable addresses arrive.
-/// </para>
+/// A signaling message from the peer, recovered from the push channel. The exchange is symmetric: each side
+/// sends its own OFFER carrying its own candidates, then acknowledges with RESULT and ACCEPT. The console's
+/// <c>OFFER</c> is where its reachable addresses arrive.
 /// </summary>
 /// <param name="Action">The state-machine step: <c>OFFER</c>, <c>ACCEPT</c>, <c>RESULT</c>.</param>
 /// <param name="ReqId">The request sequence number (OFFER/RESULT reqId 1, ACCEPT/RESULT reqId 2).</param>
 /// <param name="FromPlatform">
-/// Who sent it — <c>PROSPERO</c> (PS5), a PS4 tag, or <c>REMOTE_PLAY</c> (our own message echoed back to us over
-/// the same channel). The last is why this field matters: the push channel delivers notifications about the
-/// client's own posted messages too, and those must not be mistaken for the console's.
+/// Who sent it: <c>PROSPERO</c> (PS5), a PS4 tag, or <c>REMOTE_PLAY</c> (our own message echoed back to us over
+/// the same channel, which must not be mistaken for the console's).
 /// </param>
 /// <param name="Candidates">The peer's advertised candidates. Empty for RESULT/ACCEPT acknowledgements.</param>
 /// <param name="SessionKey">
-/// The <c>skey</c> — 16 bytes when the peer has filled it in (the console's OFFER carries a real one; an
+/// The <c>skey</c>: 16 bytes when the peer has filled it in (the console's OFFER carries a real one; an
 /// all-zero <c>skey</c> is what our own OFFER sends). Null when absent.
 /// </param>
-/// <param name="LocalHashedId">The <c>localHashedId</c> — 20 bytes in the console's OFFER. Null when absent.</param>
+/// <param name="LocalHashedId">The <c>localHashedId</c>: 20 bytes in the console's OFFER. Null when absent.</param>
 /// <param name="Sid">
-/// The peer's own stream id for this connection. Needed because the negotiation is a real offer/accept: our
-/// <c>ACCEPT</c> has to name the console's <c>sid</c> as its <c>peerSid</c>, and without that the console has
-/// nothing to match our transport against.
+/// The peer's own stream id for this connection. Our <c>ACCEPT</c> has to name the console's <c>sid</c> as its
+/// <c>peerSid</c>.
 /// </param>
 /// <param name="PeerSid">The id the peer believes is ours. Zero in an OFFER, populated in an ACCEPT.</param>
 public sealed record HalyardSignalingMessage(
@@ -58,25 +50,17 @@ public sealed record HalyardSignalingMessage(
     /// <summary>The signaling channel this message must be on to be ours.</summary>
     private const string SignalingChannel = "remote_play:1";
 
-    /// <summary>True when this is the console's OFFER — the message whose candidates are worth acting on.</summary>
+    /// <summary>True when this is the console's OFFER, the message whose candidates are worth acting on.</summary>
     public bool IsConsoleOffer =>
         string.Equals(Action, "OFFER", StringComparison.Ordinal)
         && Candidates.Count > 0
         && !string.Equals(FromPlatform, "REMOTE_PLAY", StringComparison.Ordinal);
 
     /// <summary>
-    /// True when the peer sent this and it expects a <c>RESULT</c> carrying its <c>reqId</c>.
-    ///
-    /// <para>
-    /// Both an <c>OFFER</c> and an <c>ACCEPT</c> qualify, and the <c>ACCEPT</c> matters: five separate
-    /// mitmproxy captures of the vendor client (<c>ps-rendezvous/cap71, cap72, cap96, cap99, cap107</c>) show
-    /// it acknowledging the console's <c>ACCEPT</c> every time. With only the <c>OFFER</c> acknowledged, the
-    /// console sent its <c>ACCEPT</c>, waited, and gave up with a <c>TERMINATE</c> in every live run.
-    /// </para>
-    ///
-    /// <para>
-    /// A <c>RESULT</c> is not itself acknowledged; nothing in any capture acks an ack.
-    /// </para>
+    /// True when the peer sent this and it expects a <c>RESULT</c> carrying its <c>reqId</c>. Both an
+    /// <c>OFFER</c> and an <c>ACCEPT</c> qualify: the captured vendor client acknowledges the console's
+    /// <c>ACCEPT</c> every time, and a console whose <c>ACCEPT</c> goes unacknowledged gives up with a
+    /// <c>TERMINATE</c>. A <c>RESULT</c> is not itself acknowledged.
     /// </summary>
     public bool ExpectsResult =>
         (string.Equals(Action, "OFFER", StringComparison.Ordinal)
@@ -84,15 +68,11 @@ public sealed record HalyardSignalingMessage(
         && !string.Equals(FromPlatform, "REMOTE_PLAY", StringComparison.Ordinal);
 
     /// <summary>
-    /// Parse one push-channel frame into a signaling message, or null when the frame is not one — a
-    /// presence/members/customData notification, a message on another channel, or malformed. Null is the
-    /// common case (most push frames are not signaling) and is not an error.
-    ///
-    /// <para>
-    /// Uses <see cref="JsonDocument"/> rather than typed deserialization on purpose: the frame nests a JSON
-    /// document inside a string field (<c>payload = "ver=1.0, type=text, body={…}"</c>), the shape varies by
-    /// action, and unknown fields must be tolerated. It also stays trim-safe without source-gen contexts.
-    /// </para>
+    /// Parse one push-channel frame into a signaling message, or null when the frame is not one: a
+    /// presence/members/customData notification, a message on another channel, or malformed. Null is the common
+    /// case and is not an error. The frame nests a JSON document inside a string field
+    /// (<c>payload = "ver=1.0, type=text, body={…}"</c>), the shape varies by action, and unknown fields are
+    /// tolerated.
     /// </summary>
     public static HalyardSignalingMessage? TryParse(string pushFrame)
     {
@@ -159,26 +139,17 @@ public sealed record HalyardSignalingMessage(
             return null;
         }
 
-        // The payload is "ver=1.0, type=text, body={…}" — everything after the first "body=" is the JSON,
-        // which may itself contain "=" so a split on "=" would truncate it.
+        // The payload is "ver=1.0, type=text, body={…}": everything after the first "body=" is the JSON, which
+        // may itself contain "=".
         int marker = payload.IndexOf("body=", StringComparison.Ordinal);
         return marker < 0 ? null : payload[(marker + "body=".Length)..].TrimStart();
     }
 
     /// <summary>
-    /// The vendor emits <c>"localPeerAddr":,</c> — a key with no value — in an <c>ACCEPT</c>, which is not
-    /// valid JSON. Repaired to <c>null</c> before parsing.
-    ///
-    /// <para>
-    /// Unrepaired it fails silently: <see cref="JsonDocument"/> throws, <see cref="TryParse"/> catches
-    /// <see cref="JsonException"/> and returns null, and the console's ACCEPT is dropped as "not a signaling
-    /// frame", never acknowledged, and answered by the console's <c>TERMINATE</c>.
-    /// </para>
-    ///
-    /// <para>
-    /// Ripcord reproduces this exact malformation when it <em>sends</em> an ACCEPT, deliberately, because
-    /// that is what the vendor puts on the wire.
-    /// </para>
+    /// The vendor emits <c>"localPeerAddr":,</c>, a key with no value, in an <c>ACCEPT</c>, which is not valid
+    /// JSON. Repaired to <c>null</c> before parsing; unrepaired, the console's ACCEPT would parse to null, go
+    /// unacknowledged, and be answered by the console's <c>TERMINATE</c>. Ripcord sends the same malformation in
+    /// its own ACCEPT.
     /// </summary>
     private static string RepairVendorJson(string body)
         => MalformedLocalPeerAddr.Replace(body, @"""localPeerAddr"":null,");

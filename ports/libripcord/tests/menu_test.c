@@ -1,10 +1,8 @@
 /*
  * ripcord - the menu model, on a host, with no screen attached.
  *
- * The cases below are the cursor's, not the container's. A row that cannot be chosen but takes the
- * highlight reads as a broken Cross button. A wrap that skips the last row hides an option. A list
- * where nothing can be chosen must not loop forever looking for something that can - on a console that
- * is a hang at the menu.
+ * The cases are the cursor's: a row that cannot be chosen must not take the highlight, a wrap must not
+ * skip the last row, and a list where nothing can be chosen must not loop forever.
  */
 #include "../ui/rc_menu.h"
 
@@ -97,7 +95,7 @@ static void test_every_row_disabled(void)
     check(menu.selected == -1, "a list where nothing can be chosen selects nothing");
     check(rc_menu_selected(&menu) == NULL, "and offers no row to a renderer");
     check(rc_menu_selected_id(&menu) == -1, "and no id");
-    /* The one that would hang a console: this must RETURN. */
+    /* This must return, not loop. */
     check(rc_menu_move(&menu, 1) == 0, "moving down finds nowhere to go and says so");
     check(rc_menu_move(&menu, -1) == 0, "and so does moving up");
 
@@ -113,7 +111,7 @@ static void test_select_by_id_survives_a_rebuild(void)
     build(&menu);
     check(rc_menu_select_id(&menu, ID_C) == 1 && menu.selected == 2, "the cursor can be put on an id");
 
-    /* A rebuild with an extra row in FRONT - what a home screen does when another console answers. */
+    /* A rebuild with an extra row in front, as a home screen does when another console answers. */
     rc_menu_reset(&menu, "Ripcord", "four rows");
     (void)rc_menu_add(&menu, 99, "a console that just appeared", NULL, NULL);
     (void)rc_menu_add(&menu, ID_A, "first", NULL, NULL);
@@ -150,10 +148,7 @@ static void test_revision_moves_only_on_change(void)
     rc_menu_set_enabled(&menu, 2, 1);
     check(menu.revision == before, "enabling an already-enabled row is not");
 
-    /*
-     * The one that is easy to get wrong: a reset is the biggest change there is, and a renderer caching
-     * on the revision must not conclude that nothing happened because the counter went back to zero.
-     */
+    /* A reset must still change the revision, or a renderer caching on it would miss the change. */
     before = menu.revision;
     rc_menu_reset(&menu, "Ripcord", NULL);
     check(menu.revision > before, "a reset does not restart the revision counter");
@@ -179,7 +174,7 @@ static void test_bounds(void)
     rc_menu_set_note(&menu, RC_MENU_ITEMS_MAX + 4, "x");
     check(menu.count == RC_MENU_ITEMS_MAX, "an out-of-range write changed nothing");
 
-    /* NULL is a legitimate argument everywhere, because a caller that has no menu yet is a normal state. */
+    /* NULL is a legitimate argument everywhere: a caller may have no menu yet. */
     rc_menu_reset(NULL, "x", NULL);
     check(rc_menu_add(NULL, 0, "x", NULL, NULL) == -1, "adding to no menu says so");
     check(rc_menu_move(NULL, 1) == 0, "moving in no menu says so");

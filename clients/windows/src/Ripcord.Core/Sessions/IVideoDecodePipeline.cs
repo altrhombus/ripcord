@@ -10,11 +10,8 @@ public enum UpscaleMode
 }
 
 /// <summary>
-/// Consumes still-encoded frames from a session and decodes/renders them. The concrete
-/// implementation (Media Foundation + D3D12, bound to a SwapChainPanel) lives in Ripcord.Media and
-/// the app; this Core seam stays headless so protocol backends and tests never depend on the
-/// rendering stack. The render target (SwapChainPanel) is a concern of the concrete implementation,
-/// not this contract.
+/// Consumes still-encoded frames from a session and decodes/renders them. The concrete implementation (Media
+/// Foundation + D3D12, bound to a SwapChainPanel) lives in Ripcord.Media and the app; this seam stays headless.
 /// </summary>
 public interface IVideoDecodePipeline : IAsyncDisposable
 {
@@ -28,9 +25,7 @@ public interface IVideoDecodePipeline : IAsyncDisposable
 
     /// <summary>
     /// Raised when the pipeline has fallen too far behind to catch up and wants to resynchronise on a fresh key
-    /// frame. The owner routes this to <see cref="IStreamingSession.RequestKeyFrame"/>. Part of the seam because
-    /// the decision ("I cannot catch up") belongs to the decoder while the remedy ("ask the console") belongs to
-    /// the protocol, and neither should know about the other.
+    /// frame. The owner routes this to <see cref="IStreamingSession.RequestKeyFrame"/>.
     /// </summary>
     event Action? KeyFrameRequested;
 }

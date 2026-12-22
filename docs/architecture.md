@@ -26,13 +26,13 @@ would be, and neither project has a project reference that could supply one.
   PORTABLE APP   Ripcord.Presentation            ▼                        ╷ ported from,
                          │                engine/ (Rust)                  ╷ not linked
                          ▼                ripcord-ffi → ripcord-net       ╷ against
-                   Ripcord.Client           → ripcord-proto  ◀╶╶╶╶╶╶╶╶╶╶╶╶┤
-                         │                                                ╷
-                         ▼                                                ╷
-  PROTOCOL     Ripcord.Protocol.Halyard  ◀╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╶╯   PS5/PS4 composition point
+                   Ripcord.Client           → ripcord-proto  ◀╶╶╶╶╶╶╶╶╶╶╶╶╯
+                         │                        ▲
+                         ▼                        │ ripcord_engine.dll
+  PROTOCOL     Ripcord.Protocol.Halyard.Native ───┘          the only session path
                     │            │
                     ▼            ▼
-               .Takion       .Common      Ripcord.Cloud.Halyard
+       Ripcord.Protocol.Halyard  .Common      Ripcord.Cloud.Halyard
                     │            │                 │
                     └─────┬──────┴─────────────────┘
                           ▼
@@ -40,18 +40,18 @@ would be, and neither project has a project reference that could supply one.
 ```
 
 Solid arrows are assembly references on the managed side, Swift and Cargo dependencies on the Apple side, and
-ordinary compilation on the ports side. Dotted lines are porting, not linking: the C core and the Rust engine
-are this project's own re-implementations of the .NET protocol stack. Since 2026-11-30 the Rust engine is the
-reference implementation. The engine's `protocol-lab vectors` generates the known-answer vectors every
-implementation is tested against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The C core
-checks itself against those vectors, and the engine checks itself against our captures. The managed engine is
+ordinary compilation on the ports side. The dotted line is porting, not linking: the C core is ported from
+the engine's protocol, and `.Native` loads the engine as a library. Since 2026-11-30 the Rust engine is the
+reference implementation: its `protocol-lab vectors` generates the known-answer vectors every implementation
+is tested against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The C core checks
+itself against those vectors, and the engine checks itself against our captures. The managed engine is
 retired ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine"): since 2026-12-21 the app cannot
 run it and nothing compares against it, and its code stays only until the tests that read our captures have
 moved to the engine.
 
-The ports exist partly as completeness tests for the specification: a spec is only as good as its ability to
-produce a working implementation by someone who wasn't in the room when it was written. A port contains its
-platform (video, audio, input, storage, a shell) and nothing else.
+The ports exist partly as completeness tests for the specification: it has to produce a working
+implementation for someone who wasn't there when it was written. A port contains its platform (video, audio,
+input, storage, a shell) and nothing else.
 
 Media (`Ripcord.Media*`), input (`Ripcord.Input*`) and diagnostics (`Ripcord.Diagnostics`) hang off the
 front end rather than the protocol stack, and reach native code through their `.Interop` halves.
@@ -84,20 +84,16 @@ What each project is responsible for:
   primitives.
 - **`Ripcord.Cloud.Halyard`** — the PSN cloud REST client (OAuth2, console list, session
   create/wake/signaling). Pure HTTPS/JSON.
-- **`Ripcord.Protocol.Halyard.Common`** — transport-neutral PS5 types: the `/sess/rgst|init|ctrl` message
-  codec, stream framing, controller-state → input-packet mapping, and **the crypto seam**
-  (`IHalyardSessionCrypto` + `PassthroughHalyardSessionCrypto` stub + the real `HalyardV1SessionCrypto`
-  implementation under `Crypto/V1/`). Shared by PS5 and PS4.
-- **`Ripcord.Protocol.Halyard.Takion`** — the SCTP-over-UDP ("Takion") transport: handshake
-  (INIT/INIT_ACK/COOKIE_ECHO/COOKIE_ACK), reliable-delivery layer (DATA/SACK, reassembly), and
-  `HalyardTakionStream`, the orchestrator that demuxes control vs. A/V and drives the crypto seam.
-- **`Ripcord.Protocol.Halyard`** — the PS5 `IStreamingSession` composition point: wires cloud
-  coordination + LAN discovery + transport + handshake + crypto + stream demux into one session
-  lifecycle (`HalyardStreamingSession`), plus pairing/registration.
+- **`Ripcord.Protocol.Halyard.Common`**: what the app still reaches is the registration crypto, the pairing
+  record (the format stored credentials are kept in), the control field crypto and KDF, and LAN discovery.
+  Its `/sess` codec, stream framing, input mapping and session crypto are the managed engine's, unreached.
+- **`Ripcord.Protocol.Halyard.Takion`**: the managed transport. Unreached, awaiting deletion.
+- **`Ripcord.Protocol.Halyard`**: the search and wake clients, console candidates and account pairing. Its
+  managed session (`HalyardStreamingSession`) is unreached.
 - **`Ripcord.Protocol.Halyard.Native`** — the Rust engine in the dotnet client
   ([`engine-plan.md`](engine-plan.md), Phase 4): the generated bindings, the platform's key agreement for the
   engine (CNG), the load-time layout check, and native implementations of the seams `Ripcord.Presentation`
-  defines, one seam at a time. Building it runs cargo; the app ships the engine as `ripcord_engine.dll`.
+  defines. Building it runs cargo; the app ships the engine as `ripcord_engine.dll`.
   `HalyardAppServices.Create` builds these and nothing else; when the library can't load it throws
   `EngineUnavailableException`, and the shell shows the reason and exits.
 - **`Ripcord.Media` / `Ripcord.Media.Audio` / `Ripcord.Media.Interop`** — D3D12 video decode/present
@@ -128,8 +124,8 @@ What each project is responsible for:
 ## The Rust engine and the Apple clients
 
 [`engine-plan.md`](engine-plan.md), settled 2026-09-25, gives the first-class clients one protocol engine in
-Rust. The Mac moved onto it on 2026-09-26; Windows follows before its 1.0, one seam at a time behind the
-interfaces `Ripcord.Presentation` already defines.
+Rust. The Mac moved onto it on 2026-09-26. Since 2026-12-21 it is the only engine the dotnet client runs,
+behind the interfaces `Ripcord.Presentation` defines.
 
 - **`engine/`** is a Cargo workspace: `ripcord-proto` (sans-IO, `#![forbid(unsafe_code)]`), `ripcord-net` (the
   `std::net` driver that runs the connect sequence on the caller's thread), `ripcord-ffi` (the C ABI and the only
@@ -154,16 +150,14 @@ as the console ports' core, taking fixes and port-driven work.
 - **`libripcord`** — the protocol in portable C99: `crypto/`, `halyard/` (the control KDF and the field
   ciphers), `session/`, `discovery/`, `takion/`, `stream/` (A/V framing and Cauchy Reed-Solomon FEC over
   GF(2^8)), `input/`, `net/`, `util/`, plus `tests/` — a host-side known-answer suite that needs no
-  console, no GPU and no hardware. It is not a library anyone designed: it is what was left over when the
-  3DS port was audited for a second target and **71 of its 88 source files turned out to reference no
-  operating system at all**.
+  console, no GPU and no hardware. It was not designed as a library: it is what was left when the 3DS port
+  was audited for a second target and 71 of its 88 source files referenced no operating system.
 - **`ports/libripcord/platform/rc_platform.h`** — the seam, and the only header in the core that names an OS:
-  a monotonic millisecond clock, a sleep, a high-resolution tick, a CSPRNG. Sockets are deliberately not
-  in it; they are called as plain BSD names, which was expected to need a seam on Vita and did not.
-  **Nothing goes in that header that only one platform needs** — a seam earns its place by having at
+  a monotonic millisecond clock, a sleep, a high-resolution tick, a CSPRNG. Sockets are not in it; they
+  are called as plain BSD names, which needed no seam even on Vita.
+  **Nothing goes in that header that only one platform needs.** A seam earns its place by having at
   least two real implementations, and anything a single port wants belongs in that port's tree behind a
-  callback the port installs. That is why decode, audio and present are absent from it, despite being the
-  largest platform surface any port has.
+  callback the port installs. That is why decode, audio and present are absent from it.
 - **`ports/ripcord-3ds`** — modded New 3DS, devkitARM. Streams decoded video from a real PS5.
 - **`ports/ripcord-ps3`** — PS3 homebrew, ps3dev/PSL1GHT. Decodes on the console's own `cellVdec`, scales
   on the SPEs, presents through the RSX, and pairs from the console with the system keyboard.
@@ -177,8 +171,7 @@ external source the rule exists to keep out. [`CONTRIBUTING.md`](../CONTRIBUTING
 too. Citing what a file was ported from is good practice, because it tells the next reader where to look when
 the two diverge, but it is a courtesy rather than an obligation.
 
-A Vita port exists, built against an older core, and isn't in this tree;
-[`journal.md`](journal.md) records what it established.
+A Vita port exists, built against an older core, and isn't in this tree.
 
 ## The crypto seam pattern
 
@@ -255,8 +248,7 @@ naming choices.
 
 ## Where the rules are enforced
 
-Prose has not held in this repo, so the load-bearing rules have tests behind them. Change one of these and
-expect a failing build rather than a review comment:
+The load-bearing rules have tests behind them. Break one of these and the build fails:
 
 | Rule | Enforced by |
 |---|---|

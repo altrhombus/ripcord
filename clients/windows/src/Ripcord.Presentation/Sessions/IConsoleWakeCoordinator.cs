@@ -15,50 +15,26 @@ public enum ConsoleWakeOutcome
     TimedOut,
 
     /// <summary>
-    /// We could not tell — most often because the stored pairing has no usable wake credential. Distinct from
-    /// <see cref="TimedOut"/> because it is not a reason to stop: connect will fail with its own, clearer
-    /// message about the pairing than anything this layer could invent about the power state.
+    /// The power state could not be told, most often because the stored pairing has no usable wake credential.
+    /// Not a reason to stop the connect.
     /// </summary>
     Unknown,
 
     /// <summary>
-    /// The account service accepted a wake request for this console, and whether it actually came up is
-    /// unverified.
-    ///
-    /// <para>
-    /// Its own value rather than <see cref="Woken"/> because we genuinely do not know: the remote wake is
-    /// delivered through PSN's own server-side fan-out, so acceptance says the request was queued and nothing
-    /// more. Claiming <see cref="Woken"/> here would be an over-confident status string. Like
-    /// <see cref="Unknown"/>, it is not a reason to stop.
-    /// </para>
+    /// The account service accepted a wake request for this console; whether it came up is unverified.
+    /// Acceptance only means the request was queued. Like <see cref="Unknown"/>, not a reason to stop.
     /// </summary>
     AskedRemotely,
 }
 
 /// <summary>
-/// Makes sure a console is awake before a connect is attempted.
-///
-/// <para>
-/// A connect to a sleeping console cannot succeed; without this it hangs on "Connecting…" until timeout with
-/// no cause offered. The mechanism is family-specific (a PS4 wakes on one port and protocol version, a PS5 on
-/// another) and needs the console's stored credential to sign the wake, so all of it belongs on the protocol
-/// side.
-/// </para>
-///
-/// <para>
-/// What is left up here is the part worth testing: what the user is told while it happens, and what the session
-/// does with each outcome.
-/// </para>
+/// Makes sure a console is awake before a connect is attempted. The mechanism is family-specific and needs
+/// the console's stored credential, so it is implemented on the protocol side.
 /// </summary>
 public interface IConsoleWakeCoordinator
 {
-    /// <summary>
-    /// Wake <paramref name="console"/> if it is resting, reporting progress as it goes.
-    /// </summary>
-    /// <param name="progress">
-    /// Receives short lines meant to be shown to a waiting user. Optional: the outcome is the contract, the
-    /// commentary is a courtesy.
-    /// </param>
+    /// <summary>Wake <paramref name="console"/> if it is resting, reporting progress as it goes.</summary>
+    /// <param name="progress">Receives short lines to show a waiting user. Optional.</param>
     Task<ConsoleWakeOutcome> EnsureAwakeAsync(
         PairedConsole console,
         IProgress<string>? progress,

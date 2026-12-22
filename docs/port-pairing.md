@@ -1,8 +1,7 @@
 # Pairing a console port from the desktop — design note
 
-Written 2026-09-27, for review before any code. It expands the ROADMAP item "Pair a console port from the
-desktop app", proposed 2026-09-16, and supersedes nothing: until this is built and verified, every port keeps the
-pairing flow it has.
+Written 2026-09-27, for review before any code. It expands the ROADMAP item "Pair a port from the desktop
+app" and supersedes nothing: until this is built and verified, every port keeps the pairing flow it has.
 
 **This is Ripcord's own protocol, not the console's.** Nothing here is derived from the vendor or from another
 implementation, and nothing needs to be: it runs between two Ripcord programs. Its one external basis is
@@ -21,9 +20,9 @@ and every other port, still has nineteen digits to find and type.
 
 **This moves both questions to a desktop that already has a keyboard and, often, a signed-in account.** The
 desktop registers with the console on the port's behalf and hands the finished pairing record to the port. It is
-written once in the ports' core and once in the engine, rather than per port.
+written once in the ports' core and once in the engine, not per port.
 
-It is an **alternative**, never a replacement: a port with no desktop beside it keeps its own flow.
+It is an alternative, never a replacement: a port with no desktop beside it keeps its own flow.
 
 ## The flow, as a person sees it
 
@@ -112,11 +111,10 @@ The design stands or falls on two facts no capture of ours has settled.
    - **What our records show.** A PIN registration's body carries only `Client-Type` and the account id. No
      device identity is sent (`ports/libripcord/session/halyard_regist_message.c`). The device id goes out later,
      as `RP-Did` in `/sess/ctrl`.
-   - **What the vendor client shows.** In cap73 (2026-08-20), the vendor client on a second device presented
-     the byte-identical registkey recorded from another device fifteen days earlier. So one registkey
-     served one account and console across two of the vendor's devices (journal, "cap73 ... reframes the
-     whole question"). That is the vendor client's own pairing, not a record moved between clients, and it
-     is itself `[X]`.
+   - **What the vendor client shows.** In our own capture (2026-08-20), the vendor client on a second device
+     presented the byte-identical registkey recorded from another device fifteen days earlier. So one
+     registkey served one account and console across two of the vendor's devices.
+     That is the vendor client's own pairing, not a record moved between clients, and it is itself `[X]`.
    - **What it suggests.** A record made by the desktop should work from the port, which sends its own
      `RP-Did`. But whether the console remembers the first `RP-Did` a pairing was used with, and refuses
      another, is `[X]`.
@@ -138,15 +136,12 @@ The design stands or falls on two facts no capture of ours has settled.
 - **The desktop half and the reference** go in the Rust engine: SPAKE2's A side, the client, and the record
   encryption, in `ripcord-proto` sans-IO with `ripcord-net` driving it.
   - **The Mac** reaches it through RipcordKit as it does everything else.
-  - **The dotnet client** reaches it through `ripcord-ffi` too, because `System.Security.Cryptography` has no
-    elliptic-curve point arithmetic. SPAKE2 in C# would need a third-party library, which this project avoids.
-    That is a first use of the engine from the dotnet client before Phase 4's general move. It is narrow and
-    behind a seam, and it is worth saying so in `engine-plan.md` when it happens.
-- **The vectors.** The engine is the reference for this protocol, so it generates the known-answer vectors:
-  RFC 9382's own test vectors first, then ours for the transcript, the confirmation, and one encrypted record.
-  The C core is tested against them, and `ripcord-diff` runs the two against each other. This inverts the usual
-  arrangement, where .NET is the reference. Here that is necessary, and it should be stated in
-  `engine/README.md`.
+  - **The dotnet client** reaches it through `ripcord-ffi`, as it does the rest of the engine, and behind a
+    seam. `System.Security.Cryptography` has no elliptic-curve point arithmetic, so SPAKE2 in C# would need a
+    third-party library, which this project avoids.
+- **The vectors.** The engine is the reference for this protocol, as for the console's, so it generates the
+  known-answer vectors: RFC 9382's own test vectors first, then ours for the transcript, the confirmation, and
+  one encrypted record. The C core is tested against them, and `ripcord-diff` runs the two against each other.
 - **The desktop UI.**
   - **The dotnet client:** a discovery source behind a `Ripcord.Presentation` seam, feeding the add-console
     flow.

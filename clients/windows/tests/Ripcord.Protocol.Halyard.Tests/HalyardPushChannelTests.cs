@@ -10,14 +10,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The push channel's dispatch loop — driven by a fake WebSocket so the whole path (connect, receive, parse,
-/// surface, close, cancel) runs without a live server.
-///
-/// <para>
-/// The payoff of the <see cref="IWebSocketChannel"/> seam: <see cref="RealCapturedFrames_SurfaceTheConsoleOffer"/>
-/// replays the actual captured push frames through the channel and asserts a console OFFER with candidates
-/// comes out — end-to-end proof on ground truth, no hardware.
-/// </para>
+/// The push channel's dispatch loop, driven by a fake WebSocket: connect, receive, parse, surface, close and
+/// cancel, with no live server. <see cref="RealCapturedFrames_SurfaceTheConsoleOffer"/> replays captured push
+/// frames through the channel.
 /// </summary>
 public class HalyardPushChannelTests
 {
@@ -126,8 +121,8 @@ public class HalyardPushChannelTests
     [Fact]
     public async Task SendsTheRequiredUpgradeHeadersAndSubprotocol()
     {
-        // Matched to the captured vendor handshake (cap68). Omitting the np-pushpacket subprotocol was the 400;
-        // these pin the whole set so it cannot silently regress.
+        // The handshake's whole header set, matched to our capture of the vendor's. Without the np-pushpacket
+        // subprotocol the server answers 400.
         var socket = new FakeWebSocket();
         socket.Close();
 
@@ -161,8 +156,8 @@ public class HalyardPushChannelTests
     [Fact]
     public async Task SurfacesCustomData1_AndNotAsSignaling()
     {
-        // customData1 (the encrypted account-registration seed) rides the same channel; it is surfaced on its
-        // own event, never mistaken for a signaling OFFER, and non-customData frames raise nothing.
+        // customData1 (the encrypted account-registration seed) rides the same channel and is surfaced on its
+        // own event, never as a signaling OFFER. Non-customData frames raise nothing.
         var socket = new FakeWebSocket();
         socket.Enqueue(PresenceFrame, CustomData1Frame("bTNadUEzNy9NcGFic1k5"), ConsoleOfferFrame);
         socket.Close();
@@ -183,9 +178,8 @@ public class HalyardPushChannelTests
     [SkippableFact]
     public async Task DeliversTheAccountRegistrationSeed_EndToEnd()
     {
-        // Proves the whole account seed-delivery path across the layer seam: the console seals a seed with the
-        // client's data1/data2, publishes it as customData1, and the client recovers exactly that seed — over
-        // the real push-channel dispatch, no live server.
+        // The account seed-delivery path through the push-channel dispatch: the console seals a seed with the
+        // client's data1/data2, publishes it as customData1, and the client recovers exactly that seed.
         var bundled = HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps5);
         Skip.If(bundled is null, "Build omitted the interop constants (-p:BundleInteropConstants=false).");
         byte[] contextKey = bundled!.Value.ContextKey;
@@ -213,8 +207,7 @@ public class HalyardPushChannelTests
     [Fact]
     public async Task AThrowingConsumerDoesNotKillTheConnection()
     {
-        // A frame after the one that throws must still be delivered — a bad handler cannot take down the
-        // whole connect attempt.
+        // A frame after the one whose handler throws is still delivered.
         var socket = new FakeWebSocket();
         socket.Enqueue(ConsoleOfferFrame, ConsoleOfferFrame);
         socket.Close();
@@ -236,12 +229,12 @@ public class HalyardPushChannelTests
     [Fact]
     public async Task ReturnsWhenThePeerCloses()
     {
-        // A null receive (the 4101 teardown, or a normal close) ends RunAsync rather than looping forever.
+        // A null receive (the 4101 teardown, or a normal close) ends RunAsync.
         var socket = new FakeWebSocket();
         socket.Enqueue(ConsoleOfferFrame);
         socket.Close();
 
-        // No external cancellation — RunAsync must return on the close alone.
+        // No external cancellation: RunAsync returns on the close alone.
         var received = new List<HalyardSignalingMessage>();
         await using var channel = new HalyardPushChannel(socket);
         channel.SignalingReceived += received.Add;
@@ -256,8 +249,7 @@ public class HalyardPushChannelTests
     [Fact]
     public async Task StopsWhenCancelled_WhileTheConnectionIsStillOpen()
     {
-        // A live push connection never closes on its own during a session; cancellation is how the client
-        // tears it down. The socket here never closes, so only the token can end the loop.
+        // The socket here never closes, so only the token can end the loop.
         var socket = new FakeWebSocket();
         socket.Enqueue(ConsoleOfferFrame);
 

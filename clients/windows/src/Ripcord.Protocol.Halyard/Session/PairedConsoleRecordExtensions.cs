@@ -5,21 +5,15 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Session;
 
 /// <summary>
-/// Rehydrates a Halyard pairing record from a stored console credential.
-///
-/// <para>
-/// An extension method here rather than a method on <see cref="PairedConsole"/>: a Halyard return type on a
-/// type that otherwise knows nothing about PlayStation would invert the dependency direction docs/architecture.md
-/// sets out — platform-specific depends on shared, never the reverse — and would keep the paired-console store
-/// out of Ripcord.Core. This way the record stays a plain credential holder.
-/// </para>
+/// Rehydrates a Halyard pairing record from a stored console credential. An extension, so that
+/// <see cref="PairedConsole"/> in Core carries no Halyard type (docs/architecture.md).
 /// </summary>
 public static class PairedConsoleRecordExtensions
 {
     /// <summary>
-    /// Decode and deserialize the pairing record (registkey + companion + keytype) held by
+    /// Decodes and deserializes the pairing record (registkey + companion + keytype) held by
     /// <paramref name="console"/>. Null when the blob cannot be decrypted (a different user or machine, or a
-    /// corrupt entry) or does not parse — both mean "treat as not paired", never "throw mid-connect".
+    /// corrupt entry) or does not parse; treat both as not paired.
     /// </summary>
     public static HalyardPairingRecord? ToPairingRecord(this PairedConsole console, ICredentialProtector protector)
     {

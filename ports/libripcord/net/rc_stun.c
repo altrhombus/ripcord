@@ -1,9 +1,8 @@
 /*
- * libripcord - the STUN message layer. See rc_stun.h; the reference is StunMessage.cs.
+ * libripcord - the STUN message layer. See rc_stun.h.
  *
- * Every length in here comes from a datagram off the internet, before anything is authenticated. The
- * walk below is written so that no offset is ever formed past the end of the region being read: each
- * check compares a length against what REMAINS, rather than adding to an offset and comparing after.
+ * Every length in here comes from an unauthenticated datagram. No offset is ever formed past the end of
+ * the region being read: each check compares a length against what remains.
  */
 #include "rc_stun.h"
 
@@ -11,8 +10,8 @@
 
 #define ATTR_MAPPED_ADDRESS 0x0001u
 #define ATTR_XOR_MAPPED_ADDRESS 0x0020u
-/* The pre-standardization, comprehension-optional XOR form. Seen in the wild - the .NET side notes the
- * vendor's own relay returns it - and it encodes the same endpoint as 0x0020. */
+/* The pre-standardization, comprehension-optional XOR form. Seen in the wild (the vendor's own relay
+ * returns it), and it encodes the same endpoint as 0x0020. */
 #define ATTR_XOR_MAPPED_ADDRESS_LEGACY 0x8020u
 
 static uint16_t read_u16(const uint8_t *p)
@@ -54,10 +53,8 @@ size_t rc_stun_build_binding_request(const uint8_t *transaction_id, size_t trans
  * Reads one address attribute's value: 1 reserved byte, 1 family byte, 2 port bytes, then 4 or 16
  * address bytes. `header_id` is the response's bytes 8..20, needed only to unmask an XORed IPv6 address.
  *
- * The XOR mask is the CONSTANT cookie followed by those 12 bytes, as in .NET, not whatever bytes 4..8 of
- * this particular header hold. For an RFC 5389 response the two are the same, because the cookie was
- * checked. For an RFC 3489 one they are not, but a server that predates the cookie defines no XOR
- * attribute to decode, so the choice only matters for a server that is already wrong.
+ * The XOR mask is the constant cookie followed by those 12 bytes, not whatever bytes 4..8 of this
+ * header hold. They differ only for an RFC 3489 response, which defines no XOR attribute to decode.
  */
 static int read_address(const uint8_t *value, size_t value_len, int xor_form, const uint8_t *header_id,
                         rc_stun_address *out)
@@ -77,7 +74,7 @@ static int read_address(const uint8_t *value, size_t value_len, int xor_form, co
         address_len = 16;
     else
         return 0;
-    /* Longer than needed is accepted, as .NET accepts it: the address is the leading bytes. */
+    /* Longer than needed is accepted: the address is the leading bytes. */
     if (value_len - 4 < address_len)
         return 0;
 
@@ -90,8 +87,7 @@ static int read_address(const uint8_t *value, size_t value_len, int xor_form, co
         uint8_t mask[16];
 
         /* Port against the cookie's high half; address against cookie || transaction id, of which IPv4
-         * uses only the cookie. Both are obscured so that a NAT rewriting any copy of its own address it
-         * finds in a payload cannot corrupt the very address being reported. */
+         * uses only the cookie. */
         port = (uint16_t)(port ^ (uint16_t)(RC_STUN_MAGIC_COOKIE >> 16));
         mask[0] = (uint8_t)(RC_STUN_MAGIC_COOKIE >> 24);
         mask[1] = (uint8_t)(RC_STUN_MAGIC_COOKIE >> 16);
@@ -105,7 +101,7 @@ static int read_address(const uint8_t *value, size_t value_len, int xor_form, co
     return 1;
 }
 
-/* StunMessage.ReadMappedAddress. Returns 1 with *out set if any address attribute was readable. */
+/* Returns 1 with *out set if any address attribute was readable. */
 static int read_mapped_address(const uint8_t *attributes, size_t length, const uint8_t *header_id,
                                rc_stun_address *out)
 {
@@ -123,14 +119,13 @@ static int read_mapped_address(const uint8_t *attributes, size_t length, const u
         const uint8_t *value;
 
         /* An attribute claiming more than the region holds ends the walk; whatever was already found
-         * still counts, as it does in .NET, which `break`s here rather than returning nothing. */
+         * still counts. */
         if (value_len > length - value_start)
             break;
         value = attributes + value_start;
 
         if (type == ATTR_XOR_MAPPED_ADDRESS || type == ATTR_XOR_MAPPED_ADDRESS_LEGACY) {
-            /* Preferred, and taken immediately: it is what a modern server returns, and the form a
-             * payload-rewriting NAT cannot damage. An unreadable one is stepped over, not fatal. */
+            /* Preferred, and taken immediately. An unreadable one is stepped over, not fatal. */
             if (read_address(value, value_len, 1, header_id, &candidate)) {
                 *out = candidate;
                 return 1;
@@ -144,8 +139,7 @@ static int read_mapped_address(const uint8_t *attributes, size_t length, const u
         }
 
         /* Values are padded to a 4-byte boundary and the padding is not counted in the length. The
-         * final attribute's padding may be missing entirely; .NET's loop condition then simply fails,
-         * and so does this one, because an offset past the end is never formed. */
+         * final attribute's padding may be missing entirely, which ends the walk. */
         if (padding > length - value_start - value_len)
             break;
         offset = value_start + value_len + padding;

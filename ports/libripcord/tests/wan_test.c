@@ -1,13 +1,13 @@
 /*
  * libripcord - the candidates of an internet connect, and the STUN NAT classification.
  *
- * The candidate cases are AccountCandidateTests.cs, value for value: the captured client's STUN, STATIC,
+ * The candidate cases cover the captured client's STUN, STATIC,
  * LOCAL order, the port-preserving NAT that must not produce a duplicate, and offering nothing rather than
- * something wrong. The selection cases follow PreferredCandidate's four steps in order. Every address is
+ * something wrong. The selection cases follow the four selection steps in order. Every address is
  * private or from the documentation ranges.
  *
- * The classification runs StunReflexiveAddress.DiscoverAsync's comparison against fake servers on
- * loopback, in threads, as stun_test.c does: two agreeing servers, two disagreeing, and one silent.
+ * The classification runs against fake servers on loopback, in threads, as stun_test.c does: two
+ * agreeing servers, two disagreeing, and one silent.
  */
 #include "../session/halyard_wan_candidates.h"
 #include "../net/rc_stun.h"

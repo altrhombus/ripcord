@@ -2,12 +2,8 @@
  * ripcord-3ds - LAN discovery, on-device.
  *
  * Broadcasts the SRCH probe for both console families (halyard_discovery.h) and lists every distinct
- * console - deduplicated by host-id - that answers within a fixed search window. Four seconds, the same
- * generous window the .NET side's own pairing UI uses, because a resting console answers slowly.
- *
- * ports/libripcord/tests/discovery_test.c checks the parser without hardware, against hand-transcribed
- * examples from docs/protocol/ps5-local-discovery.md. This program puts a real broadcast on a real LAN,
- * which is what shows the wire format matches an actual console rather than just those examples.
+ * console, deduplicated by host-id, that answers within a four-second window. A resting console
+ * answers slowly.
  */
 #include "../net/rc_soc.h"
 #include "util/rc_log.h"
@@ -28,8 +24,8 @@
 #define SEARCH_WINDOW_MS 4000u
 #define MAX_RESULTS 16
 
-/* See the bind() call in run_search() for why this is a fixed port rather than 0. Deliberately clear of
- * every port this protocol uses (9295 control, 9296/9297 stream, 9302 PS5 discovery, 987 PS4). */
+/* A fixed port, not 0 (see the bind() call in run_search()). Clear of every port this protocol uses
+ * (9295 control, 9296/9297 stream, 9302 PS5 discovery, 987 PS4). */
 #define DISCOVERY_LOCAL_PORT_FIRST 9310u
 #define DISCOVERY_LOCAL_PORT_TRIES 4u
 
@@ -72,15 +68,8 @@ static int run_search(void)
     }
 
     /*
-     * A FIXED local port, and NOT the ephemeral port 0: SOC rejects a zero port outright with EINVAL.
-     * Confirmed on real hardware 2026-08-12, where this call failed with errno 22 for both an awake and
-     * a resting console, while source/linktest/main.c's otherwise identical bind to a nonzero port
-     * worked on the same device. (The .NET side binds IPAddress.Any:0 here, HalyardControlSearch, and is
-     * right to on Windows and Linux.)
-     *
-     * Any port will do, because a console answers SRCH to whatever source port the probe arrived from.
-     * The small range exists so that a port left occupied by a previous run is a retry rather than a
-     * second trip to the console.
+     * A fixed local port: SOC rejects port 0 with EINVAL. Any port works, because a console answers
+     * SRCH to the probe's source port. The range lets a port still held by a previous run be retried.
      */
     memset(&bind_addr, 0, sizeof(bind_addr));
     bind_addr.sin_family = AF_INET;
@@ -117,9 +106,7 @@ static int run_search(void)
     }
     fcntl(sock, F_SETFL, O_NONBLOCK);
 
-    /* The limited broadcast address, not a subnet-directed one: it needs no knowledge of our own IP or
-     * netmask, and every console on a typical single-router home LAN - the only kind this port targets -
-     * receives it. */
+    /* The limited broadcast address: it needs no knowledge of our own IP or netmask. */
     memset(&broadcast_addr, 0, sizeof(broadcast_addr));
     broadcast_addr.sin_family = AF_INET;
     broadcast_addr.sin_addr.s_addr = INADDR_BROADCAST;
@@ -158,8 +145,7 @@ static int run_search(void)
             }
         }
 
-        /* Discovery replies arrive at human timescale, not packet-rate - no reason to poll as tightly
-         * as the linktest's receive loop does. */
+        /* Replies arrive at human timescale: no need to poll tightly. */
         svcSleepThread(10000000);
     }
 
@@ -175,9 +161,7 @@ static int run_search(void)
 
 int main(int argc, char **argv)
 {
-    /* Without this a New 3DS runs at the Old 3DS clock speed. Named directly in SETUP.md's gotcha list -
-     * this program does not depend on timing the way the crypto/link tests do, but there is no reason to
-     * be the one on-device entry point that forgets it. */
+    /* Without this a New 3DS runs at the Old 3DS clock speed. */
     osSetSpeedupEnable(true);
 
     gfxInitDefault();

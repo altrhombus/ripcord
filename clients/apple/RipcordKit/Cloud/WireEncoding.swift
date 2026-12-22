@@ -1,20 +1,13 @@
-// The three encodings the cloud requests are written in, each reproducing what the .NET reference puts
-// on the wire byte for byte.
+// The three encodings the cloud requests are written in. Each fixes its bytes exactly, which JSONEncoder
+// cannot do:
 //
-// WHY NOT JSONEncoder. The .NET client is the one that has been shown to work against the service and the
-// console, so "the same bytes" is the only safe target, and JSONEncoder cannot produce them:
-//
-//   - Key order. The connect command's fields are in the captured order (HalyardCloudClient.cs, cap64), and
-//     JSONEncoder promises no order at all.
+//   - Key order. The connect command's fields are in the captured order, and JSONEncoder promises no order.
 //   - Escaping. System.Text.Json's default encoder writes `"` inside a string as \u0022, and `+ < > & ' ``
-//     and everything outside ASCII as \uXXXX. That matters more than it looks: the signaling OFFER is a JSON
-//     document carried *inside a string* (`payload = "ver=1.0, type=text, body={...}"`), which PSN relays
-//     unparsed and the console parses, so the inner escaping reaches the console as-is. JSONEncoder would
-//     write \" and a bare +, and escape `/`.
+//     and everything outside ASCII as \uXXXX, and these match it. The signaling OFFER is a JSON document
+//     carried *inside a string* (`payload = "ver=1.0, type=text, body={...}"`), which PSN relays unparsed
+//     and the console parses, so the inner escaping reaches the console as-is.
 //
-// Both behaviours were measured, not recalled: a scratch program ran the .NET serializer, HttpUtility and
-// FormUrlEncodedContent over the awkward characters and the output is what these reproduce. The tests pin
-// them to that output.
+// The tests pin each encoding's output.
 
 import Foundation
 
@@ -24,7 +17,7 @@ indirect enum WireJSON: Sendable, ExpressibleByStringLiteral, ExpressibleByInteg
     case int(Int)
     case object([(String, WireJSON)])
     case array([WireJSON])
-    /// Already-serialized JSON, written verbatim. For the one place the .NET code builds a body by hand.
+    /// Already-serialized JSON, written verbatim. For the one body built by hand.
     case raw(String)
 
     init(stringLiteral value: String) { self = .string(value) }
@@ -90,16 +83,16 @@ indirect enum WireJSON: Sendable, ExpressibleByStringLiteral, ExpressibleByInteg
 }
 
 enum WireURLEncoding {
-    /// `HttpUtility.ParseQueryString(...).ToString()`, which the .NET authorize URL is built with: letters,
-    /// digits and `!*()-._` left alone, a space as `+`, everything else as UTF-8 %xx in *lowercase* hex.
+    /// Query encoding, as `HttpUtility.ParseQueryString(...).ToString()` writes it: letters, digits and
+    /// `!*()-._` left alone, a space as `+`, everything else as UTF-8 %xx in *lowercase* hex.
     static func query(_ pairs: [(String, String)]) -> String {
         pairs.map { "\(encode($0.0, unreserved: queryUnreserved, lowercase: true))=\(encode($0.1, unreserved: queryUnreserved, lowercase: true))" }
             .joined(separator: "&")
     }
 
-    /// `FormUrlEncodedContent`, which the token requests are sent as: letters, digits and `-._~` left
-    /// alone, a space as `+`, everything else as UTF-8 %XX in *uppercase* hex. Not the same set as the
-    /// query encoding above, and not the same case: both measured.
+    /// Form encoding, as `FormUrlEncodedContent` writes it: letters, digits and `-._~` left alone, a space
+    /// as `+`, everything else as UTF-8 %XX in *uppercase* hex. Not the same set as the query encoding
+    /// above, and not the same case.
     static func form(_ pairs: [(String, String)]) -> String {
         pairs.map { "\(encode($0.0, unreserved: formUnreserved, lowercase: false))=\(encode($0.1, unreserved: formUnreserved, lowercase: false))" }
             .joined(separator: "&")
@@ -129,7 +122,7 @@ enum WireURLEncoding {
 }
 
 extension Array where Element == UInt8 {
-    /// Lowercase hex, as `Convert.ToHexString(...).ToLowerInvariant()` writes it.
+    /// Lowercase hex.
     var lowercaseHex: String {
         let digits = [Character]("0123456789abcdef")
         var out = ""

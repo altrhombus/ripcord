@@ -181,7 +181,7 @@ fn account_registration_pairs_and_connects_in_one_session() {
     assert!(report.inits >= 1);
 
     // Made with no key, it adopts the record its registration opened, and its connect goes on over the
-    // same association with it: /sess/init and /sess/ctrl, the control plane open (journal 2026-12-17).
+    // same association with it: /sess/init and /sess/ctrl, the control plane open.
     let stage = client.connect(&mut host);
     assert!(
         stage >= Stage::ControlOpen,

@@ -1,6 +1,6 @@
 //! The LAN commands: discover, wake, pair and connect, on `ripcord-net` and `ripcord-proto`. The lab owns
-//! only the sockets the engine leaves to its host (discovery and wake, as the Mac's `LANDiscovery` and
-//! `LANWake` do) and the printing; every datagram's bytes and every protocol decision are the engine's.
+//! only the sockets the engine leaves to its host (discovery and wake) and the printing; every datagram's
+//! bytes and every protocol decision are the engine's.
 //!
 //! Nothing here speaks to anything but the console the person named, or the LAN's broadcast address for
 //! a discovery with no host given (PRIVACY.md).
@@ -81,7 +81,7 @@ const RESEND: Duration = Duration::from_millis(500);
 /// Searches until `wait` has passed, or every one of `hosts` has answered. With no hosts the probe is
 /// broadcast; with hosts it goes to each directly, which is the only thing that reaches a console on a
 /// network that filters broadcast. The probe repeats every half second for the whole window, and replies
-/// are de-duplicated by host id (the Mac lab's `LANDiscovery.search`).
+/// are de-duplicated by host id.
 pub fn search(
     net: &Net,
     families: &[bool],
@@ -131,9 +131,8 @@ pub fn search(
     Ok(found)
 }
 
-/// Sends one WAKEUP from the vendor's source port where it can be bound, an ephemeral one otherwise (a
-/// wake from the wrong port is likelier to work than none). Nothing answers a WAKEUP. `true` when it went
-/// out from the vendor's port.
+/// Sends one WAKEUP from the vendor's source port where it can be bound, an ephemeral one otherwise.
+/// Nothing answers a WAKEUP. `true` when it went out from the vendor's port.
 pub fn send_wake(net: &Net, console: &PairedConsole, to: Ipv4Addr) -> Result<bool, String> {
     let profile = net.profile(console.is_ps5);
     let credential = discovery::wake_credential(&console.registration_key)
@@ -155,8 +154,7 @@ pub enum Woken {
 }
 
 /// Wakes the console if it is resting, and waits until it reports awake: discovery until it answers 200,
-/// a WAKEUP every five seconds meanwhile, since nothing confirms one arrived (the Mac's `wakeIfResting`;
-/// the PS3 measured 12.3 s from wake to answering, so the default budget is 30 s).
+/// a WAKEUP every five seconds meanwhile, since nothing confirms one arrived.
 pub fn wake_if_resting(net: &Net, console: &PairedConsole, timeout: Duration) -> Result<Woken, String> {
     let to = parse_ipv4(&console.host)?;
     let started = Instant::now();

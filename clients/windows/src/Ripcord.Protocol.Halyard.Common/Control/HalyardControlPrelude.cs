@@ -3,34 +3,24 @@ using System.Buffers.Binary;
 namespace Ripcord.Protocol.Halyard.Common.Control;
 
 /// <summary>
-/// The 88-byte prelude that opens the account-route control transport, before any chunk traffic.
-///
-/// <para>
-/// <b>What it is for.</b> Two datagram types — an <see cref="Init"/> both sides send and a
-/// <see cref="CookieEcho"/> the client returns — carrying <b>both peers' 20-byte <c>localHashedId</c>
-/// values</b>, the same ones each side published in its signaling OFFER. That is the join between the cloud
-/// rendezvous and the direct transport, and it is why this transport cannot be opened without having
-/// completed the candidate exchange first: the console's <c>localHashedId</c> arrives only in its OFFER.
-/// </para>
-///
-/// <para>
-/// Derived from this project's own <c>cap64</c>; see <c>docs/protocol/ps5-session-transport.md</c>. That
-/// capture is a <b>WAN</b> pair, so the prelude is observed doing double duty as the NAT hole-punch. **[X]
-/// Whether a same-LAN client may skip it is untested**; the faithful thing is to send it either way.
-/// </para>
+/// The 88-byte prelude that opens the account-route control transport, before any chunk traffic: an
+/// <see cref="Init"/> both sides send and a <see cref="CookieEcho"/> in reply, each carrying both peers'
+/// 20-byte <c>localHashedId</c> values from their signaling OFFERs. The candidate exchange must therefore
+/// complete first. **[X] Whether a same-LAN client may skip the prelude is untested**; it is always sent.
+/// See <c>docs/protocol/ps5-session-transport.md</c>.
 /// </summary>
 public readonly record struct HalyardControlPrelude
 {
     /// <summary>Every prelude datagram is exactly this long, in both directions and both types.</summary>
     public const int Length = 88;
 
-    /// <summary>A <c>localHashedId</c> is 20 bytes — the same size the signaling OFFER carries.</summary>
+    /// <summary>A <c>localHashedId</c> is 20 bytes, as in the signaling OFFER.</summary>
     public const int HashedIdLength = 20;
 
     /// <summary>Opens the exchange; sent by both sides.</summary>
     public const uint Init = 6;
 
-    /// <summary>The client's reply once it holds the console's cookie.</summary>
+    /// <summary>The reply to an <see cref="Init"/>, returning the peer's token.</summary>
     public const uint CookieEcho = 7;
 
     private const int SenderIdOffset = 4;
@@ -40,32 +30,25 @@ public readonly record struct HalyardControlPrelude
     private const int TokenOffset = 76;
     private const int TailOffset = 80;
 
-    /// <param name="Type"><see cref="Init"/> or <see cref="CookieEcho"/>. Little-endian on the wire — the only
-    /// little-endian field in this protocol, which is itself a hint that the prelude predates the rest.</param>
+    /// <param name="Type"><see cref="Init"/> or <see cref="CookieEcho"/>. Little-endian on the wire; every
+    /// other field is big-endian.</param>
     /// <param name="SenderId">The sender's own <c>localHashedId</c>, 20 bytes.</param>
     /// <param name="PeerId">The peer's <c>localHashedId</c>, 20 bytes, known from its OFFER.</param>
     /// <param name="TagPair">
     /// Two big-endian 16-bit values. The client sends <c>(1, X)</c> and the console answers with the pair
-    /// <b>swapped</b>, which is what identifies them as a pair rather than one 32-bit value. **[X]** their
-    /// meaning past that is unconfirmed; they read as session-id halves.
+    /// swapped. **[X]** their meaning past that is unconfirmed; they read as session-id halves.
     /// </param>
     /// <param name="RequestWord">
     /// Present in the client's <see cref="Init"/> (observed <c>0x00000019</c>) and zero in the console's reply
     /// and in the <see cref="CookieEcho"/>. **[X] unexplained.**
     /// </param>
     /// <param name="Token">
-    /// The connection token this datagram asserts. In an <see cref="Init"/> it is the <b>sender's own</b>
-    /// (client and console each announce a different one); in the <see cref="CookieEcho"/> it is the
-    /// <b>peer's</b>, returned verbatim. So the exchange is a mutual verification-tag handshake, not a one-way
-    /// cookie — the console commits no state until it sees its own token come back, which is the same reason
-    /// Takion's handshake echoes a cookie. <c>LiveAccountTransportVectorTests</c> checks this against the
-    /// captured bytes.
+    /// The connection token. In an <see cref="Init"/> it is the sender's own; in a <see cref="CookieEcho"/> it
+    /// is the peer's, returned verbatim.
     /// </param>
     /// <param name="Tail">
-    /// Eight trailing bytes: zero in an <see cref="Init"/>, and in a <see cref="CookieEcho"/> the sender's
-    /// <b>obfuscated view of the peer's own address and port</b> — see
-    /// <see cref="ReflectPeerEndpoint(ReadOnlySpan{byte}, ushort, uint)"/>, which is where the layout is
-    /// documented. Build it with that method rather than by hand.
+    /// Eight trailing bytes: zero in an <see cref="Init"/>; in a <see cref="CookieEcho"/>, the result of
+    /// <see cref="ReflectPeerEndpoint(ReadOnlySpan{byte}, ushort, uint)"/>.
     /// </param>
     public HalyardControlPrelude(
         uint Type,
@@ -114,15 +97,15 @@ public readonly record struct HalyardControlPrelude
 
     public ReadOnlyMemory<byte> Tail { get; }
 
-    /// <summary>The <see cref="TagPair"/> with its two halves exchanged — the form the peer answers with.</summary>
+    /// <summary>The <see cref="TagPair"/> with its two halves exchanged: the form the peer answers with.</summary>
     public uint SwappedTagPair => (TagPair >> 16) | (TagPair << 16);
 
     /// <summary>The <see cref="Tail"/> length. Its first six bytes carry the reflected endpoint; the last two are zero.</summary>
     public const int TailLength = 8;
 
     /// <summary>
-    /// Build a <see cref="CookieEcho"/>'s tail: the peer's address and port as <em>this</em> side observed
-    /// them, obfuscated by XOR with the tag pair.
+    /// Builds a <see cref="CookieEcho"/>'s tail: the peer's address and port as this side observed them, XORed
+    /// with the tag pair carried in the same datagram. Confirmed against captured echoes in both directions.
     ///
     /// <code>
     /// tail[0..4] = peer IPv4 (network order) XOR tagPair (big-endian)
@@ -131,18 +114,7 @@ public readonly record struct HalyardControlPrelude
     /// </code>
     ///
     /// <para>
-    /// This is the same trick as STUN's <c>XOR-MAPPED-ADDRESS</c>, keyed on the tag pair instead of STUN's
-    /// magic cookie, and it does the same job: each side tells the other the address it is actually being
-    /// reached on, so a path that only appears to work is distinguishable from one that does. The tag pair used
-    /// as the key is the one in <em>the same datagram</em>, so the two roles use different keys and neither can
-    /// replay the other's tail.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>Confirmed against every echo in every capture we hold, in both directions</b> — eleven client echoes
-    /// and eleven console echoes, LAN and WAN, exact match on all six bytes. Sent as zeroes, a live console
-    /// completed the prelude and then ignored every chunk we sent, very likely because its path never
-    /// validated without a confirmation of its own address.
+    /// A console sent a zero tail completes the prelude and then ignores every chunk.
     /// </para>
     /// </summary>
     /// <param name="peerAddress">The peer's IPv4 address, 4 bytes in network order.</param>
@@ -172,7 +144,7 @@ public readonly record struct HalyardControlPrelude
         return tail;
     }
 
-    /// <summary>Serialize to the 88 bytes that go on the wire. Every unlisted byte is zero.</summary>
+    /// <summary>Serializes to the 88 wire bytes. Every unlisted byte is zero.</summary>
     public byte[] Serialize()
     {
         byte[] datagram = new byte[Length];
@@ -187,10 +159,9 @@ public readonly record struct HalyardControlPrelude
     }
 
     /// <summary>
-    /// Parse an 88-byte prelude datagram. False for anything of the wrong length or an unknown type — the
-    /// chunk layer and this one share a port, so a reader has to be able to tell them apart. A chunk's first
-    /// byte carries a non-zero word count in its top two bits; a prelude begins with a small little-endian
-    /// type (<c>06 00</c> or <c>07 00</c>), which the chunk codec reads as a word count of zero and rejects.
+    /// Parses an 88-byte prelude datagram. False for the wrong length or an unknown type. The chunk layer
+    /// shares the port: a prelude's leading <c>06 00</c> or <c>07 00</c> reads as a chunk word count of zero,
+    /// which the chunk codec rejects.
     /// </summary>
     public static bool TryParse(ReadOnlySpan<byte> datagram, out HalyardControlPrelude prelude)
     {

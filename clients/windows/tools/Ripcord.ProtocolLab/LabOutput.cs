@@ -4,10 +4,10 @@ using Ripcord.Diagnostics;
 namespace Ripcord.ProtocolLab;
 
 /// <summary>
-/// Everything the lab prints goes through an <see cref="IdentifierRedactor"/>, so a hardware run's output is
-/// already safe to paste into the journal: console names, addresses, account ids, MACs and keys come out as the
-/// placeholders <c>docs/README.md</c> lists. <c>--show-identifiers</c> prints them raw, for debugging on your
-/// own machine. The two sign-in URLs are raw either way, since they are for opening, not for a record.
+/// Everything the lab prints goes through an <see cref="IdentifierRedactor"/>: console names, addresses,
+/// account ids, MACs and keys come out as the placeholders <c>docs/README.md</c> lists.
+/// <c>--show-identifiers</c> prints them raw, for your own terminal only. The two sign-in URLs are raw either
+/// way, since they are for opening.
 /// </summary>
 internal static class LabOutput
 {
@@ -25,7 +25,7 @@ internal static class LabOutput
         if (show) return rest;
 
         Redactor.AddPattern(new Regex(@"\bPS[45]-\d{3}\b"), "<hostname>");
-        // An address on the command line is always the console's: register, connect, wake and the rest take it.
+        // An address on the command line is always the console's.
         foreach (string arg in rest)
         {
             if (System.Net.IPAddress.TryParse(arg, out _)) Redactor.LearnConsoleAddress(arg);

@@ -1,5 +1,5 @@
-//! A console's side of the UDP 9303 association, scripted. Ported from
-//! `ports/libripcord/tests/fake_dgram_console.h`, behaviour for behaviour, so the two can be run side by side.
+//! A console's side of the UDP 9303 association, scripted. It matches
+//! `ports/libripcord/tests/fake_dgram_console.h` behaviour for behaviour, so the two can be run side by side.
 //!
 //! It answers; it never originates, except through [`ScriptedConsole::push`] and
 //! [`ScriptedConsole::close`], so a client that sends its steps out of order stalls rather than passing by
@@ -76,8 +76,7 @@ impl Default for ScriptedConsole {
     }
 }
 
-/// The registration key the account-route console hands out: the ASCII hex a record carries, as the C
-/// suites' console hands out.
+/// The registration key the account-route console hands out: the ASCII hex a record carries.
 pub const ACCOUNT_REGISTRATION_KEY: &[u8] = b"1a2b3c4d";
 
 /// The account route's console side of /sess/rgst: the material unwrapped from the context, the field
@@ -211,8 +210,7 @@ impl ScriptedConsole {
                     out.push(chunk(wire::CHUNK_COOKIE, 0x00, &cookie));
                 }
                 wire::CHUNK_HELLO_ECHO => {
-                    // The C fixture reads two body bytes without checking; a short body is treated as
-                    // zero here rather than read past.
+                    // A short body is treated as zero rather than read past.
                     let hello_seq = c.body.get(..2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]));
                     let mut accept = [0u8; 12];
                     accept[..2].copy_from_slice(&self.sequence.to_be_bytes());

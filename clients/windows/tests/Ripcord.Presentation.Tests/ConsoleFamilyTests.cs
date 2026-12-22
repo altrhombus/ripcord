@@ -6,23 +6,16 @@ namespace Ripcord.Presentation.Tests;
 
 /// <summary>
 /// The console-family model: the boundary between the codename vocabulary Ripcord.Core speaks
-/// (<see cref="ConsolePlatform.Halyard"/>) and the product names a user sees ("PlayStation 5").
-///
-/// <para>
-/// The resolution rules matter more than they look. Each one has a default that keeps an existing install
-/// working, and each default is silent when wrong: a record that fails to resolve does not error, it just shows
-/// up as the wrong console.
-/// </para>
+/// (<see cref="ConsolePlatform.Halyard"/>) and the product names a user sees ("PlayStation 5"). A record that
+/// fails to resolve does not error, it shows up as the wrong console.
 /// </summary>
 public class ConsoleFamilyTests
 {
     [Fact]
     public void ForPlatformName_UnknownOrAbsent_IsPs5()
     {
-        // Every record written before consoles.json carried a platform is a PS5, so an unrecognised or missing
-        // value has to resolve to PS5 rather than to null or a throw. This mirrors
-        // HalyardDiscoveryProfile.ForPlatformName deliberately — if the two disagreed, a console would be listed
-        // as one family and probed as another.
+        // Records written before consoles.json carried a platform are PS5s. Mirrors
+        // HalyardDiscoveryProfile.ForPlatformName, so a console is not listed as one family and probed as another.
         Assert.Equal(ConsoleFamily.Ps5, ConsoleFamily.ForPlatformName(null));
         Assert.Equal(ConsoleFamily.Ps5, ConsoleFamily.ForPlatformName(""));
         Assert.Equal(ConsoleFamily.Ps5, ConsoleFamily.ForPlatformName("garbage"));
@@ -48,8 +41,7 @@ public class ConsoleFamilyTests
     [Fact]
     public void ForHostType_MatchesWhatTheConsoleCallsItself()
     {
-        // host-type is a wire value the console reports over SRCH. Believing it is how a PS4 discovered during a
-        // PS5 scan still gets labelled as a PS4.
+        // host-type is a wire value the console reports over SRCH.
         Assert.Equal(ConsoleFamily.Ps5, ConsoleFamily.ForHostType("PS5"));
         Assert.Equal(ConsoleFamily.Ps4, ConsoleFamily.ForHostType("PS4"));
     }
@@ -57,8 +49,7 @@ public class ConsoleFamilyTests
     [Fact]
     public void ForHostType_UnknownIsNull_NotAGuess()
     {
-        // Unlike ForPlatformName, there is no sensible default here: a host-type we do not recognise is a console
-        // we do not support, and quietly calling it a PS5 would send it down the PS5 code path.
+        // No default here: an unrecognised host-type is an unsupported console, not a PS5.
         Assert.Null(ConsoleFamily.ForHostType("XSX"));
         Assert.Null(ConsoleFamily.ForHostType(null));
     }
@@ -73,9 +64,7 @@ public class ConsoleFamilyTests
     [Fact]
     public void PlayStationFamilies_ShareOneAccent_AndAreDistinguishedByName()
     {
-        // A deliberate design decision recorded as a test: colour identifies the vendor, the caption identifies
-        // the generation. Inventing a second blue to separate PS4 from PS5 would make the palette claim a
-        // distinction the brand mark does not make.
+        // Colour identifies the vendor, the caption identifies the generation.
         Assert.Equal(AccentRole.PlayStation, ConsoleFamily.Ps5.Accent);
         Assert.Equal(AccentRole.PlayStation, ConsoleFamily.Ps4.Accent);
         Assert.NotEqual(ConsoleFamily.Ps5.ShortName, ConsoleFamily.Ps4.ShortName);
@@ -91,7 +80,6 @@ public class ConsoleFamilyTests
     [Fact]
     public void FullSupport_CarriesNoCaveat()
     {
-        // A caveat on a family that just works would drown the ones that matter.
         Assert.Null(ConsoleFamily.Ps5.SupportNote);
         Assert.Null(ConsoleFamily.Ps5.SupportChip);
         Assert.Null(ConsoleFamily.Ps4.SupportNote);
@@ -119,8 +107,7 @@ public class ConsoleFamilyTests
     [Fact]
     public void EveryFamilyKeyIsUnique()
     {
-        // Keys are persisted identifiers; a duplicate would make ForPlatformName's first-match silently
-        // authoritative over whichever family happened to be declared second.
+        // Keys are persisted identifiers, and ForPlatformName takes the first match.
         Assert.Equal(
             ConsoleFamily.All.Count,
             ConsoleFamily.All.Select(f => f.Key.ToLowerInvariant()).Distinct().Count());

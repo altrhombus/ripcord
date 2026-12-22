@@ -23,8 +23,8 @@ namespace
         }
     }
 
-    // Compute a centred viewport + scissor that fits a source of aspect srcW:srcH inside a dstW x dstH target
-    // without distortion (letterbox/pillarbox). The area outside the viewport is left to the black clear.
+    // A centred viewport and scissor that fit srcW:srcH inside dstW x dstH without distortion. The rest stays
+    // the black clear.
     void AspectFit(uint32_t dstW, uint32_t dstH, uint32_t srcW, uint32_t srcH,
                    D3D12_VIEWPORT& viewport, D3D12_RECT& scissor)
     {
@@ -43,10 +43,9 @@ namespace
     }
 
     // The picture's peak, for the tone-map's source peak: the brightest luma (BT.2020 weights over the PQ-encoded
-    // channels, the Y' the stream itself carries) in each of 32x18 tiles of the shared texture, which holds PQ BT.2020
-    // when the shader tone-maps. Luma, not the brightest channel: a saturated colour's strongest channel reads far
-    // above its brightness, and an SDR game's reds put it at 742-931 nits where its luma peak is 294-389 (2026-10-05).
-    // The CPU decodes the PQ code. Written as float bits, one per tile; no atomics needed.
+    // channels) in each of 32x18 tiles of the shared texture. Luma, not the brightest channel: a saturated
+    // colour's strongest channel reads far above its brightness. Written as float bits, one per tile; the CPU
+    // decodes the PQ code.
     constexpr uint32_t kPeakTilesX = 32;
     constexpr uint32_t kPeakTilesY = 18;
     constexpr char kPeakShaderSource[] = R"(
@@ -84,13 +83,13 @@ namespace
         }
     )";
 
-    // The CPU half of Ripcord.Core.Video.HdrToneMap: choosing the curve's source peak from the measured one, and
-    // smoothing the measurement. HdrToneMapTests holds these constants to the C# reference.
+    // The CPU half of Ripcord.Core.Video.HdrToneMap: the curve's source peak from the measured one, smoothed.
+    // HdrToneMapTests holds these constants to the C# reference.
     constexpr double kHdrSourcePeakNits = 1000.0;
     constexpr double kToneMapSdrPeakNits = 250.0;
     constexpr double kSdrContentBelowNits = 400.0;
     constexpr double kHdrContentAboveNits = 500.0;   // [X], as HdrToneMap's thresholds
-    constexpr double kPeakTileFraction = 0.0;   // the brightest tile: see HdrToneMap.PeakTileFraction for why
+    constexpr double kPeakTileFraction = 0.0;   // the brightest tile, as HdrToneMap.PeakTileFraction
     constexpr double kPeakRiseSeconds = 0.3;          // [X], chosen
     constexpr double kPeakFallSeconds = 3.0;          // [X], chosen
     constexpr double kPeakMaxStepSeconds = 0.5;
@@ -113,8 +112,8 @@ namespace
         return kSdrContentBelowNits + (kHdrSourcePeakNits - kSdrContentBelowNits) * t;
     }
 
-    // Fullscreen-triangle vertex shader (generates positions/UVs from SV_VertexID, no vertex buffer)
-    // plus a pixel shader that samples the uploaded BGRA frame texture.
+    // Fullscreen-triangle vertex shader (positions and UVs from SV_VertexID, no vertex buffer) and a pixel
+    // shader that samples the uploaded BGRA frame texture.
     constexpr char kShaderSource[] = R"(
         struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
         VSOut VSMain(uint id : SV_VertexID)
@@ -129,11 +128,9 @@ namespace
         float4 PSMain(VSOut i) : SV_Target { return gTex.Sample(gSmp, i.uv); }
     )";
 
-    // NV12 -> RGB in the pixel shader: sample the luma (Y, R8) at full res and the interleaved chroma
-    // (UV, R8G8) at half res (the linear sampler upscales chroma for free), then limited-range YUV->RGB
-    // with the BT.601 or BT.709 matrix (uMatrix; x256, BT.601 is 298/409/100/208/516).
-    // Returning float4(r,g,b,1) is correct for either RGBA or BGRA render targets; the
-    // format handles the channel order, so R/B are not swapped by hand.
+    // NV12 -> RGB in the pixel shader: luma (Y, R8) at full res, interleaved chroma (UV, R8G8) at half res
+    // upscaled by the linear sampler, then limited-range YUV->RGB with the BT.601 or BT.709 matrix (uMatrix).
+    // The render-target format handles channel order, so R and B are not swapped by hand.
     constexpr char kNv12ShaderSource[] = R"(
         struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
         VSOut VSMain(uint id : SV_VertexID)
@@ -170,8 +167,7 @@ namespace
     )";
 
     // Spatial upscale of the decode-res BGRA frame to the panel: mode 0 = bilinear (hardware sampler),
-    // mode 1 = Catmull-Rom bicubic (16 point-sampled taps) for a sharper result. uSrcSize is the source
-    // (decode) texture size in texels, needed to place the bicubic taps.
+    // mode 1 = Catmull-Rom bicubic (16 point-sampled taps). uSrcSize is the source texture size in texels.
     constexpr char kUpscaleShaderSource[] = R"(
         cbuffer Params : register(b0) { uint uMode; float2 uSrcSize; uint uToneMap; float uSourcePeak; };
         Texture2D gTex : register(t0);
@@ -310,8 +306,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 {
     VideoRenderer::~VideoRenderer()
     {
-        // A destructor must not throw (it would std::terminate). Shutdown doesn't, but it is the device's last
-        // word, so it is guarded here too.
+        // A destructor must not throw.
         try
         {
             Shutdown();
@@ -349,8 +344,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
 
         m_deviceLost = true;
-        // GetDeviceRemovedReason gives the underlying cause (hung, reset, driver upgrade), which is far more
-        // useful in a bug report than the generic DEVICE_REMOVED the call site saw.
+        // The underlying cause (hung, reset, driver upgrade), not the generic DEVICE_REMOVED.
         m_deviceRemovedReason = m_device ? m_device->GetDeviceRemovedReason() : hr;
         return true;
     }
@@ -368,8 +362,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
         UINT dxgiFactoryFlags = 0;
 #if defined(_DEBUG)
-        // The debug layer needs the "Graphics Tools" optional feature installed. It turns silent
-        // GPU errors into validation messages in the debugger Output window - our shared diagnostic.
+        // The debug layer needs the "Graphics Tools" optional feature installed.
         {
             ComPtr<ID3D12Debug> debugController;
             if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
@@ -383,8 +376,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         ComPtr<IDXGIFactory4> factory;
         ThrowIfFailed(CreateDXGIFactory2(dxgiFactoryFlags, IID_PPV_ARGS(&factory)));
 
-        // Pick the adapter deliberately instead of taking DXGI's default. See GpuSelection in the IDL for why
-        // "highest performance" is the wrong default for a decode-and-blit workload on a hybrid laptop.
+        // The adapter gpuSelection implies, not DXGI's default. See GpuSelection in the IDL.
         ComPtr<IDXGIAdapter1> adapter;
         ComPtr<IDXGIFactory6> factory6;
         if (SUCCEEDED(factory.As(&factory6)))
@@ -396,15 +388,13 @@ namespace winrt::Ripcord::Media::Interop::implementation
         HRESULT deviceHr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
         if (FAILED(deviceHr) && adapter)
         {
-            // The chosen adapter refused; rather than failing outright, fall back to DXGI's default so the
-            // user still gets a stream (a pinned adapter that has since been removed lands here).
+            // The chosen adapter refused (a pinned adapter since removed, for one): fall back to DXGI's default.
             adapter.Reset();
             deviceHr = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
         }
         ThrowIfFailed(deviceHr);
 
-        // Record which adapter we ended up on. Reading it back from the device's LUID (rather than trusting
-        // the requested one) means the diagnostics report reality, including after the fallback above.
+        // Record the adapter actually in use, from the device's LUID, so it is right after the fallback above.
         {
             LUID activeLuid = m_device->GetAdapterLuid();
             ComPtr<IDXGIAdapter1> active;
@@ -425,9 +415,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
         ProbeDisplayHdr(factory.Get());
 
-        // Choose the back-buffer format before anything that has to agree with it. Committing to 10-bit
-        // whenever the panel is HDR-capable - rather than waiting to discover the stream is PQ - is what lets
-        // the HDR decision be a SetColorSpace1 call later instead of a mid-stream swap chain rebuild.
+        // Choose the back-buffer format before anything that must agree with it. 10-bit whenever the display is
+        // HDR-capable, so going HDR later is a SetColorSpace1 call, not a mid-stream swap chain rebuild.
         if (m_displayHdrCapable)
         {
             m_swapChainFormat = DXGI_FORMAT_R10G10B10A2_UNORM;
@@ -447,9 +436,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         swapChainDesc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED; // XAML SwapChainPanel composition
         swapChainDesc.Scaling = DXGI_SCALING_STRETCH;
-        // The waitable object is how a low-latency present loop paces itself: DXGI signals it when the
-        // presentation engine is ready for another frame, so we block there (briefly, at most one frame ahead)
-        // instead of draining the GPU after every Present.
+        // DXGI signals the waitable object when it can take another frame; BeginFrame paces on it.
         swapChainDesc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
         m_swapChainFlags = swapChainDesc.Flags;
 
@@ -458,7 +445,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_commandQueue.Get(), &swapChainDesc, nullptr, &swapChain1));
         ThrowIfFailed(swapChain1.As(&m_swapChain));
 
-        // One frame of latency: present the frame we just drew, don't let DXGI queue a backlog ahead of it.
+        // One frame of latency: no backlog queued ahead of the frame just drawn.
         ThrowIfFailed(m_swapChain->SetMaximumFrameLatency(1));
         m_frameLatencyWaitable = m_swapChain->GetFrameLatencyWaitableObject();
 
@@ -482,8 +469,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         ThrowIfFailed(m_commandList->Close());
 
         ThrowIfFailed(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)));
-        // Values are allocated by pre-increment, so the first signalled value is 1 and 0 stays reserved as
-        // "this slot has never been submitted".
+        // Values are allocated by pre-increment: the first signalled is 1, and 0 means "never submitted".
         m_fenceValue = 0;
         m_fenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
         if (m_fenceEvent == nullptr)
@@ -558,8 +544,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         psoDesc.SampleDesc.Count = 1;
         ThrowIfFailed(m_device->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&m_pipelineState)));
 
-        // Once only. This runs again when the back-buffer format changes, and the heap holds the SRV of whichever
-        // texture is being presented; recreating it would orphan that view until the texture next resized.
+        // Once only: this runs again when the back-buffer format changes, and recreating the heap would orphan
+        // the SRV of the texture being presented.
         if (!m_srvHeap)
         {
             D3D12_DESCRIPTOR_HEAP_DESC srvHeapDesc = {};
@@ -570,24 +556,16 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
     }
 
-    // Does the display we present to accept HDR10? Two things have to be true and they are easy to conflate:
-    // the stream must carry HDR (m_hdrTransfer, read from the decoder) and the panel must accept it (here).
-    //
-    // DXGI reports G2084 only when Windows' "Use HDR" is actually ON for that display, so this doubles as a
-    // check of the OS setting - a panel with HDR hardware but the toggle off correctly reports SDR, which is
-    // what we want, since presenting HDR10 to a display in SDR mode looks worse than tone-mapping.
+    // Whether the display the window is on accepts HDR10. DXGI reports it only while Windows' "Use HDR" is on
+    // for that display, so a capable panel with the toggle off counts as SDR.
     void VideoRenderer::ProbeDisplayHdr(IDXGIFactory1* factory)
     {
-        // The display the window is on, not the render adapter's first output and not any HDR display at all.
-        // The adapter the device lives on is beside the point: on a hybrid laptop the discrete GPU often
-        // drives no display, and on a desk with two monitors the question is which one shows the video.
+        // The display the window is on, not the render adapter's first output.
         const RipcordDisplay::PresentingDisplay display = RipcordDisplay::DescribeDisplayForWindow(factory, m_window);
 
-        // HDR only when this device's GPU scans the display out. Rendering on one GPU for a display driven by the
-        // other (a hybrid laptop with the discrete GPU chosen in Settings) means a cross-adapter copy inside
-        // Windows, and on hardware an HDR10 stream through it presented black while SDR came through fine
-        // (2026-10-01). Treating such a display as SDR tone-maps instead. Why HDR does not survive the copy is
-        // [X]; on a machine with one GPU this never applies.
+        // HDR only when this device's GPU scans the display out: through Windows' cross-adapter copy an HDR10
+        // stream presents black. Such a display is treated as SDR and tone-mapped. Why HDR does not survive the
+        // copy is [X].
         m_displayOnOtherAdapter = display.Found && m_device
             && !RipcordDisplay::SameAdapter(display.Adapter, m_device->GetAdapterLuid());
         m_displayHdrCapable = display.Hdr && !m_displayOnOtherAdapter;
@@ -611,19 +589,14 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return;
         }
 
-        // The back buffer follows the display too, not only the colour space. A session started on an HDR display
-        // and dragged to an SDR one kept its 10-bit swap chain, labelled G22, and on hardware (2026-10-01) its
-        // picture came out squeezed at both ends: blacks lifted, highlights cut, colour down, against the same
-        // frame from a session started on the SDR display. That one has an 8-bit swap chain, so a dragged session
-        // gets the same. ResizeBuffers changes the format in place, so the panel keeps its swap chain; the three
-        // pipeline states bake the format in and are rebuilt. And a session dragged onto an HDR display gets the
-        // 10-bit chain it needs to present HDR at all.
+        // The back-buffer format follows the display, not only the colour space: a 10-bit chain on an SDR display
+        // lifts blacks and cuts highlights. ResizeBuffers changes the format in place, so the panel keeps its
+        // swap chain; the three pipeline states bake the format in and are rebuilt.
         const DXGI_FORMAT wanted = m_displayHdrCapable ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
         if (m_swapChain && !m_deviceLost && wanted != m_swapChainFormat)
         {
-            // Recorded rather than thrown: this runs on the decode worker between frames, and a failure that
-            // vanished there would leave the old format in place with nothing to say so. The diagnostics line
-            // reports it (HdrOutputDescription).
+            // Runs on the decode worker between frames: a failure is recorded for HdrOutputDescription, not
+            // thrown.
             try
             {
                 WaitForGpu();
@@ -641,8 +614,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 m_reformatFailure = e.code();
             }
 
-            // The render targets and pipeline states match whatever format the swap chain has, switched
-            // or not.
+            // Rebuilt against whatever format the swap chain now has, switched or not.
             CreateRenderTargets();
             CreatePipeline();
             CreateNv12Pipeline();
@@ -755,9 +727,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return;
         }
 
-        // This is the test-pattern path, not the live video path, and it keeps a single (unringed)
-        // upload buffer. Drain before rewriting it so the CPU can't overwrite bytes a previous frame's copy is
-        // still reading. The cost is irrelevant here (a 30 Hz diagnostic tick); the live paths are pipelined.
+        // The test-pattern path keeps one upload buffer: drain before rewriting it, so a previous frame's copy
+        // is not still reading it.
         WaitForGpu();
 
         EnsureFrameTexture(width, height);
@@ -825,20 +796,15 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
         transition(m_renderTargets[frameIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 
-        // EndFrame presents with sync interval 0 like every other path: a vsync wait on top of the drain
-        // above would cost two stalls per frame.
         EndFrame(frameIndex);
     }
 
-    /// Enumerate and activate a SYNCHRONOUS decoder MFT for the codec, recording the subtype that bound and the
+    /// Enumerate and activate a synchronous decoder MFT for the codec, recording the subtype that bound and the
     /// transform's friendly name.
     ///
-    /// Synchronous is not a preference, it is a requirement: the decode loop calls ProcessInput/ProcessOutput
-    /// directly, whereas an async MFT (what MFT_ENUM_FLAG_HARDWARE returns — the vendor "hardware category"
-    /// transforms) only produces output in response to METransformHaveOutput events and would silently never
-    /// yield a frame here. GPU decode is still obtained the same way the H.264 path already gets it: a sync MFT
-    /// plus MFT_MESSAGE_SET_D3D_MANAGER, i.e. DXVA. MFT_ENUM_FLAG_SORTANDFILTER puts the preferred transform
-    /// first and drops ones disabled by policy.
+    /// Synchronous is required: the decode loop calls ProcessInput/ProcessOutput directly, and an async MFT
+    /// (what MFT_ENUM_FLAG_HARDWARE returns) would never yield a frame here. GPU decode comes from a sync MFT
+    /// plus MFT_MESSAGE_SET_D3D_MANAGER (DXVA).
     bool VideoRenderer::CreateDecoderForCodec(VideoCodecKind codec)
     {
         const RipcordCodecSupport::SubtypePair pair = RipcordCodecSupport::SubtypesFor(codec);
@@ -905,8 +871,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             }
         }
 
-        // Last resort for H.264 only: the in-box decoder by CLSID, for when enumeration finds nothing or is
-        // unavailable.
+        // Last resort, H.264 only: the in-box decoder by CLSID, when enumeration finds nothing.
         if (codec == VideoCodecKind::H264
             && SUCCEEDED(CoCreateInstance(
                 CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&m_decoder))))
@@ -929,12 +894,11 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
     }
 
-    /// A compact, printable name for a video subtype GUID. Most MF video subtypes embed a FourCC in the first
-    /// four bytes, so unknown ones still render as something recognisable rather than a raw GUID.
+    /// A printable name for a video subtype GUID: a known name, or the FourCC in its first four bytes.
     static std::wstring SubtypeName(const GUID& subtype)
     {
         if (subtype == MFVideoFormat_NV12) return L"NV12";
-        if (subtype == MFVideoFormat_P010) return L"P010";  // 10-bit \u2014 NOT handled by the NV12 present path
+        if (subtype == MFVideoFormat_P010) return L"P010";  // 10-bit: not handled by the NV12 present path
         if (subtype == MFVideoFormat_YUY2) return L"YUY2";
         if (subtype == GUID_NULL)          return L"none";
 
@@ -950,11 +914,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     hstring VideoRenderer::DecoderDiagnostic()
     {
-        // What the decode loop is actually seeing. A black screen with healthy-looking decode and present
-        // counters has several distinct causes — no sample ever produced, a sample in a pixel format the
-        // present path does not handle, or a sample whose dimensions were never reported — and guessing between
-        // them from the outside costs a test cycle each time.
-        // From what the worker published, never from the decoder, which only the worker may touch.
+        // Built from what the worker published, never from the decoder, which only the worker may touch.
         GUID currentSubtype = GUID_NULL;
         if (const uint32_t fourcc = m_outputSubtypeFourcc.load(); fourcc != 0)
         {
@@ -984,16 +944,11 @@ namespace winrt::Ripcord::Media::Interop::implementation
     }
 
     // Decoder identity only: which MFT, hardware or software, and anything actively wrong. Format, colour and
-    // HDR state each get their own accessor below.
-    //
-    // One string carrying all four would make the diagnostics overlay's "video" row a paragraph and push
-    // the app into substring-matching it for capability pills. One row per fact reads better and, more
-    // importantly, lets the UI ask for a value instead of parsing prose.
+    // HDR state each have their own accessor below.
     hstring VideoRenderer::DecoderDescription()
     {
-        // Non-ASCII in these literals MUST use universal character names (·, —), not raw UTF-8 bytes:
-        // MSVC decodes narrow and wide literals with the system codepage unless /utf-8 is on the command line, so
-        // a literal middle dot renders on screen as "Ã‚Â·". Escapes are codepage-independent.
+        // Non-ASCII in these literals must be universal character names (\uXXXX), not raw UTF-8: without /utf-8
+        // MSVC decodes literals with the system codepage.
         const std::shared_ptr<const std::wstring> name = std::atomic_load(&m_decoderName);
         if (!name)
         {
@@ -1009,8 +964,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
         if (m_codecMismatch)
         {
-            // The console did not send what was requested. Say so plainly: silently substituting the decoder
-            // would leave a "HEVC" setting that visibly does nothing.
+            // The console did not send the codec that was requested.
             desc += m_codec == VideoCodecKind::Hevc
                 ? L" \u2014 stream is HEVC, overriding the H.264 request"
                 : L" \u2014 console ignored the HEVC request and sent H.264";
@@ -1019,8 +973,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         return hstring{ desc };
     }
 
-    // Pixel format. Reported for SDR too, so the row distinguishes a working 8-bit stream from a format
-    // probe that has not run.
+    // Pixel format, reported for SDR too. A dash until a decoder exists.
     hstring VideoRenderer::VideoFormatDescription()
     {
         if (!std::atomic_load(&m_decoderName))
@@ -1030,7 +983,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         return hstring{ m_tenBitOutput ? L"10-bit P010" : L"8-bit NV12" };
     }
 
-    // What the display is actually being given, which is not the same question as what the stream carries.
+    // What the display is being given, as distinct from what the stream carries.
     hstring VideoRenderer::HdrOutputDescription()
     {
         std::wstring buffer = m_swapChainFormat == DXGI_FORMAT_R10G10B10A2_UNORM
@@ -1057,24 +1010,19 @@ namespace winrt::Ripcord::Media::Interop::implementation
             std::wstring s = L"HDR10";
             if (m_displayMaxNits > 0.0f)
             {
-                // "claims" is doing real work: this driver reports MaxLuminance inversely to the brightness
-                // slider, up to physically impossible values. Shown because the volatility is a useful red
-                // flag, labelled because it is not a fact.
+                // "claims": some drivers tie MaxLuminance to the brightness slider and report impossible values.
                 s += L" \u00B7 panel claims " + std::to_wstring(static_cast<int>(m_displayMaxNits)) + L" nits";
             }
             return s;
         }
 
-        // Ours rather than the driver's, so say so: the two look different, and which one ran is the first
-        // question about a picture that looks wrong.
+        // Name our tone-map as distinct from the driver's.
         if (m_toneMapInShader)
         {
-            // The peaks it is working from have their own row: ToneMapPeakNits and FramePeakNits.
             return L"tone-mapped to SDR by Ripcord (BT.2390) \u2014 display is SDR";
         }
 
-        // Distinguish "the panel cannot take it" from "it could and we failed to send it" - the first is the
-        // tone-map working as designed, the second means SetColorSpace1 was refused.
+        // Tell "the display cannot take HDR" from "it could, and SetColorSpace1 was refused".
         if (m_displayOnOtherAdapter)
         {
             return L"tone-mapped to SDR \u2014 HDR off: the display is on another GPU";
@@ -1108,20 +1056,16 @@ namespace winrt::Ripcord::Media::Interop::implementation
                     : L"No synchronous H.264 decoder MFT is available on this system.");
         }
 
-        // Low-latency mode: emit each frame as soon as it is decoded instead of holding a multi-frame
-        // reorder/throughput window. The MS H.264 decoder otherwise buffers several frames internally before
-        // it will output ANY of them, which for a live stream is pure added latency (~150-250 ms at 30 fps)
-        // on top of the console's own encode buffering. Set on the transform's attribute store before
-        // streaming begins; best-effort (a decoder that ignores it keeps its buffering).
+        // Low-latency mode: emit each frame as it is decoded, with no multi-frame reorder window. Must be set
+        // before streaming begins; best-effort.
         ComPtr<IMFAttributes> decoderAttributes;
         if (SUCCEEDED(m_decoder->GetAttributes(&decoderAttributes)) && decoderAttributes)
         {
             decoderAttributes->SetUINT32(MF_LOW_LATENCY, TRUE);
         }
 
-        // Best-effort: hand the MFT a D3D11 device manager so it decodes on the GPU (DXVA) instead of the CPU,
-        // while staying a synchronous transform. Must precede SetInputType. On any failure we simply proceed
-        // in software — correct, just more CPU (and the source of the occasional decode-overrun stutter).
+        // Best-effort: a D3D11 device manager makes the MFT decode on the GPU (DXVA). Must precede SetInputType.
+        // On failure, decode stays in software.
         if (TryEnableHardwareDecode())
         {
             HRESULT hrManager = m_decoder->ProcessMessage(
@@ -1134,9 +1078,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         ThrowIfFailed(inputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video));
         ThrowIfFailed(inputType->SetGUID(MF_MT_SUBTYPE, m_inputSubtype));
         ThrowIfFailed(inputType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
-        // A frame size on the input type gives the output types a valid size so SetOutputType can
-        // succeed before any input is processed. The decoder corrects it via a stream-change once it
-        // reads the stream's actual SPS (see DrainDecoderToLatest).
+        // A placeholder frame size, so SetOutputType can succeed before any input. The decoder corrects it by a
+        // stream change once it reads the SPS (see DrainDecoderToLatest).
         ThrowIfFailed(MFSetAttributeSize(inputType.Get(), MF_MT_FRAME_SIZE, 1280, 720));
         ThrowIfFailed(MFSetAttributeRatio(inputType.Get(), MF_MT_FRAME_RATE, 30, 1));
         ThrowIfFailed(m_decoder->SetInputType(0, inputType.Get(), 0));
@@ -1153,17 +1096,14 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     bool VideoRenderer::TryEnableHardwareDecode()
     {
-        // A dedicated D3D11 device (MF/DXVA has no D3D12 backend) used ONLY as the decoder's acceleration
-        // device — it never renders. VIDEO_SUPPORT is required for DXVA; BGRA_SUPPORT is harmless and commonly
-        // expected. Any failure here is non-fatal: we return false and the caller stays on software decode.
+        // A dedicated D3D11 device (MF/DXVA has no D3D12 backend), used only as the decoder's acceleration
+        // device. VIDEO_SUPPORT is required for DXVA. Returns false on any failure; the caller stays on software
+        // decode.
         const UINT creationFlags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
         const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
 
-        // On the render device's own adapter. With no adapter, D3D11 takes the system default, so on a machine
-        // with two GPUs and the other one chosen in Settings, decode runs on one GPU and render on the other:
-        // textures cannot be shared across adapters, zero-copy fails, and the CPU readback path, which cannot
-        // carry 10-bit frames, turns every HDR stream white. Seen on hardware with an NVIDIA GPU chosen on an
-        // Intel-default laptop (2026-10-01).
+        // On the render device's own adapter: textures cannot be shared across adapters, so decoding on another
+        // GPU defeats zero-copy, and the readback path cannot carry 10-bit frames.
         ComPtr<IDXGIAdapter1> renderAdapter;
         {
             ComPtr<IDXGIFactory4> factory;
@@ -1183,8 +1123,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return false;
         }
 
-        // MF may touch the device from its own worker threads; the device manager arbitrates access, but the
-        // device must be flagged multithread-protected first.
+        // MF may use the device from its own worker threads, so it must be multithread-protected.
         ComPtr<ID3D11Multithread> multithread;
         if (SUCCEEDED(m_decodeD3d11Device.As(&multithread)))
         {
@@ -1205,8 +1144,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return false;
         }
 
-        // Prepare the cross-API fence for zero-copy. If it can't be set up (e.g. decode + render devices land
-        // on different adapters), we simply keep the CPU readback path — still hardware-decoded, just copied.
+        // The cross-API fence for zero-copy. Without it, hardware decode keeps the CPU readback path.
         m_zeroCopyDisabled = !TryCreateSharedFence();
         return true;
     }
@@ -1214,10 +1152,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
     bool VideoRenderer::ConfigureDecoderOutput()
     {
         ComPtr<IMFMediaType> outputType;
-        // Prefer NV12; accept P010 as a fallback. A 10-bit stream (HEVC Main10, which is what an HDR request
-        // would produce) offers P010 and NOT NV12, so an NV12-only search would fail outright and take the whole
-        // session with it. Preference order matters: when both are offered the stream is 8-bit and NV12 avoids a
-        // pointless widening.
+        // Prefer NV12; accept P010 as a fallback. A 10-bit stream (HEVC Main10) offers P010 and not NV12; when
+        // both are offered the stream is 8-bit.
         ComPtr<IMFMediaType> tenBitFallback;
         for (DWORD i = 0;; i++)
         {
@@ -1279,15 +1215,12 @@ namespace winrt::Ripcord::Media::Interop::implementation
         return true;
     }
 
-    /// Last-resort geometry: measure the decoded frame itself.
+    /// Last-resort geometry: measure the decoded frame itself, for a decoder that never publishes a usable
+    /// MF_MT_FRAME_SIZE (the HEVC Video Extension does this). A DXVA sample's D3D11 texture descriptor gives the
+    /// coded size; a system-memory NV12 buffer is measured from its pitch and length.
     ///
-    /// Used when a decoder produces frames without ever publishing a usable MF_MT_FRAME_SIZE (observed with the
-    /// HEVC Video Extension). A DXVA sample is backed by a D3D11 texture whose descriptor is the real coded size;
-    /// a system-memory NV12 buffer is measured from its pitch and length instead, since NV12 occupies exactly
-    /// stride * height * 3/2 bytes.
-    ///
-    /// Sets the display extent equal to the coded extent because no aperture is available here, so at worst it
-    /// shows a few padding rows.
+    /// No aperture is available here, so the display extent equals the coded extent and may show a few padding
+    /// rows.
     bool VideoRenderer::TryGeometryFromSample(IMFSample* produced)
     {
         m_geomStage = 3;
@@ -1384,11 +1317,9 @@ namespace winrt::Ripcord::Media::Interop::implementation
     /// Adopt frame size, display aperture, colour matrix, stride and output-buffer sizing from a decoder output
     /// media type.
     ///
-    /// Split out of ConfigureDecoderOutput so it can also be applied to the decoder's CURRENT output type after
-    /// a frame has been produced. Decoders announce their real geometry differently: the in-box H.264 MFT raises
-    /// MF_E_TRANSFORM_STREAM_CHANGE once it reads the SPS, which drives a re-negotiation, whereas the HEVC Video
-    /// Extension was observed to publish no usable MF_MT_FRAME_SIZE up front and never raise a stream change,
-    /// leaving the cached size at zero, every decoded frame discarded by the geometry gate and a black screen.
+    /// Also applied to the decoder's current output type after a frame has been produced: the in-box H.264 MFT
+    /// raises MF_E_TRANSFORM_STREAM_CHANGE once it reads the SPS, but the HEVC Video Extension may publish no
+    /// usable MF_MT_FRAME_SIZE up front and never raise one.
     void VideoRenderer::AdoptOutputGeometry(IMFMediaType* type)
     {
         UINT32 width = 0, height = 0;
@@ -1398,14 +1329,9 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_decodeHeight = height;
         }
 
-        // MF_MT_FRAME_SIZE is the *coded* size, which H.264 rounds up to whole 16-pixel macroblocks: 1080 is not
-        // a multiple of 16, so a 1920x1080 stream is coded as 1920x1088 and the SPS carries a cropping rectangle
-        // saying "show only the top 1080 rows". Those extra 8 rows hold encoder padding, not picture — using
-        // them shows as a band of smeared/repeated pixels along the bottom edge plus a slight vertical stretch,
-        // because the whole 1088 gets aspect-fitted as if it were the real frame.
-        //
-        // MF exposes that rectangle as MF_MT_MINIMUM_DISPLAY_APERTURE. Default to the coded size, which is what
-        // a stream without an aperture (or an older decoder) shows.
+        // MF_MT_FRAME_SIZE is the coded size, rounded up to whole macroblocks (1920x1080 is coded as 1920x1088).
+        // The padding rows must not be shown: MF_MT_MINIMUM_DISPLAY_APERTURE is the visible rectangle. Default to
+        // the coded size for a stream without one.
         m_displayWidth = m_decodeWidth;
         m_displayHeight = m_decodeHeight;
         m_displayOffsetX = 0;
@@ -1422,13 +1348,13 @@ namespace winrt::Ripcord::Media::Interop::implementation
             && aperture.Area.cx > 0
             && aperture.Area.cy > 0)
         {
-            // MFOffset is a 16.16 fixed-point pair; the integer part is all we need for a pixel offset.
+            // MFOffset is 16.16 fixed point; the integer part is the pixel offset.
             const uint32_t offsetX = static_cast<uint32_t>(aperture.OffsetX.value);
             const uint32_t offsetY = static_cast<uint32_t>(aperture.OffsetY.value);
             const uint32_t apertureW = static_cast<uint32_t>(aperture.Area.cx);
             const uint32_t apertureH = static_cast<uint32_t>(aperture.Area.cy);
 
-            // Never trust it past the coded bounds — a bogus aperture would read outside the decoded buffer.
+            // An aperture past the coded bounds would read outside the decoded buffer.
             if (offsetX + apertureW <= m_decodeWidth && offsetY + apertureH <= m_decodeHeight)
             {
                 m_displayWidth = apertureW;
@@ -1438,10 +1364,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             }
         }
 
-        // Which YCbCr matrix the stream actually signals (H.264 SPS VUI matrix_coefficients, surfaced by MF as
-        // MF_MT_YUV_MATRIX). Reading it beats assuming: BT.601 is correct for SD but BT.709 is standard for HD,
-        // and decoding 709 content with 601 coefficients shifts every colour (visibly oversaturated reds).
-        // Absent signalling, the matrix is defaulted by resolution (below).
+        // The YCbCr matrix the stream signals (SPS VUI matrix_coefficients, surfaced as MF_MT_YUV_MATRIX).
         UINT32 signalledMatrix = 0;
         if (SUCCEEDED(type->GetUINT32(MF_MT_YUV_MATRIX, &signalledMatrix)))
         {
@@ -1451,18 +1374,14 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
         else
         {
-            // Nothing signalled. Default by resolution rather than always BT.601, because this console
-            // demonstrably encodes BT.709 — its H.264 stream says so explicitly at 1080p — while its HEVC stream
-            // signals no matrix at all. Defaulting HD to 601 would therefore mis-convert the HEVC path: same
-            // encoder, same colours, no signalling. SD keeps BT.601, which is the correct default there.
+            // Nothing signalled: default by resolution, BT.709 from 720 rows up. The console's HEVC stream
+            // signals no matrix, and its H.264 stream signals BT.709 at 1080p.
             m_yuvMatrix = m_displayHeight >= 720 ? 1 : 0;
             m_yuvMatrixSignalled = false;
         }
 
-        // Transfer function and primaries, read for the same reason and from the same place. Inferring "PQ"
-        // from 10-bit output alone is not sound - HEVC Main10 is a bit depth, not a transfer function, and a
-        // 10-bit BT.709 stream declared as PQ gets tone-mapped when it should be left alone. Reading also
-        // shows what the console actually does with a dynamicRange:"HDR" request.
+        // Transfer function and primaries, as signalled. 10-bit output alone does not mean PQ: Main10 is a bit
+        // depth, not a transfer function.
         UINT32 signalledTransfer = 0;
         if (SUCCEEDED(type->GetUINT32(MF_MT_TRANSFER_FUNCTION, &signalledTransfer))
             && signalledTransfer != MFVideoTransFunc_Unknown)
@@ -1479,13 +1398,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_videoPrimariesSignalled = true;
         }
 
-        // HDR static metadata. This answers a question the transfer function cannot: PQ tells us how the
-        // samples are encoded, not whether anything in them actually exceeds SDR range. A console streaming
-        // an SDR title with HDR enabled sends PQ-wrapped SDR, which is correctly presented and still looks
-        // flat - and without this you cannot tell that apart from a fault in the present path.
-        //
-        // Read individually rather than as a block: these arrive from the bitstream's SEI messages and a
-        // stream may carry the mastering-display volume without MaxCLL/MaxFALL or vice versa.
+        // HDR static metadata, which tells HDR-graded content from SDR wrapped in PQ (the console sends both).
+        // Read one by one: a stream may carry the mastering-display volume without MaxCLL/MaxFALL, or the reverse.
         m_maxCll = 0;
         m_maxFall = 0;
         m_maxMasteringLuminance = 0;
@@ -1497,21 +1411,17 @@ namespace winrt::Ripcord::Media::Interop::implementation
         if (SUCCEEDED(type->GetUINT32(MF_MT_MAX_MASTERING_LUMINANCE, &v))) { m_maxMasteringLuminance = v; }
         if (SUCCEEDED(type->GetUINT32(MF_MT_MIN_MASTERING_LUMINANCE, &v))) { m_minMasteringLuminance = v; }
 
-        // Any non-zero value counts. An attribute present but zero is the codec saying "unspecified", which
-        // is not evidence of grading.
+        // Any non-zero value counts; present but zero means "unspecified".
         m_hdrMetadataPresent =
             m_maxCll != 0 || m_maxFall != 0 || m_maxMasteringLuminance != 0 || m_minMasteringLuminance != 0;
 
-        // NV12 chroma is subsampled 2x vertically and horizontally, so the visible region has to land on even
-        // boundaries or the planes disagree about which pixel is which.
+        // NV12 chroma is subsampled 2x both ways, so the visible region must land on even boundaries.
         m_displayWidth &= ~1u;
         m_displayHeight &= ~1u;
         m_displayOffsetX &= ~1u;
         m_displayOffsetY &= ~1u;
 
-        // The NV12 row stride. DXVA/GPU output is frequently padded (stride > width), so read it explicitly
-        // rather than assuming tight packing; the upload path is already stride-aware. MF_MT_DEFAULT_STRIDE is
-        // a signed value (negative = bottom-up, which NV12 output is not); fall back to width if absent.
+        // The NV12 row stride: DXVA output is often padded (stride > width). Falls back to the width if absent.
         m_decodeStride = m_decodeWidth;
         UINT32 defaultStride = 0;
         if (SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE, &defaultStride)) && defaultStride > 0)
@@ -1523,8 +1433,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         ThrowIfFailed(m_decoder->GetOutputStreamInfo(0, &info));
         m_decoderProvidesSamples =
             (info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
-        // NV12 needs w*h*3/2; give generous slack (2x) so an internally stride-padded decoded frame
-        // never overflows the output buffer (a cause of the decoder's "CopyDecodedFrame failed").
+        // NV12 needs w*h*3/2; 2x leaves room for a stride-padded frame, which would otherwise overflow the buffer.
         const uint32_t generous = m_decodeWidth * m_decodeHeight * 2;
         m_outputBufferSize = info.cbSize > generous ? info.cbSize : generous;
         m_outputAlignment = info.cbAlignment;
@@ -1532,16 +1441,13 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     void VideoRenderer::SubmitH264(winrt::array_view<uint8_t const> annexB)
     {
-        // Convenience for the single-shot test hooks: decode one unit and immediately present it.
+        // For the single-shot test hooks.
         DecodeH264(annexB, 0);
         PresentLatestFrame();
     }
 
-    // Is HDR static metadata present in the BITSTREAM, as opposed to on the decoder's output media type?
-    //
-    // Media Foundation decoders do not reliably surface ST 2086 / CTA-861.3 metadata as media-type
-    // attributes, so "the output type carries none" cannot distinguish a stream that has none from a decoder
-    // that did not forward it. The demuxer already hands us the decrypted Annex-B, so the SEI is read here.
+    // Whether HDR static metadata (ST 2086 / CTA-861.3) is present in the bitstream itself: a Media Foundation
+    // decoder may not forward it as media-type attributes.
     //
     // HEVC NAL header is 2 bytes; type = (byte0 >> 1) & 0x3F. 39 = PREFIX_SEI, 40 = SUFFIX_SEI. Within an SEI
     // RBSP the messages are (type, size, payload) triplets, each of type and size being a run of 0xFF bytes
@@ -1576,8 +1482,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
             const size_t end = nextStartCode(nal + 2);
 
-            // Strip emulation-prevention bytes before parsing: a 0x03 inserted inside a payload length would
-            // otherwise desynchronise the whole message walk.
+            // Strip emulation-prevention bytes first, or a 0x03 inside a length desynchronises the message walk.
             std::vector<uint8_t> rbsp;
             rbsp.reserve(end - (nal + 2));
             for (size_t k = nal + 2; k < end; ++k)
@@ -1618,22 +1523,15 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     /// Whether a two-byte NAL header is an HEVC VPS, SPS or PPS.
     ///
-    /// The type alone is NOT sufficient: testing only the type puts an H.264 stream through an HEVC decoder (a
-    /// black screen with healthy audio). HEVC's header is two bytes —
+    /// The type alone is not sufficient. HEVC's header is two bytes:
     ///
     ///     b0 = forbidden_zero(1) | nal_unit_type(6) | nuh_layer_id high bit(1)
     ///     b1 = nuh_layer_id low bits(5) | nuh_temporal_id_plus1(3)
     ///
-    /// — and an H.264 slice header is ONE byte, forbidden_zero(1) | nal_ref_idc(2) | nal_unit_type(5). An
-    /// ordinary H.264 slice with nal_ref_idc = 2 is 0x41 for a non-IDR slice and 0x45 for an IDR, and
-    /// (0x41 >> 1) & 0x3F is 32 — exactly VPS_NUT.
-    ///
-    /// What distinguishes them is the rest of the header. Parameter sets are base layer and TemporalId 0, so
-    /// nuh_layer_id must be 0 and nuh_temporal_id_plus1 must be 1 (0 is forbidden outright by the spec). The
-    /// H.264 pair 0x41,0x00 decodes as layer_id 32 and temporal_id_plus1 0, and is rejected on both counts.
-    ///
-    /// (H.264 and HEVC parameter-set encodings are disjoint, so order does not matter: no HEVC VPS/SPS/PPS first
-    /// byte — 0x40, 0x42, 0x44 — reads as an H.264 SPS or PPS, whose types are 7 and 8.)
+    /// An H.264 header is one byte, forbidden_zero(1) | nal_ref_idc(2) | nal_unit_type(5), and an ordinary
+    /// H.264 non-IDR slice (0x41) reads as HEVC type 32, VPS_NUT. So the rest of the header is checked too:
+    /// parameter sets are base layer and TemporalId 0, so nuh_layer_id must be 0 and nuh_temporal_id_plus1 must
+    /// be 1. No HEVC VPS/SPS/PPS first byte (0x40, 0x42, 0x44) reads as an H.264 SPS or PPS (types 7 and 8).
     static bool IsHevcParameterSet(uint8_t b0, uint8_t b1)
     {
         if ((b0 & 0x80) != 0)
@@ -1653,7 +1551,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         return layerId == 0 && temporalIdPlus1 == 1;
     }
 
-    /// Whether a NAL header byte is an H.264 SPS or PPS. One byte, and the forbidden-zero bit still has to hold.
+    /// Whether a NAL header byte is an H.264 SPS or PPS, with the forbidden-zero bit clear.
     static bool IsH264ParameterSet(uint8_t b0)
     {
         if ((b0 & 0x80) != 0)
@@ -1667,16 +1565,13 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     /// Identify the codec of an Annex B access unit from its NAL headers.
     ///
-    /// The bitstream decides, not the configuration: the console has been observed to ignore a launchSpec field
-    /// it does not care for (yuvCoefficient), so "we asked for HEVC" is not evidence that HEVC is arriving, and
-    /// H.264 fed to an HEVC decoder fails silently: every packet accepted, MF_E_TRANSFORM_NEED_MORE_INPUT
-    /// forever, no frame, no error.
+    /// The bitstream decides, not the request: the console may not send the codec asked for, and a decoder fed
+    /// the wrong codec accepts every packet and never produces a frame.
     ///
-    /// The two codecs differ in their NAL header, which makes a parameter set unambiguous:
-    ///   H.264 — 1 byte,  nal_unit_type = b0 & 0x1F        -> 7 = SPS, 8 = PPS
-    ///   HEVC  — 2 bytes, nal_unit_type = (b0 >> 1) & 0x3F -> 32 = VPS, 33 = SPS, 34 = PPS
-    /// A type alone does not settle it (see IsHevcParameterSet), so both header checks are applied. Frames alone
-    /// are ambiguous, so an access unit with no parameter set yields no verdict rather than a guess.
+    ///   H.264: 1 byte,  nal_unit_type = b0 & 0x1F        -> 7 = SPS, 8 = PPS
+    ///   HEVC:  2 bytes, nal_unit_type = (b0 >> 1) & 0x3F -> 32 = VPS, 33 = SPS, 34 = PPS
+    ///
+    /// Only a parameter set decides (see IsHevcParameterSet). Returns false for an access unit with none.
     static bool DetectAnnexBCodec(
         const uint8_t* data, size_t length, VideoCodecKind& detected, uint8_t& firstNal0, uint8_t& firstNal1)
     {
@@ -1718,9 +1613,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 sawAny = true;
             }
 
-            // Only a parameter set is allowed to decide this. A slice cannot: its header carries nothing that
-            // separates the two codecs (by type alone an H.264 P-slice reads as an HEVC VPS).
-            // An access unit with no parameter sets is simply unclassifiable, and the caller retries.
+            // Only a parameter set decides: a slice header carries nothing that separates the two codecs.
             if (IsHevcParameterSet(b0, b1))
             {
                 detected = VideoCodecKind::Hevc;
@@ -1741,8 +1634,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     void VideoRenderer::DecodeH264(winrt::array_view<uint8_t const> annexB, uint32_t byteCount)
     {
-        // 0 means "the whole array"; otherwise honour the valid prefix, because the caller may hand us a
-        // pooled buffer whose tail holds bytes from an unrelated, longer access unit.
+        // 0 means the whole array; otherwise only the valid prefix, since the caller may pass a pooled buffer.
         const uint32_t available = static_cast<uint32_t>(annexB.size());
         const uint32_t length = (byteCount == 0 || byteCount > available) ? available : byteCount;
         if (length == 0 || !m_swapChain || m_deviceLost)
@@ -1750,8 +1642,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return;
         }
 
-        // Record the head of the first payload unconditionally, start code or not, so "nothing recognised" and
-        // "detector never ran" do not both report 00,00.
+        // The head of the first payload, start code or not, for DecoderDiagnostic.
         if (!m_sawFirstPayload)
         {
             m_sawFirstPayload = true;
@@ -1761,12 +1652,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_payloadHead[3] = length > 3 ? annexB.data()[3] : 0;
         }
 
-        // Choose the decoder from what is actually arriving. Retried on every submit until a verdict is reached,
-        // NOT only on the first: an access unit carries no parameter sets unless it is a keyframe, so the first
-        // one to arrive is frequently unclassifiable. With one attempt, a single inconclusive frame would
-        // lock in whatever codec was configured.
-        // Bounded: SEI accompanies IRAP frames, so a few hundred access units either finds it or establishes
-        // that the encoder does not send it. Unbounded scanning would walk every byte of every frame forever.
+        // Bounded: SEI accompanies IRAP frames, so a few hundred access units either find it or show the encoder
+        // does not send it.
         if (m_codec == VideoCodecKind::Hevc
             && m_hdrSeiScanAttempts < 300
             && !(m_seiMasteringDisplay && m_seiContentLightLevel))
@@ -1775,6 +1662,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             ScanHevcHdrSei(annexB.data(), length, m_seiMasteringDisplay, m_seiContentLightLevel);
         }
 
+        // Choose the decoder from what is arriving. Retried on every submit until a verdict: only a keyframe
+        // carries parameter sets, so the first access unit is often unclassifiable.
         if (!m_codecDetected)
         {
             ++m_detectAttempts;
@@ -1784,8 +1673,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 m_codecDetected = true;
                 if (detected != m_codec)
                 {
-                    // The bitstream disagrees with the request. Rebuild for what is actually arriving: an
-                    // already-created decoder is bound to the wrong input type and will never emit a frame.
+                    // The bitstream disagrees with the request: rebuild the decoder, which is bound to the wrong
+                    // input type.
                     m_codecMismatch = true;
                     m_codec = detected;
                     m_decoder.Reset();
@@ -1830,8 +1719,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
     {
         for (;;)
         {
-            // Allocate a fresh output sample unless the MFT provides its own. H.264 decoders need a
-            // SIMD-aligned buffer (>=16 bytes), so honour the reported alignment and never go below.
+            // A fresh output sample unless the MFT provides its own, aligned to at least 16 bytes.
             ComPtr<IMFSample> outSample;
             if (!m_decoderProvidesSamples && m_outputBufferSize > 0)
             {
@@ -1865,16 +1753,11 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
             IMFSample* produced = output.pSample;
 
-            // A frame arrived but we still do not know its geometry, so the gate below would discard it and we
-            // would present black at full frame rate. Recover, cheapest-and-best first.
+            // A frame arrived with its geometry still unknown; the gate below would discard it. Recover.
             if (produced != nullptr && (m_decodeWidth == 0 || m_decodeHeight == 0))
             {
-                // 1) Re-negotiate. This re-enumerates GetOutputAvailableType, which the decoder populates once
-                //    it has parsed the stream, and is the only route that also yields the display aperture.
-                //    Guarded: SetOutputType can legitimately refuse while a sample is outstanding, and that must
-                //    not tear down the decode loop — it just means we fall through to the texture below.
-                //    (Reading GetOutputCurrentType instead would be useless: it hands back the very type we set,
-                //    which is the one missing the frame size.)
+                // 1) Re-negotiate: the only route that also yields the display aperture. Guarded, because
+                //    SetOutputType may refuse while a sample is outstanding.
                 m_geomStage = 1;
                 try
                 {
@@ -1885,9 +1768,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
                     m_geomStage = 2;
                 }
 
-                // 2) Failing that, ask the decoded surface how big it is. Authoritative for DXVA output, but
-                //    coded-size only — a stream whose height is not a multiple of the coding unit will include
-                //    padding rows until a type carrying an aperture turns up.
+                // 2) Failing that, measure the decoded surface. Coded size only, so padding rows may show.
                 if (m_decodeWidth == 0 || m_decodeHeight == 0)
                 {
                     TryGeometryFromSample(produced);
@@ -1896,12 +1777,10 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
             if (produced != nullptr && m_decodeWidth > 0 && m_decodeHeight > 0)
             {
-                // Retain the newest decoded frame at its true row stride. In a decode burst only the last frame
-                // survives here — earlier ones are overwritten — so PresentLatestFrame shows the newest while we
-                // still decoded every frame, keeping the H.264 reference chain intact.
+                // Retain only the newest decoded frame: every frame is decoded, the latest is presented.
 
-                // Preferred: keep the frame on the GPU (zero-copy) by copying the decoder's texture into a
-                // shared texture. On any failure, permanently fall back to the CPU readback path below.
+                // Preferred: keep the frame on the GPU (zero-copy). Any failure falls back to the CPU readback
+                // path below for the rest of the session.
                 bool stored = false;
                 if (m_hardwareDecode && !m_zeroCopyDisabled)
                 {
@@ -1916,20 +1795,18 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 ComPtr<IMF2DBuffer> buffer2d;
                 if (stored)
                 {
-                    // Frame already retained on the GPU — nothing further to read back.
+                    // Already retained on the GPU.
                 }
                 else if (m_tenBitOutput)
                 {
-                    // 10-bit (P010) with no zero-copy path available. The readback present path samples R8/R8G8
-                    // planes, so pushing P010 through it would draw noise rather than a picture. Refuse, and let
-                    // the diagnostic say why — a blank screen with an explanation beats a corrupted one.
+                    // P010 with no zero-copy path: the readback path samples R8/R8G8 planes and would draw
+                    // noise. Refuse, and report it.
                     m_tenBitUnrenderable = true;
                 }
                 else if (SUCCEEDED(produced->GetBufferByIndex(0, &outBuffer)) && SUCCEEDED(outBuffer.As(&buffer2d)))
                 {
-                    // Preferred path, and REQUIRED for GPU/DXVA output: Lock2D reports the real row pitch and,
-                    // for a DXGI-backed buffer, transparently copies the surface back to CPU memory. NV12 lays
-                    // the UV plane immediately after the Y plane at the same pitch.
+                    // Required for DXVA output: Lock2D reports the real row pitch and copies a DXGI-backed surface
+                    // back to CPU memory. The UV plane follows the Y plane at the same pitch.
                     BYTE* scan0 = nullptr;
                     LONG pitch = 0;
                     if (SUCCEEDED(buffer2d->Lock2D(&scan0, &pitch)) && pitch != 0)
@@ -1939,19 +1816,18 @@ namespace winrt::Ripcord::Media::Interop::implementation
                         m_latestNv12.resize(needed);
                         memcpy(m_latestNv12.data(), scan0, needed);
                         m_latestStride = stride;
-                        // Retain the VISIBLE dimensions; the coded height is kept separately so the upload can
-                        // still find the UV plane, which follows the full coded Y plane.
+                        // The visible dimensions, plus the coded height, which locates the UV plane.
                         m_latestCodedHeight = m_decodeHeight;
                         m_latestWidth = m_displayWidth;
                         m_latestHeight = m_displayHeight;
                         m_hasLatestFrame = true;
-                        m_zeroCopyDecode = false; // this frame is CPU-resident → present via the upload path
+                        m_zeroCopyDecode = false; // CPU-resident: present via the upload path
                         buffer2d->Unlock2D();
                     }
                 }
                 else if (SUCCEEDED(produced->ConvertToContiguousBuffer(&outBuffer)))
                 {
-                    // Fallback for a plain (non-2D) system-memory buffer: assume the negotiated stride.
+                    // A plain (non-2D) system-memory buffer: assume the negotiated stride.
                     BYTE* nv12 = nullptr;
                     DWORD length = 0;
                     if (SUCCEEDED(outBuffer->Lock(&nv12, nullptr, &length)))
@@ -1973,7 +1849,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 }
             }
 
-            // If the MFT allocated its own sample (we passed null), release its reference.
+            // A sample the MFT allocated is ours to release.
             if (m_decoderProvidesSamples && produced != nullptr)
             {
                 produced->Release();
@@ -1990,8 +1866,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         return m_zeroCopyDecode ? 2 : 1; // 2 = zero-copy, 1 = DXVA + CPU readback
     }
 
-    // Dimensions of the most recently retained frame — i.e. what is actually on screen. Set by every decode
-    // path (CPU readback and zero-copy alike), and 0 until a frame has arrived.
+    // Visible dimensions of the most recently retained frame, on either decode path. 0 until one arrives.
     uint32_t VideoRenderer::DecodedWidth()
     {
         return m_latestWidth;
@@ -2004,25 +1879,19 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     hstring VideoRenderer::ColorMatrixDescription()
     {
-        // Distinguish "the stream told us" from "we picked a default". An unsignalled HD stream reports BT.709
-        // because HD content from this console is BT.709 (the console ignores the launchSpec's request).
+        // Each part is marked as signalled by the stream or assumed (see AdoptOutputGeometry for the default).
         std::wstring desc = m_yuvMatrix == 1 ? L"BT.709" : L"BT.601";
         if (!m_yuvMatrixSignalled)
         {
-            // Just "assumed". The rule behind the default (HD implies BT.709) is documented where the default
-            // is chosen; repeating it on every frame of the overlay explains our implementation to someone who
-            // is trying to read the stream's properties.
             desc += L" (assumed)";
         }
 
-        // Transfer and primaries belong on the colour row too, so the overlay reports colour in one place.
         desc += L" \u00B7 ";
         if (m_transferFunctionSignalled)
         {
             switch (m_transferFunction)
             {
-            // The full SDR set, not just the HDR ones. A real session signals MFVideoTransFunc_22, and unnamed
-            // the row reads "transfer 4", which is a number the reader then has to go and look up.
+            // SDR transfer functions are named too: a session can signal MFVideoTransFunc_22.
             case MFVideoTransFunc_2084: desc += L"PQ"; break;
             case MFVideoTransFunc_HLG:  desc += L"HLG"; break;
             case MFVideoTransFunc_709:  desc += L"BT.709 gamma"; break;
@@ -2043,16 +1912,13 @@ namespace winrt::Ripcord::Media::Interop::implementation
             desc += m_tenBitOutput ? L"transfer assumed PQ" : L"transfer unsignalled";
         }
 
-        // Primaries only when they are the notable ones. BT.709 primaries alongside a BT.709 matrix would render
-        // as "BT.709 ... BT.709", which reads like a repetition rather than two facts; wide gamut is the case
-        // worth calling out, and it is the one that accompanies HDR.
+        // Primaries are named only when wide gamut.
         if (m_videoPrimariesSignalled && m_videoPrimaries == MFVideoPrimaries_BT2020)
         {
             desc += L" BT.2020";
         }
 
-        // Only the anomaly is worth a line: the encoder sending no static metadata is normal for real-time
-        // content, but the bitstream having it while the decoder drops it means our read is the limitation.
+        // Reported only when the bitstream has static metadata and the decoder dropped it.
         if (!m_hdrMetadataPresent && (m_seiMasteringDisplay || m_seiContentLightLevel))
         {
             desc += L" \u00B7 HDR SEI present but not surfaced by the decoder";
@@ -2082,7 +1948,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             PresentNv12Latest();
         }
 
-        // Announce the settled decode path once, AFTER presenting (so a present-time fallback is reflected).
+        // Log the settled decode path once, after presenting, so a present-time fallback is reflected.
         if (!m_decodePathLogged)
         {
             m_decodePathLogged = true;
@@ -2173,7 +2039,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
 
         // Reverse: D3D12 signals when the render path has finished sampling the shared texture, so the next
-        // conversion can safely overwrite it. This is the write/read barrier; there is no per-frame GPU drain.
+        // conversion may overwrite it.
         return share(m_readFence, m_readFence11, 19, 20, 21);
     }
 
@@ -2182,9 +2048,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         D3D11_TEXTURE2D_DESC desc{};
         decoded->GetDesc(&desc);
 
-        // The shared target is the VISIBLE size, not the decoder texture's coded size. The VideoProcessor blit
-        // below is given a source rect of the display aperture and a destination of this whole texture, so the
-        // encoder's macroblock padding is cropped away on the GPU and never reaches the screen.
+        // The shared target is the visible size, not the coded size: the VideoProcessor blit crops the padding.
         const uint32_t targetWidth = m_displayWidth > 0 ? m_displayWidth : desc.Width;
         const uint32_t targetHeight = m_displayHeight > 0 ? m_displayHeight : desc.Height;
 
@@ -2194,8 +2058,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return true;
         }
 
-        // Rebuilt for a display change as for a size change: the output colour space is chosen below, once
-        // per video processor, so a new answer about the display only takes effect through a new one.
+        // Rebuilt for a display change too: the output colour space is chosen once per video processor.
         m_displayChanged = false;
 
         WaitForGpu();
@@ -2205,8 +2068,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         m_videoProcessor.Reset();
         m_vpEnumerator.Reset();
 
-        // Create the shared BGRA target in D3D12 (ALLOW_RENDER_TARGET so the D3D11 view can be a VideoProcessor
-        // output) and open it on the decode device. BGRA shares cleanly D3D12->D3D11 (unlike planar NV12).
+        // The shared BGRA target, created in D3D12 (ALLOW_RENDER_TARGET so the D3D11 view can be a VideoProcessor
+        // output) and opened on the decode device. BGRA shares between the two APIs; planar NV12 does not.
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
 
@@ -2216,14 +2079,11 @@ namespace winrt::Ripcord::Media::Interop::implementation
         td.Height = targetHeight;
         td.DepthOrArraySize = 1;
         td.MipLevels = 1;
-        // The video processor's output format follows the display the window is on NOW. Asked to tone-map PQ
-        // into a 10-bit target for an SDR display (a session started on an HDR display and dragged to an SDR
-        // one), the picture came out washed out on hardware (2026-09-30), while a session started on the SDR
-        // display, whose target is 8-bit, looked right - consistent with the driver skipping the tone-map for
-        // a 10-bit output [X]. So an SDR display always gets the 8-bit target a session started there would
-        // have. The present pass samples this texture into the swap chain, so the two formats need not match.
+        // The output format follows the display the window is on now. An SDR display gets an 8-bit target: a
+        // driver tone-map of PQ into a 10-bit target comes out washed out, consistent with the driver skipping
+        // the tone-map for a 10-bit output [X]. This format need not match the swap chain's.
         //
-        // An HDR10 stream on an SDR display is the exception: the processor writes it as PQ into a 10-bit texture,
+        // The exception is an HDR10 stream on an SDR display: the processor writes PQ into a 10-bit texture,
         // untouched, and the present shader tone-maps it (HdrToneMap). The swap chain stays 8-bit SDR.
         m_toneMapInShader = !m_displayHdrCapable && m_tenBitOutput
             && (!m_transferFunctionSignalled || m_transferFunction == MFVideoTransFunc_2084);
@@ -2254,7 +2114,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
         if (FAILED(hr)) { RecordZeroCopyFailure(6, hr); return false; }
 
-        // Set up the VideoProcessor (NV12 in -> BGRA out, same size; scaling happens later in the upscale pass).
+        // The VideoProcessor: NV12 in, BGRA out, same size. Scaling happens later, in the upscale pass.
         hr = m_decodeD3d11Device.As(&m_videoDevice);
         if (SUCCEEDED(hr)) hr = m_decodeD3d11Context.As(&m_videoContext);
         if (FAILED(hr)) { RecordZeroCopyFailure(13, hr); return false; }
@@ -2282,22 +2142,17 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_sharedDecodeTex11.Get(), m_vpEnumerator.Get(), &ovd, &m_vpOutputView);
         if (FAILED(hr)) { RecordZeroCopyFailure(16, hr); return false; }
 
-        // Colour space. For 10-bit output, prefer the DXGI colour-space API: it can express BT.2020 primaries
-        // with the PQ (ST.2084) transfer function, which the legacy struct cannot — it only carries a BT.601/709
-        // matrix flag. Declaring PQ in and plain SDR sRGB out asks the driver to tone-map for us, which is the
-        // cheapest route to a correct-looking picture on an SDR display. Best-effort: if either the interface or
-        // the call is unavailable we fall through to the legacy path, which will look flat but still render.
+        // Colour space. 10-bit output uses the DXGI colour-space API, which can express BT.2020 with PQ; the
+        // legacy struct carries only a BT.601/709 matrix flag. PQ in and SDR sRGB out asks the driver to
+        // tone-map. Best-effort: without the interface, the legacy path below renders, but flat.
         bool colorSpaceSet = false;
         if (m_tenBitOutput)
         {
             ComPtr<ID3D11VideoContext1> videoContext1;
             if (SUCCEEDED(m_videoContext.As(&videoContext1)) && videoContext1)
             {
-                // Pick the INPUT space from what the stream signalled, not from its bit depth. 10-bit is a bit
-                // depth; PQ is a transfer function; they are independent. Declaring PQ over a 10-bit BT.709
-                // stream would tone-map a picture that needs none, flattening it.
-                //
-                // Absent signalling, a 10-bit stream is assumed to be PQ and BT.2020.
+                // The input space comes from what the stream signalled, not its bit depth. Absent signalling, a
+                // 10-bit stream is assumed to be PQ and BT.2020.
                 const bool wideGamut = !m_videoPrimariesSignalled || m_videoPrimaries == MFVideoPrimaries_BT2020;
                 DXGI_COLOR_SPACE_TYPE inputSpace;
                 if (m_transferFunctionSignalled && m_transferFunction == MFVideoTransFunc_HLG)
@@ -2317,16 +2172,15 @@ namespace winrt::Ripcord::Media::Interop::implementation
                     m_hdrTransfer = false;
                 }
 
-                // Present HDR natively only when both halves hold. Otherwise ask the driver to tone-map into
-                // SDR sRGB, which is the right answer on an SDR panel.
+                // HDR is presented only when the stream carries it and the display accepts it; otherwise SDR sRGB.
                 m_presentingHdr = m_hdrTransfer && m_displayHdrCapable;
 
                 const DXGI_COLOR_SPACE_TYPE outputSpace =
                     m_presentingHdr ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
                                     : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
 
-                // Tone-mapped by our shader: the processor only converts YCbCr to RGB, keeping PQ and BT.2020, and
-                // the swap chain is told SDR, which is what the shader writes.
+                // When our shader tone-maps, the processor only converts YCbCr to RGB, keeping PQ and BT.2020, and
+                // the swap chain is told SDR.
                 const bool shaderToneMaps = m_toneMapInShader && m_hdrTransfer && !m_presentingHdr;
                 const DXGI_COLOR_SPACE_TYPE processorOutputSpace =
                     shaderToneMaps ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 : outputSpace;
@@ -2335,9 +2189,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 videoContext1->VideoProcessorSetOutputColorSpace1(m_videoProcessor.Get(), processorOutputSpace);
                 colorSpaceSet = true;
 
-                // Tell the swap chain what it is now carrying. Both sides must agree: the video processor is
-                // writing PQ into the shared texture, so the presentation engine has to be told to read it as
-                // PQ, or the panel applies an sRGB curve to PQ values and the picture comes out very dark.
+                // The swap chain's colour space must agree with what the processor writes: PQ read as sRGB
+                // comes out very dark.
                 if (m_swapChain)
                 {
                     UINT support = 0;
@@ -2346,7 +2199,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
                     {
                         if (FAILED(m_swapChain->SetColorSpace1(outputSpace)) && m_presentingHdr)
                         {
-                            // Refused after claiming support: fall back rather than present mismatched data.
+                            // Refused after claiming support: fall back to SDR on both sides.
                             m_presentingHdr = false;
                             videoContext1->VideoProcessorSetOutputColorSpace1(
                                 m_videoProcessor.Get(), DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
@@ -2361,8 +2214,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
                     }
                 }
 
-                // Only a source being squeezed into SDR is "tone-mapped"; presenting PQ to a PQ panel is not,
-                // and neither is a 10-bit SDR source passing straight through. Ours, when the shader does it.
+                // "Tone-mapped" means an HDR source squeezed into SDR, by our shader or else by the driver.
                 m_toneMapInShader = shaderToneMaps;
                 m_toneMappedByDriver = m_hdrTransfer && !m_presentingHdr && !shaderToneMaps;
             }
@@ -2378,11 +2230,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_toneMapInShader = false;   // no PQ output was set up, so there is nothing for the shader to undo
         }
 
-        // The legacy output description only where the DXGI one was not set. Called after it unconditionally, it
-        // overrides the output primaries: a BT.2020 output comes back as BT.709, and the shader's
-        // BT.2020-to-BT.709 step then converts it a second time, turning orange marigolds red. Measured against an
-        // FFmpeg decode of the same HDR stream (2026-10-03): green-to-red in the blooms 0.33 here, 0.60 offline,
-        // 0.29 offline with the conversion applied twice.
+        // The legacy output description only where the DXGI one was not set: called after it, it overrides the
+        // output primaries to BT.709, and the shader's BT.2020-to-BT.709 step then converts a second time.
         if (!colorSpaceSet)
         {
             D3D11_VIDEO_PROCESSOR_COLOR_SPACE outCs{};
@@ -2391,12 +2240,12 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_videoContext->VideoProcessorSetOutputColorSpace(m_videoProcessor.Get(), &outCs);
         }
 
-        // Single BGRA SRV into the BGRA-pipeline's heap; the shared present reuses that pipeline's shader.
+        // One SRV into the BGRA pipeline's heap, which the shared present draws from.
         m_device->CreateShaderResourceView(
             m_sharedDecodeTex.Get(), nullptr, m_srvHeap->GetCPUDescriptorHandleForHeapStart());
 
-        // And into the peak measurement's heap, which reads the same texture. A new texture is a new stream as far
-        // as the peak goes: start from the HDR assumption until it has been measured.
+        // And into the peak measurement's heap. A new texture resets the peak to the HDR assumption until it is
+        // measured.
         if (m_peakPipeline)
         {
             m_device->CreateShaderResourceView(
@@ -2405,9 +2254,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         m_peakSmoothedNits = -1.0;
         m_toneMapSourcePeakNits = kHdrSourcePeakNits;
 
-        // Crop on the GPU: take only the display aperture from the coded frame and write it to the whole
-        // (visible-sized) destination. Without this the padding rows would be blitted through and then
-        // aspect-fitted as if they were picture.
+        // Crop on the GPU: the display aperture of the coded frame, written to the whole destination.
         const RECT sourceRect
         {
             static_cast<LONG>(m_displayOffsetX),
@@ -2435,7 +2282,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
             ComPtr<IMFDXGIBuffer> dxgiBuffer;
             hr = buffer.As(&dxgiBuffer);
-            if (FAILED(hr)) { RecordZeroCopyFailure(8, hr); return false; } // not D3D-backed → readback
+            if (FAILED(hr)) { RecordZeroCopyFailure(8, hr); return false; } // not D3D-backed: readback
 
             ComPtr<ID3D11Texture2D> decoded;
             hr = dxgiBuffer->GetResource(IID_PPV_ARGS(&decoded));
@@ -2449,8 +2296,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 return false; // stage already recorded inside
             }
 
-            // Convert the decoder's NV12 output → the shared BGRA texture via the VideoProcessor, then signal
-            // the shared fence so the render queue can wait on the conversion completing.
+            // Convert the decoder's NV12 output into the shared BGRA texture, then signal the shared fence so
+            // the render queue can wait on the conversion.
             D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
             ivd.FourCC = 0;
             ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
@@ -2464,11 +2311,9 @@ namespace winrt::Ripcord::Media::Interop::implementation
             hr = m_decodeD3d11Context.As(&context4);
             if (FAILED(hr)) { RecordZeroCopyFailure(10, hr); return false; }
 
-            // The conversion below overwrites the shared texture, so it must not begin until the render path
-            // has finished sampling the PREVIOUS frame out of it. The render path signals m_readFence when it
-            // has, and we wait on it here.
-            // A GPU-side wait, so it costs no CPU stall. (m_readFenceValue is only touched from the decode
-            // worker, which is also the thread that presents — see D3D12VideoDecodePipeline's WorkerLoop.)
+            // The conversion overwrites the shared texture, so it must wait (on the GPU) until the render path
+            // has finished sampling the previous frame, which m_readFence signals. m_readFenceValue is touched
+            // only by the decode worker, which is also the thread that presents.
             if (m_readFenceValue != 0)
             {
                 hr = context4->Wait(m_readFence11.Get(), m_readFenceValue);
@@ -2534,8 +2379,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 ReadMeasuredPeak(frameIndex);
             }
 
-            // A cross-API shared resource sits in COMMON between uses; read it as a shader resource, by the pixel
-            // shader and, when tone-mapping, by the peak measurement too.
+            // A cross-API shared resource sits in COMMON between uses. Read by the pixel shader and, when
+            // tone-mapping, by the peak measurement.
             const D3D12_RESOURCE_STATES readState = measurePeak
                 ? D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
                 : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
@@ -2550,8 +2395,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             const float clearColor[] = { 0.0f, 0.0f, 0.0f, 1.0f };
             m_commandList->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
 
-            // The shared texture is BGRA (VideoProcessor output) — draw it through the upscale pipeline, which
-            // samples the decode-res source into the panel-res swap chain using the selected spatial filter.
+            // Draw the shared texture through the upscale pipeline, with the selected spatial filter.
             m_commandList->SetGraphicsRootSignature(m_upscaleRootSignature.Get());
             ID3D12DescriptorHeap* heaps[] = { m_srvHeap.Get() };
             m_commandList->SetDescriptorHeaps(1, heaps);
@@ -2562,7 +2406,6 @@ namespace winrt::Ripcord::Media::Interop::implementation
             m_commandList->SetGraphicsRoot32BitConstants(1, 5, &upscaleParams, 0);
             m_commandList->SetPipelineState(m_upscalePipeline.Get());
 
-            // Fit the frame to the panel preserving aspect ratio (black bars fill the rest via the clear above).
             D3D12_VIEWPORT viewport;
             D3D12_RECT scissor;
             AspectFit(m_width, m_height, m_sharedTexWidth, m_sharedTexHeight, viewport, scissor);
@@ -2579,21 +2422,20 @@ namespace winrt::Ripcord::Media::Interop::implementation
             transition(m_sharedDecodeTex.Get(), readState, D3D12_RESOURCE_STATE_COMMON);
             transition(m_renderTargets[frameIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 
-            // GPU-side wait for the D3D11 VideoProcessor conversion to land before the draw reads it. Queued
-            // ahead of the command list, so it costs no CPU stall.
+            // GPU-side wait for the D3D11 conversion to land before the draw reads it, queued ahead of the
+            // command list.
             ThrowIfFailed(m_commandQueue->Wait(m_sharedFence.Get(), m_latestFenceValue));
 
             EndFrame(frameIndex);
 
-            // Reverse-direction sync: tell the D3D11 side that this frame's read of the shared texture is
-            // retired, so the next VideoProcessorBlt may overwrite it. This is what makes it safe for
-            // EndFrame to return without draining the GPU.
+            // Tell the D3D11 side this frame's read of the shared texture is retired, so the next
+            // VideoProcessorBlt may overwrite it. This is why EndFrame need not drain the GPU.
             const UINT64 readComplete = ++m_readFenceValue;
             ThrowIfFailed(m_commandQueue->Signal(m_readFence.Get(), readComplete));
         }
         catch (winrt::hresult_error const& e)
         {
-            // Zero-copy present faulted — record why, then drop back to the CPU readback path for the session.
+            // Zero-copy present faulted: record why, and use the CPU readback path for the rest of the session.
             RecordZeroCopyFailure(12, e.code());
             m_zeroCopyDisabled = true;
             m_zeroCopyDecode = false;
@@ -2621,8 +2463,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         rootParams[0].DescriptorTable.pDescriptorRanges = &srvRange;
         rootParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
-        // Root constants carry the colour matrix selector, so the readback path honours the stream's signalled
-        // matrix instead of baking in BT.601.
+        // Root constants carry the colour matrix selector (uMatrix).
         rootParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         rootParams[1].Constants.ShaderRegister = 0;
         rootParams[1].Constants.RegisterSpace = 0;
@@ -2687,7 +2528,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     void VideoRenderer::SetUpscaleMode(int32_t mode)
     {
-        m_upscaleMode = (mode == 1) ? 1 : 0; // only bilinear (0) / bicubic (1) for now
+        m_upscaleMode = (mode == 1) ? 1 : 0; // 0 = bilinear, 1 = bicubic
     }
 
     void VideoRenderer::SetCompositionScale(float scaleX, float scaleY)
@@ -2697,8 +2538,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return;
         }
 
-        // The panel composites the swap chain at the DPI scale; with a physical-pixel back buffer we apply the
-        // inverse so the net mapping is 1:1 (crisp, no double-scaling). Best-effort — ignore on failure.
+        // The panel composites the swap chain at the DPI scale; the inverse makes a physical-pixel back buffer
+        // map 1:1. Best-effort.
         DXGI_MATRIX_3X2_F matrix = {};
         matrix._11 = scaleX > 0.0f ? 1.0f / scaleX : 1.0f;
         matrix._22 = scaleY > 0.0f ? 1.0f / scaleY : 1.0f;
@@ -2872,8 +2713,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
     }
 
-    // Read the tiles this slot measured last time round (its fence has retired, so no wait), feed the smoothed peak,
-    // and choose the tone-map's source peak from it.
+    // Read the tiles this slot measured last time round (its fence has retired, so no wait), smooth the peak, and
+    // choose the tone-map's source peak from it.
     void VideoRenderer::ReadMeasuredPeak(uint32_t frameIndex)
     {
         if (!m_peakReadbackPending[frameIndex])
@@ -2889,7 +2730,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return;
         }
 
-        // HdrToneMap.PeakOfTiles: the brightest tile (kPeakTileFraction is 0; see HdrToneMap for why).
+        // HdrToneMap.PeakOfTiles: the brightest tile (kPeakTileFraction is 0).
         constexpr uint32_t tileCount = kPeakTilesX * kPeakTilesY;
         float tiles[tileCount];
         memcpy(tiles, mapped, sizeof(tiles));
@@ -2900,7 +2741,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         const double measured = PqToNits(tiles[tileCount - 1 - skip]);
         m_peakMeasuredNits = measured;
 
-        // HdrToneMap.PeakTracker: smoothed over time, not frames. The first measurement is taken as it is (see there).
+        // HdrToneMap.PeakTracker: smoothed over time, not frames. The first measurement is taken as it is.
         const auto now = std::chrono::steady_clock::now();
         if (m_peakSmoothedNits < 0.0)
         {
@@ -2966,7 +2807,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         D3D12_HEAP_PROPERTIES uploadHeap = {};
         uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
 
-        // `uploads` is the per-in-flight-frame ring for this plane (FrameCount buffers, identical layout).
+        // `uploads` is this plane's ring of FrameCount upload buffers, one per in-flight frame.
         auto makePlane = [&](uint32_t w, uint32_t h, DXGI_FORMAT fmt,
                              ComPtr<ID3D12Resource>& tex, ComPtr<ID3D12Resource>* uploads,
                              uint32_t& rowPitch, D3D12_CPU_DESCRIPTOR_HANDLE srv)
@@ -3037,8 +2878,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
     {
         const uint8_t* yPlane = nv12;
 
-        // The UV plane begins after the FULL coded Y plane. Using the visible height here would land partway
-        // into luma and produce the classic green/magenta chroma smear.
+        // The UV plane begins after the full coded Y plane, not the visible one.
         const uint8_t* uvPlane = nv12 + static_cast<size_t>(stride) * codedHeight;
 
         uint8_t* mapped = nullptr;
@@ -3053,8 +2893,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
         m_uploadY[frameIndex]->Unmap(0, nullptr);
 
-        // UV: `width` bytes/row (= width/2 interleaved R8G8 texels), `height/2` rows; the UV plane shares the
-        // Y plane's row stride in NV12, and its vertical offset is halved by the 2x chroma subsampling.
+        // UV: `width` bytes/row (width/2 interleaved R8G8 texels), `height/2` rows, at the Y plane's stride and
+        // half its vertical offset.
         ThrowIfFailed(m_uploadUV[frameIndex]->Map(0, &readRange, reinterpret_cast<void**>(&mapped)));
         for (uint32_t row = 0; row < height / 2; row++)
         {
@@ -3076,8 +2916,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
         EnsureNv12Textures(width, height);
 
-        // BeginFrame first: it waits for this slot's previous GPU work to retire, which is precisely what makes
-        // this slot's upload buffers safe for the CPU to rewrite below.
+        // BeginFrame first: it waits for this slot's previous GPU work to retire, which makes the slot's upload
+        // buffers safe to rewrite.
         const UINT frameIndex = BeginFrame();
         UploadNv12Textures(
             frameIndex, m_latestNv12.data(), m_latestStride, m_latestCodedHeight, width, height);
@@ -3142,11 +2982,9 @@ namespace winrt::Ripcord::Media::Interop::implementation
         m_commandList->SetGraphicsRoot32BitConstants(1, 4, matrixParams, 0);
         m_commandList->SetPipelineState(m_nv12Pipeline.Get());
 
-        // Aspect-ratio-preserving fit to the panel (readback fallback path).
         D3D12_VIEWPORT viewport;
         D3D12_RECT scissor;
-        // The retained (visible) size, not the coded size — fitting 1088 rows would squash the picture slightly
-        // and letterbox it wrongly.
+        // Fit the visible size, not the coded size.
         AspectFit(m_width, m_height, m_latestWidth, m_latestHeight, viewport, scissor);
         m_commandList->RSSetViewports(1, &viewport);
         m_commandList->RSSetScissorRects(1, &scissor);
@@ -3209,9 +3047,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             WaitForSingleObject(m_fenceEvent, INFINITE);
         }
 
-        // The pipeline is fully drained, so no slot has outstanding work. Clearing these matters: a stale
-        // value would make BeginFrame wait on a fence point that is already in the past (harmless) or, after
-        // resource recreation, on work that no longer relates to the slot.
+        // Fully drained, so no slot has outstanding work. A stale value would make BeginFrame wait on work that
+        // no longer relates to the slot.
         for (uint32_t i = 0; i < FrameCount; i++)
         {
             m_frameFenceValues[i] = 0;
@@ -3220,15 +3057,14 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
     uint32_t VideoRenderer::BeginFrame()
     {
-        // 0. A lost device can never render again. Surface it and let the caller decide; the render paths
-        //    check IsDeviceLost before calling in, so this is a belt-and-braces guard.
+        // 0. A lost device can never render again. The render paths check m_deviceLost first; this is a guard.
         if (m_deviceLost)
         {
             throw winrt::hresult_error(DXGI_ERROR_DEVICE_REMOVED);
         }
 
-        // 1. Pace against the presentation engine rather than the GPU. Bounded wait so a lost/abandoned
-        //    signal degrades to a dropped frame instead of wedging the decode worker forever.
+        // 1. Pace against the presentation engine. The wait is bounded, so a lost signal costs a dropped
+        //    frame and does not wedge the decode worker.
         if (m_frameLatencyWaitable)
         {
             WaitForSingleObjectEx(m_frameLatencyWaitable, 1000, FALSE);
@@ -3236,8 +3072,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
         const uint32_t frameIndex = m_swapChain->GetCurrentBackBufferIndex();
 
-        // 2. Wait only for the work previously submitted for THIS slot. The other FrameCount-1 frames remain
-        //    in flight, which is exactly the overlap a per-present WaitForGpu() would destroy.
+        // 2. Wait only for the work previously submitted for this slot; the other frames stay in flight.
         const uint64_t slotFence = m_frameFenceValues[frameIndex];
         if (slotFence != 0 && m_fence->GetCompletedValue() < slotFence)
         {
@@ -3245,8 +3080,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             WaitForSingleObject(m_fenceEvent, INFINITE);
         }
 
-        // 3. Safe now: the GPU is done with everything recorded from this slot's allocator, and this slot's
-        //    upload buffers are free for the CPU to rewrite.
+        // 3. The GPU is done with this slot's allocator, and its upload buffers are free to rewrite.
         ThrowIfFailed(m_commandAllocators[frameIndex]->Reset());
         ThrowIfFailed(m_commandList->Reset(m_commandAllocators[frameIndex].Get(), nullptr));
         return frameIndex;
@@ -3258,12 +3092,10 @@ namespace winrt::Ripcord::Media::Interop::implementation
         ID3D12CommandList* lists[] = { m_commandList.Get() };
         m_commandQueue->ExecuteCommandLists(1, lists);
 
-        // Sync interval 0: a flip-model composition swap chain cannot tear (the compositor owns vsync), so
-        // this only avoids stalling us a refresh interval per frame.
+        // Sync interval 0: a flip-model composition swap chain cannot tear, since the compositor owns vsync.
         //
-        // Present is where device loss actually surfaces (driver update, TDR, eGPU unplug). Record it and
-        // return quietly instead of throwing: the managed side polls IsDeviceLost and rebuilds, whereas
-        // throwing here would just produce "frame skipped" in a loop behind a frozen picture.
+        // Present is where device loss surfaces (driver update, TDR, eGPU unplug). It is recorded, not thrown:
+        // the managed side polls IsDeviceLost and rebuilds.
         HRESULT presentHr = m_swapChain->Present(0, 0);
         if (NoteDeviceLoss(presentHr))
         {
@@ -3271,8 +3103,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
         ThrowIfFailed(presentHr);
 
-        // Remember where this slot's work ends instead of blocking on it. BeginFrame waits on this value the
-        // next time the same slot comes around, by which point it has usually long since retired.
+        // Record where this slot's work ends. BeginFrame waits on it when the slot next comes round.
         const uint64_t signalValue = ++m_fenceValue;
         ThrowIfFailed(m_commandQueue->Signal(m_fence.Get(), signalValue));
         m_frameFenceValues[frameIndex] = signalValue;
@@ -3295,17 +3126,15 @@ namespace winrt::Ripcord::Media::Interop::implementation
 
         m_width = newWidth;
         m_height = newHeight;
-        // Preserve the creation flags: dropping FRAME_LATENCY_WAITABLE_OBJECT here would leave
-        // m_frameLatencyWaitable dangling and silently break the pacing in BeginFrame.
+        // Keep the creation flags: dropping FRAME_LATENCY_WAITABLE_OBJECT invalidates m_frameLatencyWaitable.
         ThrowIfFailed(m_swapChain->ResizeBuffers(
             FrameCount, m_width, m_height, m_swapChainFormat, m_swapChainFlags));
         CreateRenderTargets();
     }
 
-    // Once only, and never throwing. It is called twice (the pipeline's dispose, then the destructor), and after
-    // a display driver reset (device removed) WaitForGpu's Signal fails: thrown, that would leave the pipeline's
-    // dispose, skipping the audio's release behind it, and then the destructor. On a removed
-    // device there is no GPU work left to wait for, so the wait is skipped.
+    // Runs once and never throws: it is called from the pipeline's dispose and again from the destructor, and a
+    // throw would skip the releases that follow the dispose. On a removed device WaitForGpu's Signal fails and
+    // there is no GPU work to wait for, so the wait is skipped.
     void VideoRenderer::Shutdown()
     {
         if (m_shutDown)
@@ -3323,7 +3152,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             }
             catch (...)
             {
-                // The device went while we waited; nothing in flight to drain, and the releases below are safe.
+                // The device went during the wait: nothing left to drain, and the releases below are safe.
             }
         }
 
@@ -3346,7 +3175,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             MFShutdown();
             m_mfStarted = false;
         }
-        // Release shared + VideoProcessor resources (and the D3D11 views) before the decode device.
+        // Shared and VideoProcessor resources, and the D3D11 views, go before the decode device.
         m_vpOutputView.Reset();
         m_videoProcessor.Reset();
         m_vpEnumerator.Reset();

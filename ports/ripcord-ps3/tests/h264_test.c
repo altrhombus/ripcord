@@ -1,33 +1,17 @@
 /*
- * ripcord-ps3 - H.264 bit reader and parameter-set self-test.
+ * ripcord-ps3 - H.264 bit reader and parameter-set self-test. Builds for the host, not the PS3: see
+ * tests/Makefile.
  *
- * THIS BUILDS FOR THE HOST, NOT THE PS3 - see tests/Makefile. There is no console involved and no PSL1GHT;
- * the bitstream code is portable C and there is no reason to need hardware to find out it is wrong.
+ * The SPS and PPS below are the real ones the console sent. A parameter set is encoder configuration:
+ * identical for every console and every account, with its decoded values already published in
+ * docs/protocol/ps5-av-stream.md.
  *
- * TWO KINDS OF VECTOR, AND THE SPLIT IS DELIBERATE.
+ * Slice headers are synthesised by the bit writer below, because a slice NAL's bytes are captured
+ * payload and none of that is reproduced. The Annex-B test streams are the real parameter sets wrapped
+ * in start codes and interleaved with synthesised slices.
  *
- * The SPS and PPS below are the real ones, transcribed byte for byte out of the elementary stream the
- * console sent (captures/3ds/video.264, written by ripcord-3ds's dumpvideo=1). That is legitimate ground
- * truth and not a self-consistency shortcut - the same argument fec_test.c makes for the console's own
- * dumped inverse table. A parameter set is encoder configuration: profile, level, resolution, frame
- * numbering. It is identical for every console and every account, carries nothing tied to either, and its
- * decoded values are already published in docs/protocol/ps5-av-stream.md. Checking the parser against
- * synthesised bytes only would prove it self-consistent and prove nothing about the stream it exists for.
- *
- * Slice headers are synthesised instead, by the little bit writer below. Not because synthetic is better
- * here - real would be better - but because a slice NAL's bytes ARE captured payload, and
- * ps5-av-stream.md's redaction note says none of that is reproduced. The writer costs forty lines and
- * buys more coverage than the two slices that could have been lifted: field combinations this console
- * never sends are exactly the ones a parser gets wrong.
- *
- * THE ANNEX-B SECTIONS BUILD THEIR STREAMS OUT OF BOTH. A test stream is the real parameter sets, wrapped
- * back into NAL units with start codes, interleaved with synthesised slices - so the splitter is exercised
- * against the byte patterns the console actually emits while the picture-boundary rule is exercised against
- * field combinations the console never sends.
- *
- * WHAT IS NOT TESTED HERE. The slice parser stops at redundant_pic_cnt by design, so nothing below
- * exercises reference list modification, prediction weights or the marking process - there is nothing to
- * exercise. rc_h264_params.h says why.
+ * The slice parser stops at redundant_pic_cnt by design (rc_h264_params.h), so nothing past it is
+ * tested.
  */
 #include "../source/media/rc_h264_bits.h"
 #include "../source/media/rc_h264_annexb.h"
@@ -111,13 +95,9 @@ static size_t bw_bytes(const bitwriter *w)
 }
 
 /*
- * rbsp_trailing_bits (sec 7.3.2.11): a one bit, then zeros to the byte boundary.
- *
- * Real NAL units carry it, and these fixtures need it too. Handed straight to a parser its absence is
- * harmless. It is not harmless once they go through the Annex-B splitter, because the splitter
- * trims trailing zero bytes - so a header whose last byte happened to hold only zero bits would lose that
- * byte and the parse would run off the end. The stop bit guarantees the final byte is non-zero, which is
- * exactly the property the real syntax exists to provide.
+ * rbsp_trailing_bits (sec 7.3.2.11): a one bit, then zeros to the byte boundary. The fixtures need it
+ * because the Annex-B splitter trims trailing zero bytes, and the stop bit guarantees the final byte is
+ * non-zero.
  */
 static void bw_trailing_bits(bitwriter *w)
 {
@@ -209,8 +189,7 @@ static void test_emulation_prevention(void)
           "consumed counts payload bits only, got %zu", rc_h264_bits_consumed(&br));
     CHECK(!rc_h264_bits_u(&br, 1u, &v), "nothing should remain after the skipped byte");
 
-    /* A 0x03 after only ONE zero byte is real data and must be read. This is the direction the naive
-     * implementation gets wrong: tracking "was the last byte zero" instead of "were the last two". */
+    /* A 0x03 after only one zero byte is real data and must be read. */
     {
         static const uint8_t e[] = { 0x00, 0x03, 0x00 };
         rc_h264_bits rb;
@@ -222,8 +201,7 @@ static void test_emulation_prevention(void)
     }
 
     /* Two escapes in a row: 0x00,0x00,0x03,0x00,0x00,0x03,0x05 flattens to five bytes ending 0x05. The
-     * zero counter must reset after
-     * each skip, or the second 0x03 is consumed as data. */
+     * zero counter must reset after each skip, or the second 0x03 is consumed as data. */
     {
         static const uint8_t f[] = { 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x05 };
         rc_h264_bits rb;
@@ -265,9 +243,8 @@ static void test_real_sps(void)
     /* Main profile has no chroma block, so these must come from the defaults rather than the bitstream. */
     CHECK(g_sps.bit_depth_luma == 8u && g_sps.bit_depth_chroma == 8u, "8-bit expected");
 
-    /* pic_order_cnt_type 2 means picture order IS decode order: no pic_order_cnt_lsb is coded at all,
-     * and no reordering is representable. That is consistent with the I-and-P-only slice types measured,
-     * and it removes a whole class of decoder state. frame_num is 7 bits, so it wraps at 128. */
+    /* pic_order_cnt_type 2 means picture order is decode order: no pic_order_cnt_lsb is coded at all.
+     * frame_num is 7 bits, so it wraps at 128. */
     CHECK(g_sps.pic_order_cnt_type == 2u, "pic_order_cnt_type should be 2, got %u",
           g_sps.pic_order_cnt_type);
     CHECK(g_sps.log2_max_frame_num == 7u, "frame_num should be 7 bits, got %u",
@@ -282,16 +259,11 @@ static void test_real_sps(void)
 }
 
 /*
- * A MINIMAL BASELINE SPS THAT REACHES THE VUI, built rather than captured.
+ * A minimal Baseline SPS that reaches the VUI, built here because the real parameter set does not
+ * exercise the parser's walk to the colour signalling (video_full_range_flag, matrix_coefficients).
  *
- * The colour signalling (video_full_range_flag, matrix_coefficients) decides whether cellVdec's fixed
- * limited-range assumption is right, and a stream that says "full range" and is expanded as limited
- * blows its highlights. The parser walks
- * the VUI exactly as far as those fields; nothing captured exercises that walk, so it is built here.
- *
- * profile_idc 66 (Baseline) has no chroma block, which keeps the builder short: the parser skips
- * straight from sps_id to log2_max_frame_num. pic_order_cnt_type 2 and frame_mbs_only 1 skip their
- * optional sub-blocks too. `vst`/`full_range`/`colour`/`matrix` shape the VUI; `vui=0` omits it entirely.
+ * profile_idc 66 (Baseline) has no chroma block, and pic_order_cnt_type 2 and frame_mbs_only 1 skip
+ * their optional sub-blocks. `vst`/`full_range`/`colour`/`matrix` shape the VUI; `vui=0` omits it.
  */
 static void build_min_sps(bitwriter *w, int vui, int vst, int full_range, int colour, int matrix)
 {
@@ -334,8 +306,7 @@ static void test_vui_colour(void)
     bitwriter w;
     rc_h264_sps sps;
 
-    /* Full range, BT.709 matrix, stated outright - the case that matters most, because it is the one
-     * cellVdec's limited-range assumption gets WRONG. */
+    /* Full range, BT.709 matrix, stated outright. */
     build_min_sps(&w, 1, 1, 1, 1, 1);
     CHECK(rc_h264_sps_parse(w.buf, bw_bytes(&w), &sps), "a baseline SPS with a full VUI should parse");
     CHECK(sps.video_signal_type_present_flag == 1, "video_signal_type should be seen");
@@ -345,22 +316,20 @@ static void test_vui_colour(void)
     CHECK(sps.matrix_coefficients == 1, "BT.709 matrix should be 1, got %d", sps.matrix_coefficients);
     CHECK(sps.coded_width == 1280u && sps.coded_height == 720u, "the builder's size should round-trip");
 
-    /* Limited range, and 0 is a REAL value, not absence - the distinction the -1 default exists for. */
+    /* Limited range: 0 is a real value, not absence. */
     build_min_sps(&w, 1, 1, 0, 1, 1);
     CHECK(rc_h264_sps_parse(w.buf, bw_bytes(&w), &sps), "limited-range SPS should parse");
     CHECK(sps.video_full_range_flag == 0, "limited range should be read as 0, got %d",
           sps.video_full_range_flag);
 
-    /* A VUI whose video_signal_type is absent: the colour fields stay "not stated" (-1), never 0. A
-     * caller must be able to tell "the stream said limited" from "the stream said nothing". */
+    /* A VUI whose video_signal_type is absent: the colour fields stay "not stated" (-1), never 0. */
     build_min_sps(&w, 1, 0, 0, 0, 0);
     CHECK(rc_h264_sps_parse(w.buf, bw_bytes(&w), &sps), "SPS with a VUI but no video_signal_type parses");
     CHECK(sps.video_full_range_flag == -1, "absent range must stay -1 (not stated), got %d",
           sps.video_full_range_flag);
     CHECK(sps.matrix_coefficients == -1, "absent matrix must stay -1, got %d", sps.matrix_coefficients);
 
-    /* No VUI at all: same "not stated" defaults, and the parse still succeeds - the colour fields are
-     * diagnostic, and the coded size callers depend on was known before the VUI. */
+    /* No VUI at all: the same "not stated" defaults, and the parse still succeeds. */
     build_min_sps(&w, 0, 0, 0, 0, 0);
     CHECK(rc_h264_sps_parse(w.buf, bw_bytes(&w), &sps), "SPS with no VUI should still parse");
     CHECK(sps.vui_parameters_present_flag == 0, "no VUI expected");
@@ -393,8 +362,7 @@ static void test_rejects_malformed(void)
     CHECK(!rc_h264_pps_parse(k_real_pps, 1u, &pps), "a truncated PPS should be refused");
     CHECK(!rc_h264_sps_parse(NULL, 0u, &sps), "a null payload should be refused");
 
-    /* REFUSED: FMO. Build a PPS with num_slice_groups_minus1 == 1 and confirm it stops rather than
-     * guessing at slice-group map syntax. */
+    /* Refused: FMO. A PPS with num_slice_groups_minus1 == 1 must stop the parse. */
     {
         bitwriter w;
         bw_init(&w);
@@ -492,13 +460,9 @@ static void test_slice_headers(void)
     CHECK(rc_h264_slice_begins_new_picture(&sh, &prev, &g_sps),
           "a new frame_num begins a new picture");
 
-    /* The POC comparison in rc_h264_slice_begins_new_picture is INERT for this console: it sends
-     * pic_order_cnt_type 2, so no pic_order_cnt_lsb is coded and picture order is decode order. It is
-     * kept because a stream we have not measured may use type 0 or 1. A POC-driven boundary cannot be
-     * asserted against this SPS for that reason.
-     *
-     * The sec 7.4.1.2.4 condition that IS exercisable here is the reference/non-reference transition:
-     * a disposable slice cannot belong to the same picture as a reference one. */
+    /* The POC comparison in rc_h264_slice_begins_new_picture is inert for this console: it sends
+     * pic_order_cnt_type 2, so no pic_order_cnt_lsb is coded. The sec 7.4.1.2.4 condition that can be
+     * exercised here is the reference/non-reference transition. */
     build_slice_header(&w, 30u, 5u, 4u, 0, 0u, 0u);
     CHECK(rc_h264_slice_header_parse(w.buf, bw_bytes(&w), 0u, RC_H264_NAL_SLICE,
                                      &g_sps, &g_pps, &sh), "fourth slice parses");
@@ -553,8 +517,7 @@ static void test_annexb_splitting(void)
     rc_h264_annexb it;
     rc_h264_nal nal;
 
-    /* An empty buffer, and a buffer with no start code in it at all, both yield nothing rather than
-     * inventing a unit out of whatever the caller handed over. */
+    /* An empty buffer, and a buffer with no start code in it, both yield nothing. */
     rc_h264_annexb_init(&it, NULL, 0u);
     CHECK(!rc_h264_annexb_next(&it, &nal), "a null buffer yields no NAL units");
     rc_h264_annexb_init(&it, k_leading_junk, sizeof(k_leading_junk));
@@ -586,8 +549,7 @@ static void test_annexb_splitting(void)
     CHECK(it.empty_units == 0u, "no empty units in a well-formed buffer, got %u",
           (unsigned)it.empty_units);
 
-    /* Back-to-back start codes are not NAL units. They are counted rather than silently swallowed,
-     * because a run of them means the buffer is damaged. */
+    /* Back-to-back start codes are not NAL units. They are counted, not silently swallowed. */
     ab_init(&s);
     ab_start_code(&s, 4u);
     ab_start_code(&s, 4u);
@@ -597,8 +559,8 @@ static void test_annexb_splitting(void)
     CHECK(!rc_h264_annexb_next(&it, &nal), "and it is the only one");
     CHECK(it.empty_units >= 1u, "empty units should be counted, got %u", (unsigned)it.empty_units);
 
-    /* The forbidden_zero_bit is set, which sec 7.4.1 says cannot happen - so this is corruption, and the
-     * splitter reports it rather than the access-unit layer having to re-derive it. */
+    /* A set forbidden_zero_bit, which sec 7.4.1 says cannot happen, is corruption. The splitter
+     * reports it. */
     ab_init(&s);
     ab_nal(&s, 4u, 0xe5u, k_payload_b, sizeof(k_payload_b));
     rc_h264_annexb_init(&it, s.buf, s.len);
@@ -626,8 +588,7 @@ static void test_access_units(void)
     rc_h264_nal nal;
     rc_h264_au_nal out;
 
-    /* Static, not a local, and the header says why: this structure is twenty kilobytes. ripcord-3ds has
-     * a comment in exactly this shape because its main thread had a 32 KB stack. */
+    /* Static, not a local: this structure is twenty kilobytes. */
     static rc_h264_au au;
 
     ab_init(&s);
@@ -655,8 +616,8 @@ static void test_access_units(void)
     CHECK(out.begins_access_unit == 0, "a PPS following an SPS does not open a second unit");
     CHECK(out.pps != NULL && out.pps->entropy_coding_mode_flag == 1, "the PPS should be absorbed");
 
-    /* 3. The IDR slice opens the picture but NOT the access unit - the SPS already did. This is the
-     * distinction sec 7.4.1.2.3 forces and the reason the two flags are separate. */
+    /* 3. The IDR slice opens the picture but not the access unit: the SPS already did
+     * (sec 7.4.1.2.3). */
     CHECK(rc_h264_annexb_next(&it, &nal), "first IDR slice present");
     CHECK(rc_h264_au_feed(&au, &nal, &out) == RC_H264_AU_SLICE, "an IDR NAL is a slice");
     CHECK(out.begins_picture == 1, "the first slice of the stream begins a picture");
@@ -711,7 +672,7 @@ static void test_access_unit_refusals(void)
     static rc_h264_au au;
 
     /* A slice before its parameter sets is NEED_PARAMS, not an error. A client joining a stream in
-     * progress, or one that lost the fragment carrying them, sees exactly this. */
+     * progress sees exactly this. */
     ab_init(&s);
     ab_slice(&s, 0x41u, 0u, 5u, 3u, 0, 0u);
     rc_h264_au_init(&au);
@@ -722,8 +683,9 @@ static void test_access_unit_refusals(void)
     CHECK(au.dropped_no_params == 1u, "and should be counted as dropped");
     CHECK(au.pictures == 0u && au.slices == 0u, "a dropped slice is not a picture");
 
-    /* REFUSED: data partitioning. Partitions B and C carry no slice header, so grouping cannot see
-     * them - refusing is the only answer that fails loudly instead of quietly. */
+    /* Refused: data partitioning. Partitions B and C carry no slice header, so grouping cannot see
+     * them. */
+
     ab_init(&s);
     ab_nal(&s, 4u, 0x42u, k_payload, sizeof(k_payload));   /* nal_unit_type 2 - partition A */
     rc_h264_au_init(&au);

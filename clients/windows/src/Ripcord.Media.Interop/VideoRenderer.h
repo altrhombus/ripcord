@@ -52,8 +52,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         hstring VideoFormatDescription();
         hstring HdrOutputDescription();
 
-        // See the IDL: three independent facts, deliberately not one. IsHdrOutput is the only one that means
-        // "you are looking at HDR" — the others describe the stream and the display separately.
+        // IsHdrOutput is the only one that means HDR is on screen; the others describe the stream and the
+        // display separately. See the IDL.
         bool IsHdrTransfer() const noexcept { return m_hdrTransfer; }
         bool IsDisplayHdr() const noexcept { return m_displayHdrCapable; }
         bool CannotRenderTenBit() const noexcept { return m_tenBitUnrenderable; }
@@ -69,13 +69,11 @@ namespace winrt::Ripcord::Media::Interop::implementation
         // empty/"none" if zero-copy never failed.
         winrt::hstring ZeroCopyDiagnostic();
 
-        // True once at least one frame has actually been decoded and retained. Used to defer decode-path
-        // reporting past the decoder's startup latency (the first submits produce no frame yet).
+        // True once at least one frame has been decoded and retained; the first submits produce none.
         bool HasDecodedFrame();
 
     private:
-        // Three buffers so the presentation engine always has one to show, one queued, and one for us to
-        // draw into. With two, the CPU stalls on the compositor for a large part of every frame.
+        // Three buffers: one shown, one queued, one to draw into. Two stalls the CPU on the compositor.
         static constexpr uint32_t FrameCount = 3;
 
         void CreateRenderTargets();
@@ -89,21 +87,19 @@ namespace winrt::Ripcord::Media::Interop::implementation
         void UploadFrameTexture(const uint8_t* bgra, uint32_t width, uint32_t height);
         void PresentBgraInternal(const uint8_t* bgra, uint32_t width, uint32_t height);
 
-        // Full pipeline drain. Correct for resize/teardown/resource recreation ONLY — never per frame.
+        // Full pipeline drain. For resize, teardown and resource recreation only, never per frame.
         void WaitForGpu();
 
-        // Per-frame bracket, in place of a "Present then WaitForGpu" pattern. BeginFrame throttles on the
-        // swap chain's frame-latency waitable object, waits for only THIS slot's prior GPU work to retire (the
-        // other frames stay in flight), and resets that slot's allocator. EndFrame submits, presents, and
-        // records the slot's completion fence value. Together they let CPU and GPU overlap instead of running
-        // strictly serially — the single biggest latency win in the render path.
+        // Per-frame bracket. BeginFrame throttles on the swap chain's frame-latency waitable object, waits for
+        // this slot's prior GPU work to retire, and resets that slot's allocator. EndFrame submits, presents,
+        // and records the slot's completion fence value.
         uint32_t BeginFrame();
         void EndFrame(uint32_t frameIndex);
 
         // Decode (Media Foundation decoder MFT, DXVA-accelerated when possible).
         void EnsureDecoder();
         bool TryEnableHardwareDecode();         // stand up a D3D11 device manager so the MFT decodes on the GPU
-        bool CreateDecoderForCodec(VideoCodecKind codec);  // pick a SYNC decoder MFT for the codec (see the .cpp)
+        bool CreateDecoderForCodec(VideoCodecKind codec);  // pick a synchronous decoder MFT for the codec
         bool ConfigureDecoderOutput();          // (re)negotiate NV12 output + size/stride after a stream change
         void AdoptOutputGeometry(IMFMediaType* type);  // size/aperture/matrix/stride from an output media type
         bool TryGeometryFromSample(IMFSample* produced); // measure the decoded surface when the type says nothing
@@ -117,13 +113,9 @@ namespace winrt::Ripcord::Media::Interop::implementation
         void ReadMeasuredPeak(uint32_t frameIndex);
         void RecordPeakMeasurement(uint32_t frameIndex);
         void EnsureNv12Textures(uint32_t width, uint32_t height);
-        // Writes into the upload buffers belonging to `frameIndex`. The buffers are ringed per in-flight frame:
-        // with frames overlapping, a single shared upload buffer could be rewritten by the CPU while a previous
-        // frame's copy was still reading it.
-        //
-        // `codedHeight` locates the UV plane (which follows the full coded Y plane); `width`/`height` are the
-        // visible extent to copy, offset by m_displayOffsetX/Y. Cropping here means every texture and every
-        // aspect-fit downstream deals only in real picture pixels.
+        // Writes into the upload buffers belonging to `frameIndex` (one pair per in-flight frame, so an
+        // earlier frame's copy is never overwritten). `codedHeight` locates the UV plane, which follows the
+        // full coded Y plane; `width`/`height` are the visible extent to copy, offset by m_displayOffsetX/Y.
         void UploadNv12Textures(
             uint32_t frameIndex,
             const uint8_t* nv12,
@@ -133,10 +125,9 @@ namespace winrt::Ripcord::Media::Interop::implementation
             uint32_t height);
         void PresentNv12Latest();               // draw the retained (CPU-uploaded) NV12 frame via the GPU shader
 
-        // Zero-copy path: keep the DXVA-decoded frame on the GPU. The D3D11 decode device converts the decoder's
-        // output texture into a BGRA texture SHARED with the D3D12 render device, synchronised by a shared fence, so
-        // the render path samples it directly with no CPU readback+upload. Best-effort: any failure sticks the
-        // pipeline on the CPU readback path for the rest of the session.
+        // Zero-copy path: the D3D11 decode device converts the decoder's output into a BGRA texture shared with
+        // the D3D12 render device, synchronised by a shared fence, so the render path samples it with no CPU
+        // readback. Best-effort: any failure keeps the pipeline on the CPU readback path for the session.
         bool TryCreateSharedFence();                        // one-time cross-API fence setup
         bool TryStoreZeroCopyFrame(IMFSample* produced);    // extract decoder texture, copy to shared, signal
         bool EnsureSharedDecodeTexture(ID3D11Texture2D* decoded); // (re)create the shared NV12 texture + SRVs
@@ -148,8 +139,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         Microsoft::WRL::ComPtr<IDXGISwapChain3> m_swapChain;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
         Microsoft::WRL::ComPtr<ID3D12Resource> m_renderTargets[FrameCount];
-        // One allocator per in-flight frame: a single shared allocator cannot be reset while the GPU may still
-        // be executing commands recorded from it, which would force a per-frame full drain.
+        // One allocator per in-flight frame: an allocator cannot be reset while the GPU may still be executing
+        // commands recorded from it.
         Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_commandAllocators[FrameCount];
         Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
         Microsoft::WRL::ComPtr<ID3D12Fence> m_fence;
@@ -157,12 +148,11 @@ namespace winrt::Ripcord::Media::Interop::implementation
         // Fence value marking the end of each slot's submitted work; 0 = slot has nothing outstanding.
         uint64_t m_frameFenceValues[FrameCount] = {};
 
-        // Signalled by DXGI when the presentation engine can accept another frame. This is what we block on
-        // (at most one frame ahead) instead of draining the GPU.
+        // Signalled by DXGI when the presentation engine can accept another frame. BeginFrame waits on it.
         HANDLE m_frameLatencyWaitable = nullptr;
 
-        // Creation flags, remembered so ResizeBuffers preserves them (dropping the waitable-object flag on
-        // resize silently invalidates the waitable handle).
+        // Creation flags, kept so ResizeBuffers preserves them: dropping the waitable-object flag on resize
+        // invalidates the waitable handle.
         UINT m_swapChainFlags = 0;
 
         /// Note a possible device-lost HRESULT. Returns true if the device is now considered lost, in which
@@ -191,20 +181,18 @@ namespace winrt::Ripcord::Media::Interop::implementation
         bool m_decoderProvidesSamples = false;
         uint32_t m_outputBufferSize = 0;
         uint32_t m_outputAlignment = 0;
-        uint32_t m_decodeWidth = 0;             // CODED size: rounded up to whole 16px macroblocks (1080 -> 1088)
+        uint32_t m_decodeWidth = 0;             // coded size: rounded up to whole 16px macroblocks (1080 -> 1088)
         uint32_t m_decodeHeight = 0;
         uint32_t m_decodeStride = 0;            // NV12 row stride (MF_MT_DEFAULT_STRIDE; >= width, may be padded)
 
-        // Codec and the resolved decoder. m_inputSubtype records which subtype GUID the MFT actually accepted,
-        // since the Annex B and elementary-stream variants are distinct GUIDs and only one will bind.
+        // Codec and the resolved decoder. m_inputSubtype is the subtype GUID the MFT accepted (Annex B or
+        // elementary stream).
         VideoCodecKind m_codec = VideoCodecKind::H264;
         GUID m_inputSubtype = GUID_NULL;
-        // Swapped whole, never edited in place: the decode worker replaces it on a mid-stream codec rebuild while
-        // the UI thread reads it for the diagnostics panel, and a std::wstring copied mid-assignment is undefined.
-        // Read and written only through std::atomic_load / std::atomic_store (this project builds as C++17, which
-        // has no std::atomic<std::shared_ptr>). The project's stdcpp20 setting sits where MSBuild ignores it; a
-        // change that makes it take effect must switch this to std::atomic<std::shared_ptr> in the same commit,
-        // because C++20 deprecates these free functions and the build's SDL checks may make that an error.
+        // Swapped whole, never edited in place: the decode worker replaces it while the UI thread reads it.
+        // Read and written only through std::atomic_load / std::atomic_store (this project builds as C++17,
+        // which has no std::atomic<std::shared_ptr>). A move to C++20 must switch this to
+        // std::atomic<std::shared_ptr>, because C++20 deprecates these free functions.
         std::shared_ptr<const std::wstring> m_decoderName;
 
         // Decode-loop observability: how many samples ProcessOutput actually yielded, its last result, and how
@@ -214,8 +202,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         std::atomic<int32_t> m_geomStage{ 0 };
 
         // The decoder's output subtype as the worker last set it (its FOURCC, the GUID's first field), for
-        // DecoderDiagnostic. Asking the decoder itself from the UI thread, while the worker could be
-        // resetting it on a codec mismatch, would be a use-after-free. 0 before one is set.
+        // DecoderDiagnostic. 0 before one is set. The UI thread reads this instead of asking the decoder,
+        // which the worker may be resetting.
         std::atomic<uint32_t> m_outputSubtypeFourcc{ 0 };
 
         // Codec actually detected in the bitstream, versus what was requested.
@@ -227,9 +215,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         uint8_t m_payloadHead[4] = {};
         int32_t m_detectAttempts = 0;
 
-        // True when the decoder is producing P010 (10-bit). The zero-copy path handles it — the D3D11
-        // VideoProcessor converts P010 to BGRA natively — but the CPU readback path's shader is 8-bit NV12 only,
-        // so it must refuse rather than render garbage.
+        // True when the decoder is producing P010 (10-bit). The zero-copy path handles it; the CPU readback
+        // path's shader is 8-bit NV12 only and refuses it.
         std::atomic<bool> m_tenBitOutput{ false };   // read by the UI thread (diagnostics)
         bool m_toneMappedByDriver = false;
 
@@ -243,29 +230,21 @@ namespace winrt::Ripcord::Media::Interop::implementation
         int32_t m_yuvMatrix = 0;
         bool m_yuvMatrixSignalled = false;
 
-        // Transfer function and primaries the stream actually signals, read rather than inferred. Bit depth is
-        // NOT a transfer function: a 10-bit stream can be plain BT.709, and declaring it PQ would tone-map a
-        // picture that needs no tone-mapping. As with yuvCoefficient, the console ignores what we ask for and
-        // signals what it likes, so read the decoder output type.
-        // MFVideoTransFunc_Unknown / MFVideoPrimaries_Unknown mean "nothing signalled"; callers then fall back
-        // to their own defaults.
+        // Transfer function and primaries the stream signals, read from the decoder output type. Bit depth is
+        // not a transfer function: a 10-bit stream can be plain BT.709. MFVideoTransFunc_Unknown /
+        // MFVideoPrimaries_Unknown mean nothing was signalled; callers then fall back to their own defaults.
         uint32_t m_transferFunction = 0;   // MFVideoTransferFunction
         uint32_t m_videoPrimaries = 0;     // MFVideoPrimaries
         bool m_transferFunctionSignalled = false;
         bool m_videoPrimariesSignalled = false;
 
-        // True when the stream's transfer function is genuinely an HDR one (PQ or HLG) rather than merely
-        // 10-bit. This, not m_tenBitOutput, is what an HDR swap chain should be gated on.
+        // True when the stream's transfer function is an HDR one (PQ or HLG), not merely 10-bit. An HDR swap
+        // chain is gated on this, not on m_tenBitOutput.
         std::atomic<bool> m_hdrTransfer{ false };   // read by the UI thread (diagnostics)
 
         // What the display can accept, as opposed to what the stream carries. Presenting HDR needs both.
-        //
-        // m_displayMaxNits is DXGI's MaxLuminance and is reported for diagnostics ONLY - deliberately
-        // nothing keys off it. Measured on this hardware it is not trustworthy: an ARM64 laptop's GPU driver ties it to
-        // the brightness slider and inverts the relationship, reporting 160 nits at full brightness and
-        // 48000 (physically impossible) at minimum. A standalone DXGI probe returns the same values, so this
-        // is the driver, not our read. If a future tone-mapping decision ever needs real peak luminance, it
-        // will need a source other than this one.
+        // m_displayMaxNits is DXGI's MaxLuminance, for diagnostics only: some GPU drivers tie it to the
+        // brightness slider and report impossible values, so nothing may key off it.
         std::atomic<bool> m_displayHdrCapable{ false };   // read by the UI thread (diagnostics)
         float m_displayMaxNits = 0.0f;
 
@@ -285,16 +264,13 @@ namespace winrt::Ripcord::Media::Interop::implementation
         std::wstring HdrOutputSummary() const;
 
         // HDR static metadata carried by the stream (SMPTE ST 2086 mastering display + CTA-861.3 MaxCLL /
-        // MaxFALL). Its presence is the discriminator between genuinely HDR-graded content and SDR content
-        // merely wrapped in a PQ container - the console will happily send the latter, and it looks flat
-        // through a correctly-configured HDR path, which is otherwise indistinguishable from a bug in ours.
+        // MaxFALL). Its presence distinguishes HDR-graded content from SDR content wrapped in a PQ container,
+        // which the console also sends.
         bool m_hdrMetadataPresent = false;
 
-        // The same question asked of the bitstream rather than the decoder's output type, because a Media
-        // Foundation decoder may simply not forward SEI metadata. Only a disagreement between these and
-        // m_hdrMetadataPresent is informative: bitstream-yes / type-no means the decoder dropped it.
-        // Scanning stops once both are found or the attempt budget runs out - SEI rides with IRAP frames, so
-        // a handful of access units is enough, and this walks every byte of one.
+        // The same question asked of the bitstream, because a Media Foundation decoder may not forward SEI
+        // metadata: bitstream-yes / type-no means the decoder dropped it. Scanning stops once both are found
+        // or the attempt budget runs out.
         bool m_seiMasteringDisplay = false;
         bool m_seiContentLightLevel = false;
         int32_t m_hdrSeiScanAttempts = 0;
@@ -304,35 +280,31 @@ namespace winrt::Ripcord::Media::Interop::implementation
         uint32_t m_minMasteringLuminance = 0;   // 0.0001 nit units, per the MF attribute
 
         // The back-buffer format, chosen at device creation and changed by RefreshPresentingDisplay when the
-        // window moves between an HDR and an SDR display, then used everywhere a render target has to agree with
-        // it. It is a field rather than a literal because five sites have to move together -
-        // swap chain, three pipeline RTVs, the zero-copy intermediate and ResizeBuffers - and a mismatch
-        // between any two is a device-removed or a silently wrong picture.
+        // window moves between an HDR and an SDR display. The swap chain, the three pipeline RTVs, the
+        // zero-copy intermediate and ResizeBuffers must all agree with it.
         //
-        // R10G10B10A2 whenever the display is HDR-capable, even for SDR content: measured on this hardware,
-        // that format presents happily in both G22_P709 and G2084_P2020, so choosing it up front avoids
-        // rebuilding the swap chain mid-stream when the transfer function turns out to be PQ. 10-bit SDR is
-        // not a downside either - it is strictly less banding than 8-bit.
+        // R10G10B10A2 whenever the display is HDR-capable, even for SDR content, so the swap chain is not
+        // rebuilt mid-stream when the transfer function turns out to be PQ.
         DXGI_FORMAT m_swapChainFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
 
         // Both halves true: the stream carries HDR and the display accepts it. Drives the swap chain colour
         // space and whether the video processor tone-maps.
         std::atomic<bool> m_presentingHdr{ false };   // read by the UI thread (diagnostics)
 
-        // VISIBLE region within the coded frame (MF_MT_MINIMUM_DISPLAY_APERTURE). This — not the coded size — is
-        // the real picture; everything downstream of the decoder works in these dimensions.
+        // Visible region within the coded frame (MF_MT_MINIMUM_DISPLAY_APERTURE). Everything downstream of the
+        // decoder works in these dimensions, not the coded size.
         uint32_t m_displayWidth = 0;
         uint32_t m_displayHeight = 0;
         uint32_t m_displayOffsetX = 0;
         uint32_t m_displayOffsetY = 0;
 
-        // Coded height of the retained readback frame, needed to locate its UV plane (which sits after the FULL
-        // coded Y plane, not after the visible part).
+        // Coded height of the retained readback frame, needed to locate its UV plane, which follows the full
+        // coded Y plane.
         uint32_t m_latestCodedHeight = 0;
         int64_t m_sampleTime = 0;
 
-        // DXVA hardware-decode backend for the MFT (D3D11-only; MF has no D3D12 backend). Purely a decode
-        // device — never used for rendering. Absent => software decode.
+        // DXVA hardware-decode backend for the MFT (D3D11-only; MF has no D3D12 backend). A decode device
+        // only, never used for rendering. Absent means software decode.
         Microsoft::WRL::ComPtr<ID3D11Device> m_decodeD3d11Device;
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_decodeD3d11Context;
         Microsoft::WRL::ComPtr<IMFDXGIDeviceManager> m_dxgiDeviceManager;
@@ -340,14 +312,14 @@ namespace winrt::Ripcord::Media::Interop::implementation
         std::atomic<bool> m_hardwareDecode{ false };   // read by the UI thread (diagnostics)
 
         // Zero-copy (GPU-resident) decode state. m_zeroCopyDecode flips on once a frame is delivered this way;
-        // m_zeroCopyDisabled sticks on after any failure so we stay on the CPU readback path.
+        // m_zeroCopyDisabled sticks on after any failure, keeping the CPU readback path.
         bool m_zeroCopyDecode = false;
         bool m_zeroCopyDisabled = false;
         Microsoft::WRL::ComPtr<ID3D12Resource> m_sharedDecodeTex;    // D3D12-side BGRA (VP output), shared
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_sharedDecodeTex11; // same resource opened on the decode device
 
-        // D3D11 VideoProcessor converts the decoder's NV12 output to BGRA (into the shared texture) — BGRA
-        // shares cleanly D3D12<->D3D11 where planar NV12 does not, and yields a render-ready RGB texture.
+        // The D3D11 VideoProcessor converts the decoder's NV12 output to BGRA in the shared texture. BGRA
+        // shares between D3D12 and D3D11 where planar NV12 does not.
         Microsoft::WRL::ComPtr<ID3D11VideoDevice> m_videoDevice;
         Microsoft::WRL::ComPtr<ID3D11VideoContext> m_videoContext;
         Microsoft::WRL::ComPtr<ID3D11VideoProcessorEnumerator> m_vpEnumerator;
@@ -360,9 +332,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         UINT64 m_sharedFenceValue = 0;   // monotonic value signalled by the D3D11 copy
         UINT64 m_latestFenceValue = 0;   // value the render path must wait for
 
-        // Reverse direction, D3D12 -> D3D11: "the render path has finished reading the shared texture."
-        // Without this, the only thing that would stop the next VideoProcessorBlt from overwriting the texture
-        // mid-read is a full GPU drain after Present.
+        // Reverse direction, D3D12 -> D3D11: "the render path has finished reading the shared texture." It
+        // stops the next VideoProcessorBlt from overwriting the texture mid-read.
         Microsoft::WRL::ComPtr<ID3D12Fence> m_readFence;
         Microsoft::WRL::ComPtr<ID3D11Fence> m_readFence11;
         UINT64 m_readFenceValue = 0;     // monotonic value signalled by the D3D12 render path

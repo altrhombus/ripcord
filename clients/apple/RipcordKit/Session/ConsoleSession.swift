@@ -1,16 +1,14 @@
-// One streaming session, over the Rust engine's connect sequence (ripcord.h, `ripcord_client_*`, whose
-// contract is ports/libripcord/client/halyard_client.h's).
+// One streaming session, over the Rust engine's connect sequence (ripcord.h, `ripcord_client_*`).
 //
 // The contract is one host-owned thread, and this is that thread: a dedicated Thread at user-interactive
-// priority, not a task on the cooperative pool, because connect blocks. Everything
-// else in the app talks to the session through three lock-protected slots (the latest pad state, a
-// pending passcode, pending commands) that the engine pulls on this thread, and receives what the session
-// produces through the handlers below, also called on this thread. A handler copies what it needs and
-// returns: the PS3's shutdown lockups (b129-b142) came from work that did not.
+// priority, not a task on the cooperative pool, because connect blocks. Everything else in the app talks
+// to the session through three lock-protected slots (the latest pad state, a pending passcode, pending
+// commands) that the engine pulls on this thread, and receives what the session produces through the
+// handlers below, also called on this thread. A handler copies what it needs and returns: one that does
+// more can lock up shutdown.
 //
 // Video leaves as CMSampleBuffers ready for a display layer or a decoder; audio as 10 ms PCM buffers.
-// The conversions (AnnexBSampleBuilder, OpusDecoder) run here, on the session thread, since both are
-// cheap and both need state that belongs to one stream.
+// The conversions (AnnexBSampleBuilder, OpusDecoder) run here, on the session thread.
 
 internal import CRipcordEngine
 import AVFAudio
@@ -74,8 +72,8 @@ public struct SessionStats: Sendable {
 public struct SessionOutcome: Sendable {
     public let stage: SessionStage
     public let endReason: SessionEndReason
-    /// Always 0 on the Rust engine, which has no separate control-session error code; kept so a caller
-    /// written against the C core still compiles. The end reason says what happened.
+    /// Always 0 on the Rust engine, which has no separate control-session error code. The end reason says
+    /// what happened.
     public let controlError: Int
     /// RIPCORD_CURVE_* of the stream's key agreement: 1 P-256, 2 P-521, 0 before it ran.
     public let curve: Int
@@ -110,9 +108,8 @@ public struct SessionHandlers: Sendable {
 
 public final class ConsoleSession: Sendable {
     public struct Options: Sendable {
-        /// 25 Mb/s because the console grants resolution by bitrate, not by request alone. Measured on a
-        /// PS5, 2026-09-25: asked for 1920x1080 at the core's 10 Mb/s default, it streamed 1280x720; asked
-        /// again at 25 Mb/s, it streamed 1920x1080. 23.2 Mb/s is the recorded 1080p60 figure (README).
+        /// 25 Mb/s because the console grants resolution by bitrate [X], not by request alone: asked for
+        /// 1920x1080 at 10 Mb/s, a PS5 streamed 1280x720; at 25 Mb/s, it streamed 1920x1080.
         public var width = 1920, height = 1080, fps = 60, bitrateKbps = 25_000
         public var allowHEVC = true
         public var hdr = false
@@ -121,9 +118,9 @@ public final class ConsoleSession: Sendable {
         public var reportConnectionQuality = false
         /// A diagnostic: the control channel's echo probe, which proves the control crypto is being read.
         public var controlEchoProbe = false
-        /// How the console is reached. `.local` is the LAN (TCP 9295 and the console's UDP ports), and is
-        /// exactly what this session did before the rendezvous route existed; `.rendezvous` is the account
-        /// route over 9303 and a negotiated A/V leg, driven with the cloud tier (RendezvousLink.swift).
+        /// How the console is reached. `.local` is the LAN (TCP 9295 and the console's UDP ports);
+        /// `.rendezvous` is the account route over 9303 and a negotiated A/V leg, driven with the cloud
+        /// tier (RendezvousLink.swift).
         public var route: Route = .local
         public init() {}
     }
@@ -238,8 +235,8 @@ public final class ConsoleSession: Sendable {
     }
 
     /// The engine's configuration for `options`, minus the pairing's pointers and the STUN list, which run()
-    /// fills for the duration of ripcord_client_new - the engine copies them there. On `.local` it is the LAN
-    /// configuration this session has always used; the rendezvous fields stay zero.
+    /// fills for the duration of ripcord_client_new: the engine copies them there. On `.local` the
+    /// rendezvous fields stay zero.
     static func makeConfig(_ options: Options) -> RipcordClientConfig {
         var config = RipcordClientConfig()
         config.route = UInt32(RIPCORD_ROUTE_LOCAL)
@@ -536,7 +533,7 @@ public final class ConsoleSession: Sendable {
                 idrRequests: s.idr_requests, rttMs: s.rtt_ms, targetBitrateKbps: s.target_bitrate_kbps,
                 targetHeight: s.target_height))
         }
-        // Only on the rendezvous route: a LAN session's callbacks are exactly what they were.
+        // Only on the rendezvous route.
         if rendezvous {
             c.poll_media = { user, media, out in
                 guard let media, let out else { return -1 }

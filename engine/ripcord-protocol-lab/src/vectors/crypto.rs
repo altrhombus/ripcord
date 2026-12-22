@@ -1,6 +1,6 @@
 //! The crypto files: control-crypto, stream-crypto, registration-crypto, account-pairing and
-//! session-crypto. Ported from `LabVectors.cs`; each emitter draws its inputs in the order .NET does, since
-//! a reordered draw shifts every later byte.
+//! session-crypto. Each emitter draws its inputs in a fixed order, since a reordered draw shifts every
+//! later byte.
 
 use ripcord_proto::base64;
 use ripcord_proto::crypto::ecdh::{self, Curve, Ecdh, RustCryptoEcdh};
@@ -512,7 +512,7 @@ fn curve_name(curve: Curve) -> &'static str {
 }
 
 /// A fixed key pair, from the next scalar the engine accepts. P-521's top byte is masked to its one
-/// meaningful bit first; an out-of-range scalar is skipped and the next drawn, as .NET does.
+/// meaningful bit first; an out-of-range scalar is skipped and the next drawn.
 pub(super) fn derive_key_pair(curve: Curve, s: &mut DerivedBytes) -> Result<(Vec<u8>, Vec<u8>), String> {
     for _ in 0..64 {
         let mut d = s.next(curve.private_key_length());

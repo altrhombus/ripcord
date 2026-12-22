@@ -6,8 +6,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The HDR-to-SDR tone-map's curve, checked here because the GPU copy of it can only be looked at. The shader in
-/// VideoRenderer.cpp mirrors HdrToneMap; the last test holds their constants together.
+/// The HDR-to-SDR tone-map's curve. The shader in VideoRenderer.cpp mirrors HdrToneMap; the last test holds
+/// their constants together.
 /// </summary>
 public class HdrToneMapTests
 {
@@ -54,7 +54,7 @@ public class HdrToneMapTests
     [Fact]
     public void Highlights_KeepTheirDetail()
     {
-        // The point of the exercise: 500 and 800 nits must not arrive as the same clipped white. They stay apart.
+        // 500 and 800 nits do not arrive as the same clipped white.
         double at500 = HdrToneMap.ToSdr(HdrToneMap.NitsToPq(500), HdrToneMap.NitsToPq(500), HdrToneMap.NitsToPq(500)).R;
         double at800 = HdrToneMap.ToSdr(HdrToneMap.NitsToPq(800), HdrToneMap.NitsToPq(800), HdrToneMap.NitsToPq(800)).R;
 
@@ -77,8 +77,8 @@ public class HdrToneMapTests
     [Fact]
     public void ABrightColour_KeepsItsHue_AsItCompresses()
     {
-        // A saturated orange at 600 nits: per-channel clipping would push it toward yellow-white. Scaling all three
-        // by the brightest channel's roll-off keeps the ratios.
+        // A saturated orange at 600 nits: scaling all three channels by the brightest channel's roll-off
+        // keeps the ratios, where per-channel clipping would push it toward yellow-white.
         (double r, double g, double b) = HdrToneMap.ToSdr(
             HdrToneMap.NitsToPq(600), HdrToneMap.NitsToPq(200), HdrToneMap.NitsToPq(20));
 
@@ -91,8 +91,7 @@ public class HdrToneMapTests
     {
         string source = File.ReadAllText(Path.Combine(RepositoryRoot(), "clients", "windows", "src", "Ripcord.Media.Interop", "VideoRenderer.cpp"));
 
-        // The shader's own constants.
-        // Formatted invariantly: under a comma-decimal culture "1000.0" became "1000,0" and the test failed.
+        // The shader's own constants, formatted invariantly so a comma-decimal culture does not break the match.
         static string F(double value) => value.ToString("0.0###", CultureInfo.InvariantCulture);
         Assert.Matches(new Regex($@"kSdrPeakNits\s*=\s*{F(HdrToneMap.SdrPeakNits)}"), source);
         Assert.Matches(new Regex($@"kDisplayGamma\s*=\s*{F(HdrToneMap.DisplayGamma)}"), source);
@@ -114,7 +113,7 @@ public class HdrToneMapTests
     [InlineData(300.0, 300.0)]     // an SDR game in HDR10: its own peak
     [InlineData(400.0, 400.0)]
     [InlineData(450.0, 700.0)]     // between: a blend
-    [InlineData(600.0, 1000.0)]    // HDR content: the fixed curve that matched the console
+    [InlineData(600.0, 1000.0)]    // HDR content: the fixed curve
     [InlineData(4000.0, 1000.0)]
     public void SourcePeak_FollowsTheContent(double measured, double expected)
         => Assert.Equal(expected, HdrToneMap.SourcePeakFor(measured), 6);
@@ -122,8 +121,8 @@ public class HdrToneMapTests
     [Fact]
     public void AnSdrGameInHdr10_ReachesFullWhite()
     {
-        // 2026-10-05: an SDR game's white arrived near 258 nits, small elements to about 300. Tone-mapped from a
-        // fixed 1,000-nit peak its white landed at 91%; from the measured peak it is at full white, or within a hair.
+        // An SDR game's white arrives near 258 nits. From the measured peak it maps to full white, or within
+        // a hair, where a fixed 1,000-nit peak would put it near 91%.
         double white = HdrToneMap.NitsToPq(258);
         double fixedWhite = HdrToneMap.ToSdr(white, white, white).R;
         double adaptedWhite = HdrToneMap.ToSdr(white, white, white, HdrToneMap.SourcePeakFor(300)).R;
@@ -151,7 +150,7 @@ public class HdrToneMapTests
     [InlineData(120)]
     public void Tracker_FollowsTime_NotFrames(int fps)
     {
-        // A tracker that counts frames is twice as slow at 30 fps as at 60.
+        // The tracker runs on elapsed time, not frame count.
         var tracker = new HdrToneMap.PeakTracker();
         tracker.Update(300, 0);
         for (int i = 0; i < fps; i++) tracker.Update(900, 1.0 / fps);   // one second, at any frame rate
@@ -172,8 +171,8 @@ public class HdrToneMapTests
     [Fact]
     public void OneBrightTile_DecidesThePeak_SoHighlightsCannotClip()
     {
-        // A percentile tried on 2026-10-05 discarded the brightest tiles, Forza measured near 318 nits, and its
-        // highlights clipped. One highlight in one tile of 576 must count: it is what makes the curve reach it.
+        // One highlight in one tile of 576 must count. A percentile that discards the brightest tiles clips
+        // highlights.
         double[] tiles = Enumerable.Repeat(290.0, 576).ToArray();
         tiles[100] = 900;
 

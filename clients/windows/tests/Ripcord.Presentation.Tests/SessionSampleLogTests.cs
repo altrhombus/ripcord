@@ -5,10 +5,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The session trace's format. Worth pinning because a trace is written to be read somewhere else, by
-/// someone who was not there when it was taken.
-/// </summary>
+/// <summary>The session trace's format.</summary>
 public class SessionSampleLogTests
 {
     private static SessionSample Sample(
@@ -29,8 +26,7 @@ public class SessionSampleLogTests
     [Fact]
     public void EveryHeaderColumnGetsExactlyOneValue()
     {
-        // The failure this prevents is silent and total: a row with one field too many shifts every column
-        // after it, and the numbers still look like numbers.
+        // A row with one field too many shifts every column after it, and the numbers still look like numbers.
         int columns = SessionSampleLog.Header.Split(',').Length;
         int values = SessionSampleLog.Row(Sample()).Split(',').Length;
 
@@ -50,8 +46,7 @@ public class SessionSampleLogTests
     [Fact]
     public void ThePreambleCarriesTheThresholdsTheTraceIsBeingJudgedAgainst()
     {
-        // A trace read months later should not need the reader to guess which build's constants produced it -
-        // especially this one, which exists because a threshold is suspected of being wrong.
+        // A trace read later should not need the reader to guess which build's constants produced it.
         string text = string.Join("\n", SessionSampleLog.Preamble("1.0", "Test GPU", "HEVC", 1920, 1080, 60, 40_000));
 
         Assert.Contains("receive_queue_busy=" + StreamHealthAssessor.ReceiveQueueBusyDepth, text, StringComparison.Ordinal);
@@ -61,8 +56,7 @@ public class SessionSampleLogTests
     [Fact]
     public void NumbersAreInvariantWhateverTheMachineSaysAboutDecimalPoints()
     {
-        // A trace written on a comma-decimal machine and read on a dot-decimal one is a silent corruption -
-        // and worse, every field would still parse as *something*, because the commas are the delimiter.
+        // Commas are the delimiter, so a comma-decimal culture would corrupt the row and it would still parse.
         CultureInfo original = CultureInfo.CurrentCulture;
         try
         {
@@ -82,8 +76,7 @@ public class SessionSampleLogTests
     [Fact]
     public void TheReceiveQueueSurvivesAsAnInteger()
     {
-        // The whole point of the trace. If this column is ever rounded or formatted, the distribution it is
-        // meant to answer becomes unreadable.
+        // This column must never be rounded or formatted.
         Assert.Contains(",18,", SessionSampleLog.Row(Sample(receiveQueue: 18)), StringComparison.Ordinal);
         Assert.Contains(",0,", SessionSampleLog.Row(Sample(receiveQueue: 0)), StringComparison.Ordinal);
     }
@@ -91,8 +84,7 @@ public class SessionSampleLogTests
     [Fact]
     public void DecodeModeDistinguishesTheDeviceStarvedRun()
     {
-        // Run B forces software decode, so this column is how the three scenarios are told apart afterwards
-        // without anyone having to label the files correctly at the time.
+        // This column tells a software-decode run apart afterwards, without relying on file labels.
         Assert.EndsWith(",0,Warning", SessionSampleLog.Row(Sample(decodeMode: 0)), StringComparison.Ordinal);
         Assert.EndsWith(",2,Warning", SessionSampleLog.Row(Sample(decodeMode: 2)), StringComparison.Ordinal);
     }

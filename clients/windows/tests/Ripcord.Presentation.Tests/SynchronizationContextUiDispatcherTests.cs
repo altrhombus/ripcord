@@ -4,10 +4,8 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// Exercises the non-WinUI dispatcher. The point is not which front end runs on it — it is that
-/// <see cref="IUiDispatcher"/> can be satisfied by something other than WinUI's DispatcherQueue. If it could
-/// not, the seam would be a rename of one platform's API rather than an abstraction, and the whole extraction
-/// would have bought nothing.
+/// Exercises the non-WinUI dispatcher: <see cref="IUiDispatcher"/> can be satisfied by something other than
+/// WinUI's DispatcherQueue.
 /// </summary>
 public class SynchronizationContextUiDispatcherTests
 {
@@ -70,8 +68,7 @@ public class SynchronizationContextUiDispatcherTests
     [Fact]
     public void Constructor_WithNoContextAvailable_FailsLoudly()
     {
-        // A thread-pool fallback would look like it worked and then mutate view-model state off the UI thread,
-        // which is precisely the bug the single-threaded rule exists to make impossible. Better to refuse.
+        // A thread-pool fallback would mutate view-model state off the UI thread, so the constructor refuses.
         SynchronizationContext? saved = SynchronizationContext.Current;
         try
         {

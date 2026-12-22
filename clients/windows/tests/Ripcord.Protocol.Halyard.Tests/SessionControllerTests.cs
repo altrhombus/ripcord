@@ -8,8 +8,7 @@ namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
 /// The session lifecycle policy: connect, degrade, reconnect with backoff, and give up usefully. All timing is
-/// injected, so these run in milliseconds and assert the policy rather than racing a real clock — which is the
-/// point of extracting this out of the XAML code-behind, where none of it could be tested at all.
+/// injected, so these assert the policy without racing a real clock.
 /// </summary>
 public class SessionControllerTests
 {
@@ -42,10 +41,7 @@ public class SessionControllerTests
 
         public string? EndReason { get; set; }
 
-        /// <summary>
-        /// Null by default = "the console has said nothing", so existing stall tests keep exercising the stall
-        /// path. Tests for the idle-but-healthy case set this to a small value.
-        /// </summary>
+        /// <summary>Null by default: the console has said nothing, which exercises the stall path.</summary>
         public double? MillisecondsSinceConsoleActivity { get; set; }
         public IObservable<EncodedVideoFrame> VideoFrames => _video;
         public IObservable<EncodedAudioFrame> AudioFrames => _audio;
@@ -121,15 +117,8 @@ public class SessionControllerTests
     }
 
     /// <summary>
-    /// Decouples "how long did the code ask to wait" from "what time is it".
-    ///
-    /// <para>
-    /// Delays record their requested duration and then yield briefly for real, so the controller's loops make
-    /// progress without pegging a core. Crucially they do NOT advance the clock — only <see cref="Advance"/>
-    /// does. Advancing time by the requested duration would let the 1 ms watchdog loop race virtual time
-    /// forward by minutes in a fraction of a real second and blow straight past thresholds a test is trying
-    /// to sit between. Explicit advancement makes every threshold crossing deliberate.
-    /// </para>
+    /// Separates how long the code asked to wait from what time it is. Delays record their duration and yield
+    /// briefly for real; only <see cref="Advance"/> moves the clock, so every threshold crossing is deliberate.
     /// </summary>
     private sealed class VirtualTime
     {
@@ -183,13 +172,9 @@ public class SessionControllerTests
 
     // ---- the per-attempt deadline ----------------------------------------------------------------
     //
-    // MaxReconnectAttempts bounds how many attempts there are and says nothing about one that never returns.
-    // The deadline is the backstop for that, and it is armed on the token the attempt is given - so the thing
-    // most worth pinning is that a SUCCESSFUL attempt is disarmed, because the session keeps that token for
-    // its whole lifetime and a live stream must not be cancelled out from under itself.
-    //
-    // Real time rather than VirtualTime, deliberately: CancelAfter runs on a real timer, and a test that
-    // faked the clock would pass whatever the code did.
+    // The deadline is armed on the token the attempt is given, and the session keeps that token for its whole
+    // lifetime, so a successful attempt must be disarmed. Real time, not VirtualTime: CancelAfter runs on a
+    // real timer.
 
     [Fact]
     public async Task ASuccessfulConnect_IsNotCancelledWhenTheDeadlineWouldHaveElapsed()
@@ -232,8 +217,7 @@ public class SessionControllerTests
         await using var controller = new SessionController(
             async token =>
             {
-                // Never answers, but honours cancellation — which is what lets the deadline release whatever
-                // the attempt was holding instead of abandoning it still joined to a cloud session.
+                // Never answers, but honours cancellation, so the deadline can release what the attempt holds.
                 await Task.Delay(Timeout.Infinite, token);
                 throw new InvalidOperationException("unreachable");
             },
@@ -315,8 +299,7 @@ public class SessionControllerTests
         await using var controller = new SessionController(
             async token =>
             {
-                // What the passcode prompt does: hold the deadline while a person answers. The first attempt only;
-                // the retry that follows is a console saying nothing, with nobody at a prompt.
+                // What the passcode prompt does: hold the deadline while a person answers. The first attempt only.
                 hold ??= self!.HoldConnectDeadline();
                 await Task.Delay(Timeout.Infinite, token);
                 throw new InvalidOperationException("unreachable");
@@ -335,7 +318,7 @@ public class SessionControllerTests
         await controller.StartAsync(Config);
         await WaitFor(() => hold is not null, "the attempt should take its hold");
 
-        // Well past the deadline, with the prompt still up. Before the hold this ended the attempt and reconnected.
+        // Well past the deadline, with the prompt still up.
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         Assert.Equal(SessionLifecycle.Connecting, controller.Lifecycle);
 
@@ -393,8 +376,8 @@ public class SessionControllerTests
     [Fact]
     public async Task RestConsoleOnDisconnect_SetAtDisconnect_ReachesTheLiveSession()
     {
-        // The rest choice is made at the disconnect prompt, not at connect, so setting it on the controller must
-        // land on the session that DisposeAsync reads — otherwise the checkbox would silently do nothing.
+        // The rest choice is made at the disconnect prompt, so setting it on the controller must land on the
+        // session that DisposeAsync reads.
         var time = new VirtualTime();
         var session = new FakeSession();
 
@@ -416,8 +399,8 @@ public class SessionControllerTests
     [Fact]
     public async Task SuspendInputForwarding_DropsFramesAndNeutralisesTheConsole()
     {
-        // While an overlay (the disconnect prompt) owns the pad, frames must not leak into the game — and the
-        // console must be released once, so a held gesture is not stuck down behind the dialog.
+        // While an overlay owns the pad, frames must not reach the game, and the console is released once so a
+        // held gesture is not stuck down.
         var time = new VirtualTime();
         var session = new FakeSession();
         var input = new Subject<ControllerStateFrame>();
@@ -445,8 +428,7 @@ public class SessionControllerTests
     [Fact]
     public async Task UnretryableFailure_FailsImmediatelyWithoutBurningRetries()
     {
-        // "not paired" cannot be fixed by trying again; spending six backoffs on it wastes the user's time and
-        // buries the actual problem.
+        // "not paired" cannot be fixed by trying again.
         var time = new VirtualTime();
         var session = new FakeSession(succeeds: false, failureReason: "console is not paired");
 
@@ -457,7 +439,7 @@ public class SessionControllerTests
         await WaitFor(() => controller.Lifecycle == SessionLifecycle.Failed, "should fail fast");
 
         Assert.Equal(1, session.ConnectCalls);
-        // No backoff waits: an unretryable failure must not sit in a retry loop.
+        // No backoff waits.
         Assert.DoesNotContain(time.RecordedDelays(), d => d >= TimeSpan.FromSeconds(1));
         Assert.Contains("not paired", controller.CurrentStatus.Detail);
     }
@@ -541,8 +523,7 @@ public class SessionControllerTests
     [Fact]
     public async Task AFirstConnectThatFails_SaysConnectingNotReconnecting_AndHasTheSmallerBudget()
     {
-        // Not six tries, with backoff and a wake before each, under "Reconnecting…", for a stream that never
-        // was.
+        // No retries, backoff or wake for a stream that never was.
         var time = new VirtualTime();
         int created = 0;
         var gate = new Lock();
@@ -604,16 +585,15 @@ public class SessionControllerTests
 
         Assert.Equal(TimeSpan.FromSeconds(1), controller.BackoffFor(1));
         Assert.Equal(TimeSpan.FromSeconds(8), controller.BackoffFor(4));
-        // Unbounded doubling would be ~9 hours by attempt 20; the cap keeps retries useful.
+        // Capped: unbounded doubling would be about 9 hours by attempt 20.
         Assert.Equal(TimeSpan.FromSeconds(15), controller.BackoffFor(20));
     }
 
     [Fact]
     public async Task AStaticSceneDoesNotDegradeWhileTheConsoleIsStillTalking()
     {
-        // Observed in the wild: a Forza pause menu with no animation gives the encoder nothing to send, so frames
-        // stop for tens of seconds while the console is entirely healthy. Escalating on frame silence alone showed
-        // "Video has stopped — trying to recover…" over a working stream.
+        // A static scene gives the encoder nothing to send, so frames can stop for tens of seconds on a healthy
+        // console. Frame silence alone must not escalate.
         var time = new VirtualTime();
         var session = new FakeSession { MillisecondsSinceConsoleActivity = 50 };
         var options = new SessionControllerOptions
@@ -630,7 +610,7 @@ public class SessionControllerTests
         await WaitFor(() => controller.Lifecycle == SessionLifecycle.Streaming, "should connect");
         session.EmitFrame();
 
-        // Well past BOTH thresholds with no frames at all — but the console keeps answering.
+        // Well past both thresholds with no frames at all, but the console keeps answering.
         time.Advance(TimeSpan.FromSeconds(30));
         await Task.Delay(50);
 
@@ -701,8 +681,7 @@ public class SessionControllerTests
     [Fact]
     public async Task StalledVideo_GoesDegraded_ThenRecoversWithoutReconnecting()
     {
-        // The common case: a brief dip. Reconnecting drops the session on the console, so riding it out is
-        // strictly better when frames come back.
+        // A brief dip: reconnecting drops the session on the console, so riding it out is better when frames return.
         var time = new VirtualTime();
         var session = new FakeSession();
         var options = new SessionControllerOptions
@@ -841,8 +820,7 @@ public class SessionControllerTests
         await controller.StartAsync(Config);
         await WaitFor(() => sessions.Count >= 1, "should connect once");
 
-        // No frames ever arrive, so the stall is measured from the handshake — a session that connects but
-        // never delivers video must still be caught.
+        // No frames ever arrive, so the stall is measured from the handshake.
         time.Advance(TimeSpan.FromSeconds(7));
         await WaitFor(() => sessions.Count >= 2, "a dead session should be replaced");
         Assert.True(sessions[0].Disposed, "the stalled session should be disposed");
@@ -851,12 +829,8 @@ public class SessionControllerTests
     [Fact]
     public async Task ASessionThatLastsResetsTheRetryBudget()
     {
-        // A long session with occasional blips must not slowly exhaust its retries and then refuse to
-        // reconnect for a reason that has nothing to do with the current problem.
-        //
-        // "Successful" means a session that lasted, not one that merely CONNECTED: resetting the budget on a
-        // bare connect makes the reconnect loop unbounded on hardware — see
-        // AConsoleThatConnectsAndDropsImmediately_EventuallyGivesUp below. Duration is the honest measure.
+        // A long session with occasional blips must not exhaust its retries. The budget resets for a session that
+        // lasted, not one that merely connected: see AConsoleThatConnectsAndDropsImmediately_EventuallyGivesUp.
         var time = new VirtualTime();
         var sessions = new List<FakeSession>();
         var options = new SessionControllerOptions
@@ -882,9 +856,8 @@ public class SessionControllerTests
 
         await controller.StartAsync(Config);
 
-        // Each session lives ~7s before the stall watchdog replaces it — comfortably past the 5s that counts
-        // as a real session, so every replacement restores a full budget and this continues well past
-        // MaxReconnectAttempts (2) rather than reaching Failed.
+        // Each session lives about 7s, past the 5s that counts as a real session, so every replacement restores
+        // the budget and this continues past MaxReconnectAttempts (2).
         for (int i = 0; i < 20 && sessions.Count < 5; i++)
         {
             time.Advance(TimeSpan.FromSeconds(7));
@@ -895,11 +868,7 @@ public class SessionControllerTests
         Assert.NotEqual(SessionLifecycle.Failed, controller.Lifecycle);
     }
 
-    /// <summary>
-    /// A session that closes itself says why, and the reconnect repeats it. Without that a console that hangs
-    /// up leaves no account of it: the session runs on until the watchdog sees silence, and the reconnect
-    /// that follows says nothing about what it is reconnecting from.
-    /// </summary>
+    /// <summary>A session that closes itself says why, and the reconnect repeats it.</summary>
     [Fact]
     public async Task ASessionThatEndsItself_HasItsReasonInTheReconnect()
     {
@@ -1112,12 +1081,8 @@ public class SessionControllerTests
     [Fact]
     public async Task AConsoleThatConnectsAndDropsImmediately_EventuallyGivesUp()
     {
-        // The hardware failure this exists for: a console on its way into rest mode completes the handshake
-        // and drops it straight away. Every attempt looked like a success, so the retry budget reset every
-        // time and the client reconnected forever — the user's only way out was killing the app.
-        //
-        // Identical setup to the test above except that MinimumHealthySession is longer than the sessions
-        // actually last, which is precisely the distinction the fix turns on.
+        // A console on its way into rest mode completes the handshake and drops it straight away. Here
+        // MinimumHealthySession is longer than the sessions last, so the retry budget does not reset.
         var time = new VirtualTime();
         var sessions = new List<FakeSession>();
         var options = new SessionControllerOptions
@@ -1181,9 +1146,7 @@ public class SessionControllerTests
     {
         var time = new VirtualTime();
 
-        // Status is published from the controller's background loop, so a consumer must be thread-safe — the
-        // app layer marshals to its dispatcher. Reading an unsynchronised List here threw
-        // "collection was modified", which is exactly the mistake a UI would make.
+        // Status is published from the controller's background loop, so a consumer must be thread-safe.
         var gate = new Lock();
         var seen = new List<SessionLifecycle>();
         List<SessionLifecycle> Snapshot() { lock (gate) return [.. seen]; }
@@ -1203,8 +1166,7 @@ public class SessionControllerTests
     [Fact]
     public async Task DecoderResyncRequest_IsRoutedToTheSession()
     {
-        // The recovery loop: the decoder decides it cannot catch up, the session asks the console for an IDR.
-        // Neither knows about the other, so the controller has to be the one that connects them.
+        // The decoder decides it cannot catch up; the controller routes that to the session's IDR request.
         var time = new VirtualTime();
         var session = new FakeSession();
         var pipeline = new FakePipeline();

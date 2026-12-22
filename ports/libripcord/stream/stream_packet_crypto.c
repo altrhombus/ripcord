@@ -22,7 +22,7 @@ static void write_le64(uint8_t *p, uint64_t v)
 }
 
 /* Add a 64-bit addend to a 16-byte little-endian IV, modulo 2^128. Every caller here derives the addend
- * from a keystream offset (>>4), so 64 bits is always enough - matches HalyardPacketCrypto.IvAddFast. */
+ * from a keystream offset (>>4), so 64 bits is always enough. */
 static void iv_add_fast(const uint8_t iv[16], uint64_t addend, uint8_t out[16])
 {
     uint64_t low = read_le64(iv);
@@ -52,9 +52,8 @@ static void mul64x64_128(uint64_t a, uint64_t b, uint64_t *out_high, uint64_t *o
     *out_high = hi_hi + (cross >> 32) + (lo_hi >> 32);
 }
 
-/* Add (multiplier * factor) to a 16-byte little-endian IV, modulo 2^128 - matches HalyardPacketCrypto's
- * BigInteger-based IvAdd, used only for the GMAC key rotation, where `window * RotationFactor` can
- * exceed 64 bits and IvAddFast's single-limb addend would silently truncate it. */
+/* Add (multiplier * factor) to a 16-byte little-endian IV, modulo 2^128. Used only for the GMAC key
+ * rotation, where `window * RotationFactor` can exceed 64 bits. */
 static void iv_add_wide(const uint8_t iv[16], uint64_t multiplier, uint64_t factor, uint8_t out[16])
 {
     uint64_t prod_high, prod_low;
@@ -106,7 +105,7 @@ void stream_packet_crypto_ctr_nonce(const stream_packet_crypto *ctx, uint64_t ke
 
 void stream_packet_crypto_gmac_key(const stream_packet_crypto *ctx, uint64_t keystream_offset, uint8_t out[16])
 {
-    /* An exact multiple of 45000 still belongs to the window below it (HalyardPacketCrypto.WindowOf). */
+    /* An exact multiple of 45000 still belongs to the window below it. */
     uint64_t window = keystream_offset == 0 ? 0 : (keystream_offset - 1) / 45000u;
 
     if (window == 0) {
@@ -127,8 +126,8 @@ void stream_packet_crypto_crypt_payload(const stream_packet_crypto *ctx, uint64_
     uint8_t nonce[16];
 
     stream_packet_crypto_ctr_nonce(ctx, keystream_offset, nonce);
-    /* Little-endian counter increment - the PS5 packet cipher's own convention, matching its GMAC nonce
-     * derivation above (both add into the IV little-endian). */
+    /* Little-endian counter increment, the packet cipher's own convention: its GMAC nonce derivation
+     * above also adds into the IV little-endian. */
     rc_aes128_ctr(ctx->aes_key, nonce, payload, payload, payload_length, 1);
 }
 
@@ -155,13 +154,8 @@ int stream_packet_crypto_compute_tag(const stream_packet_crypto *ctx, uint64_t k
     stream_packet_crypto_gmac_key(ctx, keystream_offset, gmac_key);
     stream_packet_crypto_gmac_nonce(ctx, keystream_offset, nonce);
 
-    /*
-     * Build the GHASH tables only when the rotation window has actually changed. The const-cast is
-     * deliberate and narrow: `prepared` is a cache of a value derived entirely from the context's own
-     * key material, so refreshing it does not change what this function computes - only how long it
-     * takes. Keeping the public signature const matters more than the purity here, because every caller
-     * treats the crypto context as read-only and should continue to.
-     */
+    /* Build the GHASH tables only when the rotation window has changed. The const-cast is deliberate:
+     * `prepared` is a cache derived entirely from the context's own key material. */
     {
         stream_packet_crypto *mutable_ctx = (stream_packet_crypto *)(uintptr_t)ctx;
 

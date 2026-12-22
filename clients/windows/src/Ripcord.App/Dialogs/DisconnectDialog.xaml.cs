@@ -15,9 +15,8 @@ public sealed partial class DisconnectDialog : ContentDialog
         InitializeComponent();
         RestCheckBox.IsChecked = defaultRest;
 
-        // Focus on Disconnect, not the checkbox. DefaultButton makes it the Enter target but does not move focus,
-        // and WinUI focuses the first control in the content - the checkbox - so a pad user's reflexive A would
-        // tick "put the console into rest mode" instead of disconnecting.
+        // Focus Disconnect, not the checkbox: DefaultButton does not move focus, and WinUI focuses the first
+        // control in the content, so a pad's A would tick the rest-mode checkbox.
         Opened += (_, _) => (GetTemplateChild("PrimaryButton") as Control)?.Focus(FocusState.Keyboard);
     }
 

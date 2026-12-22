@@ -10,25 +10,16 @@ public enum NavDirection
     Right,
 }
 
-/// <summary>
-/// What one controller frame asked the interface to do.
-/// </summary>
+/// <summary>What one controller frame asked the interface to do.</summary>
 /// <param name="Direction">
-/// A movement to perform now — either a fresh press or an auto-repeat tick. <see cref="NavDirection.None"/>
-/// while the stick is centred, and also on the frames <em>between</em> repeats, which is the point: a held
-/// direction produces movement at the repeat cadence rather than on every polled frame.
+/// A movement to perform now: a fresh press or an auto-repeat tick. <see cref="NavDirection.None"/> while the
+/// stick is centred, and on the frames between repeats.
 /// </param>
-/// <param name="Accept">The South button was pressed this frame — activate whatever has focus.</param>
+/// <param name="Accept">The South button was pressed this frame: activate whatever has focus.</param>
 /// <param name="Back">The East button was pressed this frame.</param>
-/// <param name="Context">
-/// The North button was pressed — open the focused item's context menu. A pad has no right-click and no menu
-/// key, so without this the secondary actions on a console card are reachable only by aiming a pointer at a
-/// 32-pixel overflow button.
-/// </param>
+/// <param name="Context">The North button was pressed: open the focused item's context menu.</param>
 /// <param name="Scroll">
-/// Right-stick deflection, -1..1, positive meaning "scroll up". Analog and continuous rather than a discrete
-/// step, and deliberately NOT subject to auto-repeat: a scroll that ticked at the repeat cadence would feel
-/// like a ratchet where the hardware is offering a rate.
+/// Right-stick deflection, -1..1, positive meaning "scroll up". Continuous, and not subject to auto-repeat.
 /// </param>
 public readonly record struct NavIntent(
     NavDirection Direction,
@@ -40,41 +31,19 @@ public readonly record struct NavIntent(
     /// <summary>Nothing to do this frame.</summary>
     public static NavIntent None { get; }
 
-    /// <summary>True when this frame asks for anything at all, so a caller can return early.</summary>
+    /// <summary>True when this frame asks for nothing, so a caller can return early.</summary>
     public bool IsEmpty
         => Direction == NavDirection.None && !Accept && !Back && !Context && Scroll == 0;
 }
 
 /// <summary>
-/// Turns a stream of absolute controller frames into discrete navigation intents. Everything here is
-/// arithmetic over a frame and a timestamp:
-///
-/// <list type="bullet">
-///   <item>
-///     <b>Auto-repeat.</b> A held stick or D-pad keeps moving focus at the repeat cadence; the initial pause
-///     stops an intended single step becoming two.
-///   </item>
-///   <item>
-///     <b>Edge detection on buttons.</b> Frames are absolute state, so a held button is present in every frame;
-///     acting on presence rather than on the rising edge would fire continuously for as long as it is held.
-///   </item>
-///   <item>
-///     <b>A deadzone the user owns.</b> Sticks rest off-centre by different amounts on different pads, and a
-///     resting drift that clears the threshold walks focus down a list on its own.
-///   </item>
-/// </list>
-///
-/// <para>
-/// Pure and clock-injected, following <see cref="ExitGestureDetector"/>: the caller supplies <c>now</c>, so
-/// repeat timing is unit-testable.
-/// </para>
+/// Turns a stream of absolute controller frames into discrete navigation intents: auto-repeat after an
+/// initial delay for a held stick or D-pad, rising-edge detection on buttons, and a stick deadzone the user
+/// sets. Pure and clock-injected: the caller supplies <c>now</c>.
 /// </summary>
 public sealed class NavIntentReader
 {
-    /// <summary>
-    /// How long a direction must be held before it starts repeating. Long enough that an intended single step
-    /// does not become two.
-    /// </summary>
+    /// <summary>How long a direction must be held before it starts repeating.</summary>
     public static readonly TimeSpan DefaultRepeatDelay = TimeSpan.FromMilliseconds(400);
 
     /// <summary>Cadence once repeating has started.</summary>
@@ -95,27 +64,23 @@ public sealed class NavIntentReader
     }
 
     /// <summary>
-    /// How far the stick must travel before it counts as a direction. Settable because it is a user setting,
-    /// and it can change while the app runs.
+    /// How far the stick must travel before it counts as a direction. A user setting, so it can change while the
+    /// app runs.
     /// </summary>
     public double StickDeadzone { get; set; } = 0.5;
 
     /// <summary>
-    /// Read one frame.
+    /// Read one frame. <paramref name="now"/> is the caller's clock; a caller polling a real pad passes
+    /// <see cref="DateTimeOffset.UtcNow"/>.
     /// </summary>
-    /// <param name="now">
-    /// The caller's clock. Supplied rather than read here so repeat timing can be tested; a caller polling a
-    /// real pad passes <see cref="DateTimeOffset.UtcNow"/>.
-    /// </param>
     public NavIntent Read(in ControllerStateFrame frame, DateTimeOffset now)
     {
         NavIntent intent = new(
             ReadDirection(frame, now),
             Accept: IsRisingEdge(frame.Buttons, ControllerButtons.South),
             Back: IsRisingEdge(frame.Buttons, ControllerButtons.East),
-            // North (Y, triangle) or Start (Menu, Options). Start is the Windows and Xbox convention for "the
-            // menu for this", and it is the button a player reaches for first on the console card. Inside a
-            // stream neither reaches here; the session scope keeps the pad.
+            // North (Y, triangle) or Start (Menu, Options), the Windows and Xbox convention for "the menu for this".
+            // Inside a stream neither reaches here; the session scope keeps the pad.
             Context: IsRisingEdge(frame.Buttons, ControllerButtons.North)
                 || IsRisingEdge(frame.Buttons, ControllerButtons.Start),
             Scroll: ScrollOf(frame));
@@ -125,15 +90,9 @@ public sealed class NavIntentReader
     }
 
     /// <summary>
-    /// Forget what is currently held, without emitting anything.
-    ///
-    /// <para>
-    /// For handing the pad to someone else and taking it back — a stream capturing input, or a modal opening.
-    /// The buttons held at that moment must not read as a rising edge when control returns, or releasing the
-    /// combo that opened a thing immediately triggers whatever the same button means underneath it. Takes the
-    /// frame rather than clearing to zero for exactly that reason: clearing would make the <em>next</em> frame,
-    /// with those buttons still down, look like a fresh press.
-    /// </para>
+    /// Forget what is currently held, without emitting anything. For handing the pad to someone else and taking
+    /// it back (a stream capturing input, a modal opening). Takes the frame, not zero, so buttons still down when
+    /// control returns do not read as a fresh press.
     /// </summary>
     public void Reset(in ControllerStateFrame frame)
     {
@@ -171,8 +130,8 @@ public sealed class NavIntentReader
     }
 
     /// <summary>
-    /// D-pad or stick, whichever is asking. Checked in a fixed order rather than by magnitude, so a diagonal
-    /// resolves the same way every time instead of oscillating between two axes near 45°.
+    /// D-pad or stick, whichever is asking. Checked in a fixed order, not by magnitude, so a diagonal resolves the
+    /// same way every time.
     /// </summary>
     private NavDirection DirectionOf(in ControllerStateFrame frame)
     {
@@ -202,8 +161,7 @@ public sealed class NavIntentReader
     }
 
     /// <summary>
-    /// Right-stick deflection past the deadzone, passed through at full resolution so a caller can scroll at a
-    /// rate rather than in steps. Zero inside the deadzone, so a resting stick never scrolls.
+    /// Right-stick deflection past the deadzone, at full resolution. Zero inside the deadzone.
     /// </summary>
     private float ScrollOf(in ControllerStateFrame frame)
         => Math.Abs(frame.RightStickY) > (float)StickDeadzone ? frame.RightStickY : 0;

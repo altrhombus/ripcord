@@ -5,22 +5,14 @@ using Ripcord.Protocol.Halyard.Transport;
 namespace Ripcord.Protocol.Halyard.Discovery;
 
 /// <summary>
-/// Which of the console's offered candidates to talk to, decided once for everything that needs to know.
-///
-/// <para>
-/// The same choice has to reach two places: the transport that opens the association, and the ACCEPT that names
-/// the candidate back to the console. Separate rules would disagree when no candidate parses: the transport
-/// falling back to the console's known host on 9303 while the ACCEPT names the first candidate offered. The
-/// C core and the Rust engine make one choice and leave the fallback to the caller, which applies it to
-/// both; this is that, for .NET.
-/// </para>
+/// Which of the console's offered candidates to talk to, decided once. The transport that opens the association
+/// and the ACCEPT that names the candidate back to the console must use the same choice, fallback included.
 /// </summary>
 public static class HalyardConsoleCandidates
 {
     /// <summary>
     /// The first candidate on a subnet one of our interfaces shares, so a same-network session stays on the LAN;
-    /// else the first that parses, since off-network the console's local address is someone else's private
-    /// range and the reflexive one is the only way in. Null when none parses.
+    /// else the first that parses. Null when none parses.
     /// </summary>
     public static HalyardSignalingCandidate? Choose(
         IReadOnlyList<HalyardSignalingCandidate> candidates, Func<IPAddress, bool>? sharesSubnet = null)
@@ -48,7 +40,7 @@ public static class HalyardConsoleCandidates
     /// <summary>
     /// The control association's endpoint and the candidate the ACCEPT names, as one decision: the chosen
     /// candidate, or, when none parses, the console's known host on <paramref name="fallbackPort"/> for both.
-    /// Null when there is neither, which the caller reports rather than throwing on a parse.
+    /// Null when there is neither.
     /// </summary>
     /// <remarks>
     /// When the fallback is named back it keeps the type of an offered candidate at that address, if there is

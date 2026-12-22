@@ -9,13 +9,13 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V2;
 /// <c>RP-Hmac</c> header that authenticates the request with the bundled <c>K16_reg</c> and the registration
 /// PIN: <c>RP-Hmac = HMAC-SHA256(K16_reg, PIN as uint32 little-endian)</c>. <c>K16_reg</c> is the family-selected
 /// bundled constant (the PS5 value from the interop bundle). Registration clears the stored type-11 token, so
-/// the first session bootstraps from <c>K16_reg</c> (<see cref="HalyardSessionToken"/>).
+/// the first session uses <c>K16_reg</c> (<see cref="HalyardSessionToken"/>).
 /// </summary>
 public static class HalyardV2Registration
 {
     /// <summary>
-    /// The rgst <c>RP-Hmac</c>: <c>HMAC-SHA256(k16Reg, uint32-little-endian(pin))</c>. Byte-exact on captures
-    /// 002/003/004/009.
+    /// The rgst <c>RP-Hmac</c>: <c>HMAC-SHA256(k16Reg, uint32-little-endian(pin))</c>. Byte-exact against
+    /// captures.
     /// </summary>
     public static byte[] ComputeRegistrationHmac(ReadOnlySpan<byte> k16Reg, uint pin)
     {
@@ -25,9 +25,8 @@ public static class HalyardV2Registration
     }
 
     /// <summary>
-    /// Parse the registration PIN — the decimal code read off the console (up to 8 digits, so it fits a
-    /// uint32) — to the integer the HMAC consumes. Throws for anything that is not plain decimal digits in
-    /// range (no sign, no whitespace).
+    /// Parses the registration PIN (up to 8 decimal digits) to the integer the HMAC consumes. Throws for
+    /// anything but plain decimal digits in range: no sign, no whitespace.
     /// </summary>
     public static uint ParsePin(string pin)
     {

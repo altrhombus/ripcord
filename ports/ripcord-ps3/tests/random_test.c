@@ -1,24 +1,16 @@
 /*
  * ripcord-ps3 - self-test for the CSPRNG seam's platform-independent half.
  *
- * THIS BUILDS FOR THE HOST, NOT THE PS3. `sysGetRandomNumber` is defined right here, in this file, and
- * tests/stub-sdk/lv2/system.h stands in for the SDK header - so rc_random_ps3.c compiles unmodified and
- * every path through it can be driven on demand.
+ * This builds for the host, not the PS3. `sysGetRandomNumber` is defined in this file and
+ * tests/stub-sdk/lv2/system.h stands in for the SDK header, so rc_random_ps3.c compiles unmodified.
  *
- * WHAT THIS CAN AND CANNOT ESTABLISH.
+ * It cannot tell you that the PS3's generator works. The two things rc_random_ps3.c marks [X], whether
+ * zero means success and whether an unaligned destination is accepted, are facts about lv2 and are
+ * settled only on hardware.
  *
- * It CANNOT tell you that the PS3's generator works. The two things rc_random_ps3.c marks [X] - whether
- * zero means success, and whether an unaligned destination is accepted - are facts about lv2, and a fake
- * that answers them however this file says so proves nothing at all about a console. Those are settled by
- * the bring-up program on hardware, and nowhere else.
- *
- * It CAN establish everything around them: the chunking loop the 4096-byte cap forces, the refusal to
- * hand back a partially-filled buffer, the gate that stops anything being drawn before the probe has
- * passed, and the inversion in rc_random_rng_callback. Each has an invisible failure mode - a short
- * fill or a stale tail looks exactly like a good key.
- *
- * The probe's unaligned draw is checked by recording the address the fake was handed and asserting it
- * was odd, which tests that rc_random_init still ASKS the awkward question.
+ * It covers everything around them: the chunking loop the 4096-byte cap forces, the refusal to hand
+ * back a partially filled buffer, the gate that stops any draw before the probe has passed, the
+ * inversion in rc_random_rng_callback, and that rc_random_init still probes at an odd address.
  */
 #include "../../libripcord/util/rc_random.h"
 
@@ -42,8 +34,7 @@ static int g_failed;
 } while (0)
 
 /* ---------------------------------------------------------------------------------------------------
- * The fake generator. Every knob here exists to reproduce one failure the console could produce and
- * that a host otherwise could not ask for.
+ * The fake generator. Each knob reproduces one failure the console could produce.
  * ------------------------------------------------------------------------------------------------ */
 
 static u32 g_result;             /* what the call reports; 0 is success */
@@ -55,11 +46,8 @@ static u64 g_largest_size;
 static const void *g_last_addr;
 static int g_saw_odd_addr;
 /*
- * A running byte that NEVER TAKES THE VALUE ZERO, which is load-bearing rather than decorative: the
- * chunking test proves the whole buffer was filled by looking for a remaining zero, and a plain
- * uint8_t counter wraps through 0 every 256 bytes. With a plain counter the oversized-draw test fails
- * against a correct implementation - a fake that is wrong in a way that accuses the code is the worst
- * kind, so this is written out rather than left as an increment.
+ * A running byte that never takes the value zero. The chunking test proves the whole buffer was filled
+ * by looking for a remaining zero, and a plain uint8_t counter wraps through 0 every 256 bytes.
  */
 static uint8_t g_counter;
 
@@ -117,8 +105,7 @@ static void test_init_probe(void)
     CHECK(g_saw_odd_addr == 1,
           "init must ask for bytes at an odd address - that is how alignment gets tested on hardware");
 
-    /* Idempotent: a second init must not re-probe. Two calls in a connect flow is a plausible mistake
-     * and re-probing would be harmless but wasteful; the contract says "call once at startup". */
+    /* Idempotent: a second init must not re-probe. */
     g_call_count = 0u;
     CHECK(rc_random_init() == 1, "second init should succeed");
     CHECK(g_call_count == 0u, "second init should not draw again, drew %u times", g_call_count);
@@ -143,13 +130,12 @@ static void test_init_rejects_a_call_that_writes_nothing(void)
     fake_reset();
     rc_random_exit();
 
-    /* The failure the probe exists for: success reported, buffer untouched. That is what an
-     * unimplemented syscall looks like, and the resulting key is all zeros. */
+    /* Success reported, buffer untouched: the failure the probe exists for. */
     g_write_bytes = 0;
 
     CHECK(rc_random_init() == 0, "init must fail when a 'successful' call writes nothing");
 
-    /* And the gate must hold afterwards, because this is the case where everything still looks fine. */
+    /* And the gate must hold afterwards. */
     memset(key, 0xAA, sizeof(key));
     CHECK(rc_random_bytes(key, sizeof(key)) == 0, "bytes must refuse after a failed init");
     CHECK(key[0] == 0u && key[15] == 0u, "a refused draw must leave the buffer zeroed, not stale");
@@ -200,8 +186,7 @@ static void test_zero_length_is_success(void)
     CHECK(rc_random_init() == 1, "init");
 
     g_call_count = 0u;
-    /* Nothing was asked for, so nothing failed. The generator must not be troubled for it either - the
-     * SDK caps the size from above and says nothing about zero. */
+    /* Nothing was asked for, so nothing failed, and the generator is not called. */
     CHECK(rc_random_bytes(key, 0u) == 1, "a zero-length draw is vacuously successful");
     CHECK(g_call_count == 0u, "a zero-length draw should not call the generator");
 
@@ -235,16 +220,14 @@ static void test_chunking_past_the_cap(void)
 
     CHECK(rc_random_bytes(big, sizeof(big)) == 1, "an oversized draw should succeed by chunking");
 
-    /* 4096 + 4096 + 7. The exact count matters less than the two properties around it: no single call
-     * exceeded the cap, and the whole buffer was filled. */
+    /* 4096 + 4096 + 7. No single call may exceed the cap, and the whole buffer must be filled. */
     CHECK(g_call_count == 3u, "expected 3 chunks for %zu bytes, saw %u calls", sizeof(big), g_call_count);
     CHECK(g_largest_size <= (u64)RANDOM_NUMBER_MAX_SIZE,
           "no chunk may exceed the cap, largest was %llu", (unsigned long long)g_largest_size);
     CHECK(g_last_size == 7u, "the final chunk should be the 7-byte remainder, was %llu",
           (unsigned long long)g_last_size);
 
-    /* The fake writes a running counter that never emits 0 (see g_counter), so a zero anywhere is a byte
-     * the loop skipped - which is exactly the short-fill bug this test exists for. */
+    /* The fake never emits 0 (see g_counter), so a zero anywhere is a byte the loop skipped. */
     for (i = 0u; i < sizeof(big); i++) {
         if (big[i] == 0u) {
             all_written = 0;
@@ -281,8 +264,7 @@ static void test_partial_failure_discards_everything(void)
     rc_random_exit();
     CHECK(rc_random_init() == 1, "init");
 
-    /* Succeed once, then fail: the first 4096 bytes are good entropy and the rest is not. This is the
-     * dangerous shape - a buffer that looks convincing in a hexdump and is half stale. */
+    /* Succeed once, then fail: the first 4096 bytes are good entropy and the rest is not. */
     g_fail_after = 1;
     g_call_count = 0u;
     memset(big, 0xAA, sizeof(big));
@@ -312,8 +294,7 @@ static void test_rng_callback_inverts(void)
     rc_random_exit();
     CHECK(rc_random_init() == 1, "init");
 
-    /* 0 on success - mbedtls's f_rng convention, the inverse of everything above. An inversion here is
-     * the specific mistake that makes every entropy failure look like a success. */
+    /* 0 on success: mbedtls's f_rng convention, the inverse of everything above. */
     CHECK(rc_random_rng_callback(NULL, key, sizeof(key)) == 0,
           "the callback must return 0 for success");
 

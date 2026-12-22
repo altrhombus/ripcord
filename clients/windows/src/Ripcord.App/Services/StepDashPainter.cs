@@ -5,19 +5,10 @@ using Windows.UI.ViewManagement;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// The three-dash step trail on Add a console and the first-run setup, painted for where the reader has got to.
-///
-/// <para>
-/// <b>Why it is painted in code.</b> The trail says progress by dimming the steps not yet reached, and the
-/// dashes are accent-filled: left to the style, in a contrast theme they disappear outright, reached and
-/// unreached alike. Contrast themes get the shape instead of the shade: a reached step is filled in
-/// the theme's highlight colour, a step to come is an outline in its text colour, and nothing is translucent.
-/// </para>
-///
-/// <para>
-/// Outside high contrast everything set here is cleared, so the dashes fall back to RipcordStepDashStyle and its
-/// theme-following accent fill.
-/// </para>
+/// Paints the three-dash step trail on Add a console and the first-run setup. In high contrast the accent-filled,
+/// dimmed dashes would disappear, so a reached step is filled in the theme's highlight colour, a step to come
+/// is an outline in its text colour, and nothing is translucent. Outside high contrast everything set here is
+/// cleared and the dashes fall back to RipcordStepDashStyle.
 /// </summary>
 internal static class StepDashPainter
 {

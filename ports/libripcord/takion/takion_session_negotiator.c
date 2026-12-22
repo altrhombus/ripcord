@@ -1,5 +1,4 @@
-/* See takion_session_negotiator.h for where this sits in the connect sequence and what handshakeKey
- * actually is. */
+/* See takion_session_negotiator.h. */
 
 #include "takion_session_negotiator.h"
 
@@ -9,8 +8,8 @@
 #include <string.h>
 
 /* Four zero bytes for the unused required `encryptedKey` field, which the console accepts on hardware. The
- * vendor sends it present and EMPTY (`22 00`, cap53 frame 10086): the four bytes are ours, not a copy of the
- * wire, and whether to match the vendor is open in ROADMAP. */
+ * vendor sends it present and empty (`22 00`): the four bytes are ours, and whether to match the vendor is
+ * open in ROADMAP. */
 static const uint8_t kUnusedEncryptedKey[4] = { 0, 0, 0, 0 };
 
 unsigned takion_session_curve_for_version(uint32_t protocol_version)
@@ -20,11 +19,8 @@ unsigned takion_session_curve_for_version(uint32_t protocol_version)
                : RC_ECDH_CURVE_P256;
 }
 
-/*
- * Constant-time compare. A signature check that bails on the first differing byte leaks, through timing,
- * how much of a forged tag was right - which is enough to build a valid one a byte at a time. memcmp is
- * exactly that check, which is why it is not used here.
- */
+/* Constant-time compare, so a failed signature check does not leak how much of a forged tag was right.
+ * Do not replace it with memcmp. */
 static int fixed_time_equal(const uint8_t *a, const uint8_t *b, size_t length)
 {
     uint8_t difference = 0;
@@ -103,8 +99,7 @@ int takion_session_negotiator_accept_reply(takion_session_negotiator *ctx,
         ctx->last_reject_reason = TAKION_SESSION_REJECT_PARSE;
         return 0;
     }
-    /* The console telling us our version is unacceptable is a clean, diagnosable failure - and it will
-     * not have sent usable key material alongside that refusal. */
+    /* A refused version is its own failure: no usable key material comes with it. */
     if (!parsed.version_accepted) {
         ctx->last_reject_reason = TAKION_SESSION_REJECT_VERSION;
         return 0;
@@ -118,7 +113,7 @@ int takion_session_negotiator_accept_reply(takion_session_negotiator *ctx,
         return 0;
     }
 
-    /* Authenticate the peer's public key BEFORE doing anything with it. */
+    /* Authenticate the peer's public key before doing anything with it. */
     rc_hmac_sha256(ctx->handshake_key, sizeof(ctx->handshake_key),
                    parsed.ecdh_public_key, parsed.ecdh_public_key_length,
                    expected_signature);
@@ -127,12 +122,8 @@ int takion_session_negotiator_accept_reply(takion_session_negotiator *ctx,
         return 0;
     }
 
-    /*
-     * Record what arrived before trying to use it, and separate a curve disagreement from a derivation
-     * that failed for any other reason. Both refusals look identical from outside, and they want
-     * completely different things looked at: the first is a negotiation fault several steps earlier,
-     * the second is the crypto itself.
-     */
+    /* Record what arrived before trying to use it, so a curve disagreement (a negotiation fault several
+     * steps earlier) can be told from a derivation that failed for any other reason. */
     ctx->last_peer_key_length = parsed.ecdh_public_key_length;
     ctx->last_peer_key_prefix = (parsed.ecdh_public_key_length > 0u) ? parsed.ecdh_public_key[0] : 0u;
     if (parsed.ecdh_public_key_length > 0u
@@ -145,17 +136,13 @@ int takion_session_negotiator_accept_reply(takion_session_negotiator *ctx,
     }
 
     /*
-     * A DIAGNOSTIC PRECHECK. rc_ecdh_check_peer_point runs the identical group load, point read and
-     * check_pubkey that rc_ecdh_derive_shared is about to run, on the same pointer. On the PS3 the two
-     * disagreed: run from the caller, after the derivation had failed and freed its working memory, the
-     * check ACCEPTED the point the derivation refused, on identical bytes.
+     * A diagnostic precheck: the same group load, point read and check_pubkey that rc_ecdh_derive_shared
+     * is about to run, on the same pointer. If it accepts and the derivation still refuses, the fault is
+     * inside the derivation; if it refuses too, the fault is the environment at this moment.
      *
-     * Run here it shares the derivation's heap, stack depth and bytes: if it accepts and the derivation
-     * still refuses, the fault is inside the derivation's own frame; if it refuses too, the fault is the
-     * environment at this moment.
+     * The _diag variants keep this session's answers in its own record, not the process-wide one another
+     * session's derivation could overwrite (rc_ecdh.h).
      */
-    /* The _diag variants: this session's answers in this session's own record, not the process-wide one
-     * another session's derivation could overwrite between the call and the read (rc_ecdh.h). */
     ctx->last_precheck_ok = rc_ecdh_check_peer_point_diag(ctx->curve, parsed.ecdh_public_key,
                                                           parsed.ecdh_public_key_length, &diag);
     ctx->last_precheck_step = diag.error_step;

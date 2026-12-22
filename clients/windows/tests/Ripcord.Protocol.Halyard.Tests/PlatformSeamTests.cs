@@ -6,9 +6,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The platform seams that keep the core host-neutral: config locations, credential protection, and device
-/// identity. These run on any OS — which is the point, since the whole core is expected to build and test
-/// away from Windows.
+/// The platform seams that keep the core host-neutral: config locations, credential protection and device
+/// identity. Runs on any OS.
 /// </summary>
 public class PlatformSeamTests
 {
@@ -27,8 +26,7 @@ public class PlatformSeamTests
     [Fact]
     public void PlatformPaths_FollowTheDataDirectoryVariable()
     {
-        // A clean profile beside a real one: with the variable, a first-run check does not have to rename the
-        // user's own folder aside. Set and cleared within this class only, which is the one place that builds paths.
+        // The variable points the app at a clean profile. Set and cleared within this class only.
         string root = Path.Combine(Path.GetTempPath(), "ripcord-data-dir-" + Guid.NewGuid().ToString("N"));
         string? original = Environment.GetEnvironmentVariable(DefaultPlatformPaths.DataDirectoryVariable);
         try
@@ -58,8 +56,7 @@ public class PlatformSeamTests
     [Fact]
     public void PlatformPaths_IgnoreARelativeXdgOverride()
     {
-        // The XDG spec says a relative value must be ignored. Resolving it against the working directory would
-        // scatter user config wherever the app happened to be launched from.
+        // The XDG spec says a relative value must be ignored.
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
             return; // XDG is not consulted on these hosts
@@ -99,8 +96,7 @@ public class PlatformSeamTests
     [Fact]
     public void CredentialProtector_OnWindows_NeverFallsBackToPlaintext()
     {
-        // PRIVACY.md promises the client encrypts at rest. Without DPAPI the answer is "store nothing", so a
-        // plaintext protector on Windows would make that promise quietly untrue.
+        // PRIVACY.md promises encryption at rest, so Windows must never get the plaintext protector.
         if (!OperatingSystem.IsWindows())
         {
             return;
@@ -125,7 +121,7 @@ public class PlatformSeamTests
         ICredentialProtector protector = CredentialProtection.ForCurrentPlatform();
         Assert.False(string.IsNullOrWhiteSpace(protector.Description));
 
-        // The fallback must never claim protection it does not provide — the UI relies on this to warn.
+        // The fallback must never claim protection it does not provide; the UI relies on this to warn.
         if (protector is PlaintextCredentialProtector)
         {
             Assert.False(protector.IsRealProtection);
@@ -185,7 +181,7 @@ public class PlatformSeamTests
         string path = Path.Combine(Path.GetTempPath(), $"ripcord-cred-{Guid.NewGuid():N}.json");
         try
         {
-            // "dpapi:" prefixed but not valid base64 — the shape a corrupt or foreign-user file takes.
+            // "dpapi:" prefixed but not valid base64: the shape a corrupt or foreign-user file takes.
             await File.WriteAllTextAsync(
                 path, "{\"console-x\":\"dpapi:!!!not-base64!!!\"}", CancellationToken.None);
 
@@ -201,8 +197,7 @@ public class PlatformSeamTests
     [Fact]
     public void DeviceIdentity_IsEitherSixteenBytesOrEmpty()
     {
-        // CI hosts and containers may have no machine id at all; empty is a valid, documented outcome, and the
-        // one thing that must never happen is a partially-parsed id.
+        // A host may have no machine id: empty is valid, a partially parsed id is not.
         ReadOnlyMemory<byte> id = new DefaultDeviceIdentity().StableDeviceId;
         Assert.True(id.Length is 0 or 16, $"expected 0 or 16 bytes, got {id.Length}");
     }
@@ -210,15 +205,8 @@ public class PlatformSeamTests
     [SkippableFact]
     public void DeviceIdentity_ResolvesOnWindows_FromANeutralHost()
     {
-        // The regression this exists for: a Windows read that REFLECTS for Microsoft.Win32.Registry, which
-        // resolves inside Ripcord.App (net10.0-windows) and silently does not in a neutral net10.0 host. The
-        // device id is then correct in the app and empty in the console harness, on the same machine — surfacing
-        // as "this machine did not supply a stable 16-byte device id" from an ordinary Windows box, and taking
-        // account sign-in down with it via the InvalidOperationException HalyardClientDeviceId throws.
-        //
-        // This assembly is itself plain net10.0, which is exactly what makes it the right place to catch it.
-        // The test above deliberately tolerates empty (CI hosts legitimately have no machine id); this one does
-        // not, because on a real Windows machine empty is always a bug.
+        // The Windows read must work in a plain net10.0 host such as this assembly, not only inside the app.
+        // Unlike the test above this one does not tolerate empty: on a Windows machine empty is a bug.
         Skip.IfNot(OperatingSystem.IsWindows(), "MachineGuid is a Windows concept.");
 
         ReadOnlyMemory<byte> id = new DefaultDeviceIdentity().StableDeviceId;
@@ -244,8 +232,8 @@ public class PlatformSeamTests
     [Fact]
     public void HalyardDeviceIdentity_DelegatesToTheSeam()
     {
-        // The protocol wrapper must expose whatever the injected identity says, so a non-Windows host can
-        // supply its own rather than silently sending an empty RP-Did.
+        // The protocol wrapper exposes whatever the injected identity says, so a non-Windows host can supply
+        // its own RP-Did.
         byte[] injected = Convert.FromHexString("1a2b3c4ddeadbeef0011223344556677");
         Assert.Equal(injected, HalyardDeviceIdentity.From(new StaticDeviceIdentity(injected)).ToArray());
     }

@@ -1,5 +1,4 @@
-/* See rc_ecdh.h for why this delegates instead of implementing, and why it still builds when the
- * backend is absent. */
+/* See rc_ecdh.h. */
 
 #include "rc_ecdh.h"
 
@@ -29,9 +28,8 @@ size_t rc_ecdh_secret_length(unsigned curve)
     }
 }
 
-/* See the header: the process-wide summary behind the rc_ecdh_last_* getters, overwritten by every call to
- * the functions without _diag. Single-threaded by nature; the _diag variants write the caller's own struct
- * instead, which is what anything that can derive on two threads must use. */
+/* The process-wide summary behind the rc_ecdh_last_* getters, overwritten by every call to the functions
+ * without _diag. Not thread-safe; the _diag variants write the caller's own struct. */
 static rc_ecdh_diagnostics s_last;
 
 unsigned long rc_ecdh_fingerprint(const unsigned char *data, size_t length)
@@ -56,8 +54,8 @@ unsigned rc_ecdh_last_curve(void) { return s_last.curve; }
 int rc_ecdh_last_error_step(void) { return s_last.error_step; }
 int rc_ecdh_last_error_code(void) { return s_last.error_code; }
 
-/* Only the Mbed TLS branch below reports a failing step, so without it this would be an unused static
- * and -Werror stops `make compile`, which builds every file without a backend. */
+/* Only the Mbed TLS branch reports a failing step; without the guard this is an unused static and
+ * -Werror stops a build without a backend. */
 #if defined(RC_CRYPTO_MBEDTLS)
 static int ecdh_fail(rc_ecdh_diagnostics *dg, int step, int code)
 {
@@ -80,8 +78,8 @@ unsigned rc_ecdh_curve_for_public_key_length(size_t length)
 
 #if defined(RC_ECDH_EXTERNAL_BACKEND)
 
-/* See the header: the build supplies the five backend entry points itself, and reports into the same
- * diagnostics the Mbed TLS branch below fills in, through these two hooks. */
+/* The two hooks an external backend reports through, into the same diagnostics the Mbed TLS branch
+ * fills in. See the header. */
 void rc_ecdh_backend_record_failure(int step, int code)
 {
     s_last.error_step = step;
@@ -98,8 +96,8 @@ void rc_ecdh_backend_record_derivation(unsigned curve, size_t private_length,
     s_last.error_code = 0;
 }
 
-/* An external backend reports through the process-wide hooks above, so its _diag variants can only copy the
- * summary: as single-threaded as the hooks are. See the header. */
+/* An external backend reports through the process-wide hooks above, so its _diag variants can only copy
+ * the summary, and are as single-threaded as the hooks. */
 int rc_ecdh_check_peer_point_diag(unsigned curve, const uint8_t *point, size_t length, rc_ecdh_diagnostics *diag)
 {
     int ok = rc_ecdh_check_peer_point(curve, point, length);
@@ -126,14 +124,10 @@ int rc_ecdh_derive_shared_diag(const rc_ecdh_keypair *pair,
 #include <mbedtls/platform_util.h>
 
 /*
- * ONE API FOR TWO INCOMPATIBLE MBEDTLS MAJORS. devkitPro ships 2.28 for the 3DS while a Linux host box
- * gets 3.x, and 3.x moved mbedtls_ecp_point's X/Y/Z coordinates behind MBEDTLS_PRIVATE. So the shared
- * secret's X coordinate is NOT read off the point struct - it is recovered from
- * mbedtls_ecp_point_write_binary's uncompressed output, which is a documented, stable, public API in
- * both. mbedtls_ecp_group's own G/N/nbits are still public fields in both majors, so those are used
- * directly. Everything here sticks to function-level API for the same reason; if this file ever needs a
- * struct field that 3.x has hidden, the fix is another write_binary-shaped detour, not a
- * MBEDTLS_PRIVATE_ACCESS define.
+ * One API for two Mbed TLS majors (2.28 and 3.x). 3.x hides mbedtls_ecp_point's coordinates behind
+ * MBEDTLS_PRIVATE, so the shared secret's X coordinate is recovered from mbedtls_ecp_point_write_binary's
+ * uncompressed output, which is public in both. mbedtls_ecp_group's G/N/nbits are public fields in both
+ * and are used directly. Do not reach for a struct field 3.x has hidden.
  */
 
 static mbedtls_ecp_group_id group_id_for(unsigned curve)
@@ -241,8 +235,8 @@ int rc_ecdh_keypair_from_private(unsigned curve, const uint8_t *private_key, siz
 
     if (mbedtls_ecp_group_load(&grp, id) == 0
         && mbedtls_mpi_read_binary(&d, private_key, private_key_length) == 0
-        /* 0 < d < N. mbedtls_ecp_mul would reject an out-of-range scalar anyway, but checking here says
-         * which input was wrong rather than failing inside the multiply. */
+        /* 0 < d < N. mbedtls_ecp_mul would reject an out-of-range scalar anyway; checking here says
+         * which input was wrong. */
         && mbedtls_mpi_cmp_int(&d, 0) > 0
         && mbedtls_mpi_cmp_mpi(&d, &grp.N) < 0
         && mbedtls_ecp_mul(&grp, &q, &d, &grp.G, rng, rng_ctx) == 0) {
@@ -332,9 +326,8 @@ int rc_ecdh_derive_shared_diag(const rc_ecdh_keypair *pair,
     dg->peer_fingerprint = rc_ecdh_fingerprint(peer_public_key, peer_public_key_length);
     dg->private_length = pair->private_key_length;
     dg->curve = pair->curve;
-    /* The wire carries no curve id, so the peer key's length is what identifies its curve - and it has
-     * to be the same curve we hold a private scalar on. A mismatch here is a protocol-level
-     * disagreement about the negotiated version, not something to coerce. */
+    /* The wire carries no curve id, so the peer key's length identifies its curve, and it must be the
+     * curve we hold a private scalar on. A mismatch is a disagreement about the negotiated version. */
     if (rc_ecdh_curve_for_public_key_length(peer_public_key_length) != pair->curve) {
         return ecdh_fail(dg, RC_ECDH_STEP_CURVE, 0);
     }
@@ -353,24 +346,17 @@ int rc_ecdh_derive_shared_diag(const rc_ecdh_keypair *pair,
     mbedtls_ecp_point_init(&peer);
     mbedtls_ecp_point_init(&shared);
 
-    /*
-     * Written as a sequence rather than a single && chain so that the step and the backend's own error
-     * code survive: a failure on a console is diagnosed from those two values.
-     */
+    /* A sequence, not one && chain, so the failing step and the backend's error code survive. */
     do {
         rc = mbedtls_ecp_group_load(&grp, id);
         if (rc != 0) { (void)ecdh_fail(dg, RC_ECDH_STEP_GROUP_LOAD, rc); break; }
 
         /*
          * Peer first, our private key second; keep the order. A secret scalar is not loaded for a point
-         * about to be rejected. It is also an experiment: on the PS3 this check refused a point that the
-         * identical sequence in rc_ecdh_check_peer_point accepted, in the same run, on bytes a
-         * fingerprint proved identical, and the one structural difference was the private-key read
-         * sitting between the group load and the peer read.
+         * about to be rejected.
          *
-         * Reject a peer point that is not on the curve before multiplying by our secret scalar: the
-         * invalid-curve attack leaks the private key one small subgroup at a time, and "it came from
-         * the console" is not authentication.
+         * A peer point that is not on the curve is rejected before multiplying by our secret scalar: the
+         * invalid-curve attack leaks the private key one small subgroup at a time.
          */
         rc = mbedtls_ecp_point_read_binary(&grp, &peer, peer_public_key, peer_public_key_length);
         if (rc != 0) { (void)ecdh_fail(dg, RC_ECDH_STEP_PEER_READ, rc); break; }
@@ -384,8 +370,7 @@ int rc_ecdh_derive_shared_diag(const rc_ecdh_keypair *pair,
         rc = mbedtls_ecp_mul(&grp, &shared, &d, &peer, rng, rng_ctx);
         if (rc != 0) { (void)ecdh_fail(dg, RC_ECDH_STEP_MULTIPLY, rc); break; }
 
-        /* The identity has no affine X to take; write_binary would emit a single 0x00 byte and the
-         * width check below would catch it, but saying so explicitly documents the case. */
+        /* The identity has no affine X to take. */
         if (mbedtls_ecp_is_zero(&shared) != 0) { (void)ecdh_fail(dg, RC_ECDH_STEP_IDENTITY, 0); break; }
 
         if (!write_uncompressed(&grp, &shared, point_buf, sizeof(point_buf), public_length)) {
@@ -434,10 +419,7 @@ int rc_ecdh_derive_shared(const rc_ecdh_keypair *pair,
 
 #else /* neither RC_ECDH_EXTERNAL_BACKEND nor RC_CRYPTO_MBEDTLS */
 
-/*
- * No backend. Every entry point fails; see the header for why there is deliberately no fallback
- * implementation rather than a stub that returns something key-shaped.
- */
+/* No backend. Every entry point fails; there is deliberately no fallback implementation (see the header). */
 
 int rc_ecdh_available(void)
 {
@@ -485,11 +467,8 @@ int rc_ecdh_derive_shared(const rc_ecdh_keypair *pair,
     return 0;
 }
 
-/*
- * The fifth backend entry point the header names. A backend-less build that links
- * takion_session_negotiator.c needs it to link at all: that file's precheck reaches it through the _diag
- * variant below, as ports/libripcord/client's host test does. Fails closed like the rest.
- */
+/* The fifth backend entry point the header names. A backend-less build that links
+ * takion_session_negotiator.c needs it to link. Fails closed like the rest. */
 int rc_ecdh_check_peer_point(unsigned curve, const uint8_t *point, size_t length)
 {
     (void)curve;

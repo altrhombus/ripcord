@@ -15,15 +15,15 @@ namespace Ripcord.Protocol.Halyard.Native;
 public readonly record struct RendezvousLeg(int LocalPort, (string Address, int Port)? Reflexive, bool? EndpointIndependent);
 
 /// <summary>
-/// The account route's bridge between the session thread, which owns the engine client, and the cloud half, which
-/// runs the signaling: the Mac's <c>RendezvousLink</c>.
+/// The account route's bridge between the session thread, which owns the engine client, and the cloud half,
+/// which runs the signaling.
 ///
 /// <para>
 /// The cloud half is given this once the session has bound its control leg (<see cref="ControlLeg"/>, what our
 /// OFFER advertises). It asks the session thread to open the association (<see cref="BeginAsync"/>) and to
-/// register on it (<see cref="RegisterAsync"/>), each a job the thread runs against the client, and then lets the
-/// session go on to its connect (<see cref="Proceed"/>), handing over the A/V leg's negotiation and what must stay
-/// alive for the stream: the cloud session it joined. Or it gives up (<see cref="Abandon"/>).
+/// register on it (<see cref="RegisterAsync"/>), each a job the thread runs against the client. It then lets
+/// the session go on to its connect (<see cref="Proceed"/>), handing over the A/V leg's negotiation and what
+/// must stay alive for the stream (the cloud session it joined), or gives up (<see cref="Abandon"/>).
 /// </para>
 /// </summary>
 public sealed class NativeRendezvousLink

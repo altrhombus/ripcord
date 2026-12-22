@@ -4,32 +4,22 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 /// The v1 control-session key derivation. From a 16-byte nonce (the console's per-connect RP-Nonce) and
 /// the 16-byte companion (the stored per-pairing RP-Key), it produces two 16-byte outputs:
 /// <list type="bullet">
-///   <item><description><b>Key</b> — the AES-128 key used directly for the control field cipher and the
-///   streaminfo cipher. Derived from the <em>companion</em>.</description></item>
-///   <item><description><b>Material</b> — the 16-byte material fed into the per-field IV derivation
-///   (<see cref="HalyardFieldIv"/>); it is not itself an IV. Derived from the <em>nonce</em>.</description></item>
+///   <item><description><b>Key</b>: the AES-128 key used directly for the control field cipher and the
+///   streaminfo cipher. Derived from the companion.</description></item>
+///   <item><description><b>Material</b>: the 16-byte material fed into the per-field IV derivation
+///   (<see cref="HalyardFieldIv"/>); it is not itself an IV. Derived from the nonce.</description></item>
 /// </list>
 ///
 /// <para>
-/// The transform is two independent per-byte passes over static lookup tables selected by two nonce
-/// bytes. The <em>structure</em> below is our own reimplementation, validated end-to-end against a full
-/// live session (cap22: derive → decrypt every /sess/ctrl field to its plaintext); the table
-/// <em>contents</em> are extracted interop constants supplied via <see cref="HalyardControlSecrets"/>
-/// (none are written into this assembly — that type's remarks say where they are loaded from).
+/// The transform is two independent per-byte passes over static lookup tables selected by two nonce bytes,
+/// validated end-to-end against a captured session. The table contents are interop constants supplied via
+/// <see cref="HalyardControlSecrets"/>. The roles must not be swapped: the key is companion-derived and the
+/// material nonce-derived.
 /// </para>
 ///
-/// <para>
-/// <b>Role note:</b> the AES key is the companion-derived value and the IV material is the nonce-derived
-/// value — not the other way round. Swapped, it still passes the primitive-level field-cipher tests (which
-/// feed key/material in directly) but produces garbage on a real session, where the key/material come from
-/// this derivation. The <see cref="LiveControlVectorTests"/> end-to-end vector guards against that.
-/// </para>
-///
-/// The console negotiates among several KDF variants: the dispatcher branches first on a protocol/version
-/// discriminator (our <c>versionSelector</c> — PS5 = 1, PS4 = 0) and then on RP-KeyType. The two variants a
-/// live PS5 and PS4 select differ only in their per-byte constants and their two lookup tables; the same
-/// companion-derived-key / nonce-derived-material roles and the downstream field/IV/CFB machinery are shared.
-/// This implements those two and no other variant.
+/// The console negotiates among several KDF variants, first on a protocol/version discriminator (our
+/// <c>versionSelector</c>: PS5 = 1, PS4 = 0) and then on RP-KeyType. This implements the two variants a PS5
+/// and a PS4 select, which differ only in their per-byte constants and their two lookup tables.
 /// </summary>
 public sealed class HalyardControlKdf
 {
@@ -41,9 +31,9 @@ public sealed class HalyardControlKdf
         => _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
 
     /// <summary>
-    /// Derive the control AES key and IV material from the 16-byte <paramref name="nonce"/> and 16-byte
+    /// Derives the control AES key and IV material from the 16-byte <paramref name="nonce"/> and 16-byte
     /// <paramref name="companion"/>. <paramref name="versionSelector"/> picks the console-family variant
-    /// (0 = PS4, anything else = the PS5 variant our captures use).
+    /// (0 = PS4, anything else = PS5).
     /// </summary>
     public (byte[] Key, byte[] Material) Derive(
         ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> companion, int versionSelector = 1)
@@ -73,8 +63,7 @@ public sealed class HalyardControlKdf
         return (key, material);
     }
 
-    // Mode 0 (PS4). Same table-index roles (table1 by nonce[7]>>3, table2 by nonce[0]>>3) and the same
-    // companion-derived-key / nonce-derived-material split as PS5; only the per-byte constants and the
+    // Mode 0 (PS4). Same table indices and key/material roles as PS5; only the per-byte constants and the
     // key path's XOR-then-add ordering differ.
     private (byte[] Key, byte[] Material) DerivePs4(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> companion)
     {

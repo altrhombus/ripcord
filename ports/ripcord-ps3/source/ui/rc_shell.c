@@ -27,14 +27,8 @@
 #include "rc_video_ps3.h"
 
 /* ------------------------------------------------------------------------------------------------
- * LAYOUT, in design pixels against a 1920x1080 screen, converted by sx()/sy() for whatever the
- * television actually is. Nothing here is a real pixel count: a panel measured in real pixels is
- * wider than a 480p screen (b265).
- *
- * Both axes are scaled, which the diagnostics panel's rc_overlay_px does not do - it scales by height
- * alone, which is right for a panel that keeps its shape and wrong for a layout that fills the screen.
- * A 4:3 480p mode is 720x480, where scaling x by the height ratio would put the right-hand margin 133
- * pixels off the side of the picture.
+ * Layout, in design pixels against a 1920x1080 screen. sx() and sy() convert to real ones, each axis
+ * independently, because the layout fills the screen. (rc_overlay_px scales by height alone.)
  */
 #define SH_MARGIN     120
 #define SH_WORD_Y      74     /* the wordmark's top edge */
@@ -52,24 +46,18 @@
 
 #define SH_BACKDROP   0xFF05070Bu
 
-/*
- * HOW LONG A HELD DIRECTION WAITS, and then how fast it goes. 340 ms is long enough that a deliberate
- * single press never repeats and short enough that holding down feels like holding down.
- */
+/* How long a held direction waits before it repeats, and then how fast. */
 #define SH_REPEAT_DELAY_MS 340u
 #define SH_REPEAT_RATE_MS   90u
 
-/* How long a broadcast waits for consoles to answer. Short: this runs while somebody is looking at it. */
+/* How long a broadcast waits for consoles to answer. */
 #define SH_DISCOVER_MS 1500u
 
 /* ------------------------------------------------------------------------------------------------ */
 
-/*
- * Row ids. Consoles get a block of their own, because how many there are is decided by the network
- * rather than by this file - see rc_menu.h on why rows are addressed by id and not by index.
- */
+/* Row ids. Rows are addressed by id, not by index (rc_menu.h). */
 enum {
-    /* A row that is text rather than a control. About is made of these; nothing dispatches on it. */
+    /* A row that is text, not a control. Nothing dispatches on it. */
     SH_ID_NONE = 0,
     SH_ID_PAIR_NEW = 1,
     SH_ID_SEARCH,
@@ -98,22 +86,14 @@ static rc_discover_result s_found;
 static int s_found_count;
 static int s_searched;              /* a broadcast has been run at least once this session */
 
-/*
- * THE WHOLE LIST, not one console: the file holds every paired console, and writing one record over
- * it would destroy the others' keys - see halyard_pairing_file.h. `s_settings` is a record of its own
- * because a PS3 with nothing paired still has settings to hold and no entry to hold them in.
- */
+/* Every paired console: the file holds them all, and writing one record over it would destroy the
+ * others' keys (halyard_pairing_file.h). `s_settings` is separate so an unpaired PS3 has settings. */
 static halyard_pairing_set s_set;
 static halyard_pairing_record s_settings;
 static const char *s_record_dir;    /* where it was loaded from, so it is saved back to the same place */
 
-/*
- * WHETHER ANYTHING ACTUALLY CHANGED, because the file being written holds the only copy of material
- * that cannot be regenerated without standing in front of a console reading a PIN off its screen. A
- * write truncates before it writes, so every unnecessary one is a window in which a power cut costs
- * somebody a trip to another room. Launching the shell and picking the console that was already
- * selected should not open that window at all.
- */
+/* Whether anything changed. The pairing file is written only then: a write truncates first, and the
+ * file holds keys that cannot be regenerated without pairing again. */
 static int s_dirty;
 
 static uint32_t s_prev_buttons;
@@ -123,11 +103,7 @@ static uint64_t s_repeat_at;
  * The record
  */
 
-/*
- * LOADED THE WAY rc_connect LOADS IT, from the same ordered list, because a shell that edits one file
- * while the connect path reads another is worse than no shell: every setting would appear to be
- * ignored, and nothing on either side would look wrong.
- */
+/* Loaded from the same ordered list of directories rc_connect uses, so both read the same file. */
 static void load_record(const char *const *dirs, int dir_count)
 {
     int i;
@@ -150,11 +126,7 @@ static void load_record(const char *const *dirs, int dir_count)
         s_settings = s_set.console[0];
         rc_log("shell: %d console(s) paired\n", s_set.count);
     } else {
-        /*
-         * The loader defaults every optional field whether or not it found a file - but to libripcord's
-         * defaults, which are a 3DS's. Overwritten here with this port's measured ones so the settings
-         * screen opens showing what an unpaired PS3 would actually stream at, rather than 960x540 at 30.
-         */
+        /* The loader's defaults are libripcord's, not this port's. Overwrite them. */
         memset(&s_set, 0, sizeof(s_set));
         s_set.selected = -1;
         memset(&s_settings, 0, sizeof(s_settings));
@@ -168,12 +140,7 @@ static void save_record(void)
 {
     const char *dir = (s_record_dir != NULL) ? s_record_dir : rc_pair_record_dir();
 
-    /*
-     * SETTINGS LIVE WITH THE CONSOLES, so there is nowhere to put them until there is at least one. Said
-     * rather than failing quietly: somebody who changed a setting before pairing anything would
-     * otherwise watch it not take, with nothing anywhere explaining why. The port's own defaults are
-     * applied at the first pairing regardless, and they are better than a half-explored settings screen.
-     */
+    /* Settings live with the consoles, so there is nowhere to save them until one is paired. Logged. */
     if (s_set.count <= 0) {
         rc_log("shell: nothing is paired, so there is nowhere to save settings yet\n");
         return;
@@ -198,18 +165,12 @@ static void save_record(void)
 static int s_scr_w = 1920, s_scr_h = 1080;
 static uint32_t s_accent = 0xFF4A9EFFu;
 
-/* Design pixels to real ones, on each axis independently - see the note above SH_MARGIN. */
+/* Design pixels to real ones, on each axis independently. */
 static int sx(int v) { return (v * s_scr_w) / 1920; }
 static int sy(int v) { return (v * s_scr_h) / 1080; }
 
-/*
- * WHICH BUTTON MEANS "ENTER" IS THE CONSOLE'S DECISION, NOT OURS.
- *
- * Japanese PlayStation hardware confirms with circle and cancels with cross; western hardware is the
- * other way round, and the PS3 says which one this machine uses in a documented system parameter. A
- * client that hardcodes the cross is choosing to be wrong for some of the people using it, and they
- * notice immediately and permanently. Read once, and every glyph, prompt and handler below follows it.
- */
+/* Which button confirms is the console's setting: circle on Japanese hardware, cross elsewhere. Read
+ * once; every glyph, prompt and handler follows it. */
 static uint32_t s_enter = HALYARD_PAD_CROSS;
 static uint32_t s_back  = HALYARD_PAD_CIRCLE;
 
@@ -221,11 +182,8 @@ static void read_enter_button(void)
         rc_log("shell: the console did not say which button is enter - assuming cross\n");
         return;
     }
-    /*
-     * [X] 0 is circle-confirms and 1 is cross-confirms. The parameter is documented to exist and its
-     * values are not, so this is an assumption - but it is a SAFE one to get wrong in one direction
-     * only: the fallback is the cross, which is what this port did before it asked at all.
-     */
+    /* [X] 0 is circle-confirms and 1 is cross-confirms. The parameter is documented to exist and its
+     * values are not, so this is an assumption. The fallback is the cross. */
     if (value == 0) {
         s_enter = HALYARD_PAD_CIRCLE;
         s_back = HALYARD_PAD_CROSS;
@@ -236,39 +194,22 @@ static void read_enter_button(void)
 /* ------------------------------------------------------------------------------------------------ */
 
 /*
- * SHAPES, BY DISTANCE RATHER THAN BY SAMPLING.
- *
- * A rounded rectangle has an exact distance function:
+ * Shapes, by distance. A rounded rectangle has an exact distance function:
  *
  *     dx = max(|px - cx| - (w/2 - r), 0)
  *     dy = max(|py - cy| - (h/2 - r), 0)
  *      d = sqrt(dx*dx + dy*dy) - r
  *
- * Negative inside, zero on the edge, and correct in the corners because the corner is a circle by
- * construction. Coverage comes straight off it as a one-pixel ramp, which depends only on the geometry:
- * the same pixel gets the same coverage on every frame no matter what is behind it. Counting nine
- * sub-positions per pixel gives a stepped edge, a wedge at forty-five degrees in the corners, and a
- * shimmer as the background moves. The distance is also cheaper: one square root per corner pixel and
- * none on the straight edges.
- *
- * It depends on isqrt_i being exact, and isqrt_i's seed must be a power of four: 1<<30 is the largest
- * that fits an int. Seeded at 1<<15 (b360) it answered sqrt(2v) and saturated at 510 above 65535, so a
- * corner 22 pixels across was drawn as a chamfer of the wrong radius, stepped against the straight
- * edges.
+ * Negative inside, zero on the edge. Coverage is a one-pixel ramp read off it, so a pixel gets the same
+ * coverage on every frame whatever is behind it.
  */
 
-/*
- * SUB-PIXEL RESOLUTION, and it is the AA quality as well as the geometry's.
- *
- * Coverage is a one-pixel ramp read off the distance, so the number of distinct alphas an edge can take
- * is exactly the number of distance steps in a pixel. At sixteenths that is sixteen, which is visibly
- * stepped on a slow curve at television size. Sixty-fourths costs nothing - the distances are clamped
- * to the corner radius, so the squares stay small - and gives sixty-four.
- */
+/* Sub-pixel steps per pixel. This is also the number of distinct alphas an edge can take. */
 #define SH_SUB      64
 #define SH_SUB_HALF (SH_SUB / 2)
 
-/* Integer square root, exact. The seed must be a power of four; see above for what it costs when not. */
+/* Integer square root, exact. The seed must be a power of four, and 1<<30 is the largest that fits an
+ * int. Any other seed gives wrong answers and draws corners at the wrong radius. */
 static int isqrt_i(int v)
 {
     unsigned rem, root = 0u, b = 1u << 30;
@@ -290,50 +231,23 @@ static int isqrt_i(int v)
     return (int)root;
 }
 
-/*
- * The surface, held while drawing so a pixel costs a store rather than a call.
- *
- * rc_overlay_blend_rect is the right shape for a panel and the wrong one for a shape being antialiased:
- * called once per pixel it re-does the clip, the bounds and the loop setup two hundred thousand times a
- * frame. Everything below writes through this instead, and the clip happens once per row.
- */
+/* The buffer being drawn into, held so a pixel costs a store and not a call. */
 static uint32_t *s_px;
 static int s_pitch;
 
-/*
- * WHERE THE DRAWING IS ALLOWED TO REACH: the bounds of the buffer being drawn into, which is not the
- * same question as how big the screen is.
- *
- * sx() and sy() scale a design laid out against 1920x1080 to whatever the television is, so they read
- * the real display. The two agree for every caller except the selected card, which is rendered into a
- * sprite about 412 pixels wide. Setting s_scr_w to the sprite's width to make the clipping right (b417)
- * made sx() scale every layout measurement against a screen four times too narrow, and the card came
- * out as a second copy offset from the one underneath it.
- */
+/* The bounds of the buffer being drawn into, for clipping. Not the screen's size: sx() and sy() read
+ * s_scr_w and s_scr_h, which must stay the real display's even while drawing into the sprite. */
 static int s_clip_w, s_clip_h;
 
-/*
- * WHERE A SHAPE PUT INK, TOLD TO WHICHEVER BUFFER IS BEING DRAWN INTO.
- *
- * Every shape reports the rows it may touch, so nothing has to read a finished buffer back to find out
- * where the interface is. There are two such buffers, the cached layer and the selected card's sprite,
- * and a shape must report to the one it is drawing into. Reporting unconditionally to the layer's
- * (b421) left the sprite's bounds covering only its text, which reports through rc_overlay's hook. The
- * sprite then composited its text and nothing else: the card underneath showed through, the plus sign
- * appeared twice, and the glow hugged a card edge eighteen pixels from the visible one.
- */
+/* Reports the span a shape may touch on a row to whichever buffer is being drawn into, the layer or
+ * the sprite. Every shape must call it: the composite reads only the recorded spans. */
 static void note_ink(int y, int x0, int x1);
 
 /* Defined with the other blends, below. */
 static void blend_one(uint32_t *p, uint32_t rgb, unsigned a);
 
-/*
- * TIMERS INSIDE THE DRAWING, one per part, because "drawing is 67 ms" names a half and not a cause.
- *
- * The glow and the card shapes are timed inside draw_card, which runs for the layer's cards AND for
- * the sprite - so dividing them by the LAYER's rebuild count would report figures several times the
- * truth. They are per card drawn, and counted as such (s_cards_drawn).
- */
+/* Timers inside the drawing, one per part. The glow and the card shapes are per card drawn
+ * (s_cards_drawn), since draw_card runs for the layer's cards and for the sprite. */
 static uint64_t s_sum_glow, s_sum_shape, s_sum_text, s_sum_cards, s_sum_header;
 static unsigned s_cards_drawn;
 static uint64_t s_shape_at;
@@ -343,15 +257,8 @@ static unsigned us_since(uint64_t t)
     return (unsigned)(((rc_tick() - t) * 1000000u) / rc_tick_hz());
 }
 
-/*
- * A bounds-checked single pixel, for the glyphs - which are drawn by testing every pixel of a small box
- * rather than by walking spans, so there is nothing to hoist.
- *
- * THE ALPHA IS COMPUTED, NOT FORCED TO 255, because the shapes draw into a transparent layer as well
- * as onto an opaque screen. Forced, every partially-covered pixel of a cross, a triangle or a pill's
- * outline comes out fully opaque, and each glyph carries a dark box the width of its own antialiasing
- * (b387).
- */
+/* A bounds-checked single pixel, for the glyphs. The alpha is computed, not forced to 255, because the
+ * shapes also draw into a transparent layer. */
 static void blend_at(int x, int y, uint32_t rgb, unsigned a)
 {
     if (a == 0u || s_px == NULL || x < 0 || y < 0 || x >= s_clip_w || y >= s_clip_h)
@@ -369,11 +276,8 @@ static unsigned cov_from(int d)
     return (unsigned)((SH_SUB_HALF - d) * 255 / SH_SUB);
 }
 
-/*
- * The signed distance to a rounded rectangle, in SH_SUB-ths of a pixel, for the pixel centre at
- * (col,row). Split out because the fill, the outline and the glow are three readings of one shape and
- * having three copies of the formula is how the three stopped agreeing.
- */
+/* A rounded rectangle, set up for its signed distance in SH_SUB-ths of a pixel. The fill, the outline
+ * and the glow all read this one shape. */
 typedef struct { int cx, cy, hw, hh, r; } sh_rrect;
 
 static void rrect_set(sh_rrect *s, int x, int y, int w, int h, int r)
@@ -388,7 +292,7 @@ static void rrect_set(sh_rrect *s, int x, int y, int w, int h, int r)
     s->r = r * SH_SUB;
 }
 
-/* The row's vertical term, computed once per row rather than once per pixel. */
+/* The row's vertical term, computed once per row. */
 static int rrect_dy(const sh_rrect *s, int row)
 {
     int py = row * SH_SUB + SH_SUB_HALF;
@@ -404,8 +308,8 @@ static int rrect_dist(const sh_rrect *s, int col, int dy)
 
     if (dx < 0)
         dx = 0;
-    /* The square root is only needed in a corner, where both axes are outside the straight part. Along
-     * an edge one of them is zero and the distance is the other one. */
+    /* The square root is only needed in a corner. Along an edge one axis is zero and the distance is
+     * the other one. */
     if (dx == 0)
         return dy - s->r;
     if (dy == 0)
@@ -413,8 +317,7 @@ static int rrect_dist(const sh_rrect *s, int col, int dy)
     return isqrt_i(dx * dx + dy * dy) - s->r;
 }
 
-/* Exact division by 255 for a value already in 0..65535 - what a blend of two eight-bit terms produces.
- * The compiler turns / 255u into a multiply and a shift anyway; this says so once, where it is read. */
+/* Exact division by 255 for a value in 0..65535. */
 static unsigned div255(unsigned v)
 {
     v += 128u;
@@ -422,20 +325,9 @@ static unsigned div255(unsigned v)
 }
 
 /*
- * THE BLEND, BY TABLE RATHER THAN BY MULTIPLY.
- *
- * The PPE's integer multiply is slow and poorly pipelined, and a blend does three of them per pixel -
- * one per channel - each feeding a dependent chain. Prefetching instead (dcbt, four cache lines ahead)
- * changed nothing: glow 8,972 to 9,045 us, card shapes 16,582 to 16,619 (b373).
- *
- * For one span the source colour and the alpha are constant, so a channel's result - (src*a + dst*inv)
- * / 255 - depends on nothing but that channel's DESTINATION byte, of which there are 256 possible
- * values. Three 256-entry tables, built once and shifted into position as they are built, turn the
- * inner loop into three loads and three ors.
- *
- * The tables are cached on the colour and alpha that built them, because a card's whole interior is one
- * span after another at the same two values: the fill is rebuilt once for the shape rather than once a
- * row. They are three kilobytes all told, which stays in L1 alongside everything else in this loop.
+ * The blend for a span, by table. For one span the colour and the alpha are constant, so a channel's
+ * result depends only on its destination byte. Three 256-entry tables turn the inner loop into loads
+ * and ors, with no multiply. The tables are cached on the colour and alpha that built them.
  */
 static uint32_t s_lut_r[256], s_lut_g[256], s_lut_b[256], s_lut_a[256];
 static uint32_t s_lut_key_rgb = 1u;  /* an impossible colour - the top byte is never set here */
@@ -466,16 +358,8 @@ static void blend_lut_for(uint32_t rgb, unsigned a)
     s_lut_key_a = a;
 }
 
-/*
- * ONE PIXEL AT AN ALPHA OF ITS OWN, which is what the table cannot do.
- *
- * The table above is keyed on the colour AND the alpha, so it is only free where a run shares both. A
- * glow's alpha changes with every pixel. Sent through blend_span (b374), the key missed on nearly every
- * pixel, a 768-entry table was rebuilt two hundred thousand times a frame, and the glow went from
- * 9,045 us to 43,227.
- *
- * So varying alpha keeps the multiplies, three per pixel.
- */
+/* One pixel at an alpha of its own. Never send varying alpha through blend_span: its table is keyed on
+ * the alpha and would be rebuilt for every pixel. */
 static void blend_one(uint32_t *p, uint32_t rgb, unsigned a)
 {
     uint32_t d;
@@ -489,11 +373,8 @@ static void blend_one(uint32_t *p, uint32_t rgb, unsigned a)
     }
     d = *p;
     inv = 255u - a;
-    /*
-     * The alpha is COMPUTED, not forced. These same functions draw the cached layer, which starts
-     * transparent and has to accumulate coverage; on the opaque surface the arithmetic arrives back at
-     * 255 by itself, so one path serves both. See the layer's note further down.
-     */
+    /* The alpha is computed, not forced: the layer starts transparent and accumulates coverage, and on
+     * the opaque surface the arithmetic arrives back at 255. */
     ao = a + div255(((d >> 24) & 0xffu) * inv);
     if (ao > 255u)
         ao = 255u;
@@ -503,11 +384,7 @@ static void blend_one(uint32_t *p, uint32_t rgb, unsigned a)
        |  div255((rgb & 0xffu) * a + (d & 0xffu) * inv);
 }
 
-/*
- * One horizontal run at a single alpha. The globals are read ONCE here rather than per pixel: s_px and
- * s_pitch are file-scope, the loop stores through s_px, and the compiler has to assume a store might
- * reach them.
- */
+/* One horizontal run at a single alpha. */
 static void blend_span(uint32_t *row, int x0, int x1, uint32_t rgb, unsigned a)
 {
     int x;
@@ -534,22 +411,10 @@ static void blend_span(uint32_t *row, int x0, int x1, uint32_t rgb, unsigned a)
 }
 
 /*
- * One rounded rectangle, filled when `t` is 0 and outlined otherwise.
+ * One rounded rectangle, filled when `t` is 0 and outlined at thickness `t` otherwise.
  *
- * A SPAN AT A TIME, NOT A PIXEL AT A TIME.
- *
- * b370 timed the parts of the drawing: of 67,199 us, the text is 2,629 and the rounded rectangles are
- * 63,695. The fill took 42,029 us for roughly 620,000 pixels, about 217 cycles each, because it
- * computed the distance function for every pixel.
- *
- * Inside the straight vertical band, which for a 360-wide card with a 22-pixel radius is 87 percent of
- * every row, the horizontal term is clamped to zero and the distance is dy - r: a function of the row
- * alone. So each row is three pieces: a left edge, a flat middle, and a right edge. The middle is one
- * constant coverage and a tight blend with the multiply-by-alpha hoisted out; only the edges - about
- * twenty pixels a side, where the corner arc lives - pay for a distance and a square root.
- *
- * This holds for the outline as well as the fill: an outline's coverage in that band is min of two
- * functions of the same dy, which is still constant across the span.
+ * Drawn a span at a time. Between the corners the distance is dy - r, a function of the row alone, so
+ * each row is a flat middle at one coverage and two ends where the distance is computed per pixel.
  */
 static void rounded_shape(int x, int y, int w, int h, int r, int t, uint32_t argb)
 {
@@ -575,18 +440,14 @@ static void rounded_shape(int x, int y, int w, int h, int r, int t, uint32_t arg
         if (row < 0 || row >= s_clip_h)
             continue;
         dy = rrect_dy(&box, row);
-        /* Nothing on this row can be inside if it is already further out than the radius allows. */
+        /* Nothing on this row is inside if it is already further out than the radius allows. */
         if (dy - box.r >= SH_SUB_HALF && t == 0)
             continue;
 
         dst = s_px + (size_t)row * (size_t)s_pitch;
         note_ink(row, lo, hi);
 
-        /*
-         * The straight band, where the horizontal term is zero by construction and the distance is the
-         * row's alone. box.hw is the half-width with the corner radius already removed, so this is
-         * exactly the range over which that is true.
-         */
+        /* The straight band. box.hw is the half-width with the corner radius already removed. */
         flat_lo = (box.cx - box.hw) / SH_SUB;
         flat_hi = (box.cx + box.hw) / SH_SUB;
         if (flat_lo < lo) flat_lo = lo;
@@ -603,7 +464,7 @@ static void rounded_shape(int x, int y, int w, int h, int r, int t, uint32_t arg
         if (flat_hi > flat_lo)
             blend_span(dst, flat_lo, flat_hi, rgb, div255(alpha * flat));
 
-        /* The two ends, where the corner arc lives and a square root is genuinely needed. */
+        /* The two ends, where the corner arc is. */
         for (col = lo; col < hi; col++) {
             int d;
             unsigned c;
@@ -627,22 +488,12 @@ static void rounded_shape(int x, int y, int w, int h, int r, int t, uint32_t arg
 }
 
 /*
- * THE GLOW, AS ONE FALLOFF RATHER THAN AS FOUR RINGS - AND CAPTURED, NOT DRAWN.
+ * The glow: alpha falls as the square of how far outside the card a pixel is, in one continuous pass.
  *
- * Alpha falls as the square of how far outside the card a pixel is, off the distance function: one
- * continuous pass. Four concentric rounded rectangles at a falling alpha showed on a television as
- * four bands.
+ * It is not in the cached layer, because it breathes. The shape is rasterised once, on a rebuild, into
+ * a coverage mask the size of a box around the card, and each frame multiplies the mask by one scalar.
  *
- * IT DOES NOT GO INTO THE CACHED LAYER, because it breathes. The layer is rebuilt when the interface
- * changes, which is a cursor move; anything that changes every frame cannot live in it. So the shape is
- * rasterised ONCE, on a rebuild, into a coverage mask - one colour at a varying alpha - and each frame
- * multiplies that mask by a single scalar. The mask is a box around the card rather than a screen,
- * because that is all it can ever cover.
- *
- * ITS INSIDE IS NOT PAINTED. The card covers exactly the region where the distance is negative, and
- * what showed through was the glow's own alpha - at most 64 of 255 - through the twelve percent the
- * card's fill lets past. One pixel of overlap is kept so the card's antialiased edge has something to
- * sit on.
+ * Its inside is not painted, apart from one pixel of overlap under the card's antialiased edge.
  */
 #define SH_GLOW_MAX      2048
 #define SH_GLOW_MASK_W    540
@@ -672,17 +523,14 @@ static void glow_capture(int x, int y, int w, int h, int r, int spread, uint32_t
     s_glow_y = y - spread;
     s_glow_w = w + spread * 2;
     s_glow_h = h + spread * 2;
-    /* Too large for the mask is not a failure worth handling twice: the card simply goes unlit. */
+    /* Too large for the mask: the card goes unlit. */
     if (s_glow_w > SH_GLOW_MASK_W || s_glow_h > SH_GLOW_MASK_H)
         return;
     s_glow_rgb = argb & 0x00FFFFFFu;
     rrect_set(&box, x, y, w, h, r);
 
-    /*
-     * The falloff, as a table. Written the obvious way it is (fade * fade) / reach / reach per pixel,
-     * and `reach` is a RUN-TIME value - two integer divisions by a non-constant on every pixel, which
-     * the compiler cannot strength-reduce the way it does a division by 255.
-     */
+    /* The falloff, as a table: `reach` is a run-time value, and this keeps two divisions by it out of
+     * the pixel loop. */
     for (i = 0; i < reach; i++) {
         int fade = reach - i;
 
@@ -766,12 +614,8 @@ static void rounded_edge(int x, int y, int w, int h, int r, int t, uint32_t argb
     rounded_shape(x, y, w, h, r, t < 1 ? 1 : t, argb);
 }
 
-/*
- * THE BUTTON GLYPHS, on the same principle: an exact distance to the shape's outline, so the diagonals
- * of a cross come out as clean lines and the triangle's edges stop where they meet instead of running
- * past each other. Returns the width consumed, so a row of hints is laid out by chaining rather than by
- * hand-measured offsets, which end up off-centre.
- */
+/* The button glyphs, from an exact distance to the shape's outline. Returns the width consumed, so a
+ * row of hints is laid out by chaining. */
 static int glyph(uint32_t button, int x, int y, int size, uint32_t argb)
 {
     unsigned alpha = (argb >> 24) & 0xffu;
@@ -797,10 +641,8 @@ static int glyph(uint32_t button, int x, int y, int size, uint32_t argb)
             unsigned c;
 
             if (button == HALYARD_PAD_CROSS) {
-                /*
-                 * Two bars through the centre at forty-five degrees. The perpendicular distance to
-                 * such a line is |vx -+ vy| / sqrt(2), and 181/256 is that divisor.
-                 */
+                /* Two bars through the centre at forty-five degrees. The perpendicular distance to
+                 * such a line is |vx -+ vy| / sqrt(2), and 181/256 is that divisor. */
                 int a = vx - vy, b = vx + vy;
                 int da, db, ext;
 
@@ -809,7 +651,7 @@ static int glyph(uint32_t button, int x, int y, int size, uint32_t argb)
                 da = (a * 181) / 256;
                 db = (b * 181) / 256;
                 d = (da < db) ? da : db;
-                /* Cut the bars to length, so the cross is a cross and not two full-width diagonals. */
+                /* Cut the bars to length. */
                 ext = (vx < 0 ? -vx : vx);
                 if ((vy < 0 ? -vy : vy) > ext)
                     ext = (vy < 0 ? -vy : vy);
@@ -822,12 +664,9 @@ static int glyph(uint32_t button, int x, int y, int size, uint32_t argb)
                 if (dist < 0) dist = -dist;
                 d = dist - stroke / 2;
             } else if (button == HALYARD_PAD_TRIANGLE) {
-                /*
-                 * Three half-planes, each giving the signed distance OUTSIDE one edge. The distance to
-                 * the triangle is the largest of the three, so nothing can run past a corner - a corner
-                 * is exactly where two of them agree. The stroke is the band just inside that boundary,
-                 * the same two-sided form the rounded rectangle's outline uses.
-                 */
+                /* Three half-planes, each giving the signed distance outside one edge. The distance to
+                 * the triangle is the largest of the three, and the stroke is the band just inside
+                 * that boundary. */
                 int apex = -radius;
                 int base = (radius * 7) / 10;
                 int out_left  = -((vy - apex) * 50 - vx * 87) / 100;
@@ -862,11 +701,7 @@ static int glyph(uint32_t button, int x, int y, int size, uint32_t argb)
     return size;
 }
 
-/*
- * SELECT and START, as words in a rounded pill - which is how PS3-era games drew them. There is no
- * hamburger on a DualShock 3; that is a phone idiom, and putting one on a console screen is the sort of
- * thing that marks software as not from here.
- */
+/* SELECT and START, as words in a rounded pill. Returns the width consumed. */
 static int pill(const char *label, int x, int y, int h, uint32_t argb)
 {
     int pad = sx(18);
@@ -879,26 +714,15 @@ static int pill(const char *label, int x, int y, int h, uint32_t argb)
 
 /* ------------------------------------------------------------------------------------------------ */
 
-/*
- * THE STATUS PIPS, held aside for the same reason as the glow: they move.
- *
- * ONLY THE GREEN ONE BREATHES, which is not what SHELL-DESIGN.md asked for. Its plan was a slow
- * breathe on a console in STANDBY - "a console you must wake looks asleep". On a screen amber already
- * says "not ready" by being amber, and moving it as well makes the thing you cannot use the most
- * animated thing on the card. So amber sits still and green breathes, slowly and shallowly: "this is
- * awake and waiting for you".
- */
+/* The status pips, held aside like the glow because one of them moves: the green one breathes and the
+ * amber one sits still. */
 #define SH_PIPS 4
 static struct { int x, y, d, ready; } s_pip[SH_PIPS];
 static int s_pip_count;
 /* Defined with the sprite, below: 1 while the selected card is being rendered into it. */
 static int s_sprite_building;
 
-/*
- * A breath: `lo` to `hi` and back over `period`, eased at both ends so it turns rather than bounces.
- * Smoothstep on a triangle - and the easing is the whole difference between something breathing and
- * something blinking.
- */
+/* A breath: `lo` to `hi` and back over `period` ms, eased at both ends (smoothstep on a triangle). */
 static unsigned breathe(uint64_t ms, unsigned period, unsigned lo, unsigned hi)
 {
     unsigned t = (unsigned)(ms % (uint64_t)period);
@@ -920,33 +744,21 @@ static void draw_card(const rc_menu_item *item, int x, int y, int w, int h, int 
 
     s_cards_drawn++;
     if (selected) {
-        /*
-         * THE GLOW IS WHAT MAKES IT "PICKED UP" RATHER THAN "HIGHLIGHTED" - one continuous falloff off
-         * the card's own outline, captured here and breathed over it each frame. See glow_capture.
-         */
+        /* Captured here and breathed over the card each frame. See glow_capture. */
         s_shape_at = rc_tick();
         glow_capture(x, y, w, h, r, sy(26), 0x40000000u | (s_accent & 0x00FFFFFFu));
         s_sum_glow += us_since(s_shape_at);
     }
 
     s_shape_at = rc_tick();
-    /*
-     * THE MOVING CARD IS OPAQUE, and it has to be.
-     *
-     * The card is translucent by design - 88 percent. But the same card is also in the cached layer in
-     * its unselected form, at its slot, and this one sits a lift above it - so twelve percent of a card
-     * eighteen pixels lower would show through this one: double-vision text and an outline that does
-     * not line up with the glow around it. The strip the two do not share is handled the other way
-     * round, by not compositing the layer there at all.
-     *
-     * What is lost is twelve percent of a dark blue wave behind a near-black card.
-     */
+    /* The card is translucent, except in the sprite, where it is opaque: the layer holds the same card
+     * unselected a lift below, and it would show through. */
     rounded(x, y, w, h, r, s_sprite_building ? 0xFF0E1218u : (selected ? 0xE00E1218u : 0xB00A0D12u), 1);
     rounded_edge(x, y, w, h, r, sy(2), selected ? s_accent : 0x30FFFFFFu);
     s_sum_shape += us_since(s_shape_at);
 
     if (item->id == SH_ID_PAIR_NEW || !item->enabled) {
-        /* The "pair a console" card: a plus, and nothing else to read. */
+        /* The "pair a console" card: a plus and its label. */
         int cx = x + w / 2, cy = y + h / 2 - sy(30);
         int arm = sx(30), t = sy(5);
 
@@ -965,14 +777,13 @@ static void draw_card(const rc_menu_item *item, int x, int y, int w, int h, int 
     if (item->tag[0] != '\0')
         (void)rc_overlay_text(x + pad, y + pad, 1, s_accent, "%s", item->tag);
 
-    /* The console's own name, large and centred - that is the word its owner thinks in. */
+    /* The console's own name, large and centred. */
     {
         int tw = rc_overlay_text(0, -10000, 3, 0x00000000u, "%s", item->label);
         int tx = x + (w - tw) / 2;
 
         if (tw > w - sy(20)) {
-            /* Too long to centre without touching the edges: set it smaller and left-aligned instead
-             * of letting it run off the card. */
+            /* Too long to centre at the display size: set it smaller, kept off the card's edge. */
             tw = rc_overlay_text(0, -10000, 2, 0x00000000u, "%s", item->label);
             tx = x + (w - tw) / 2;
             if (tx < x + sy(12))
@@ -983,11 +794,7 @@ static void draw_card(const rc_menu_item *item, int x, int y, int w, int h, int 
         }
     }
 
-    /*
-     * A PIP ONLY WHEN IT MEANS SOMETHING. Green is ready and amber is asleep; a console that did not
-     * answer gets no dot at all, because a grey circle beside the word "paired" is a thing somebody has
-     * to work out rather than read, and there is nothing to work out - it just has not been seen.
-     */
+    /* A pip only for ready (green) or standby (amber). A console that did not answer gets none. */
     if (item->value[0] != '\0') {
         int px = x + pad, py = y + h - pad - sy(18);
         int d = sy(16);
@@ -995,20 +802,11 @@ static void draw_card(const rc_menu_item *item, int x, int y, int w, int h, int 
         int standby = (strcmp(item->value, "standby") == 0);
 
         if (ready || standby) {
-            /*
-             * RECORDED, NOT DRAWN - it breathes, and the layer is not rebuilt per frame. About two
-             * hundred and fifty pixels put straight on the screen after everything else; it sits on top
-             * of the card, so last is also the right order.
-             *
-             * RECORDED FOR EVERY CARD AT ITS RESTING SLOT, and not at all by the sprite. Every card
-             * keeping its own pip where it rests is selection-independent, so a cursor move changes
-             * nothing here. A pip owned by the sprite would have to be added and taken away on every
-             * move, and getting that wrong shows as a dot in the wrong place.
-             */
+            /* Recorded, not drawn: draw() puts the pips on the screen each frame. Recorded for every
+             * card at its resting slot, and never by the sprite, so a cursor move changes nothing
+             * here. */
             if (!s_sprite_building && s_pip_count < SH_PIPS) {
-                /* Kept in slot coordinates. Which one belongs to the card that moves is a question
-                 * about the SELECTION, which changes without this ever being rebuilt - so it is asked
-                 * at drawing time instead, by seeing which pip falls inside the selected card's slot. */
+                /* In slot coordinates. draw() finds the selected card's pip by its slot. */
                 s_pip[s_pip_count].x = px;
                 s_pip[s_pip_count].y = py;
                 s_pip[s_pip_count].d = d;
@@ -1021,16 +819,14 @@ static void draw_card(const rc_menu_item *item, int x, int y, int w, int h, int 
     }
 }
 
-/* The footer, as glyphs and pills rather than letters. Drawn by the caller through `draw`'s hint slot
- * would mean a string; this is a row of shapes, so it is its own function and `draw` calls it. */
+/* The footer: a row of button glyphs and pills with their labels. */
 static void draw_hints(int forget, int options)
 {
     int x = sx(SH_MARGIN);
     int y = sy(SH_HINT_Y);
     int size = sy(28);
 
-    /* The glyphs are square boxes `size` on a side, so the words beside them are centred against that
-     * box rather than nudged down by a constant. */
+    /* The words are centred against the glyphs' square box. */
     int ty = rc_overlay_text_y(y, size, 1);
 
     x += glyph(s_enter, x, y, size, RC_OV_TEXT) + sx(14);
@@ -1047,11 +843,8 @@ static void draw_hints(int forget, int options)
     }
 }
 
-/*
- * A vertical list, for everything that is not the home screen: options, settings, a confirmation. Over
- * the same wave, with the selected row on a panel rather than a highlight bar - the card row's idea,
- * flattened.
- */
+/* A vertical list, for everything that is not the home screen: options, settings, a confirmation. The
+ * selected row sits on a panel. */
 #define SH_LIST_TOP  300
 #define SH_LIST_H     82
 #define SH_LIST_MAX    6
@@ -1093,8 +886,7 @@ static void draw_list(void)
         }
         (void)rc_overlay_text(x + sx(28), rc_overlay_text_y(y, h, 2), 2, colour, "%s", item->label);
         if (item->value[0] != '\0') {
-            /* Centred in the SAME box as the label, at its own size - which is what puts two sizes on
-             * one row on a shared optical centre line instead of on two guessed offsets. */
+            /* Centred in the same box as the label, at its own size. */
             int vy = rc_overlay_text_y(y, h, 1);
 
             if (item->adjustable && selected)
@@ -1116,32 +908,17 @@ static void draw_list(void)
     }
 }
 
-/*
- * TWO WAYS TO SHOW ONE MODEL. The home screen is a row of cards because choosing a destination is a
- * different act from choosing a setting - and a settings screen laid out as cards would be four
- * enormous tiles saying "30 fps". rc_menu does not know or care which of these is drawing it.
- */
+/* 1 = the menu is drawn as the home screen's row of cards, 0 = as a list. */
 static int s_cards = 1;
 
 static void pump_input(void);
 static uint64_t s_ui_at;
 static unsigned s_ui_us, s_ui_worst_us, s_frames;
 /*
- * WHAT A FRAME ACTUALLY COSTS.
- *
- * Frames divided by the time the shell was open is not a frame rate (b363 and b366 reported "15 fps"
- * and "10 fps" that way). The shell blocks for a second and a half inside a discovery broadcast, and
- * for as long as somebody takes inside the pairing prompts and the on-screen keyboard - none of which
- * draws a frame.
- *
- * So the interval between successive draws is measured directly, and an interval longer than a fifth of
- * a second is discarded as "the shell was doing something else" rather than averaged in. The components
- * are summed rather than sampled, because the last frame's cost is not the typical one and the spread
- * here is wide.
- *
- * The whole of draw() is timed as well as its parts, so the parts can be checked against the whole. The
- * gap between them is the flip wait, which is the one cost that SHOULD be there - it is the frame rate
- * being held to the refresh.
+ * Frame timing. The interval between successive draws is measured directly, and one longer than a
+ * fifth of a second is discarded: the shell blocks in discovery, the pairing prompts and the on-screen
+ * keyboard without drawing. The components are summed, and draw() is timed whole as well; the gap
+ * between the parts and the whole is the flip wait.
  */
 static uint64_t s_draw_at;           /* rc_tick() at the top of this draw */
 static uint64_t s_frame_at;          /* rc_tick() at the start of the previous draw */
@@ -1153,52 +930,35 @@ static rc_thermal_record s_thermal;
 
 
 /* ------------------------------------------------------------------------------------------------
- * THE INTERFACE IS DRAWN ONCE AND COMPOSITED, NOT REDRAWN OVER A MOVING BACKGROUND
+ * The interface is drawn once into a layer and composited, not redrawn over the moving background.
  *
- * Blending the interface onto the surface cost about 140 cycles a pixel even after dcbz, dcbt, removing
- * the arithmetic and removing the multiplies (it started at 217). Every blended pixel READ the surface
- * before writing it; the surface is eight megabytes, nothing of it is ever in cache, and an in-order
- * core stops dead on each dependent load. The background only ever WRITES its surface, at about 21
- * cycles a pixel.
+ * Blending onto the surface reads it, and the surface is eight megabytes that are never in cache. So
+ * the interface is kept in a layer until something about it changes, and each frame is one pass down
+ * the screen: the background's row, then the layer's ink for that row composited onto it.
  *
- * So the interface is drawn once into a layer of its own and kept until something about it changes -
- * which is on a cursor move, not on a frame - and each frame is one pass down the screen, a row at a
- * time: the background's row, then the layer's ink for that row composited onto it. See draw() for why
- * that goes straight into the surface rather than through a line buffer.
+ * The layer holds premultiplied colour, so compositing is out = layer.rgb + under * (255 - a).
+ * rc_overlay draws into it with the same arithmetic it uses on the surface.
  *
- * THE LAYER HOLDS PREMULTIPLIED COLOUR. Compositing it is then out = layer.rgb + under * (255 - a),
- * with no division by the alpha and no special case for a pixel that is fully covered. rc_overlay
- * draws into it with the same arithmetic it uses on the surface - see the note above its blend_px.
- *
- * AND MOST ROWS HAVE ALMOST NOTHING ON THEM. A row's leftmost and rightmost ink is recorded when the
- * layer is built, so compositing walks that span rather than the screen; rows with no ink at all are
- * skipped entirely, and on this screen that is most of them.
+ * Each row's leftmost and rightmost ink is recorded when the layer is built. Compositing walks that
+ * span and skips rows with no ink.
  */
 
-/* The largest surface rc_overlay will ever hand out; see RC_OV_MAX_W/H there. The layer and the row
- * buffer are sized against it rather than against the current display, so a mode change reallocates
- * nothing and cannot overrun either. */
+/* The largest surface rc_overlay hands out (RC_OV_MAX_W/H). The layer's row tables are sized for it. */
 #define SH_MAX_W 1920
 #define SH_MAX_H 1088
 
 static uint32_t *s_layer;              /* premultiplied ARGB - the interface, with no background */
-/*
- * ONE SPAN A ROW. Two runs a row, so that a header row does not composite the empty middle of the
- * screen between the wordmark and the build id, measured no difference at all (b382).
- */
+/* The ink span of each row: one span a row. */
 static short s_lrow_lo[SH_MAX_H], s_lrow_hi[SH_MAX_H];
 static int s_layer_fresh;
 static int s_layer_checks;
 static int s_layer_w, s_layer_h;
 
-/* What the layer was built for. Any of these changing is what makes it stale. */
+/* What the layer was built for. Any of these changing makes it stale. */
 static unsigned s_layer_revision;
 static int s_layer_selected = -1;
-/*
- * The shell's own count of how many times the menu's CONTENT changed, as opposed to which row of it is
- * chosen. rc_menu's revision cannot tell those apart - it counts both - and the card row needs to,
- * because one of them costs a layer rebuild and the other must not.
- */
+/* Counts changes to the menu's content, not to which row is chosen. rc_menu's revision counts both,
+ * and on the card row only a content change rebuilds the layer. */
 static unsigned s_content_rev;
 static int s_layer_hint = -1;
 static int s_layer_cards = -1;
@@ -1206,12 +966,9 @@ static int s_layer_valid;
 
 static uint64_t s_sum_layer;
 static unsigned s_layer_builds;
-/*
- * The two halves of the frame's pass - the background's rows and the composite - timed apart, so a
- * number that goes the wrong way says which half moved (b380 had one figure for all of it).
- */
+/* The background's rows and the composite, timed apart, in raw ticks. */
 static uint64_t s_ticks_rows, s_ticks_comp;
-/* Set while the cursor is still settling - the log reports it so "it looked smooth" has a number. */
+/* Set while the cursor is still settling, for the log. */
 static int s_moving;
 static unsigned s_moving_frames;
 
@@ -1224,11 +981,8 @@ static int layer_ensure(void)
     free(s_layer);
     s_layer = (uint32_t *)memalign(128, (size_t)s_scr_w * (size_t)s_scr_h * 4u);
     if (s_layer == NULL) {
-        /*
-         * SAID, AND THEN LIVED WITH. Without the layer the shell still draws - draw() paints the
-         * interface straight onto the surface every frame - so a console short of memory gets a
-         * lower frame rate rather than no menu.
-         */
+        /* Logged, not fatal: without the layer draw() paints the interface straight onto the surface
+         * every frame, at a lower frame rate. */
         rc_log("shell: no memory for the interface layer - drawing straight to the screen\n");
         s_layer_w = s_layer_h = 0;
         return 0;
@@ -1240,17 +994,9 @@ static int layer_ensure(void)
     return 1;
 }
 
-/*
- * WHERE THE INK IS, RECORDED AS IT IS LAID DOWN.
- *
- * Finding it afterwards by reading the finished layer back (b380) made a rebuild 36,023 us - eight
- * megabytes read twice, a stall of nearly two frames every time the cursor moves.
- *
- * Both halves of the drawing already know: rc_overlay through its ink hook, and the shapes here at the
- * top of each row's loop. The bounds are deliberately conservative - the full extent a row COULD touch
- * rather than what it did - because one comparison per row is free and being wrong the other way would
- * lose part of the picture.
- */
+/* Records where ink lands in the layer as it is drawn, so the finished layer is never read back.
+ * rc_overlay reports through its ink hook and the shapes through note_ink. The bounds are conservative:
+ * the extent a row could touch. */
 static int s_layer_building;
 
 static void layer_note_ink(int y, int x0, int x1)
@@ -1271,24 +1017,14 @@ static void layer_note_ink(int y, int x0, int x1)
 }
 
 /* ------------------------------------------------------------------------------------------------
- * THE SELECTED CARD, AS A SPRITE THAT MOVES
+ * The selected card, as a sprite.
  *
- * SHELL-DESIGN.md: "Cursor between cards, ~200 ms, ease-out-cubic - the eye follows a moving thing; it
- * has to re-find a jumping one." And the card itself picked up, which is "the whole character - the
- * difference between highlighted and picked up".
+ * The selected card is not in the cached layer, so a cursor move rebuilds only the sprite. The card
+ * rises into place in its own slot with an overshoot, and the glow slides from the old card to the new
+ * one.
  *
- * WHAT MOVES ACROSS IS THE GLOW, not the card - see the note in draw(). The sprite exists because the
- * selected card cannot live in the cached layer: a cursor move would otherwise rebuild nineteen
- * milliseconds of layer on the frame an animation starts.
- *
- * ITS OTHER RULE: "Response is instant; only the picture settles." The press is acted on the frame it
- * arrives - rc_menu_move happens immediately, the selection IS the new one, and rc_connect would be
- * handed the new console if Cross followed a tenth of a second later. What eases is where the sprite
- * is DRAWN; nothing here waits for an animation before accepting the next press.
- *
- * The overshoot is on the lift rather than on a scale. The document asks for 1.08 with 4% over, and a
- * scale means resampling a 360x450 sprite every frame; the card rising past its resting height and
- * settling back reads as the same thing for a subtraction.
+ * A press is acted on the frame it arrives: the selection is already the new one. Only where things are
+ * drawn eases, and nothing waits for an animation before accepting the next press.
  */
 #define SH_SPRITE_MAX_W 520
 #define SH_SPRITE_MAX_H 620
@@ -1304,24 +1040,15 @@ static int s_sel_x, s_sel_y;            /* where the sprite belongs at rest */
 static int s_lift;                      /* how far above its slot that is */
 static int s_card_w, s_card_h;          /* the card inside the sprite, without its glow margin */
 
-/*
- * THE SPRITE OWNS ITS SLOT, and the layer must not draw inside it.
- *
- * The selected card is the same size as its neighbours and sits a lift ABOVE its slot. The layer holds
- * every card unselected, at its slot - so the copy underneath the selected one sticks out by exactly
- * that lift at the bottom, and an opaque sprite covering its own rect does not cover that strip. On the
- * television that was the layer's card border, eighteen pixels low, between the card and its glow.
- *
- * The strip has to show the BACKGROUND, so there is nothing the sprite can paint over it; the layer is
- * not composited there. The suppressed rect is the card's own width - the gap between cards is wider
- * than the glow's margin, so this can never reach a neighbour.
- */
+/* The rectangle where the layer is not composited: the selected card's slot. The layer holds that card
+ * unselected, a lift below the sprite, and the strip the sprite does not cover must show the
+ * background. It is the card's own width, so it never reaches a neighbour. */
 static int s_sup_lo, s_sup_hi, s_sup_top, s_sup_bot;
 static int s_from_x, s_from_y;          /* where it was when the cursor last moved */
 static uint64_t s_move_at;              /* when that was; 0 means it has never moved */
 static int s_glow_base_x, s_glow_base_y;
 
-/* Ink bounds for the sprite are filled the same way the layer's are - see layer_note_ink. */
+/* The sprite's ink bounds, filled the same way as the layer's. */
 static void sprite_note_ink(int y, int x0, int x1)
 {
     if (!s_sprite_building || y < 0 || y >= s_sprite_h)
@@ -1347,13 +1074,8 @@ static void note_ink(int y, int x0, int x1)
         layer_note_ink(y, x0, x1);
 }
 
-/*
- * The sprite is the card PLUS the room its glow needs on every side, and the card is drawn inset by
- * that much - so the glow, which is captured in whatever coordinates the card was drawn in, lands
- * inside the buffer instead of being clipped to the card's own edge. It also means one number moves
- * both: the glow's mask is offset by the sprite's position each frame and stays with the card that
- * casts it.
- */
+/* Renders the selected card into the sprite. The sprite is the card plus `pad` on every side for its
+ * glow, with the card drawn inset by that much. */
 static void sprite_capture(const rc_menu_item *item, int cw, int chl, int pad)
 {
     uint32_t *keep_px = s_px;
@@ -1379,14 +1101,10 @@ static void sprite_capture(const rc_menu_item *item, int cw, int chl, int pad)
         s_sprow_hi[y] = 0;
     }
 
-    /*
-     * Drawn at the ORIGIN of its own buffer, so where it ends up on screen is decided per frame rather
-     * than baked in. The glow is captured against the card's resting place and offset by the same
-     * amount, which keeps the light with the card it belongs to.
-     */
+    /* Drawn at the origin of its own buffer; where it lands on screen is decided per frame. */
     s_px = s_sprite;
     s_pitch = s_sprite_w;
-    s_clip_w = s_sprite_w;      /* the buffer's bounds - NOT the screen's; see s_clip_w */
+    s_clip_w = s_sprite_w;      /* the buffer's bounds, not the screen's */
     s_clip_h = s_sprite_h;
     s_sprite_building = 1;
     rc_overlay_target(s_sprite, s_sprite_w);
@@ -1406,14 +1124,7 @@ static void sprite_capture(const rc_menu_item *item, int cw, int chl, int pad)
     s_clip_h = s_scr_h;
     s_sprite_live = 1;
 
-    /*
-     * THE SAME INVARIANT AS THE LAYER'S, ON THE BUFFER THE LAYER'S CHECK CANNOT SEE.
-     *
-     * layer_verify would not have caught b421: the shapes were reporting the sprite's ink into the
-     * LAYER's bounds, which only ever WIDENED them, so the layer stayed self-consistent and the sprite
-     * was never examined by anything. A check that covers one of two buffers is a check that says the
-     * interface is fine while half of it is not.
-     */
+    /* The same invariant layer_verify checks, on the buffer it cannot see. First two captures only. */
     if (s_sprite_checks < 2) {
         int x, bad = 0;
 
@@ -1482,11 +1193,12 @@ static int ease_out_back(int t)
     int u = 255 - t;
     int c = (u * u / 255);
 
-    /* 1 - u^2 * (1.9*u - 0.9) - a little past the mark, then back. */
+    /* 1 - u^2 * (1.9*u - 0.9) */
     return 255 - (c * ((485 * u) / 255 - 230)) / 255;
 }
 
-/* Where the sprite should be drawn this frame, and whether it is still moving. */
+/* The eased position between the last move's start and the resting place, and whether it is still
+ * moving. draw() uses it for the glow. */
 static int sprite_where(uint64_t now, int *ox, int *oy)
 {
     unsigned dt;
@@ -1511,42 +1223,25 @@ static int sprite_where(uint64_t now, int *ox, int *oy)
 static int cards_geometry(int n, int *cw, int *ch, int *gap, int *x0);
 static int sprite_rebuild_from_menu(void);
 
-/*
- * Everything the interface is made of, painted into whatever s_px and rc_overlay's target currently
- * point at. Split out so the layer and the no-layer fallback below are the same drawing rather than two
- * that have to be kept in step.
- */
+/* Everything in the interface that does not change per frame, painted into whatever s_px and
+ * rc_overlay's target point at. Used for the layer and for the no-layer fallback. */
 static void paint_ui(void)
 {
     int i;
 
     s_pip_count = 0;
     s_glow_live = 0;
-    /*
-     * AND THE SPRITE DIES WITH THE SCREEN THAT MADE IT. It is only ever built by the card row, so a
-     * screen without one - the options list, the settings - must not go on compositing the last card
-     * the home screen had. b417 did, and the selected console's name sat over the settings.
-     */
+    /* The sprite is only built by the card row. Clear it, or a list screen would go on compositing the
+     * home screen's last card. */
     s_sprite_live = 0;
 
     (void)rc_overlay_text_cost(NULL, NULL, 1);
     s_shape_at = rc_tick();
 
     /* The wordmark, and a short rule under it in this month's colour. */
-    /*
-     * "Ripcord", not "RIPCORD". Set in capitals it reads as a product shouting its own name, which is
-     * the register of a splash screen rather than of a machine's own software - and this screen's whole
-     * argument is that it belongs to the console rather than to us.
-     */
     (void)rc_overlay_text(sx(SH_MARGIN), sy(SH_WORD_Y), 3, RC_OV_TEXT, "%s", "Ripcord");
     rc_overlay_blend_rect(sx(SH_MARGIN), sy(SH_RULE_Y), sx(112), sy(3), s_accent);
-    /*
-     * THE VERSION, SAID THE WAY THE MACHINE SAYS IT. The XMB shows 4.48 for the binary our own build
-     * counter calls b448, and this is the one place somebody checks whether the thing they just
-     * installed is the thing running - so it must agree with the place they installed it from. Both
-     * come from the same counter and are formatted the same way; the raw id is in the log, where a run
-     * is found by grepping for it.
-     */
+    /* The version, formatted as the XMB shows it. The raw build id is in the log. */
     rc_overlay_text_right(s_scr_w - sx(SH_MARGIN), sy(SH_WORD_Y + 22), 1, RC_OV_LABEL, "%s",
                           RC_PS3_VERSION);
 
@@ -1560,25 +1255,15 @@ static void paint_ui(void)
     if (!s_cards)
         draw_list();
     else
-    /*
-     * THE CARDS, CENTRED AS A ROW. More than four and they would not fit at this width, so the row
-     * narrows rather than running off the screen - a console nobody can see is worse than a small one.
-     */
+    /* The cards, centred as a row. cards_geometry narrows the row when it would not fit. */
     {
         int n = s_menu.count;
         int cw, ch, gap, x0;
 
         if (cards_geometry(n, &cw, &ch, &gap, &x0)) {
 
-            /*
-             * EVERY CARD UNSELECTED, INTO THE LAYER; THE SELECTED ONE INTO A SPRITE OF ITS OWN.
-             *
-             * The layer is rebuilt when the interface changes, at nineteen milliseconds a go, so what
-             * moves comes out of it - the same answer as the glow. The layer holds the row at rest and
-             * the selected card is rendered once into a sprite that is blitted at an eased position
-             * each frame, which costs a composite over its own area. Underneath it, at its slot, is
-             * that same card drawn unselected.
-             */
+            /* Every card unselected, into the layer; the selected one into a sprite of its own, which
+             * is blitted over its slot each frame. */
             for (i = 0; i < n; i++) {
                 int x = x0 + i * (cw + gap);
                 int y = sy(SH_CARD_MID) - ch / 2;
@@ -1598,24 +1283,13 @@ static void paint_ui(void)
     }
     pump_input();
 
-    /*
-     * WHAT EACH HALF COSTS, kept apart. "The menu is slow" is not a finding; "the background is 7 ms and
-     * the cards are 19" names which one to fix.
-     */
 
 }
 
 /*
- * EVERY PIXEL DRAWN MUST BE INSIDE THE BOUNDS ITS DRAWER REPORTED.
- *
- * The composite walks the recorded bounds and nothing else, so a primitive that draws without saying
- * where does not lose its pixels - it loses the composite's permission to read them. A glow drawn
- * that way (b391) had square corners, present on the side facing the other card and absent on the
- * outside. The host tests cannot catch this class of fault - the drawing is correct and the
- * bookkeeping beside it is not - so this invariant is the only check.
- *
- * Checked on the first couple of rebuilds and then never again: a layout fault is there from the first
- * frame or not at all, and the scan is the cost the ink hook exists to avoid paying per frame.
+ * Every pixel drawn must be inside the bounds its drawer reported: the composite walks the recorded
+ * bounds and nothing else, so ink outside them is clipped off. The host tests cannot catch this.
+ * Checked on the first two rebuilds only, since the scan reads the whole layer.
  */
 static void layer_verify(void)
 {
@@ -1640,10 +1314,8 @@ static void layer_verify(void)
         rc_log("shell: the layer's ink is inside the bounds it reported\n");
 }
 
-/*
- * The row's measurements, in one place, because two callers need them and a layout they disagreed about
- * would put the sprite somewhere the card underneath it is not.
- */
+/* The card row's measurements, shared by the layer and the sprite so they agree. Returns 0 for no
+ * cards. */
 static int cards_geometry(int n, int *cw, int *ch, int *gap, int *x0)
 {
     int w = sx(SH_CARD_W), h = sy(SH_CARD_H), g = sx(SH_CARD_GAP);
@@ -1674,17 +1346,8 @@ static int sprite_rebuild_from_menu(void)
     if (!cards_geometry(n, &cw, &ch, &gap, &x0))
         return 0;
 
-    /*
-     * THE SAME SIZE AS ITS NEIGHBOURS, SITTING HIGHER - not taller.
-     *
-     * Drawn taller by its lift, growing upward from a fixed bottom, the card's text sat nine pixels
-     * from where the unselected version of the same card has it, so any transition between the two
-     * moved the text as well as the card, on the first frame of an animation.
-     *
-     * A pure translation has no such discontinuity: the layer's copy and the sprite's copy are laid out
-     * identically, so the swap changes only brightness and outline - and the card can then be RISEN into
-     * place, which is the "picked up" the design asks for.
-     */
+    /* The same size as its neighbours, sitting a lift higher: a pure translation, so the layer's copy
+     * and the sprite's are laid out identically. */
     lift = sy(SH_SELECT_LIFT);
     s_lift = lift;
     s_card_w = cw;
@@ -1696,20 +1359,9 @@ static int sprite_rebuild_from_menu(void)
 }
 
 /* ------------------------------------------------------------------------------------------------
- * THE TROPHY CARD
- *
- * A panel that slides in from the top right, holds, and slides out. It announces answers the shell
- * already has: how many consoles replied, that a pairing took, that a console somebody is looking at
- * has woken up. Otherwise they go only to the log, which is on another machine.
- *
- * SHELL-DESIGN.md groups this with the title sequence under "the moment". There is no title sequence
- * here; this is kept because it is the machine answering a question somebody asked.
- *
- * IT IS DRAWN LIVE, like everything else here that moves. A rounded panel and one line of text is about
- * a millisecond and a half, and it is on screen for three seconds at a time.
- *
- * A QUEUE, NOT A SLOT. Two things can happen at once - a refresh finding a console awake while a pairing
- * finishes - and the second must not cut the first off. Three deep.
+ * The trophy card: a panel that slides in from the top right, holds, and slides out. It announces what
+ * otherwise goes only to the log: how many consoles replied, that a pairing took, that a console has
+ * woken. Drawn live each frame. A queue three deep, so a second message does not cut the first off.
  */
 #define SH_TOAST_MAX      3
 #define SH_TOAST_IN_MS   320u
@@ -1751,7 +1403,7 @@ static void draw_toast(uint64_t now)
     dt = (now >= s_toast_at) ? (unsigned)(now - s_toast_at) : 0u;
 
     if (dt < SH_TOAST_IN_MS) {
-        /* In from off the right edge, easing to a stop - the same curve the cursor uses. */
+        /* In from off the right edge, easing to a stop. */
         int t = (int)((dt * 255u) / SH_TOAST_IN_MS);
 
         x = s_scr_w - ((s_scr_w - rest_x) * ease_out_cubic(t)) / 255;
@@ -1762,7 +1414,7 @@ static void draw_toast(uint64_t now)
 
         x = rest_x + ((s_scr_w - rest_x) * t) / 255;
     } else {
-        /* Done. Shuffle the queue down and start the next one now rather than on the next event. */
+        /* Done. Shuffle the queue down and start the next one now. */
         for (i = 1; i < s_toast_count; i++)
             s_toast[i - 1] = s_toast[i];
         s_toast_count--;
@@ -1772,28 +1424,18 @@ static void draw_toast(uint64_t now)
 
     rounded(x, y, w, h, sy(14), 0xEE0E1218u, 1);
     rounded_edge(x, y, w, h, sy(14), sy(2), 0x40FFFFFFu);
-    /* A stripe in the message's own colour, which is the whole of what tells good from bad at a glance
-     * from the far side of a room. */
+    /* A stripe in the message's own colour. */
     rounded(x + sx(16), y + sy(16), sx(6), h - sy(32), sy(3), s_toast[0].accent, 1);
     (void)rc_overlay_text(x + sx(38), rc_overlay_text_y(y, h, 2), 2, RC_OV_TEXT, "%s",
                           s_toast[0].text);
 }
 
-/*
- * WHAT CHANGES WITH THE CURSOR BUT DOES NOT MOVE WITH IT, drawn straight onto the screen every frame.
- *
- * The description line and the hint row both read the SELECTION, so in the cached layer they would make
- * every cursor move rebuild it - the better part of twenty milliseconds landing on exactly the frame an
- * animation is starting. Drawn live they are a line of text and a row of glyphs, about one and a half
- * milliseconds a frame. With them out, the card row's layer depends on the LIST and not on which of it
- * is chosen, so moving the cursor rebuilds the sprite alone.
- */
+/* The description line and the hint row, drawn straight onto the screen every frame. Both read the
+ * selection, so keeping them out of the layer lets a cursor move on the card row rebuild only the
+ * sprite. */
 static void paint_live(int can_forget)
 {
-    /*
-     * ONE DESCRIPTION LINE, IN A FIXED PLACE, changing with the focus. The XMB does this and it is
-     * right: the explanation lives somewhere the eye learns once instead of on every row.
-     */
+    /* One description line, in a fixed place, changing with the focus. */
     const rc_menu_item *item = rc_menu_selected(&s_menu);
 
     if (item != NULL && item->note[0] != '\0')
@@ -1801,10 +1443,7 @@ static void paint_live(int can_forget)
     draw_hints(can_forget, 1);
 }
 
-/*
- * A CURSOR MOVE REBUILDS THE SPRITE AND NOTHING ELSE - four milliseconds against nineteen, and it is
- * the four that lands on the frame an animation begins.
- */
+/* A cursor move on the card row rebuilds the sprite and nothing else. */
 static void rebuild_sprite(void)
 {
     int was_x = s_sel_x, was_y = s_sel_y;
@@ -1827,17 +1466,8 @@ static void build_layer(int can_forget)
     if (!layer_ensure())
         return;
 
-    /*
-     * CLEARED IN FULL.
-     *
-     * Clearing only the rows and columns the previous build recorded ink on is sound only while every
-     * write really is inside its recorded bounds, across two files and seven drawing primitives. b386
-     * did that, and the previous screen's glow showed faintly through the next one.
-     *
-     * A full clear costs about seven milliseconds on a rebuild, and a rebuild is not in the frame
-     * budget. The ink bounds are still recorded and still used - they are what stops the COMPOSITE
-     * walking the whole screen sixty times a second.
-     */
+    /* Cleared in full. Clearing only the previously recorded ink is unsafe: any write outside its
+     * recorded bounds survives into the next screen. */
     memset(s_layer, 0, (size_t)s_layer_w * (size_t)s_layer_h * 4u);
     s_layer_fresh = 0;
     for (y = 0; y < s_layer_h; y++) {
@@ -1856,11 +1486,8 @@ static void build_layer(int can_forget)
 
         paint_ui();
 
-        /*
-         * THE CURSOR MOVED, so the sprite starts from where it VISIBLY is rather than from the slot it
-         * nominally left - which is what makes a second press during the slide continue the movement
-         * instead of restarting it from a card the eye never saw it at.
-         */
+        /* The cursor moved: start from where the sprite visibly is, so a second press during the slide
+         * continues the movement. */
         if (s_sprite_placed && (s_sel_x != was_x || s_sel_y != was_y)) {
             s_from_x = s_draw_x;
             s_from_y = s_draw_y;
@@ -1944,49 +1571,33 @@ static void draw(int can_forget)
     s_clip_w = s_scr_w;
     s_clip_h = s_scr_h;
 
-    /*
-     * WAIT FOR THE LAST FLIP BEFORE QUEUING ANOTHER, which the streaming path does not do and must not:
-     * there, a flip that has not landed means skip a frame, because the thread is also draining a
-     * socket. Here there is nothing else to do. Bounded, because b232 left the RSX stopped with every
-     * flip pending forever - a menu that waits for a flip that will never complete is a hang.
-     */
+    /* Wait for the last flip before queuing another. Bounded, because a stopped RSX leaves every flip
+     * pending and an unbounded wait would hang the menu. */
     s_draw_at = rc_tick();
     {
         uint64_t give_up = now + 100u;
         uint64_t wait_at = rc_tick();
 
-        /*
-         * PUMPED BEFORE THE TEST, NOT ONLY INSIDE IT. When the frame fits in a refresh the flip is
-         * already ready and the loop below never runs, which would leave the poll at the top of
-         * rc_shell_run as the only one in the pass - a fast menu that is less responsive than a slow
-         * one.
-         */
+        /* Pumped before the test as well as inside the loop: when the flip is already ready the loop
+         * never runs. */
         pump_input();
         while (!rc_video_present_ready() && rc_time_ms() < give_up) {
-            /* The wait is the best place in the loop to be watching the pad: it is time this thread
-             * has nothing else to do with, and it is most of the gap a press could fall into. */
             pump_input();
             usleep(1000);
         }
         s_sum_wait += us_since(wait_at);
     }
 
-    /* No clear: the pass below writes every pixel of the surface, and clearing it to black first is
-     * two million stores spent on a colour that is never seen. */
+    /* No clear: the pass below writes every pixel of the surface. */
     if (!rc_overlay_begin_surface(0))
         return;
     pixels = rc_overlay_pixels(&pitch);
     if (pixels == NULL)
         return;
 
-    /*
-     * REBUILT ONLY WHEN THE INTERFACE ITSELF CHANGED, never per frame.
-     *
-     * THE CARD ROW'S LAYER DOES NOT DEPEND ON WHICH CARD IS SELECTED - every card is in it unselected,
-     * and the chosen one is the sprite. Its key is s_content_rev, so a cursor move rebuilds only the
-     * sprite. A LIST is different: its selected row carries a panel, so there the key is the menu's own
-     * revision, which counts every mutation INCLUDING the selection moving.
-     */
+    /* Rebuilt only when the interface changed. The card row's layer does not depend on the selection,
+     * so its key is s_content_rev and a cursor move rebuilds only the sprite. A list's selected row
+     * carries a panel, so its key is the menu's revision, which also counts the selection moving. */
     if (!s_layer_valid || can_forget != s_layer_hint || s_cards != s_layer_cards ||
         s_layer_w != s_scr_w || s_layer_h != s_scr_h ||
         (s_cards ? s_content_rev : s_menu.revision) != s_layer_revision)
@@ -1994,41 +1605,22 @@ static void draw(int can_forget)
     else if (s_cards && s_menu.selected != s_layer_selected)
         rebuild_sprite();
 
-    /*
-     * THE GLOW'S BREATH FOR THIS FRAME, read once here so every row of the frame agrees about where
-     * in its breath it is.
-     */
+    /* The glow's breath, read once so every row of the frame agrees. */
     glow_scale = breathe(now, 4200u, 172u, 255u);
 
-    /*
-     * WHERE THE SELECTED CARD AND ITS GLOW ARE THIS FRAME. The selection itself changed the instant the
-     * button was read; this is only where things get drawn on the way there.
-     *
-     * THE LIGHT TRAVELS; THE CARD DOES NOT. SHELL-DESIGN.md wants the CURSOR to move between cards -
-     * "the eye follows a moving thing; it has to re-find a jumping one" - and separately for the card
-     * you land on to be picked up. Sliding the whole selected card between slots was neither, and its
-     * content jumped on the frame the slide began. So the card arrives immediately, at its own slot,
-     * and the glow sweeps from the old card to the new one over two hundred milliseconds.
-     */
+    /* Where the selected card and its glow are drawn this frame. The card arrives at its own slot at
+     * once and the glow travels from the old card to the new one. */
     {
         unsigned dt = (s_move_at != 0u && now >= s_move_at) ? (unsigned)(now - s_move_at)
                                                             : SH_LIFT_MS;
         int t = (dt >= SH_LIFT_MS) ? 255 : (int)((dt * 255u) / SH_LIFT_MS);
         int gx, gy;
 
-        /*
-         * THE CARD RISES INTO PLACE, in its own slot, with an overshoot - which is the "picked up"
-         * rather than "highlighted" the design asks for. It starts level with its neighbours and ends
-         * a lift above them, so nothing about its content moves except the whole of it, together.
-         */
+        /* The card rises into place in its own slot, with an overshoot. */
         s_draw_x = s_sel_x;
         s_draw_y = s_sel_y + s_lift - (s_lift * ease_out_back(t)) / 255;
 
-        /*
-         * AND THE LIGHT TRAVELS BETWEEN CARDS. Sliding the whole card to its new slot was the wrong
-         * reading of "cursor between cards" - a console's NAME does not travel to a slot it already
-         * belongs in. The glow sweeps across; the card is simply there.
-         */
+        /* The glow slides between cards. */
         s_moving = sprite_where(now, &gx, &gy);
         s_glow_x = gx - s_sprite_pad + s_glow_base_x;
         s_glow_y = s_draw_y - s_sprite_pad + s_glow_base_y;
@@ -2049,43 +1641,20 @@ static void draw(int can_forget)
     s_ui_at = rc_tick();
     rc_wave_begin(s_scr_w, s_scr_h, now);
 
-    /*
-     * AND AGAIN HERE, because a button pressed and released while this thread is busy would otherwise
-     * leave no trace - rc_pad_read reports the pad's state now, not what it did in between. See the
-     * note on s_pending.
-     */
+    /* Again here: a press and release while this thread is busy leaves no trace otherwise. See
+     * s_pending. */
     pump_input();
 
     if (s_layer != NULL && s_layer_valid) {
         /*
-         * STRAIGHT INTO THE SURFACE, NOT THROUGH A LINE BUFFER.
+         * Each row goes straight into the surface: the background's row, then the composite over it
+         * while the row is still in cache. Do not composite in a line buffer and copy out.
          *
-         * b380 expanded each row into a single-row buffer, composited there, and then copied the
-         * finished row out. It measured 46,559 us against 19,091 for simply drawing the interface every
-         * frame: the copy is eight megabytes read back out of the line buffer and eight stored, on top
-         * of the eight already written into it.
+         * The timers accumulate raw ticks and are converted once, when the shell closes.
          *
-         * The row is in cache either way. A row is 7,680 bytes and the L2 is half a megabyte, so the
-         * row rc_wave_row has just written is still there when the composite reads it back.
-         */
-        /*
-         * TICKS ACCUMULATED, CONVERTED ONCE. us_since divides by rc_tick_hz(), and two of those per row
-         * for two timers is four thousand 64-bit divisions a frame - about three milliseconds. The raw
-         * counter is added up here and turned into microseconds when the shell closes.
-         */
-        /*
-         * THE BACKGROUND IS EXPANDED ON THE PPE, NOT ON rc_spu_yuv's SPE SCALER.
-         *
-         * That scaler is general: it computes a source coordinate and a pair of weights per output
-         * pixel, for any ratio. rc_spu_yuv_job.h records mode 2 - interpolate in both directions,
-         * which a smooth background needs - at 21,038 us an SPE for a frame. This expansion is a FOUR
-         * times ratio, so its only weights are 0, 1/4, 1/2 and 3/4 and every one is reachable by
-         * halving twice; the PPE does the whole screen in 11,343 us doing exactly that.
-         *
-         * Borrowing it also puts the decoder at risk: missing the 25 ms deadline five times in a row
-         * sets s_ready = 0 inside rc_spu_yuv, for the rest of the process, which leaves the DECODER
-         * without a scaler. An SPE expansion would need a kernel written for 4x; rc_wave_small hands
-         * out the buffer in the shape an MFC requires.
+         * The background is expanded on the PPE, not on rc_spu_yuv's SPE scaler: missing that scaler's
+         * deadline five times in a row disables it for the rest of the process, which would leave the
+         * decoder without one.
          */
         for (y = 0; y < s_scr_h; y++) {
             uint32_t *row = pixels + (size_t)y * (size_t)pitch;
@@ -2094,23 +1663,17 @@ static void draw(int can_forget)
             rc_wave_row(row, s_scr_w, y);
             mid = rc_tick();
             s_ticks_rows += mid - at;
-            /*
-             * UNDER THE CARD AND OVER THE BACKGROUND, which is the order it is lit in - so it goes
-             * between the two rather than into either.
-             */
+            /* The glow goes over the background and under the card. */
             glow_row(row, y, glow_scale);
             if (s_lrow_hi[y] > s_lrow_lo[y])
                 composite_row(row, y);
-            /* Last of the three, because it is the card in front. */
+            /* The sprite last: it is the card in front. */
             sprite_row(row, y, s_draw_x - s_sprite_pad, s_draw_y - s_sprite_pad);
             s_ticks_comp += rc_tick() - mid;
         }
     } else {
-        /*
-         * NO LAYER - the console refused the memory for it. The background goes straight into the
-         * surface, then the interface is blended over it. Slower, correct, and the reason layer_ensure
-         * reports rather than fails.
-         */
+        /* No layer: the background goes straight into the surface and the interface is blended over
+         * it. Slower, and correct. */
         s_px = pixels;
         s_pitch = pitch;
         for (y = 0; y < s_scr_h; y++)
@@ -2122,30 +1685,17 @@ static void draw(int can_forget)
                        s_draw_x - s_sprite_pad, s_draw_y - s_sprite_pad);
         }
     }
-    /*
-     * THE DESCRIPTION LINE AND THE HINT ROW, drawn straight onto the screen because both read the
-     * selection - see paint_live for why they are not in the layer.
-     */
+    /* The description line and the hint row: see paint_live. */
     s_px = pixels;
     s_pitch = pitch;
     paint_live(can_forget);
 
-    /*
-     * THE PIPS, LAST, because they sit on top of the card and because they are the one thing here small
-     * enough that drawing it per frame never needed a cache in the first place.
-     */
+    /* The pips, last: they sit on top of the card. */
     if (s_pip_count > 0) {
         s_px = pixels;
         s_pitch = pitch;
-        /*
-         * THE SELECTED CARD'S PIP RIDES WITH IT.
-         *
-         * Pips are recorded once, at each card's resting slot, which keeps the list independent of which
-         * card is chosen - and that is what lets a cursor move rebuild nothing. But the chosen card
-         * RISES out of its slot, so the one pip inside the selected card's resting slot is offset by
-         * however far the sprite has travelled from it. No extra state; a rectangle test per pip per
-         * frame.
-         */
+        /* Pips are recorded at each card's resting slot. The one inside the selected card's slot is
+         * offset by however far the sprite is from that slot. */
         int slot_x = s_sel_x, slot_y = s_sel_y + s_lift;
         int ride_x = s_draw_x - slot_x, ride_y = s_draw_y - slot_y;
 
@@ -2164,7 +1714,7 @@ static void draw(int can_forget)
             rounded_shape(s_pip[y].x + ox, s_pip[y].y + oy, d, d, d / 2, 0, (a << 24) | c);
         }
     }
-    /* Over everything, because it is the one thing on screen that is asking to be read. */
+    /* Over everything. */
     draw_toast(now);
     pump_input();
 
@@ -2177,9 +1727,7 @@ static void draw(int can_forget)
         uint64_t at = rc_tick();
 
         rc_overlay_end_now(0, 0, s_scr_w, s_scr_h);
-        /* The copy to video memory, measured apart from the drawing. It is 8 MB across a bus the PPE
-         * is not fast at, it is not optional, and it is the half that no amount of work on the shapes
-         * or the background would ever move. */
+        /* The copy to video memory, timed apart from the drawing. */
         s_vram_us = us_since(at);
         if (s_vram_us > s_vram_worst_us)
             s_vram_worst_us = s_vram_us;
@@ -2191,10 +1739,8 @@ static void draw(int can_forget)
     s_sum_ui += s_ui_us;
     s_sum_draw += us_since(s_draw_at);
 
-    /*
-     * THE INTERVAL, WHICH IS THE ONLY NUMBER THAT IS A FRAME RATE. Measured from the top of one draw to
-     * the top of the next, and dropped when the shell went off to do something that does not draw.
-     */
+    /* The interval from the top of one draw to the top of the next, dropped when the shell was doing
+     * something that does not draw. */
     if (s_frame_at != 0u) {
         unsigned gap = (unsigned)(((s_draw_at - s_frame_at) * 1000000u) / rc_tick_hz());
 
@@ -2214,16 +1760,8 @@ static void draw(int can_forget)
  * Input
  */
 
-/*
- * EDGES ARRIVING BETWEEN DRAWS ARE KEPT.
- *
- * rc_pad_read reports the pad's state right now, not what it did in between, and drawing waits for the
- * flip and then fills the screen. With one poll per draw the pad is read about ten times a second,
- * and a press and release inside one of those gaps leaves no trace at all.
- *
- * So polling is separated from drawing. pump_input runs while waiting for the flip, at whatever rate
- * the loop can manage, and ORs every edge it sees into a pending mask that the next pass consumes.
- */
+/* Edges seen between draws. rc_pad_read reports the pad's state now, so pump_input polls during the
+ * frame and ORs every edge into this mask, which the next pass consumes. */
 static uint32_t s_pending;
 
 static uint32_t poll_edges(void);
@@ -2241,13 +1779,8 @@ static uint32_t take_edges(void)
     return edges;
 }
 
-/*
- * Buttons that went down since the last poll, with auto-repeat on the directions.
- *
- * EDGES RATHER THAN STATE because the loop runs at whatever rate it runs at: a menu driven by "is Cross
- * held" opens six things per press. Repeat is on the d-pad only - a held Cross must never fire twice,
- * which is how a confirmation gets past somebody.
- */
+/* Buttons that went down since the last poll, with auto-repeat on the d-pad only: a held confirm must
+ * never fire twice. */
 static uint32_t poll_edges(void)
 {
     const uint32_t directions = HALYARD_PAD_DPAD_UP | HALYARD_PAD_DPAD_DOWN |
@@ -2256,13 +1789,8 @@ static uint32_t poll_edges(void)
     uint32_t now, edges, held;
     uint64_t t = rc_time_ms();
 
-    /*
-     * A READ THAT FAILED IS NOT A PAD WITH NOTHING HELD. rc_pad_read returns 0 for a pad that has not
-     * yet reported as well as for one that is gone, and treating that as all-buttons-up releases
-     * whatever is actually held - so the next successful read looks like a fresh press of a button
-     * nobody touched, and a held direction restarts its repeat delay on every hiccup. The last known
-     * state is the honest answer: a button nobody has told us about is where it was.
-     */
+    /* A failed read is not a pad with nothing held: keep the last known state, or the next read looks
+     * like fresh presses. */
     if (!rc_pad_read(&pad))
         return 0u;
     now = pad.buttons;
@@ -2283,8 +1811,7 @@ static uint32_t poll_edges(void)
     return edges;
 }
 
-/* Drops whatever is currently held, so returning from a sub-screen does not act on the press that left
- * it. Without this, Circle out of the settings screen arrives at the home screen as a fresh Circle. */
+/* Drops whatever is held, so returning from a sub-screen does not act on the press that left it. */
 static void forget_held(void)
 {
     halyard_input_state pad;
@@ -2298,21 +1825,8 @@ static void forget_held(void)
  * The home screen
  */
 
-/*
- * A CONSOLE'S NAME OUTLIVES ITS ADDRESS, so take the name whenever the network offers one.
- *
- * A record written before this port stored names has only an address in it, which nobody recognises on
- * a menu and which a DHCP lease can change. Discovery knows what each console calls itself; when one
- * answers at an address we already have keys for, that name is adopted and written down.
- *
- * AND ITS ID, WHICH IS THE PART THAT SURVIVES THE ADDRESS CHANGING. A record written before this port
- * stored one has a host and nothing else that identifies the console, so the first time it moves the
- * only way back is to pair it again. The id is learned here, on any broadcast where a paired address
- * answers - on an ordinary visit to the menu, before it is needed.
- *
- * A CONSOLE ALREADY MATCHED BY ID IS RE-ADDRESSED TOO. Once an id is on file, a console answering from
- * somewhere new is recognisable, and the record follows it.
- */
+/* Takes what discovery reports about a paired console and saves it: its name, its id, and its address
+ * when a console matched by id answers from somewhere new. */
 static void adopt_names(void)
 {
     int changed = 0;
@@ -2324,11 +1838,7 @@ static void adopt_names(void)
         const char *addr = s_found.console[i].address;
         int at = halyard_pairing_set_find(&s_set, addr);
 
-        /*
-         * Matched by id FIRST, because that is the match that is still right when the address is not.
-         * Falling back to the address covers the record that has no id yet - which is the record this
-         * loop is about to give one to.
-         */
+        /* Matched by address first, then by id, which still matches when the address has changed. */
         if (at < 0)
             at = halyard_pairing_set_find_id(&s_set, id);
         if (at < 0)
@@ -2357,34 +1867,16 @@ static void adopt_names(void)
 }
 
 /* ------------------------------------------------------------------------------------------------
- * THE QUIET REFRESH
+ * The quiet refresh
  *
- * Asked only once, at launch, the cards go stale: a console woken from another room goes on saying
- * "standby" until somebody goes into the options and asks again.
- *
- * So it re-asks on an interval (SH_REFRESH_MS, below), and does it WITHOUT STOPPING: rc_discover blocks
- * for its whole window, which would freeze the shell for a second and a half every time, so this
- * drives rc_discover's open/pump/close form a frame at a time. Two datagrams and a socket held for
- * under a second.
- *
- * AND IT ONLY REBUILDS THE MENU WHEN SOMETHING A VIEWER COULD SEE HAS CHANGED. Rebuilding bumps the
- * menu's revision, which throws away the cached interface layer - about nineteen milliseconds - and
- * restarts the selected card's glow.
+ * Re-asks the network on an interval so the cards do not go stale, without blocking: it drives
+ * rc_discover's open/pump/close form a frame at a time. The menu is rebuilt only when something a card
+ * shows has changed, because a rebuild discards the cached layer.
  */
 static void build_home(void);   /* defined below; the refresh rebuilds the cards through it */
 
-/*
- * FIVE SECONDS, AND THE ANSWER IS TAKEN AS SOON AS IT IS COMPLETE.
- *
- * A ten-second interval plus a 900 ms window lets a change take eleven seconds to appear. Two
- * datagrams every five seconds is nothing on a LAN and nothing on this CPU. The window does not have
- * to expire before the cards move, provided at least as many consoles have answered as answered last
- * time.
- *
- * THAT PROVISO MATTERS. Acting on the first reply would silently drop a second console that was merely
- * slower - a card vanishing for five seconds and coming back. When FEWER have replied than before, the
- * window is waited out; when the count is already whole, there is nothing further to wait for.
- */
+/* The scan ends early once at least as many consoles have answered as last time and something
+ * differs. When fewer have answered, the window is waited out, so a slower console is not dropped. */
 #define SH_REFRESH_MS         5000u   /* how often to ask again */
 #define SH_REFRESH_WINDOW_MS   900u   /* how long to listen before giving up on the rest */
 
@@ -2393,8 +1885,8 @@ static int s_scan_sock = -1;
 static int s_scan_found;
 static uint64_t s_scan_until, s_scan_next;
 
-/* Whether anything on a card would be drawn differently. Names and wake state are what a card shows;
- * the order the replies arrived in is not, so this compares by address rather than by position. */
+/* Whether anything on a card would be drawn differently. Compares names and wake state by address, not
+ * by position. */
 static int scan_differs(void)
 {
     int i, j;
@@ -2439,21 +1931,13 @@ static void refresh_tick(void)
     rc_discover_close(s_scan_sock);
     s_scan_sock = -1;
 
-    /*
-     * NOTHING ANSWERED IS NOT NEWS. A broadcast that comes back empty means this datagram went
-     * unanswered, not that the console has gone - a single dropped reply would otherwise blank the card
-     * until the next refresh. Only what DID answer is taken.
-     */
+    /* An empty scan is ignored: it means a datagram went unanswered, not that the console has gone. */
     if (s_scan_found == 0)
         return;
     if (!scan_differs())
         return;
 
-    /*
-     * ANNOUNCED ONLY WHEN A CONSOLE WAKES, which is the one change somebody is plausibly waiting for.
-     * A console going to sleep, or a name being learned, is not news worth a panel sliding across the
-     * screen on a refresh - and the card itself already says both.
-     */
+    /* Announced only when a console wakes. */
     {
         int i, j;
 
@@ -2472,7 +1956,7 @@ static void refresh_tick(void)
     s_found_count = s_scan_found;
     adopt_names();
     {
-        /* The cursor is where somebody left it, and a refresh they did not ask for must not move it. */
+        /* A refresh must not move the cursor. */
         int keep = rc_menu_selected_id(&s_menu);
 
         build_home();
@@ -2482,12 +1966,7 @@ static void refresh_tick(void)
     rc_log("shell: a console's status changed - the cards were rebuilt\n");
 }
 
-/*
- * `announce` is 0 for the search this shell runs on the way in. That one's answer is the card row
- * itself, which appears a moment later and says the same thing in more detail - a panel sliding across
- * to report a console somebody has had paired for weeks is the menu talking for the sake of it. An
- * explicit "search the network" is a question somebody asked, and gets an answer.
- */
+/* A blocking search. `announce` is 0 for the search on the way in, whose answer is the card row. */
 static void search(int announce)
 {
     int i;
@@ -2507,8 +1986,7 @@ static void search(int announce)
     }
     rc_log("shell: %d console(s) answered\n", s_found_count);
     for (i = 0; i < s_found_count; i++) {
-        /* The name and the state, never the address - a log leaves this console and that line is the
-         * one that would carry somebody's network into it. */
+        /* The name and the state, never the address. */
         rc_log("shell:   \"%s\" %s\n", s_found.console[i].host_name,
                s_found.console[i].is_awake ? "ready" : "in standby");
     }
@@ -2560,11 +2038,7 @@ static void build_home(void)
     rc_menu_reset(&s_menu, "Ripcord", subtitle);
     s_cards = 1;
 
-    /*
-     * THE PAIRED CONSOLES FIRST, AND ALL OF THEM, whether or not they answered. One in standby in
-     * another room is still a console this PS3 can wake and stream from, and a home screen that hides
-     * what did not reply is a home screen that looks empty most of the time.
-     */
+    /* The paired consoles first, and all of them, whether or not they answered. */
     for (i = 0; i < s_set.count; i++) {
         const halyard_pairing_record *rec = &s_set.console[i];
         int awake = awake_state_of(rec->host);
@@ -2580,13 +2054,8 @@ static void build_home(void)
 
     /* Anything on the network this PS3 has no keys for. */
     for (i = 0; i < s_found_count && i < RC_DISCOVER_MAX; i++) {
-        /*
-         * THE FAMILY IS WORTH SAYING HERE, because both can appear. The search asks a PS5's port and a
-         * PS4's, so this list can hold either, and the two are paired by different means - which the
-         * flow handles for itself, but somebody looking at two cards should still be able to tell which
-         * machine is which. The tag stays NEW because "not paired" is the more useful distinction on a
-         * screen whose other cards are paired; the family goes in the line underneath.
-         */
+        /* The search asks a PS5's port and a PS4's, so either can appear. The tag stays NEW and the
+         * family goes in the line underneath. */
         const char *family = s_found.console[i].host_type;
         char note[RC_MENU_NOTE_MAX];
 
@@ -2602,25 +2071,13 @@ static void build_home(void)
         rc_menu_set_tag(&s_menu, row, "NEW");
     }
 
-    /*
-     * ONE CARD FOR THE THING THERE IS NO CONSOLE FOR YET, and everything else behind START. The front
-     * screen is for the one decision somebody came here to make; searching, settings and quitting are
-     * not that decision and do not belong beside it.
-     */
+    /* One card for pairing. Everything else is behind START. */
     (void)rc_menu_add(&s_menu, SH_ID_PAIR_NEW, "Pair a console", NULL,
                       "Link this PS3 to a console on your network");
 }
 
-/*
- * ADDS A ROW AND CHECKS ITS DESCRIPTION FITS.
- *
- * The descriptions are drawn at scale 2 across one line with no wrapping and no ellipsis, so one that
- * is too long is simply cut ("...opens the menu that togg"), and the only other way to notice is to
- * select that row on a television and read it.
- *
- * rc_overlay_text returns the width it would consume and draws nothing when the run is off-surface, so
- * the question can just be ASKED at build time. It costs one measurement per row, once per screen.
- */
+/* Adds a row and logs when its description is too wide. Descriptions are drawn on one line with no
+ * wrapping, so a long one is cut. */
 static int add_row(int id, const char *label, const char *note)
 {
     int row = rc_menu_add(&s_menu, id, label, NULL, note);
@@ -2645,8 +2102,7 @@ static void build_options(void)
     s_cards = 0;
     (void)add_row(SH_ID_SEARCH, "Search the network",
                   "Search for consoles on your network");
-    /* "Pair", not "connect": this exchanges keys with a console, which is a different and
-     * longer-lived thing than starting a session with one it is already paired to. */
+    /* "Pair", not "connect": this exchanges keys with a console. */
     (void)add_row(SH_ID_PAIR_NEW, "Pair by address",
                   "Pair with a console by entering its IP address");
     (void)add_row(SH_ID_SETTINGS, "Settings",
@@ -2657,12 +2113,8 @@ static void build_options(void)
     (void)add_row(SH_ID_BACK, "Back", "Return to your consoles");
 }
 
-/*
- * FORGETTING A CONSOLE IS CONFIRMED, because it cannot be undone from here: the keys it throws away are
- * the whole product of standing in front of that console reading a PIN off its screen, and getting them
- * back means doing it again. Triangle is one button, and one button is not enough between somebody and
- * a trip to another room.
- */
+/* Forgetting a console is confirmed: getting its keys back means pairing again. Returns 1 if it was
+ * forgotten. */
 static int confirm_forget(int index)
 {
     char question[RC_MENU_NOTE_MAX];
@@ -2688,8 +2140,8 @@ static int confirm_forget(int index)
         uint32_t edges;
 
         sysUtilCheckCallback();
-        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs - see
-         * rc_platform_ps3.h on what happens to a program that does not. */
+        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs
+         * (rc_platform_ps3.h). */
         if (rc_ps3_exit_requested())
             break;
         edges = take_edges();
@@ -2702,7 +2154,7 @@ static int confirm_forget(int index)
             forget = (rc_menu_selected_id(&s_menu) == SH_ID_FORGET_YES);
             answered = 1;
         }
-        /* Circle is the safe answer, which is why "Keep it" is also the row the cursor starts on. */
+        /* Back is the safe answer, and "Keep it" is the row the cursor starts on. */
         if (edges & s_back)
             answered = 1;
 
@@ -2725,36 +2177,23 @@ static int confirm_forget(int index)
 /* ------------------------------------------------------------------------------------------------
  * Settings
  *
- * EVERY CHOICE HERE IS ONE THIS CONSOLE WAS MEASURED AT. The lists are short on purpose: a setting
- * whose values are a free-form number is a setting somebody can put the console into a state nothing
- * was ever tested in, and the interesting range on this machine turned out to be narrow. DECODE.md
- * carries the measurements behind each one.
+ * Every choice here is one this console was measured at. DECODE.md has the measurements.
  */
 
 typedef struct { int w, h; } sh_resolution;
 
-/*
- * 1920x1080 IS DELIBERATELY ABSENT. cellVdec opens at level 4.2, whose decoded-picture buffer is not
- * large enough for 1080p at the reference counts the console encodes with - so asking for it produces
- * a decoder that opens and then fails on the first picture. An option that cannot work is worse than
- * no option, because the person who picks it concludes the client is broken.
- */
+/* No 1920x1080: cellVdec opens at level 4.2, whose decoded-picture buffer is too small for 1080p at
+ * the console's reference counts, so the decoder would fail on the first picture. */
 static const sh_resolution SH_RESOLUTIONS[] = { { 640, 360 }, { 960, 540 }, { 1280, 720 } };
-/*
- * STOPS AT 20 Mbps, which is where this decoder stops rather than where the console does. Asking for
- * more makes cellVdec drop whole pictures, so higher rungs would be a way to make the picture worse by
- * asking for better - a control whose top end is a trap is worse than one that does not go there.
- *
- * A record that already says 25000 or 30000 keeps that figure until somebody presses left or right:
- * step_list starts from index 0 when the current value is not on the ladder, so the first press lands
- * on 2000 rather than nearby. That is the one rough edge here and it is one press deep.
- */
+/* Stops at 20 Mbps: asked for more, cellVdec drops whole pictures. A record holding a value that is
+ * not on this list keeps it until left or right is pressed; step_list then steps from the first
+ * entry. */
 static const int SH_BITRATES[] = { 2000, 4000, 6000, 8000, 10000, 15000, 20000 };
 static const int SH_RATES[] = { 30, 60 };
 
 #define SH_COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
-/* Steps through a list of ints and returns the new value. Wraps, like the cursor does. */
+/* Steps through a list of ints and returns the new value. Wraps. */
 static int step_list(const int *values, int count, int current, int delta)
 {
     int at = 0, i;
@@ -2789,7 +2228,7 @@ static void step_resolution(int delta)
     s_settings.stream_height = SH_RESOLUTIONS[at].h;
 }
 
-/* kbps as somebody would say it out loud. 20000 is "20 Mbps"; 2500 would be "2.5 Mbps". */
+/* kbps as "20 Mbps" or "2.5 Mbps". */
 static void bitrate_text(int kbps, char *out, size_t size)
 {
     if (kbps % 1000 == 0)
@@ -2873,14 +2312,8 @@ static void build_settings(void)
     row = add_row(SH_ID_LOSS, "After picture loss",
                   "Whether to show broken frames while a clean one is on its way");
     rc_menu_set_adjustable(&s_menu, row, 1);
-    /*
-     * NO TYPEFACE ROW, and that is a finding rather than an oversight. The atlas is built once, when
-     * the overlay is prepared, which happens before this screen can be reached - so a control here
-     * would move a field in the record and change nothing anyone could see until the next launch. A
-     * setting that appears to do nothing is worse than an absent one.
-     */
-    /* "Go back" rather than "to the main menu": this returns to Options, which is where it came
-     * from, and naming the wrong screen is worse than naming none. */
+    /* No typeface row: the atlas is built before this screen can be reached, so the setting would
+     * change nothing until the next launch. */
     (void)add_row(SH_ID_BACK, "Done", "Save these settings and go back");
     refresh_settings_values();
 }
@@ -2905,8 +2338,7 @@ static int adjust(int delta)
                                  (s_settings.bilinear_upscale + (delta > 0 ? 1 : 2)) % 3; break;
     case SH_ID_DIAGNOSTICS:  s_settings.diagnostics = !s_settings.diagnostics; break;
     case SH_ID_REST:
-        /* Three states, so it steps rather than toggles - and steps backwards on a left press like
-         * every other adjustable row here, which a modulo alone would not do. */
+        /* Three states: steps forwards on right and backwards on left. */
         s_settings.rest_on_disconnect = (s_settings.rest_on_disconnect + (delta >= 0 ? 1 : 2)) % 3;
         break;
     case SH_ID_LOSS:
@@ -2919,17 +2351,8 @@ static int adjust(int delta)
     return 1;
 }
 
-/*
- * ABOUT, AND WHY IT IS A REAL SCREEN RATHER THAN A SPLASH.
- *
- * Three of these are obligations rather than decoration. The licence is Apache 2.0 and says so where
- * somebody using the software can read it; the third-party libraries are other people's work that this
- * would not run without, named with their versions so the claim is checkable; and the version is the
- * thing support questions start with.
- *
- * NO LIST OF PEOPLE IS HARD-CODED HERE. A static roll of contributors is wrong the moment somebody
- * joins, so the screen names the repository, which is where the list lives and stays current.
- */
+/* The About screen: the version, the licence, the third-party libraries with their versions, and the
+ * repository, which is where the list of contributors lives. */
 static void build_about(void)
 {
     s_content_rev++;
@@ -2954,16 +2377,12 @@ static void build_about(void)
     (void)add_row(SH_ID_NONE, "PSL1GHT", NULL);
     rc_menu_set_value(&s_menu, s_menu.count - 1, "the open PS3 SDK");
 
-    /*
-     * SAID PLAINLY, because it is the one thing on this screen somebody might otherwise assume the
-     * other way, and the repository's own NOTICE makes the same statement at length.
-     */
+    /* NOTICE makes the same statement at length. */
     (void)add_row(SH_ID_NONE, "Not affiliated with Sony", NULL);
     rc_menu_set_value(&s_menu, s_menu.count - 1, "Independent implementation");
 
     (void)add_row(SH_ID_BACK, "Back", "Return to Options");
-    /* The informational rows cannot be chosen, so the cursor opens on the only row that does
-     * anything rather than on a line of text that ignores every press. */
+    /* The informational rows cannot be chosen, so the cursor opens on Back. */
     (void)rc_menu_select_id(&s_menu, SH_ID_BACK);
 }
 
@@ -3006,8 +2425,8 @@ static void run_settings(void)
         uint32_t edges;
 
         sysUtilCheckCallback();
-        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs - see
-         * rc_platform_ps3.h on what happens to a program that does not. */
+        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs
+         * (rc_platform_ps3.h). */
         if (rc_ps3_exit_requested())
             break;
         edges = take_edges();
@@ -3032,11 +2451,7 @@ static void run_settings(void)
         draw(0);
     }
 
-    /*
-     * SAVED ON THE WAY OUT, both ways out. Circle is "go back", not "discard" - there is no
-     * cancel here to discard to, and a settings screen that silently throws away what was just
-     * changed is the more surprising of the two behaviours.
-     */
+    /* Saved on the way out, both ways out: back is "go back", not "discard". */
     save_record();
 }
 
@@ -3056,8 +2471,8 @@ static int run_options(const char *const *dirs, int dir_count)
         uint32_t edges;
 
         sysUtilCheckCallback();
-        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs - see
-         * rc_platform_ps3.h on what happens to a program that does not. */
+        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs
+         * (rc_platform_ps3.h). */
         if (rc_ps3_exit_requested())
             break;
         edges = take_edges();
@@ -3119,42 +2534,25 @@ rc_shell_action rc_shell_run(const char *const *dirs, int dir_count)
     if (!rc_pad_open())
         rc_log("shell: no pad - the menu cannot be driven\n");
 
-    /*
-     * The overlay may already be prepared, in which case this is a no-op. Asked for anyway: the shell
-     * is the first thing on the screen and has nothing to draw with until it exists.
-     */
+    /* A no-op if the overlay is already prepared. */
     rc_overlay_set(1);
     if (!rc_overlay_prepared()) {
-        /*
-         * NOTHING TO DRAW ON. Said rather than returned silently - a shell that cannot draw looks
-         * exactly like a shell that was never called, and the difference is the whole diagnosis.
-         */
+        /* Nothing to draw on. Logged, so this can be told from a shell that was never called. */
         rc_log("shell: the overlay is not prepared - going straight to the connect path\n");
         return RC_SHELL_CONNECT;
     }
 
     read_enter_button();
-    /*
-     * A BASELINE BEFORE THE MENU HAS DRAWN ANYTHING, and its pair is taken at close. rc_thermal.h is
-     * explicit that this costs about 14 ms a read and must never be called from a frame path; these are
-     * the two calls it describes, one on either side of everything being measured. The question it
-     * answers is whether a menu that redraws the screen sixty times a second is a thing somebody's
-     * living room can hear.
-     */
+    /* A thermal baseline; its pair is taken at close. A read costs about 14 ms and must never be made
+     * from a frame path (rc_thermal.h). */
     rc_thermal_reset(&s_thermal);
     rc_thermal_sample(&s_thermal);
     rc_wave_open();
     s_accent = rc_wave_accent();
     load_record(dirs, dir_count);
 
-    /*
-     * ASKED ONCE ON THE WAY IN. Without this the home screen opens saying "paired" and "not seen" about
-     * consoles that are sitting there awake, and the only way to find out otherwise is to go into the
-     * options and ask - which is a thing to do about a screen whose whole job is to tell you.
-     *
-     * It costs the broadcast's deadline before the first card appears, and `search` puts "Searching for
-     * consoles" on the television first, so the wait is something happening rather than a blank screen.
-     */
+    /* One blocking search on the way in, so the cards open with each console's real state. `search`
+     * draws "Searching for consoles" first. */
     search(0);
     build_home();
     forget_held();
@@ -3165,15 +2563,14 @@ rc_shell_action rc_shell_run(const char *const *dirs, int dir_count)
         int id;
 
         sysUtilCheckCallback();
-        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs - see
-         * rc_platform_ps3.h on what happens to a program that does not. */
+        /* The XMB asked us to go. Leave by the ordinary route so main()'s teardown runs
+         * (rc_platform_ps3.h). */
         if (rc_ps3_exit_requested())
             break;
         refresh_tick();
         edges = take_edges();
 
-        /* A row of cards moves sideways. Up and down are accepted too, because somebody will press
-         * them and doing nothing at all reads as the menu being stuck. */
+        /* A row of cards moves sideways. Up and down are accepted too. */
         if (edges & (HALYARD_PAD_DPAD_LEFT | HALYARD_PAD_DPAD_UP))
             (void)rc_menu_move(&s_menu, -1);
         if (edges & (HALYARD_PAD_DPAD_RIGHT | HALYARD_PAD_DPAD_DOWN))
@@ -3183,11 +2580,8 @@ rc_shell_action rc_shell_run(const char *const *dirs, int dir_count)
 
         if (edges & s_enter) {
             if (id >= SH_ID_PAIRED_BASE && id < SH_ID_PAIRED_BASE + HALYARD_PAIRING_MAX_CONSOLES) {
-                /*
-                 * CHOSEN, WRITTEN DOWN, AND ONLY THEN CONNECTED. rc_connect reads the file rather than
-                 * taking an argument, so the choice has to reach the file before this returns -
-                 * otherwise picking the second console streams from the first.
-                 */
+                /* Saved before returning: rc_connect reads the selection from the file, not from an
+                 * argument. */
                 if (s_set.selected != id - SH_ID_PAIRED_BASE) {
                     halyard_pairing_set_select(&s_set, id - SH_ID_PAIRED_BASE);
                     s_dirty = 1;
@@ -3198,8 +2592,7 @@ rc_shell_action rc_shell_run(const char *const *dirs, int dir_count)
             } else if (id >= SH_ID_CONSOLE_BASE && id < SH_ID_CONSOLE_BASE + RC_DISCOVER_MAX) {
                 int found = id - SH_ID_CONSOLE_BASE;
 
-                /* Its address and its name are already known, so the one question a broadcast can
-                 * answer is not asked again. */
+                /* Its address and name are already known, so pairing does not search again. */
                 if (rc_pair_run(s_found.console[found].address, s_found.console[found].host_name,
                                 s_found.console[found].host_id, s_found.console[found].host_type))
                     toast(RC_OV_GOOD, "Paired with %s",
@@ -3217,10 +2610,7 @@ rc_shell_action rc_shell_run(const char *const *dirs, int dir_count)
             }
         }
 
-        /*
-         * TRIANGLE FORGETS, and only on a console this PS3 actually has keys for. On any other card it
-         * does nothing at all rather than the nearest destructive thing.
-         */
+        /* Triangle forgets, and only on a console this PS3 has keys for. */
         if ((edges & HALYARD_PAD_TRIANGLE) && id >= SH_ID_PAIRED_BASE &&
             id < SH_ID_PAIRED_BASE + HALYARD_PAIRING_MAX_CONSOLES && s_set.count > 0) {
             {
@@ -3235,7 +2625,7 @@ rc_shell_action rc_shell_run(const char *const *dirs, int dir_count)
             forget_held();
         }
 
-        /* START opens everything the front screen deliberately does not show. */
+        /* START opens the options. */
         if (edges & HALYARD_PAD_OPTIONS) {
             if (run_options(dirs, dir_count))
                 running = 0;

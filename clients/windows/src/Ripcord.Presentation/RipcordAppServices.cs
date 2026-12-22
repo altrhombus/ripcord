@@ -14,28 +14,13 @@ using Ripcord.Presentation.Threading;
 namespace Ripcord.Presentation;
 
 /// <summary>
-/// The application's object graph, built once at startup.
+/// The application's object graph, built once at startup: shared singletons (one store over each file) and
+/// per-surface factories. A typed record of seams, with no container and no <c>Resolve&lt;T&gt;()</c>.
 ///
 /// <para>
-/// One graph so there is one <c>SettingsStore</c> and one <c>PairedConsoleStore</c> over each file, and so a
-/// surface can be pointed at a substitute for testing instead of naming its collaborator directly.
-/// </para>
-///
-/// <para>
-/// <b>Hand-rolled, and no container.</b> The graph is a handful of singletons and a handful of factories,
-/// eagerly built, with no scopes and no lifetimes. <c>Microsoft.Extensions.DependencyInjection</c> would bring
-/// reflection activation, which works against this repo's source-gen-JSON/trimming direction and a NativeAOT
-/// shared library, and an <c>IServiceProvider</c> within reach, which becomes service location. This is a typed
-/// record of seams: there is no <c>Resolve&lt;T&gt;()</c>, so nothing can ask for something the graph does not
-/// declare.
-/// </para>
-///
-/// <para>
-/// <b>Why it is reachable statically from a front end.</b> A page navigated to by type must have a parameterless
-/// constructor, so a surface has to find the graph rather than be handed it. It is not a service locator
-/// because a surface takes what it needs in its constructor and holds that, rather than keeping the graph
-/// around to query later. <see cref="Shell"/> is the one thing read at its point of use instead, because it is
-/// attached after the graph is built and so cannot be captured in a constructor that may run first.
+/// A surface takes what it needs from the graph in its constructor and holds that; it does not keep the graph
+/// to query later. <see cref="Shell"/> is the exception, read at its point of use because it is attached after
+/// the graph is built.
 /// </para>
 /// </summary>
 public sealed class RipcordAppServices
@@ -55,10 +40,8 @@ public sealed class RipcordAppServices
     public required IConsoleRegistrar Registrar { get; init; }
 
     /// <summary>
-    /// Pairing through the signed-in account, with no code off the console's screen. Always present, for the
-    /// same reason <see cref="Account"/> is: a build with no credential gets an
-    /// <see cref="UnavailableAccountPairing"/> that says why, rather than a null the add-console flow has to
-    /// branch on.
+    /// Pairing through the signed-in account, with no code off the console's screen. Never null: a build with
+    /// no credential gets an <see cref="UnavailableAccountPairing"/>.
     /// </summary>
     public required IAccountConsolePairing AccountPairing { get; init; }
 
@@ -66,62 +49,47 @@ public sealed class RipcordAppServices
 
     /// <summary>
     /// Whether a console's stored address is on a network this PC is on, from the routing table. Null when the
-    /// front end can't say, and then a silent console is simply offline rather than home-only.
+    /// front end can't say, and then a silent console is offline, never home-only.
     /// </summary>
     public Func<string, bool>? IsOnThisNetwork { get; init; }
 
     public required IConsoleWakeCoordinator WakeCoordinator { get; init; }
 
     /// <summary>
-    /// The account tier. Always present — a build with no OAuth credential gets a session that reports
-    /// <see cref="IAccountSession.CanSignIn"/> false rather than a null here, so no surface has to null-check
-    /// before asking, and "sign-in is unavailable" is a state the UI renders rather than a branch it takes.
+    /// The account tier. Never null: a build with no OAuth credential gets a session that reports
+    /// <see cref="IAccountSession.CanSignIn"/> false.
     /// </summary>
     public required IAccountSession Account { get; init; }
 
     /// <summary>
-    /// What this machine's graphics stack can do. In the graph rather than constructed per surface because two
-    /// surfaces ask (settings and about), and one of them asking differently is exactly how the UI-thread crash
-    /// happened — see <see cref="IVideoCapabilitiesProbe"/>.
+    /// What this machine's graphics stack can do. Shared, so every surface asks the same way; see
+    /// <see cref="IVideoCapabilitiesProbe"/>.
     /// </summary>
     public required IVideoCapabilitiesProbe VideoCapabilities { get; init; }
 
     /// <summary>
-    /// Opens streaming sessions, by whichever route reaches the console. In the graph rather than built by the
-    /// streaming surface because choosing a route needs the account tier, and a page that constructed its own
-    /// would be the second place in the app deciding what "signed in" means.
+    /// Opens streaming sessions, by whichever route reaches the console. Shared, because choosing a route needs
+    /// the account tier.
     /// </summary>
     public required IStreamingSessionSource Sessions { get; init; }
 
     /// <summary>
-    /// Where a surface can write a diagnostic line, or null when nothing is recording.
-    ///
-    /// <para>
-    /// <b>Data, not a device, which is why it is an <see cref="Action{T}"/> and not a seam.</b> There is
-    /// nothing to implement and nothing to stub: a caller reports a line or it does not, and a null means
-    /// tracing is off rather than absent. It exists because every surface that narrates a long operation
-    /// narrates it to a control that shows one line at a time, and the line that matters is usually the one
-    /// before the one on screen.
-    /// </para>
+    /// Where a surface can write a diagnostic line, or null when tracing is off.
     /// </summary>
     public Action<string>? DiagnosticTrace { get; init; }
 
     /// <summary>
-    /// The shell, once the front end has one.
-    ///
-    /// <para>
-    /// The one late-bound member, and unavoidably so: the graph is built before the window, because the window's
-    /// own construction already needs the settings store. Attached rather than injected, and it throws instead of
-    /// returning null — a shell that was never attached is a wiring mistake at startup, and this is the stack
-    /// trace that says so. The alternative, a nullable that pages null-check, buys silence: the symptom becomes a
-    /// Connect button that does nothing.
-    /// </para>
+    /// The shell, once the front end has attached one. The one late-bound member: the graph is built before
+    /// the window. Throws <see cref="InvalidOperationException"/> when no shell is attached.
     /// </summary>
     public IShellNavigator Shell => _shell ?? throw new InvalidOperationException(
         "No shell has been attached to RipcordAppServices. The front end must call AttachShell(...) as it "
         + "creates its main window, before any surface that shows or closes a stream can run.");
 
-    /// <summary>Attach the shell. Called once, by the front end, as its main window is constructed.</summary>
+    /// <summary>
+    /// Attaches the shell. Called once, by the front end, as its main window is constructed. Throws when a
+    /// different shell is already attached.
+    /// </summary>
     public void AttachShell(IShellNavigator shell)
     {
         ArgumentNullException.ThrowIfNull(shell);
@@ -138,8 +106,7 @@ public sealed class RipcordAppServices
 
     // ---- factories -------------------------------------------------------------------------------
     //
-    // Everything below is per-surface rather than shared, which is the whole distinction this type draws: a
-    // store is one object the app over, a view-model belongs to the surface showing it and dies with it.
+    // Everything below is per-surface, not shared: a view-model belongs to the surface showing it.
 
     public AddConsoleFlow CreateAddConsoleFlow(bool partOfSetup = false)
         => new(
@@ -153,23 +120,22 @@ public sealed class RipcordAppServices
         => new(scope, Settings, Consoles, VideoCapabilities, Dispatcher);
 
     /// <summary>
-    /// The account surface's view-model. Per-surface like the others, but note that the session it wraps is the
-    /// shared one: two account surfaces would show the same sign-in state, which is the intent.
+    /// The account surface's view-model. Per-surface, over the shared session, so two account surfaces show
+    /// the same sign-in state.
     /// </summary>
     public AccountViewModel CreateAccountViewModel()
         => new(Account, Dispatcher, Consoles);
 
     /// <summary>
     /// The console list's reachability monitor, with the account service as the fallback for a console that
-    /// does not answer on this network — which is the difference between "offline" and "somewhere else".
+    /// does not answer on this network.
     /// </summary>
     public ConsoleReachabilityMonitor CreateReachabilityMonitor()
         => new(
             ReachabilityProbe,
             accountConsoles: AccountConsolesAsync,
             rediscover: RediscoverAsync,
-            // The address and the host id: the monitor learns an id too (a console paired from away), and saving
-            // only the address dropped it, so the card knew it until the app closed (hardware, 2026-12-17).
+            // Save the host id with the address: the monitor learns an id too, for a console paired from away.
             addressChanged: moved => Consoles.Update(
                 moved.Id, stored => stored with { Host = moved.Host, HostId = moved.HostId ?? stored.HostId }),
             linked: linked => Consoles.Update(
@@ -177,10 +143,8 @@ public sealed class RipcordAppServices
             isOnThisNetwork: IsOnThisNetwork);
 
     /// <summary>
-    /// A broadcast sweep of this network, for following a console whose DHCP lease has moved it. The window is
-    /// the scanner's own default rather than the pairing flow's longer one: this runs behind a console list the
-    /// user is already looking at, and anything that has not answered in a second will not look more present
-    /// in four.
+    /// A broadcast sweep of this network, for following a console whose DHCP lease has moved it. Uses a shorter
+    /// window than the pairing flow's.
     /// </summary>
     private async Task<IReadOnlyCollection<DiscoveredConsole>> RediscoverAsync(
         CancellationToken cancellationToken)
@@ -197,9 +161,7 @@ public sealed class RipcordAppServices
         return found;
     }
 
-    /// <summary>Collects a scan into a list, completing when the scan does. Errors end it quietly — a sweep
-    /// that failed is indistinguishable from one that found nothing, and neither is worth an exception here.
-    /// </summary>
+    /// <summary>Collects a scan into a list, completing when the scan does. An error ends it quietly.</summary>
     private sealed class ScanSink(List<DiscoveredConsole> into, TaskCompletionSource done)
         : IObserver<DiscoveredConsole>
     {
@@ -217,15 +179,12 @@ public sealed class RipcordAppServices
     }
 
     /// <summary>
-    /// The consoles the signed-in account lists. Empty when nobody is signed in, which makes the monitor behave
-    /// exactly as it did before there was an account tier. The monitor reads <c>RemotePlayEnabled</c> itself:
-    /// a console with the feature switched off is listed and can't be streamed from.
+    /// The consoles the signed-in account lists. Empty when nobody is signed in. A console with remote play
+    /// switched off is still listed; callers read <c>RemotePlayEnabled</c> themselves.
     ///
     /// <para>
-    /// <b>Shared for a short while.</b> The console list asks for suggestions as it opens, and the reachability
-    /// monitor asks again if a console is silent; one list answers both. Held for
-    /// <see cref="AccountListFreshFor"/>, and a failed ask is not held, so the next one tries again. No lock: two
-    /// callers racing past an empty cache make two calls, which is the cost of being wrong here.
+    /// Cached for <see cref="AccountListFreshFor"/> and shared between callers; a failed ask is not held. No
+    /// lock: two callers racing past an empty cache make two calls.
     /// </para>
     /// </summary>
     private Task<IReadOnlyList<CloudConsole>> AccountConsolesAsync(CancellationToken cancellationToken)
@@ -244,8 +203,8 @@ public sealed class RipcordAppServices
             return cached.List;
         }
 
-        // Not tied to this caller's token: a list shared with the next caller must not be cancelled by the first
-        // one leaving. The account session's own timeouts bound it.
+        // Not tied to this caller's token: the list is shared with the next caller. The account session's own
+        // timeouts bound it.
         Task<IReadOnlyList<CloudConsole>> asked = Account.ListConsolesAsync(CancellationToken.None);
         Volatile.Write(ref _accountList, new AccountListCache(DateTimeOffset.UtcNow, asked));
         return asked.WaitAsync(cancellationToken);
@@ -260,8 +219,7 @@ public sealed class RipcordAppServices
 
     /// <summary>
     /// The consoles on the account to suggest on the console list: not added, of a family Ripcord knows, not
-    /// dismissed (<see cref="ConsoleSuggestions"/>). Empty when nobody is signed in, and when asking fails: a
-    /// suggestion is never worth an error.
+    /// dismissed (<see cref="ConsoleSuggestions"/>). Empty when nobody is signed in, and when asking fails.
     /// </summary>
     public async Task<IReadOnlyList<CloudConsole>> SuggestedConsolesAsync(
         IReadOnlyList<PairedConsole> paired, CancellationToken cancellationToken)
@@ -283,14 +241,14 @@ public sealed class RipcordAppServices
 
     private AccountConsoleAdder? _consoleAdder;
 
-    /// <summary>A suggested console's view-model, per surface like a card's.</summary>
+    /// <summary>A suggested console's view-model, per surface.</summary>
     public SuggestedConsoleViewModel CreateSuggestion(CloudConsole console, string? where = null)
         => new(console, ConsoleAdder, Settings, Dispatcher, where);
 
     /// <summary>
     /// The consoles on this network to suggest (<see cref="ConsoleSuggestions.OnThisNetwork"/>): one short scan,
-    /// and the account's list, which may be cached, to leave its consoles to its own suggestions. Never an error:
-    /// a failed scan or ask suggests nothing.
+    /// and the account's list, which may be cached, to exclude the account's own consoles. A failed scan or ask
+    /// suggests nothing.
     /// </summary>
     public async Task<IReadOnlyList<DiscoveredConsole>> SuggestedOnThisNetworkAsync(
         IReadOnlyList<PairedConsole> paired, CancellationToken cancellationToken)
@@ -354,11 +312,11 @@ public sealed class RipcordAppServices
         return ConsoleLinking.Choices(console, listed, Consoles.Load());
     }
 
-    /// <summary>Link a card's console to the account's entry it was matched with by hand. Null when taken.</summary>
+    /// <summary>Links a card's console to the account's entry it was matched with by hand. Null when taken.</summary>
     public PairedConsole? LinkConsole(PairedConsole console, CloudConsole chosen)
         => ConsoleLinking.Link(Consoles, console, chosen);
 
-    /// <summary>Remove a console now, with the way to put it back (<see cref="ConsoleRemoval"/>).</summary>
+    /// <summary>Removes a console now, with the way to put it back (<see cref="ConsoleRemoval"/>).</summary>
     public ConsoleRemoval RemoveConsole(PairedConsole console)
         => ConsoleRemoval.Remove(console, Consoles, Settings);
 
@@ -366,9 +324,8 @@ public sealed class RipcordAppServices
         => new(console, Dispatcher);
 
     /// <summary>
-    /// Build the streaming surface's view-model over <paramref name="pipeline"/>. The pipeline comes from the
-    /// caller rather than the graph because it is a device the surface itself creates and destroys — see
-    /// <see cref="IVideoPipelineStats"/>.
+    /// Builds the streaming surface's view-model over <paramref name="pipeline"/>, a device the surface itself
+    /// creates and destroys; see <see cref="IVideoPipelineStats"/>.
     /// </summary>
     public SessionViewModel CreateSessionViewModel(IVideoPipelineStats pipeline)
         => new(pipeline, Settings.Current, Dispatcher);

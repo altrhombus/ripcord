@@ -1,13 +1,11 @@
 /*
  * libripcord fuzzing - the STUN Binding Response parser.
  *
- * The only parser in the core that reads bytes from the open internet rather than the LAN or a console:
- * whichever public server answers, or anything that can reach the socket's reflexive address, which is
- * by construction reachable from outside the NAT. Nothing is authenticated.
+ * The only parser in the core that reads bytes from the open internet. Nothing is authenticated.
  *
- * Raw input almost never passes the cookie check, so most of it would stop at the header. Each input is
- * therefore also spliced behind a valid header whose declared length is the input's own, which puts the
- * fuzzer's bytes straight into the attribute walk, where every length it trusts is a read.
+ * Raw input almost never passes the cookie check. Each input is therefore also spliced behind a valid
+ * header whose declared length is the input's own, which puts the fuzzer's bytes into the attribute
+ * walk.
  */
 #include "../../net/rc_stun.h"
 

@@ -7,9 +7,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Covers the connect-path integration seams built in Session 10: the file credential store
-/// (<see cref="HalyardPairingCredentialStore"/>), the control-secrets loader, and the session factory.
-/// These are what let a live <see cref="HalyardStreamingSession"/> actually be constructed.
+/// The connect-path wiring: the file credential store (<see cref="HalyardPairingCredentialStore"/>), the
+/// control-secrets loader and the session factory.
 /// </summary>
 public class SessionWiringTests
 {
@@ -74,10 +73,7 @@ public class SessionWiringTests
         Assert.Equal(new byte[] { 7 }, await store.LoadAsync("c", CancellationToken.None));
     }
 
-    // SkippableFact, not Fact: this calls Skip.If, and under a plain [Fact] the SkipException surfaces as a
-    // FAILURE instead of a skip. The gitignored fixture is found by walking up from the test binary, so that
-    // would be a spurious red test on a fresh clone without it, or in any build whose output lands outside
-    // the repo tree.
+    // SkippableFact, not Fact: under a plain [Fact] the SkipException from Skip.If is a failure, not a skip.
     [SkippableFact]
     public void ControlSecretsLoader_LoadsFixtureWhenPresent()
     {

@@ -5,15 +5,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The power-monitor debounce policy and the quality caps it drives.
-///
-/// <para>
-/// The reading itself needs a real Windows host, so what is tested here is the part that would misbehave
-/// silently: which transitions are worth telling the bandwidth controller about (it re-evaluates quality on
-/// every report, so a battery percentage ticking down one point must not trigger one), and that each device
-/// signal actually reduces quality — a cap that nothing reports battery or energy saver to can never engage
-/// at all.
-/// </para>
+/// The power-monitor debounce policy and the quality caps it drives. The reading itself needs a Windows host.
 /// </summary>
 public class PowerThermalMonitorTests
 {
@@ -79,8 +71,7 @@ public class PowerThermalMonitorTests
 
         Assert.NotNull(monitor.Current);
 
-        // Off Windows there is no implementation, and the fallback must claim external power rather than
-        // guessing battery — a wrong guess would cap quality on a desktop.
+        // Off Windows the fallback claims external power, so a desktop is never capped on a guess.
         if (!OperatingSystem.IsWindows())
         {
             Assert.IsType<UnknownPowerThermalMonitor>(monitor);
@@ -97,8 +88,7 @@ public class PowerThermalMonitorTests
     [Fact]
     public void EnergySaver_ReducesQualityBeyondTheBatteryCap()
     {
-        // The gap this closes: energy saver is precisely detectable and is explicit user intent, so it should
-        // bite at least as hard as an inferred thermal state.
+        // Energy saver must cap at least as hard as an inferred thermal state.
         var batteryOnly = new AdaptiveBandwidthController(Request);
         batteryOnly.ReportThermalPowerState(Battery(60));
 
@@ -126,7 +116,7 @@ public class PowerThermalMonitorTests
     [Fact]
     public void EachCapReasonIsNamedSpecifically()
     {
-        // The overlay and the trace should say WHICH device limit applies, not just "to save battery".
+        // The reason names which device limit applies.
         var thermal = new AdaptiveBandwidthController(Request);
         thermal.ReportThermalPowerState(Battery(80, thermal: true));
         Assert.Contains("thermally", thermal.LastDecisionReason, StringComparison.OrdinalIgnoreCase);
@@ -139,8 +129,7 @@ public class PowerThermalMonitorTests
         saver.ReportThermalPowerState(Battery(70, energySaver: true));
         Assert.Contains("energy saver", saver.LastDecisionReason, StringComparison.OrdinalIgnoreCase);
 
-        // A LOW battery, since a healthy one is deliberately not a cap at all — and the reason should
-        // quote the actual percentage rather than a vague "to save battery".
+        // A low battery, since a healthy one is not a cap; the reason quotes the percentage.
         var plain = new AdaptiveBandwidthController(Request);
         plain.ReportThermalPowerState(Battery(20));
         Assert.Contains("battery is low (20%)", plain.LastDecisionReason, StringComparison.OrdinalIgnoreCase);

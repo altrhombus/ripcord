@@ -1,4 +1,4 @@
-/* See rc_discover.h for what this establishes and why bind() to port 0 is asked separately. */
+/* See rc_discover.h. */
 #include "rc_discover.h"
 
 #include "platform/rc_platform.h"
@@ -13,11 +13,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-/*
- * sin_len is set on every sockaddr here. The PS3's sockaddr_in carries a leading length byte in the
- * original BSD style that Linux and the 3DS both dropped, so code written against either compiles
- * unchanged and leaves it zero - source/net/rc_netlog.c records whether the field is required.
- */
+/* sin_len is set on every sockaddr here: the PS3's sockaddr_in carries a leading BSD-style length byte. */
 static void fill_addr(struct sockaddr_in *a, const char *ip, unsigned short port)
 {
     memset(a, 0, sizeof(*a));
@@ -31,14 +27,11 @@ static void fill_addr(struct sockaddr_in *a, const char *ip, unsigned short port
 }
 
 /*
- * BOTH FAMILIES. The two differ in the port they listen on and in the protocol version they expect
- * echoed back - 9302 and 00030010 for a PS5, 987 and 00020020 for a PS4 - so a PS5 probe never reaches
- * a PS4.
+ * Both families. They differ in the port they listen on and the protocol version they expect echoed
+ * back: 9302 and 00030010 for a PS5, 987 and 00020020 for a PS4.
  *
- * ONE SOCKET IS ENOUGH for both. The replies come back to the source address and port of the probe, not
- * to the port it was sent to, so a single bound socket receives both and the parser does not need to be
- * told which it is reading - the reply says so itself, in the host type this port carries through to
- * pairing.
+ * One socket serves both: replies come back to the probe's source address and port, and each reply
+ * carries its own host type.
  */
 static const halyard_discovery_profile *const kProfiles[] = {
     &halyard_discovery_profile_ps5,
@@ -46,14 +39,7 @@ static const halyard_discovery_profile *const kProfiles[] = {
 };
 #define RC_DISCOVER_PROFILES ((int)(sizeof(kProfiles) / sizeof(kProfiles[0])))
 
-/*
- * OPEN, PUMP, CLOSE - so a caller with a screen to keep drawing can ask without stopping.
- *
- * rc_discover blocks for its whole window, which is right for a bring-up probe and would freeze the
- * shell for a second and a half on every refresh. The receive loop is non-blocking - MSG_DONTWAIT and
- * a sleep - so the split only moves the socket's lifetime into the caller's hands. rc_discover is these
- * three in a loop, so the bring-up path exercises them on every run.
- */
+/* Open, pump, close: the non-blocking form. rc_discover is these three in a loop. */
 int rc_discover_open(rc_discover_result *out)
 {
     const halyard_discovery_profile *profile = &halyard_discovery_profile_ps5;
@@ -82,11 +68,8 @@ int rc_discover_open(rc_discover_result *out)
     out->socket_ok = 1;
 
     /*
-     * THE QUESTION rc_platform.h RAISES. Port 0 means "any free port", which is what a client that
-     * only needs to receive replies to its own request should ask for - and it is the exact idiom the
-     * 3DS rejects outright. Asked here, recorded, and not treated as fatal: if this platform refuses
-     * it, discovery can still work from a fixed port, and knowing which of those is true is worth more
-     * than a run that quietly picked the safe option.
+     * Asks whether bind() to port 0 is accepted, and records the answer. A refusal is not fatal:
+     * discovery falls back to a fixed port.
      */
     fill_addr(&local, NULL, 0);
     if (bind(sock, (struct sockaddr *)&local, (socklen_t)sizeof(local)) < 0) {
@@ -106,10 +89,8 @@ int rc_discover_open(rc_discover_result *out)
     fill_addr(&bcast, "255.255.255.255", profile->port);
 
     /*
-     * THE sin_len EXPERIMENT. See rc_discover.h: whether this field is required decides whether
-     * libripcord needs changing, and it was copied from a sample rather than established. The zeroed
-     * attempt goes first so that if it works, the console has already seen a probe by the time the
-     * second one goes out - either way the reply handling below is unchanged.
+     * The sin_len question (see rc_discover.h): the same probe goes out once with the field zeroed,
+     * then once with it set. Reply handling is the same either way.
      */
     {
         struct sockaddr_in zeroed = bcast;
@@ -126,12 +107,7 @@ int rc_discover_open(rc_discover_result *out)
     out->sinlen_set_send_ok = 1;
     out->probes_sent = out->sinlen_zero_send_ok ? 2 : 1;
 
-    /*
-     * AND THE REST OF THE FAMILIES. The first is already out - it carried the sin_len experiment above,
-     * which wants one probe and not a loop around it - so this sends every profile after it. A send
-     * that fails is not fatal: one family answering is a better outcome than neither, and a network
-     * that refuses a broadcast to one port has already been reported by the send that did go.
-     */
+    /* The remaining families. The first profile is already out. A failed send here is not fatal. */
     for (p = 1; p < RC_DISCOVER_PROFILES; p++) {
         char other[128];
         size_t other_len = halyard_discovery_build_probe(kProfiles[p], other, sizeof(other));
@@ -144,11 +120,6 @@ int rc_discover_open(rc_discover_result *out)
             out->probes_sent++;
     }
 
-    /*
-     * Poll rather than block. rc_time_ms is the seam's monotonic clock - the one rc_platform_ps3.c
-     * derives from the time base precisely so a deadline cannot be moved by the console's wall clock -
-     * and a non-blocking recvfrom in a timed loop needs nothing more from the platform.
-     */
     return sock;
 }
 
@@ -183,12 +154,7 @@ int rc_discover_pump(int sock, rc_discover_result *out, int found)
 
                 out->parsed++;
 
-                /*
-                 * DEDUPE BY host-id. Two probes go out - see the sin_len experiment above - so one
-                 * console answers twice. A console can also reply more than once to a single
-                 * broadcast, and a list that grows an entry per datagram is a list that shows the same
-                 * machine repeatedly.
-                 */
+                /* Dedupe by host-id: two probes go out, and a console can answer one more than once. */
                 for (j = 0; j < found; j++)
                     if (strcmp(out->console[j].host_id, out->console[found].host_id) == 0) {
                         dup = 1;
@@ -210,10 +176,7 @@ void rc_discover_close(int sock)
         (void)close(sock);
 }
 
-/*
- * The blocking form, built from the three above - which is what keeps them honest, since every
- * bring-up run drives this path.
- */
+/* The blocking form, built from the three above. */
 int rc_discover(unsigned timeout_ms, rc_discover_result *out)
 {
     uint64_t deadline;

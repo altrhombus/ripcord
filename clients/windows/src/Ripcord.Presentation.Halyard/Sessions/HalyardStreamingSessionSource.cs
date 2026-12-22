@@ -26,27 +26,19 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     private readonly Func<DateTimeOffset> _now;
 
     /// <param name="accountSession">
-    /// Built per attempt, not once: it holds a single-use push socket, so a connect that has been tried and
-    /// torn down cannot be tried again on the same object — and connecting is the thing a user retries.
-    /// Returns null when this build has no account tier at all.
+    /// Built per attempt: it holds a single-use push socket. Returns null when this build has no account tier.
     /// </param>
     /// <param name="isOnThisNetwork">
-    /// Whether an address is on a network this machine is attached to. Injectable so the route decision can be
-    /// tested at all: the real answer comes from the interface table, so a test that used it would pass or fail
-    /// depending on whose machine it ran on.
+    /// Whether an address is on a network this machine is attached to. Injectable for tests; the real answer
+    /// comes from the interface table.
     /// </param>
     /// <param name="accountAvailable">
-    /// Whether this build has an account tier at all — asked when choosing a route.
-    ///
-    /// <para>
-    /// Separate from <paramref name="accountSession"/> because deciding must not build one. The connector owns
-    /// a single-use push socket, so constructing one merely to null-check it allocates a WebSocket and throws
-    /// it away on every route decision.
-    /// </para>
+    /// Whether this build has an account tier, asked when choosing a route. Separate from
+    /// <paramref name="accountSession"/> because deciding must not build one.
     /// </param>
     /// <param name="localSession">
-    /// Builds the LAN route's sessions in place of <paramref name="factory"/>: Phase 4's seam 3, the Rust engine's
-    /// session, which the app always supplies. Null keeps the managed session, for the lab's comparison runs.
+    /// Builds the LAN route's sessions in place of <paramref name="factory"/>: the Rust engine's session, which
+    /// the app always supplies. Null keeps the managed session, for the lab's comparison runs.
     /// </param>
     /// <param name="now">The clock that decides whether a console was paired moments ago; the system's by default.</param>
     public HalyardStreamingSessionSource(
@@ -93,9 +85,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 "Pairing with this console through your account as it connects — this is its first connect."));
         }
 
-        // Reachability is asked of the interface table, not of the console: this runs before anything is
-        // sent, and a probe that waits for a timeout would put seconds in front of every connect just to
-        // learn what the routing table already knows.
+        // Reachability is asked of the interface table, not of the console: nothing is sent before a connect.
         if (_isOnThisNetwork(console.Host))
         {
             return Task.FromResult(new StreamingRouteChoice(
@@ -104,8 +94,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
 
         if (string.IsNullOrEmpty(console.CloudDeviceId))
         {
-            // Paired by code rather than through the account, so the cloud has no name for it. Local is the
-            // only route, and letting it try and fail says more than refusing here would.
+            // Paired by code, not through the account, so the cloud has no name for it. Local is the only route.
             return Task.FromResult(new StreamingRouteChoice(
                 StreamingRoute.Local,
                 "This console isn't on your network, and it was paired without an account — so there's no "
@@ -201,8 +190,8 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 result.FailureReason ?? "The account service did not open a connection to this console.");
         }
 
-        // The association outlives the handshake and must die with the stream, so it is handed to the session
-        // rather than left for the caller to remember -- see AccountRouteSession.
+        // The association outlives the handshake and must die with the stream, so the session owns it (see
+        // AccountRouteSession).
         return new AccountRouteSession(result.Session, result.Association);
     }
 }

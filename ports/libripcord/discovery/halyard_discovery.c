@@ -22,9 +22,8 @@ size_t halyard_discovery_build_probe(const halyard_discovery_profile *profile, c
 int halyard_discovery_parse_response(const char *data, size_t length, const char *source_address,
                                      halyard_discovered_console *out)
 {
-    /* SRCH responses are a handful of short header lines - well under this, even with a generous
-     * host-name. A datagram that somehow exceeds it is truncated, not rejected: the status line and
-     * host-id (both near the front) are what parsing actually depends on. */
+    /* SRCH responses are a handful of short header lines, well under this. A longer datagram is
+     * truncated, not rejected: the status line and host-id, both near the front, are what parsing needs. */
     char text[1024];
     size_t copy_len = (length < sizeof(text) - 1) ? length : sizeof(text) - 1;
     const char *text_end;

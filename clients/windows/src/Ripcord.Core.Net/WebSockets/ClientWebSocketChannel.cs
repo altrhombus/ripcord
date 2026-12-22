@@ -5,14 +5,10 @@ using System.Text;
 namespace Ripcord.Core.Net.WebSockets;
 
 /// <summary>
-/// The real <see cref="IWebSocketChannel"/> over <see cref="ClientWebSocket"/>.
-///
-/// <para>
-/// Deliberately thin: connect, reassemble text messages, close. The keepalive is the framework's own — setting
-/// <see cref="ClientWebSocketOptions.KeepAliveInterval"/> makes <see cref="ClientWebSocket"/> send protocol
-/// ping frames on that cadence, which is exactly the ~10 s ping the push service expects, so there is no manual
-/// ping loop to get wrong.
-/// </para>
+/// The real <see cref="IWebSocketChannel"/> over <see cref="ClientWebSocket"/>: connect, reassemble text
+/// messages, close. The keepalive is the framework's own: <see cref="ClientWebSocketOptions.KeepAliveInterval"/>
+/// sends protocol ping frames on that cadence (the push service expects about 10 s), so there is no manual
+/// ping loop.
 /// </summary>
 public sealed class ClientWebSocketChannel : IWebSocketChannel
 {
@@ -30,9 +26,8 @@ public sealed class ClientWebSocketChannel : IWebSocketChannel
 
         foreach ((string name, string value) in headers)
         {
-            // Sec-WebSocket-Protocol is not an ordinary request header — ClientWebSocket owns the whole
-            // Sec-WebSocket-* handshake and validates the server's echo, so a required subprotocol must be
-            // offered through AddSubProtocol, not stuffed into the header collection (which it would reject).
+            // ClientWebSocket owns the Sec-WebSocket-* handshake and rejects this header in the collection, so a
+            // required subprotocol is offered through AddSubProtocol.
             if (string.Equals(name, "Sec-WebSocket-Protocol", StringComparison.OrdinalIgnoreCase))
             {
                 _socket.Options.AddSubProtocol(value);
@@ -59,7 +54,7 @@ public sealed class ClientWebSocketChannel : IWebSocketChannel
             throw new InvalidOperationException("ReceiveAsync called before ConnectAsync.");
         }
 
-        // Rented buffer per receive; text messages here are small (a few KB of JSON) but may still span frames.
+        // Text messages here are a few KB of JSON but may still span frames.
         byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
         try
         {
@@ -74,7 +69,7 @@ public sealed class ClientWebSocketChannel : IWebSocketChannel
                 catch (WebSocketException)
                 {
                     // An abnormal close (the push service's app-code 4101 teardown lands here) is reported as
-                    // end-of-stream rather than thrown — the receive loop above treats null as "closed".
+                    // end-of-stream, not thrown.
                     return null;
                 }
 
@@ -87,8 +82,7 @@ public sealed class ClientWebSocketChannel : IWebSocketChannel
 
                 if (result.EndOfMessage)
                 {
-                    // Binary frames are not expected on this channel; if one arrives, skip it rather than
-                    // decode bytes as text, and wait for the next message.
+                    // Binary frames are not expected here; skip one and wait for the next message.
                     if (result.MessageType != WebSocketMessageType.Text)
                     {
                         message.SetLength(0);
@@ -117,7 +111,7 @@ public sealed class ClientWebSocketChannel : IWebSocketChannel
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
         {
-            // A best-effort clean close; the peer may already be gone. Disposal must not throw.
+            // Best-effort clean close; the peer may already be gone. Disposal must not throw.
         }
         finally
         {

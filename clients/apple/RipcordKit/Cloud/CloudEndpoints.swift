@@ -1,11 +1,8 @@
-// Cloud endpoints and on-wire tokens, ported from clients/windows/src/Ripcord.Cloud.Halyard/HalyardCloudModels.cs
-// (HalyardEndpoints) and HalyardPushChannel.cs (HalyardPushHeaders). Structure from
-// docs/protocol/ps5-cloud-session-api.md.
+// Cloud endpoints and on-wire tokens (docs/protocol/ps5-cloud-session-api.md).
 //
 // Every string here is an interoperability fact, not a naming choice (docs/architecture.md, "Naming"): hostnames,
-// paths, header names and values, platform tags. They are verbatim from the .NET reference, which has them
-// verbatim from our own captures. Do not tidy them, and do not "fix" the Windows ones for the Mac: they are
-// what the service has been shown to accept, and nothing has shown it accepts anything else.
+// paths, header names and values, platform tags, verbatim from our own captures. Do not tidy them, and do
+// not change the Windows ones for the Mac: nothing has shown the service accepts anything else.
 
 import Foundation
 
@@ -37,17 +34,15 @@ public enum CloudEndpoints {
     /// The signaling channel.
     public static let signalingChannel = "remote_play:1"
 
-    /// The `User-Agent` the vendor client sends on every cloud REST call (captured, cap107 and every other
-    /// rendezvous capture).
+    /// The `User-Agent` the vendor client sends on every cloud REST call (captured).
     public static let cloudUserAgent = "RpNetHttpUtilImpl"
 }
 
-/// The push WebSocket upgrade's required values, captured verbatim from a vendor handshake (cap68). The
+/// The push WebSocket upgrade's required values, captured verbatim from a vendor handshake. The
 /// front-end 400s an upgrade without the subprotocol and expects the `X-PSN-*` set.
 ///
-/// **They say Windows, and stay saying Windows.** `OsVersion` is the captured value. Whether the service
-/// would accept a Mac-shaped one is [X]: nothing has tested it, and the dotnet client has shown this one
-/// works. The same goes for the `Windows` client type the connect command carries.
+/// They say Windows. `OsVersion` is the captured value. Whether the service would accept a Mac-shaped one
+/// is [X]: nothing has tested it. The same goes for the `Windows` client type the connect command carries.
 public enum PushHeaders {
     /// The subprotocol the push front-end requires; omitting it is a 400.
     public static let subProtocol = "np-pushpacket"
@@ -61,17 +56,16 @@ public enum PushHeaders {
     public static let reconnection = "false"
 }
 
-/// Tunables the .NET reference fixes, collected so the port's timing can be checked against it in one place.
+/// The cloud tier's timeouts and intervals, in one place.
 public enum CloudTiming {
-    /// HalyardAppServices builds the account gateway's HttpClient with a 20-second timeout rather than the
-    /// default hundred: every call is a short request the user is waiting on, and the connect path retries.
+    /// Each cloud REST request: a short request the user is waiting on, and the connect path retries.
     public static let requestTimeout: TimeInterval = 20
-    /// HalyardWanConnection's leave-on-disconnect.
+    /// Leaving the session when a WAN connection closes.
     public static let wanLeaveTimeout: Duration = .seconds(3)
-    /// HalyardAccountPairing.LeaveQuietlyAsync.
+    /// Leaving the session on the account route.
     public static let accountLeaveTimeout: Duration = .seconds(10)
-    /// ClientWebSocketChannel's best-effort clean close.
+    /// The WebSocket's best-effort clean close.
     public static let webSocketCloseTimeout: Duration = .seconds(2)
-    /// HalyardPushServerInfo.ClientKeepAlive's fallback when the lookup names none.
+    /// The push keepalive when the lookup names none.
     public static let defaultKeepAlive: Duration = .seconds(10)
 }

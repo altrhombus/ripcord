@@ -1,21 +1,18 @@
 /*
  * libripcord - the control-plane session, as a reusable object.
  *
- * The orchestration arm -> /sess/init -> /sess/ctrl -> the persistent binary channel, as one object, so
- * a connect flow (ports/libripcord/client, or a port's own) can run the sequence and then keep going into the
- * stream plane. The same sequence, written out in ports/ripcord-3ds/source/session/main.c, ran against
- * a real PS5 on 2026-08-12.
+ * Runs arm -> /sess/init -> /sess/ctrl -> the persistent binary channel, so a connect flow
+ * (ports/libripcord/client, or a port's own) can run the sequence and keep servicing it into the
+ * stream plane.
  *
- * SINGLE-THREADED AND NON-BLOCKING BY DESIGN. Everything here polls: the socket is non-blocking from the
- * moment it connects, and service() does at most one unit of work per call. That lets one thread hold
- * this channel open - answering HEARTBEAT_REQ, which a console requires or it resets the session
- * ~15-30 s in - while driving the UDP senkusha/Takion work that follows. Nothing here creates a thread.
+ * Single-threaded and non-blocking: the socket is non-blocking once connected, and service() does at
+ * most one unit of work per call. Keep calling it during the UDP stream work: a console that gets no
+ * answer to HEARTBEAT_REQ resets the session about 15-30 s in.
  *
- * THE COUNTER. The control-field cipher runs one counter per CONNECTION, not per field or per message
- * type: the five /sess/ctrl headers consume 0-4 (halyard_sess_fields.h), and anything encrypted later
- * on this same connection - a login passcode, the launch spec - continues from `next_counter` below.
- * Restarting it reuses an IV, a key-recovery bug that shows nothing on the wire. Take the value from
- * here; never hardcode one.
+ * The counter: the control-field cipher runs one counter per connection, not per field or message
+ * type. The five /sess/ctrl headers consume 0-4 (halyard_sess_fields.h), and anything encrypted later
+ * on the same connection continues from `next_counter` below. Restarting it reuses an IV. Take the
+ * value from the session; never hardcode one.
  */
 #ifndef HALYARD_CONTROL_SESSION_H
 #define HALYARD_CONTROL_SESSION_H
@@ -29,12 +26,8 @@
 #define HALYARD_CONTROL_SESSION_BUFFER 4096
 
 /*
- * How much of a frame's payload service() will decrypt for the caller.
- *
- * Every payload-carrying frame SPENDS a counter whether or not this decrypts it - the console's sequence
- * does not care what we can hold - so a payload larger than this advances the counter and arrives with
- * plaintext_length 0 rather than desynchronising everything after it. The frames the callers read are
- * far smaller than this: the login verdict is one byte.
+ * How much of a frame's payload service() will decrypt for the caller. A larger payload still advances
+ * the counter, and arrives with plaintext_length 0.
  */
 #define HALYARD_CONTROL_PLAINTEXT_MAX 256
 
@@ -42,31 +35,22 @@
 #define HALYARD_CONTROL_RECENT 4
 
 /*
- * THE BYTE PIPE: what the control session asks of the transport underneath it, and nothing else.
+ * The byte pipe: what the control session asks of the transport underneath it.
  *
  * A LAN console serves /sess/init, /sess/ctrl and the binary frames on TCP 9295. A console reached
- * through the cloud rendezvous serves the same three things over the UDP 9303 association
- * (halyard_dgram_channel.h) and refuses 9295 with a generic 403. HTTP, the frame format and the counters
- * are identical on both and live in this file; only what fills the buffer differs. This is the cut the
- * .NET side makes with IHalyardControlChannel (HalyardTcpControlChannel and
- * HalyardDatagramSessionControlChannel).
+ * through the cloud rendezvous serves them over the UDP 9303 association (halyard_dgram_channel.h) and
+ * refuses 9295 with a generic 403. HTTP, the frame format and the counters are the same on both.
  *
- *   open      ONE REQUEST CONNECTION. /sess/init and /sess/ctrl each get a fresh one (init is served
- *             Connection: close). TCP: a connect to host:port, made non-blocking. Datagram: a fresh chunk
- *             connection over the existing prelude (HalyardDatagramSessionControlChannel.ConnectAsync).
- *             Returns a handle >= 0 - for TCP the socket, for the datagram pipe the UDP socket a host can
- *             wait on - or -1. May block, bounded by the transport's own deadline.
- *   send_all  every byte, or failure: 0 on success, -1 on failure (rc_tcp_send_all's contract).
- *   recv      MUST NOT BLOCK: > 0 bytes read into `buffer`; 0 nothing available right now; -1 an error;
+ *   open      one request connection; /sess/init and /sess/ctrl each get a fresh one. Returns a handle
+ *             >= 0 (for TCP the socket, for the datagram pipe the UDP socket a host can wait on), or
+ *             -1. May block, bounded by the transport's own deadline.
+ *   send_all  every byte: 0 on success, -1 on failure.
+ *   recv      must not block: > 0 bytes read into `buffer`; 0 nothing available right now; -1 an error;
  *             -2 the peer closed the connection.
- *   close     end the connection. `polite` is 0 for /sess/init, which the console closes itself, and 1
- *             otherwise: on TCP closing the socket says everything, but on datagrams nothing says it
- *             implicitly, and a console never told keeps the session live and refuses further cloud
- *             sessions until it is rebooted (HalyardDatagramSessionControlChannel.DisposeAsync).
+ *   close     ends the connection. `polite` is 0 for /sess/init, which the console closes itself, and 1
+ *             otherwise. On datagrams a polite close must say so on the wire: a console never told
+ *             keeps the session live and refuses further cloud sessions until it is rebooted.
  *   name      for log lines only ("TCP", "datagram").
- *
- * The TCP pipe below wraps rc_tcp_connect + rc_socket_set_nonblocking, rc_tcp_send_all, rc_tcp_recv and
- * close.
  */
 typedef struct {
     const char *name;
@@ -81,26 +65,22 @@ typedef struct {
 extern const halyard_control_pipe halyard_control_pipe_tcp;
 
 /*
- * How to open, beyond the pairing record. A zeroed struct - or passing NULL - is exactly
- * halyard_control_session_open(): TCP 9295, the ARM probe first, RP-ConPath 1, the record's host as the
- * Host header, and "RP-Version" on /sess/init.
+ * How to open, beyond the pairing record. A zeroed struct, or NULL, is halyard_control_session_open():
+ * TCP 9295, the arm probe first, RP-ConPath 1, the record's host as the Host header, and "RP-Version"
+ * on /sess/init.
  *
- * The datagram route differs in four places, each taken from HalyardStreamingSession.ConnectAsync and its
- * request builders rather than decided here:
+ * The datagram route sets four of them:
  *
- *   skip_arm_probe       the probe arms a TCP listener; on the rendezvous route the control plane rides
- *                        the 9303 association instead, and off-network the probe fires at an address that
- *                        may not route. .NET sends it only when ConnectionPath is Local.
+ *   skip_arm_probe       1 on the rendezvous route: the probe arms the TCP listener, which that route
+ *                        does not use.
  *   connection_path      RP-ConPath: 1 LOCAL, 3 RENDEZVOUS ([W] both seen on the wire; 2 unclaimed). The
- *                        console runs a different A/V bring-up for each, so this is not decoration.
- *   host_header          .NET's HostHeader(): the address right-aligned in three columns with the port
- *                        (halyard_dgram_host_header). A LAN console accepts the plain form, the
- *                        record's host as written, so the TCP path sends that.
- *   init_version_header  .NET sends "Rp-Version" on /sess/init (as the captured client does) and
- *                        "RP-Version" on /sess/ctrl. The TCP path's "RP-Version" is hardware-validated and
- *                        stays; the datagram route follows the capture.
+ *                        console runs a different A/V bring-up for each.
+ *   host_header          the three-column form from halyard_dgram_host_header. A LAN console accepts
+ *                        the record's host as written.
+ *   init_version_header  "Rp-Version" on /sess/init for the datagram route. The TCP path sends
+ *                        "RP-Version", which is hardware-validated.
  *
- * `port` exists so the host suite can run the TCP pipe against a loopback console on a port it owns.
+ * `port` lets a test run the TCP pipe against a loopback console.
  */
 typedef struct {
     const halyard_control_pipe *pipe;   /* NULL: halyard_control_pipe_tcp */
@@ -123,15 +103,13 @@ typedef enum {
 typedef struct {
     halyard_control_event_kind kind;
     unsigned type;                 /* the frame's message type, for MESSAGE/SESSION_READY */
-    const uint8_t *payload;        /* points INTO the session's buffer; valid until the next service() */
+    const uint8_t *payload;        /* points into the session's buffer; valid until the next service() */
     size_t payload_length;
 
     /*
      * The payload decrypted, for frames that carry one. Points into the session; same lifetime as
-     * `payload`. Zero-length means there was nothing to decrypt, the payload was larger than
-     * HALYARD_CONTROL_PLAINTEXT_MAX, or the field cipher is not established - all three are ordinary,
-     * and none of them is distinguishable here on purpose, because the caller's response to each is the
-     * same: it has no plaintext to read.
+     * `payload`. Zero-length when there was nothing to decrypt, the payload was larger than
+     * HALYARD_CONTROL_PLAINTEXT_MAX, or the field cipher is not established.
      */
     const uint8_t *plaintext;
     size_t plaintext_length;
@@ -143,59 +121,39 @@ typedef struct {
     halyard_control_field ctrl;    /* the field/streaminfo cipher for this connection */
     uint64_t next_counter;         /* the next unused cipher counter - see the header note */
 
-    /*
-     * The console's direction has its own counter, and it is NOT next_counter. See
-     * HALYARD_SESS_COUNTER_CONSOLE_START for why it starts at 1 while ours starts at 0.
-     */
+    /* The console's direction has its own counter (HALYARD_SESS_COUNTER_CONSOLE_START). */
     uint64_t recv_counter;
     uint8_t recv_plain[HALYARD_CONTROL_PLAINTEXT_MAX];
 
     int session_ready;
 
     /*
-     * Heartbeat replies that FAILED to send. The reply is fire-and-forget - rc_tcp_send_all retries a
-     * full non-blocking send buffer but eventually returns -1, and the caller cannot see it. A console
-     * that stops hearing our replies stops asking and closes the session ~37 s later, which is
-     * indistinguishable from "the console lost interest" unless this is counted.
+     * Heartbeat replies that failed to send. A console that stops hearing replies closes the session
+     * about 37 s later.
      */
     long heartbeat_send_failures;
 
-    /*
-     * TCP receive activity, to separate "the console sent nothing" from "we failed to read it".
-     *
-     * Hardware shows A/V flowing normally while the TCP control channel goes silent for ~38 s and is
-     * then closed: either the console stopped writing, or we stopped draining. These counts tell which.
-     */
+    /* Receive activity, to tell "the console sent nothing" from "we failed to read it". */
     long recv_calls;
     long recv_bytes;
     long recv_would_block;
 
-    /* Control-frame resynchronisations, and how many bytes they threw away. Should be zero; a non-zero
-     * count means the desync described in the .c happened and was survived. */
+    /* Control-frame resynchronisations, and how many bytes they discarded. Should be zero. */
     long resyncs;
     long resync_discarded;             /* set once SESSION_ID has been seen */
 
-    /*
-     * THE LAST FEW FRAMES PARSED, so a resync can name what preceded it.
-     *
-     * An 80-minute session resynced 14 times and discarded exactly 8 bytes each time, so some message's
-     * real length exceeds its declared length by one header's worth, and the culprit is whatever was
-     * parsed immediately before. A few frames of history give the surrounding sequence too.
-     *
-     * Newest at index 0.
-     */
+    /* The last few frames parsed, newest at index 0, so a resync can name what preceded it. */
     struct {
         unsigned type;
-        size_t payload_length;         /* as DECLARED by the header */
+        size_t payload_length;         /* as declared by the header */
         size_t consumed;               /* header + declared payload - what we actually advanced by */
     } recent[HALYARD_CONTROL_RECENT];
     int recent_count;
     uint8_t buffer[HALYARD_CONTROL_SESSION_BUFFER];
     size_t buffered;
 
-    /* The transport `sock` belongs to - see halyard_control_pipe. Set by open; NULL reads as TCP, so a
-     * session a caller zeroed by hand uses the TCP pipe. Last, so the fields above keep their
-     * offsets. */
+    /* The transport `sock` belongs to (halyard_control_pipe). Set by open; NULL reads as TCP. Kept
+     * last so the fields above keep their offsets. */
     const halyard_control_pipe *pipe;
 } halyard_control_session;
 
@@ -218,34 +176,23 @@ int halyard_control_session_open_with(const halyard_pairing_record *record,
                                       halyard_control_session *out);
 
 /*
- * One non-blocking step. Answers HEARTBEAT_REQ automatically (the caller never has to remember to), and
- * reports anything else through `out_event`. Returns 1 if the session is still healthy, 0 if it has
- * ended - in which case out_event says whether that was a clean close or an error.
+ * One non-blocking step. Answers HEARTBEAT_REQ automatically and reports anything else through
+ * `out_event`. Returns 1 if the session is still healthy, 0 if it has ended; out_event then says
+ * whether that was a clean close or an error.
  *
- * Call this in the caller's main loop, including while it is busy with the UDP stream work; the console
- * does not stop expecting heartbeats just because the stream is coming up.
+ * Call it in the main loop, including during the UDP stream work.
  */
 int halyard_control_session_service(halyard_control_session *session, halyard_control_event *out_event);
 
 /*
- * ANSWER THE SIGN-IN GATE: encrypt `pin` as a control field and send it as TYPE_LOGIN_SUBMIT.
+ * Answers the sign-in prompt: encrypts `pin` as a control field and sends it as TYPE_LOGIN_SUBMIT.
  *
- * A console whose account is locked sends TYPE_LOGIN_PROMPT and then, per halyard_ctrl_message.h,
- * "silently drops every stream handshake" until this is answered: the session opens, stays healthy,
- * and never reaches SESSION_ID.
+ * A console whose account is locked sends TYPE_LOGIN_PROMPT and drops every stream handshake until
+ * this is answered: the session stays healthy and never reaches SESSION_ID.
  *
- * PORTED FROM THE REFERENCE, NOT FROM ANOTHER PORT. clients/windows/src/Ripcord.Protocol.Halyard/Session/
- * HalyardStreamingSession.cs is what this follows. A port may still treat the prompt as fatal; that is
- * the port's choice rather than the protocol's.
- *
- * THE COUNTER ADVANCES ON EVERY CALL, INCLUDING RETRIES. It is one running per-connection value: the
- * five /sess/ctrl headers consumed 0-4, so the first submit is 5, and the reference is explicit that
- * "each retry MUST advance it - a fresh IV per submit, never reused". This function takes the value
- * from the session and advances it there; no caller passes one in.
- *
- * The caller should already be watching for the console's answer - TYPE_LOGIN carries its verdict and
- * SESSION_ID means outright success. On a LAN the console replies in milliseconds, so the reference
- * arms that wait BEFORE submitting.
+ * The counter is taken from the session and advanced on every call, retries included, so no IV is
+ * reused. Start watching for the answer before submitting: TYPE_LOGIN carries the verdict, SESSION_ID
+ * means success, and on a LAN the console replies in milliseconds.
  *
  * `pin` is ASCII digits. Returns 1 if the frame was sent, 0 on a bad passcode, a session without
  * established control crypto, or a send failure.
@@ -258,10 +205,8 @@ int halyard_control_session_send(halyard_control_session *session, unsigned type
                                  const uint8_t *payload, size_t payload_length);
 
 /*
- * Sends a frame whose payload is a control FIELD: `plaintext` encrypted at the session's next counter,
- * which is taken and advanced here, as submit_login does and for the same reason - a counter reused is
- * an IV reused. The rendezvous route's PROBE_REPORT is the caller (HalyardStreamingSession.
- * SendProbeReportAsync: EncryptControlField(_clientFieldCounter++, ...)). At most
+ * Sends a frame whose payload is a control field: `plaintext` encrypted at the session's next counter,
+ * which is taken and advanced here. The rendezvous route's PROBE_REPORT uses it. At most
  * HALYARD_CONTROL_PLAINTEXT_MAX bytes. Returns 1 if the frame was sent.
  */
 int halyard_control_session_send_field(halyard_control_session *session, unsigned type,

@@ -1,11 +1,8 @@
 //! The v1 Halyard derivations: the control-session KDF, field IVs and ciphers, PIN and account
-//! registration, and the account seed. Ported from `ports/libripcord/halyard/`, which is ported from
-//! `Ripcord.Protocol.Halyard.Common/Crypto/V1`. The .NET side stays the reference for these
-//! (docs/engine-plan.md, "The reference implementation"), and the vector files check this port against it.
+//! registration, and the account seed, checked by the vector files.
 //!
-//! [`v2`] and [`rpcs`] are the v2 control plane's (`docs/protocol/ps5-v2-control-plane.md`), ported from
-//! `Crypto/V2`; `v2-control.kat` checks them against the .NET code. Unlike v1, they have not run against a
-//! console from this engine.
+//! [`v2`] and [`rpcs`] are the v2 control plane's (`docs/protocol/ps5-v2-control-plane.md`), checked by
+//! `v2-control.kat`. Unlike v1, they have not run against a console from this engine.
 
 pub mod account_seed;
 pub mod control;

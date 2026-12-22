@@ -3,9 +3,8 @@ using Ripcord.Media.Interop;
 namespace Ripcord.Media;
 
 /// <summary>
-/// Managed façade over the native WASAPI <see cref="AudioRenderer"/>. Open <see cref="Start"/> first,
-/// then read <see cref="SampleRate"/>/<see cref="Channels"/> and push interleaved float PCM at that
-/// format. The decode pipeline's audio path feeds it.
+/// Managed façade over the native WASAPI <see cref="AudioRenderer"/>. Call <see cref="Start"/> first, then
+/// read <see cref="SampleRate"/>/<see cref="Channels"/> and push interleaved float PCM at that format.
 /// </summary>
 public sealed class AudioOutput : IDisposable
 {
@@ -31,9 +30,7 @@ public sealed class AudioOutput : IDisposable
     public void SubmitFloatPcm(float[] interleaved) => SubmitFloatPcm(interleaved, interleaved.Length);
 
     /// <summary>
-    /// Submit the first <paramref name="sampleCount"/> entries of a reused buffer. This overload exists so the
-    /// live audio path can hand over a pooled buffer without slicing it — slicing would allocate on every
-    /// audio frame, and a GC pause on the audio path is audible.
+    /// Submit the first <paramref name="sampleCount"/> entries of a reused buffer, without allocating.
     /// </summary>
     public void SubmitFloatPcm(float[] interleaved, int sampleCount)
     {

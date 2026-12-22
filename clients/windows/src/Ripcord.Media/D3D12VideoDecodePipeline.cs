@@ -15,55 +15,46 @@ public readonly record struct PipelineStats(
     int QueueDepth,
     double PipelineLatencyMs,
     int DecodeMode,
-    /// <summary>UTC ticks when a frame was last presented, or 0 if none ever has. Drives the stream-liveness
-    /// check — "no frames at all" and "frames stopped arriving" are different problems with different advice.</summary>
+    /// <summary>UTC ticks when a frame was last presented, or 0 if none ever has.</summary>
     long LastFrameUtcTicks = 0,
-    /// <summary>Resolution actually being decoded, which the console chooses and need not match the request.</summary>
+    /// <summary>Resolution being decoded. The console chooses it and it need not match the request.</summary>
     int DecodedWidth = 0,
     int DecodedHeight = 0,
-    /// <summary>YCbCr matrix in use and whether the stream signalled it. Surfaced so a colour cast is
-    /// diagnosable rather than something to be argued about by eye.</summary>
+    /// <summary>YCbCr matrix in use and whether the stream signalled it.</summary>
     string ColorMatrix = "",
-    /// <summary>Which decoder MFT was selected, so "HEVC requested" and "HEVC decoding" stay distinguishable —
-    /// and so a change of decoder-selection strategy is visible rather than silent.</summary>
+    /// <summary>Which decoder MFT was selected.</summary>
     string Decoder = "",
-    /// <summary>Raw decode-loop counters. Only worth reading when frames are not appearing.</summary>
+    /// <summary>Raw decode-loop counters.</summary>
     string DecoderDiagnostic = "",
     /// <summary>The stream signals an HDR transfer function (PQ or HLG). Says nothing about what we output.</summary>
     bool IsHdrTransfer = false,
     /// <summary>The display accepts HDR10. Says nothing about what the stream carries.</summary>
     bool IsDisplayHdr = false,
-    /// <summary>Both of the above, and the swap chain accepted the colour space — the only one of the three that
-    /// means "you are looking at HDR". When this is false while <see cref="IsHdrTransfer"/> is true, the picture
-    /// is tone-mapped to SDR. These are separate booleans rather than one so the UI does not infer
-    /// HDR from text, which would light an HDR pill while tone-mapping to SDR.</summary>
+    /// <summary>Both of the above, and the swap chain accepted the colour space: HDR is on screen. False while
+    /// <see cref="IsHdrTransfer"/> is true means the picture is tone-mapped to SDR.</summary>
     bool IsHdrOutput = false,
-    /// <summary>10-bit decode (P010). Independent of HDR — a stream can be 10-bit and SDR.</summary>
+    /// <summary>10-bit decode (P010). Independent of HDR.</summary>
     bool IsTenBit = false,
-    /// <summary>Pixel format in words, e.g. "10-bit P010". Its own field so the video row does not have to be a
-    /// sentence.</summary>
+    /// <summary>Pixel format in words, e.g. "10-bit P010".</summary>
     string VideoFormat = "",
-    /// <summary>What the display is actually being given — "HDR10", "SDR", or which of the two reasons we are
-    /// tone-mapping. Distinct from the stream's transfer function, which belongs on the colour row.</summary>
+    /// <summary>What the display is given: "HDR10", "SDR", or which of the two reasons we are tone-mapping.</summary>
     string HdrOutput = "",
     /// <summary>While Ripcord tone-maps HDR to SDR: the source peak its curve is using, in nits. Zero otherwise.</summary>
     double ToneMapPeakNits = 0,
     /// <summary>While Ripcord tone-maps HDR to SDR: the latest frame's measured peak, in nits. Zero otherwise.</summary>
     double FramePeakNits = 0,
-    /// <summary>Audio frames successfully decoded and submitted, cumulative. At 480 samples per frame and 48 kHz
-    /// this should advance at ~100/s, which makes it a far better liveness signal than "can I hear it".</summary>
+    /// <summary>Audio frames decoded and submitted, cumulative. About 100/s at 480 samples per frame and 48 kHz.</summary>
     long AudioFramesDecoded = 0,
-    /// <summary>Audio frames dropped by a decode or submit error. Nonzero here is the thing to notice.</summary>
+    /// <summary>Audio frames dropped by a decode or submit error.</summary>
     long AudioFramesSkipped = 0,
     /// <summary>Stream format and the device format it is being converted to, or why audio is silent.</summary>
     string AudioFormat = "");
 
 /// <summary>
-/// D3D12-backed decode pipeline over the native <see cref="VideoRenderer"/> (a composition swap
-/// chain). Submissions are non-blocking: video/BGRA frames are queued and a dedicated background
-/// thread does the (potentially expensive) decode + present, so a real stream never blocks the UI
-/// thread. All native-renderer access is serialized under one lock, so the UI-thread dispose can't
-/// race the worker; resizes and display changes are published for the worker to apply.
+/// D3D12-backed decode pipeline over the native <see cref="VideoRenderer"/> (a composition swap chain).
+/// Submissions never block: frames are queued and a background worker decodes and presents. All native
+/// renderer access is serialized under one lock; resizes and display changes are published for the worker
+/// to apply.
 /// </summary>
 public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
 {
@@ -75,8 +66,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     private bool _initialized;
     private bool _decodeModeLogged;
 
-    // Diagnostics for the on-screen readout. Counts are written only on the decode worker; the UI reads them
-    // (benignly — a stale read just skips a sample). Interlocked/Volatile keep the reads torn-free.
+    // Diagnostics for the on-screen readout. Written only on the decode worker, read lock-free by the UI.
     private long _decodedFrames;
     private long _presentedFrames;
     private long _lastPresentLatencyTicks; // demux→present latency of the most recently presented frame
@@ -91,24 +81,20 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
         set
         {
             _upscaleMode = value;
-            // Map the product mode to the renderer's spatial filter: FsrFallback is the bicubic "sharp"
-            // filter, and every other mode (None, AutoSrOs, DirectMlApp) is bilinear.
+            // FsrFallback is the renderer's bicubic "sharp" filter; every other mode is bilinear.
             _renderer.SetUpscaleMode(value == UpscaleMode.FsrFallback ? 1 : 0);
         }
     }
 
     /// <summary>
     /// The active video decode path: 0 = software, 1 = hardware (DXVA) with CPU readback, 2 = hardware (DXVA)
-    /// zero-copy (GPU-resident). Settles after the first few frames. A benign lock-free status read — safe to
-    /// poll from the UI for an on-screen indicator without stalling the decode worker.
+    /// zero-copy (GPU-resident). Settles after the first few frames. Lock-free, safe to poll from the UI.
     /// </summary>
     public int DecodeMode => _initialized ? _renderer.DecodeMode : 0;
 
     /// <summary>
-    /// A lock-free snapshot of decode-pipeline counters for an on-screen diagnostics readout. Cumulative frame
-    /// counts (the UI derives FPS from deltas over its sample interval), the current encoded-frame backlog
-    /// (a large or growing depth = the decoder falling behind → the "seconds behind live" symptom), and the
-    /// demux→present latency of the most recent frame (the part of glass-to-glass we control).
+    /// A lock-free snapshot of the pipeline's counters: cumulative frame counts, the encoded-frame backlog,
+    /// and the demux-to-present latency of the most recent frame.
     /// </summary>
     public PipelineStats GetStats() => new(
         DecodedFrames: Interlocked.Read(ref _decodedFrames),
@@ -134,8 +120,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
         AudioFramesSkipped: Interlocked.Read(ref _audioFramesSkipped),
         AudioFormat: AudioFormatDescription);
 
-    /// <summary>Audio format, or why there is none. Read without the audio lock — a torn read costs one stale
-    /// sample on a diagnostics overlay, whereas contending with the audio submit path costs glitches.</summary>
+    /// <summary>Audio format, or why there is none. Read without the audio lock, so it may be one sample stale.</summary>
     private string AudioFormatDescription
         => _audioFailed || _audioFormat.Length > 0 ? _audioFormat : "waiting for audio";
 
@@ -159,9 +144,8 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     }
 
     /// <summary>
-    /// Which GPU to create the device on. Set before <see cref="StartAsync"/>; changing it afterwards has no
-    /// effect until the pipeline is recreated (switching adapters means a new device and swap chain, so the
-    /// panel has to be re-bound — that is a session-boundary operation, not a live toggle).
+    /// Which GPU to create the device on. Set before <see cref="StartAsync"/>; a later change has no effect
+    /// until the pipeline is recreated.
     /// </summary>
     public GpuSelection GpuSelection { get; set; } = GpuSelection.Auto;
 
@@ -179,16 +163,14 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     public string ActiveAdapterDescription { get; private set; } = string.Empty;
 
     /// <summary>
-    /// Raised once when the graphics device is lost (driver update, TDR, external GPU unplugged). The pipeline
-    /// stops rendering at that point and cannot recover in place; the owner must rebuild it and re-bind the
-    /// swap chain.
+    /// Raised once, on the decode worker, when the graphics device is lost (driver update, TDR, external GPU
+    /// unplugged). Rendering stops; the owner must rebuild the pipeline and re-bind the swap chain.
     /// </summary>
     public event Action<int>? DeviceLost;
 
     /// <summary>
-    /// An HDR10 stream can be shown here even if the display is SDR: the renderer tone-maps it in its present
-    /// shader (Ripcord.Core.Video.HdrToneMap). Needs only a started device; if the zero-copy path the shader
-    /// relies on turns out to be missing, <see cref="TenBitUnrenderable"/> says so and the session falls back.
+    /// True once started: an HDR10 stream can be shown on an SDR display, tone-mapped in the present shader.
+    /// If the zero-copy path the shader needs is missing, <see cref="TenBitUnrenderable"/> is raised.
     /// </summary>
     public bool CanToneMapHdr
     {
@@ -218,8 +200,8 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
 
     /// <summary>
     /// Raised once when a 10-bit (HDR) stream cannot be drawn: no zero-copy path, or it failed mid-stream, and the
-    /// readback path is 8-bit only. Raised on the decode worker, so a UI consumer must marshal. Reconnecting in
-    /// SDR is the answer; the picture would otherwise stay blank.
+    /// readback path is 8-bit only. Raised on the decode worker, so a UI consumer must marshal. The picture
+    /// stays blank until the session reconnects in SDR.
     /// </summary>
     public event Action? TenBitUnrenderable;
 
@@ -241,18 +223,16 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
                 SpecificAdapterLuid,
                 WindowHandle);
 
-            // Before any decode call: the MFT is created lazily on first use and its input type is fixed then,
-            // so the codec has to be known now. This must agree with the launchSpec's videoCodec — asking the
-            // console for HEVC while building an H.264 decoder would yield a stream we cannot decode at all.
+            // Set before any decode call: the MFT fixes its input type on first use. Must agree with the
+            // launchSpec's videoCodec.
             _renderer.SetCodec(
                 config.CodecPreference == VideoCodec.Hevc ? VideoCodecKind.Hevc : VideoCodecKind.H264);
             ActiveAdapterDescription = _renderer.ActiveAdapterDescription;
             _initialized = true;
         }
 
-        // Unbounded: the worker decodes EVERY queued frame (dropping one breaks the H.264 reference chain and
-        // shows as glitching), draining the whole backlog each pass and presenting only the newest. A hard
-        // safety cap in SubmitEncodedVideo bounds memory if the decoder ever falls catastrophically behind.
+        // Unbounded: the worker decodes every queued frame (dropping one breaks the reference chain) and
+        // presents only the newest. SubmitEncodedVideo caps the backlog.
         _jobs = new BlockingCollection<RenderJob>();
         _worker = new Thread(WorkerLoop) { IsBackground = true, Name = "RipcordDecode" };
         _worker.Start();
@@ -260,24 +240,18 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     }
 
     /// <summary>
-    /// Backlog depth at which we stop trying to catch up frame-by-frame and resynchronise instead (~0.5 s at
-    /// 60 fps). If the decoder is that far behind, every one of those frames is stale by the time it appears,
-    /// and once any frame is dropped the reference chain is broken anyway. Asking for a fresh IDR and skipping
-    /// to it costs one brief freeze instead of a stretch of late, corrupt video.
+    /// Backlog depth (about 0.5 s at 60 fps) at which the queue is shed and the pipeline resynchronises on a
+    /// fresh IDR.
     /// </summary>
     private const int MaxQueuedFrames = 30;
 
     /// <summary>
-    /// Raised when the backlog indicates the decoder cannot catch up and a fresh IDR is the fastest way back to
-    /// a clean picture. The owner wires this to the session's keyframe-request path. Throttled by the consumer
-    /// (the session already rate-limits IDR requests).
+    /// Raised when the backlog was shed and a fresh IDR is needed. The owner wires this to the session's
+    /// keyframe-request path, which rate-limits it.
     /// </summary>
     public event Action? KeyFrameRequested;
 
-    /// <summary>
-    /// True while we are discarding frames until the next IDR. Set when the backlog blows out; cleared by the
-    /// first keyframe. Decoding non-keyframes in this state is pure waste — their references were dropped.
-    /// </summary>
+    /// <summary>True while frames are discarded until the next IDR. Cleared by the first keyframe.</summary>
     private volatile bool _awaitingKeyFrame;
 
     public void SubmitEncodedVideo(EncodedVideoFrame frame)
@@ -288,8 +262,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
             return;
         }
 
-        // Catastrophic backlog: shed it entirely and resynchronise on the next IDR rather than grinding
-        // through frames that are already too late to show.
+        // Backlog too deep: shed it and resynchronise on the next IDR.
         if (jobs.Count >= MaxQueuedFrames)
         {
             while (jobs.TryTake(out RenderJob shed))
@@ -305,8 +278,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
             }
         }
 
-        // While resynchronising, drop everything up to the IDR. Cheaper than decoding it, and the picture
-        // snaps back in one step instead of degrading through a broken reference chain.
+        // While resynchronising, drop everything up to the IDR.
         if (_awaitingKeyFrame)
         {
             if (!frame.IsKeyFrame)
@@ -317,8 +289,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
             _awaitingKeyFrame = false;
         }
 
-        // Pooled copy rather than ToArray(), which at 60 fps would allocate a fresh (often >100 KB, i.e.
-        // large-object-heap) array per frame. The worker returns the buffer to the pool once decoded.
+        // Pooled copy, to avoid a large-object-heap allocation per frame. The worker returns the buffer.
         int length = frame.Payload.Length;
         byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
         frame.Payload.Span.CopyTo(buffer);
@@ -341,8 +312,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     private bool _audioReady;
     private bool _audioFailed;
 
-    // Audio observability. Whether it sounds different cannot distinguish "working" from "silently
-    // degraded"; these counters can.
+    // Audio counters for the diagnostics readout.
     private long _audioFramesDecoded;
     private long _audioFramesSkipped;
     private string _audioFormat = string.Empty;
@@ -366,11 +336,8 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
                     _audioConverter = new AudioFormatConverter(_audioOutput.SampleRate, _audioOutput.Channels);
                     _audioReady = true;
 
-                    // Both sides matter: the console always sends 48 kHz stereo Opus, but the render device may
-                    // want something else, and that difference is a resample nobody would otherwise see.
-                    // Compare the FORMATS, not the rendered strings: the source string carries an "opus " prefix
-                    // the device string does not, so a string comparison never matches and the arrow would show
-                    // even when nothing is being converted.
+                    // Compare the formats, not the rendered strings: the source string carries an "opus " prefix
+                    // the device string does not.
                     bool converting = _audioOutput.SampleRate != OpusAudioDecoder.SampleRate
                                       || _audioOutput.Channels != _audioDecoder!.Channels;
 
@@ -394,7 +361,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
                 int samplesPerChannel = _audioDecoder!.Decode(frame.Payload.Span, _audioScratch);
                 if (samplesPerChannel <= 0)
                 {
-                    // Counted, not silently ignored: a stream that decodes to nothing looks identical to no stream.
+                    // Count a frame that decodes to nothing.
                     Interlocked.Increment(ref _audioFramesSkipped);
                     return;
                 }
@@ -407,7 +374,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
             }
             catch (Exception ex)
             {
-                // A single bad packet shouldn't kill audio; surface it for debugging.
+                // One bad packet must not stop audio.
                 Interlocked.Increment(ref _audioFramesSkipped);
                 RipcordEventSource.Log.AudioFrameSkipped(ex.Message);
                 Debug.WriteLine($"[Ripcord] audio frame skipped: {ex.Message}");
@@ -423,12 +390,8 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     public void RenderClear(float red, float green, float blue)
         => _jobs?.TryAdd(RenderJob.Clear(red, green, blue));
 
-    // Pending panel geometry, published by the UI thread and applied by the decode worker.
-    //
-    // Calling into the renderer directly would mean taking _lock — the same lock the worker holds across a whole
-    // decode + present — so a window resize or a monitor DPI change would block the UI thread for a full
-    // frame's GPU work, which is exactly the kind of hitch that makes an app feel broken while dragging.
-    // Publishing two ints and letting the worker pick them up costs nothing and never blocks.
+    // Pending panel geometry, published by the UI thread and applied by the decode worker. The UI thread must
+    // not take _lock, which the worker holds across a whole decode and present.
     private int _pendingWidth;
     private int _pendingHeight;
     private long _pendingScaleBits;   // two floats packed, so scale is published atomically as one write
@@ -450,8 +413,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
         Volatile.Write(ref _geometryDirty, 1);
     }
 
-    // Pending display change, on the same terms as the geometry above: the UI thread raises it, the worker
-    // applies it between frames, and the UI thread never waits on a decode.
+    // Pending display change, published and applied like the geometry above.
     private int _displayDirty;
 
     /// <summary>
@@ -470,8 +432,8 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     }
 
     /// <summary>
-    /// Apply any pending resize/scale on the worker thread, where native access is already serialized. Called
-    /// with <see cref="_lock"/> held, at a frame boundary rather than mid-frame.
+    /// Apply any pending resize or scale on the worker thread. Called with <see cref="_lock"/> held, at a
+    /// frame boundary.
     /// </summary>
     private void ApplyPendingGeometry()
     {
@@ -527,21 +489,17 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
 
                     try
                     {
-                        // Pick up any resize/DPI or monitor change published by the UI thread, at a frame boundary.
                         ApplyPendingGeometry();
                         ApplyPendingDisplay();
 
-                        // Decode this frame plus everything else already queued in the burst (each Decode job
-                        // advances the decoder without presenting), then present only the newest. This keeps
-                        // the reference chain intact under load while never letting the backlog add latency.
+                        // Decode this frame and everything else already queued, then present only the newest.
                         bool decoded = RunJob(job);
                         while (_initialized && jobs.TryTake(out RenderJob more))
                         {
                             decoded |= RunJob(more);
                         }
 
-                        // Present may be where device loss first shows up, and the native side records it
-                        // rather than throwing.
+                        // The native side records device loss instead of throwing.
                         if (_renderer.IsDeviceLost)
                         {
                             SignalDeviceLost();
@@ -565,10 +523,8 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
                                 Volatile.Write(ref _lastPresentLatencyTicks, DateTime.UtcNow.Ticks - _workerLastDecodedTicks);
                             }
 
-                            // Report the settled decode path once, from managed code so it's reliably visible
-                            // in the VS Output/Debug window even when the native OutputDebugString isn't. Gate on
-                            // an actually-decoded frame — the decoder's first submits produce none, and zero-copy
-                            // can only be judged after a real frame has flowed.
+                            // Report the settled decode path once, after a frame has actually decoded: the
+                            // decoder's first submits produce none.
                             if (!_decodeModeLogged && _renderer.HasDecodedFrame)
                             {
                                 _decodeModeLogged = true;
@@ -580,8 +536,6 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
                                     _ => "software",
                                 };
 
-                                // Traced as well as logged: which decode path settled, on which GPU, at which
-                                // resolution is the first thing worth knowing from any capture.
                                 RipcordEventSource.Log.DecodePathSettled(
                                     path,
                                     ActiveAdapterDescription,
@@ -593,15 +547,14 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
                     }
                     catch (Exception ex)
                     {
-                        // Device loss is terminal for this pipeline: report it once and stop, rather than
-                        // logging "frame skipped" forever behind a picture that will never update again.
+                        // Device loss is terminal for this pipeline: report it once.
                         if (_renderer.IsDeviceLost)
                         {
                             SignalDeviceLost();
                         }
                         else
                         {
-                            // A single bad frame shouldn't kill playback; surface it for debugging.
+                            // One bad frame must not stop playback.
                             RipcordEventSource.Log.FrameSkipped(ex.Message);
                             Debug.WriteLine($"[RipcordDecode] frame skipped: {ex.Message}");
                         }
@@ -633,9 +586,9 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
         DeviceLost?.Invoke(reason);
     }
 
-    /// <summary>Run one job. Decode jobs decode-only (returns true so the caller presents the latest once
-    /// after draining the burst); BGRA/Clear test hooks present themselves. Always releases the job's pooled
-    /// payload, including on failure — otherwise a run of bad frames would leak the pool dry.</summary>
+    /// <summary>Run one job. Returns true for a decode job, which the caller presents after draining the burst;
+    /// the BGRA and clear test hooks present themselves. Always releases the job's pooled payload, including on
+    /// failure.</summary>
     private bool RunJob(RenderJob job)
     {
         try
@@ -672,8 +625,7 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
             {
                 _initialized = false;
 
-                // The rest of this method still runs if the renderer's shutdown throws (after a device loss, say),
-                // so the audio stream and the queued payloads behind it are still released.
+                // A throwing shutdown (after a device loss, say) must not skip the releases below.
                 try
                 {
                     _renderer.Shutdown();
@@ -750,10 +702,10 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
         public JobKind Kind => _kind;
         public byte[]? Data => _data;
 
-        /// <summary>Demux timestamp of this frame (DateTime ticks), for measuring demux→present latency.</summary>
+        /// <summary>Demux timestamp of this frame (DateTime ticks), for measuring demux-to-present latency.</summary>
         public long TimestampTicks => _timestampTicks;
 
-        /// <summary>Whether this access unit is an IDR — a safe resynchronisation point after a drop.</summary>
+        /// <summary>Whether this access unit is an IDR, a safe resynchronisation point after a drop.</summary>
         public bool IsKeyFrame => _isKeyFrame;
 
         /// <summary>Return a pooled payload buffer. Safe to call on any job; a no-op for non-pooled ones.</summary>

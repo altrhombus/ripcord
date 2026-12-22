@@ -8,10 +8,7 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// (<c>docs/protocol/ps5-session-transport.md</c>).
 ///
 /// <para>
-/// Synthetic cases only, here. The bytes of a real exchange carry per-session material and the encrypted
-/// pairing record, so those live in the gitignored captures folder and are exercised by
-/// <see cref="LiveAccountTransportVectorTests"/> instead — the same split every other captured-ground-truth
-/// suite in this project uses.
+/// Synthetic cases only. A real exchange is checked in <see cref="LiveAccountTransportVectorTests"/>.
 /// </para>
 /// </summary>
 public class HalyardControlChunkTests
@@ -46,11 +43,9 @@ public class HalyardControlChunkTests
     [Fact]
     public void Chunk_WordCountOfTwo_CarriesOnePortUsedForBothEnds()
     {
-        // The top two bits are a count of 16-bit words in the prefix, this one included — not a marker, and
-        // not part of the length. A count of 2 therefore means one port word follows, and the receiver
-        // requires it to match both the local and the peer port of the connection it selects. We have never
-        // had to send this shape, but the peer may, and reading it as the paired shape would put the type and
-        // flags two bytes out of place.
+        // The top two bits count the 16-bit words in the prefix, this one included. A count of 2 means one
+        // port word follows, which the receiver requires to match both the local and the peer port of the
+        // connection it selects. We never send this shape, but the peer may.
         byte[] wire = [0x80, 0x06, 0x24, 0x4F, 0x02, 0x30];
 
         Assert.True(HalyardControlChunkCodec.TryRead(wire, out HalyardControlChunk chunk, out int consumed));
@@ -65,7 +60,7 @@ public class HalyardControlChunkTests
     [Fact]
     public void Chunk_WordCountOfOne_CarriesNoPortAtAll()
     {
-        // A count of 1 is the header alone; the receiver then matches on the peer address rather than a port.
+        // A count of 1 is the header alone; the receiver then matches on the peer address, not a port.
         byte[] wire = [0x40, 0x05, 0x02, 0x30, 0x77];
 
         Assert.True(HalyardControlChunkCodec.TryRead(wire, out HalyardControlChunk chunk, out int consumed));
@@ -78,10 +73,8 @@ public class HalyardControlChunkTests
     [Fact]
     public void Chunk_PortWordsAreReadThrough_NotRequiredToBeTheControlPort()
     {
-        // The port words are not a fixed magic, so the codec does not require 0x244F. They are ports: the
-        // receiver demultiplexes on the second one and does not constrain it to a constant, so refusing
-        // another value would drop traffic the peer believes it sent. Every capture we hold carries the
-        // control port at both.
+        // The port words are ports, not a fixed magic, so the codec does not require 0x244F. The receiver
+        // demultiplexes on the second one.
         byte[] wire = [0xC0, 0x08, 0x11, 0x22, 0x33, 0x44, 0x02, 0x30];
 
         Assert.True(HalyardControlChunkCodec.TryRead(wire, out HalyardControlChunk chunk, out _));
@@ -92,9 +85,7 @@ public class HalyardControlChunkTests
     [Fact]
     public void Chunk_ReservedLengthBits_AreMaskedAwayRatherThanRead()
     {
-        // The length is 11 bits, and the receiver masks bits 13..11 off. An earlier reading had the length as
-        // 14 bits, which would read a chunk carrying anything in those bits as thousands of bytes long and
-        // abandon the datagram.
+        // The length is 11 bits, and the receiver masks bits 13..11 off.
         byte[] wire = HalyardControlChunkCodec.Encode(HalyardControlChunkType.Data, 0x30, [1, 2]);
         wire[0] |= 0x38;   // set every reserved bit; count and length untouched
 
@@ -106,8 +97,8 @@ public class HalyardControlChunkTests
     [Fact]
     public void Chunk_LengthFieldCountsItsOwnPrefix()
     {
-        // The property that makes concatenation work: the length is the whole chunk, not the payload. Reading
-        // it as a payload length puts every subsequent chunk in a datagram 8 bytes out of place.
+        // The length is the whole chunk, not the payload. Read as a payload length, every later chunk in a
+        // datagram lands 8 bytes out of place.
         byte[] wire = HalyardControlChunkCodec.Encode(HalyardControlChunkType.Ack, 0x30, [0xAA, 0xBB]);
 
         Assert.Equal(10, wire.Length);
@@ -126,8 +117,8 @@ public class HalyardControlChunkTests
     [Fact]
     public void Chunk_LongBody_SetsOnlyTheTopTwoBitsOfTheLength()
     {
-        // A 286-byte datagram begins C1 1E on the wire: 0x11E is the length and the C1 is not a second message
-        // type, which is what the earlier "0xC0/0xC1 header" reading took it for.
+        // A 286-byte datagram begins C1 1E on the wire: 0x11E is the length, and the C1 is not a second
+        // message type.
         byte[] wire = HalyardControlChunkCodec.Encode(HalyardControlChunkType.Data, 0x30, new byte[278]);
 
         Assert.Equal(286, wire.Length);
@@ -138,8 +129,7 @@ public class HalyardControlChunkTests
     [Fact]
     public void ReadAll_SplitsConcatenatedChunks()
     {
-        // Exactly the shape the registration POST arrives in: an acknowledgement then a data chunk, one
-        // datagram.
+        // The shape the registration POST arrives in: an acknowledgement then a data chunk, one datagram.
         byte[] ack = HalyardControlChunkCodec.Encode(HalyardControlChunkType.Ack, 0x30, [0x2B, 0xFA, 0xA6, 0x5F]);
         byte[] data = HalyardControlChunkCodec.Encode(HalyardControlChunkType.Data, 0x30, "POST /"u8.ToArray());
         byte[] datagram = [.. ack, .. data];
@@ -161,8 +151,7 @@ public class HalyardControlChunkTests
     [InlineData(new byte[] { 0xC0 })]                                              // shorter than the header
     public void Chunk_Malformed_IsRejectedRatherThanGuessedAt(byte[] datagram)
     {
-        // Anyone on the network can send to this port, so a reader that half-interpreted a bad datagram would
-        // be taking dictation from strangers.
+        // Anyone on the network can send to this port, so a bad datagram is rejected whole.
         Assert.False(HalyardControlChunkCodec.TryRead(datagram, out _, out _));
         Assert.Empty(HalyardControlChunkCodec.ReadAll(datagram));
     }
@@ -182,8 +171,7 @@ public class HalyardControlChunkTests
     [Fact]
     public void Chunk_TooLongForTheLengthField_Throws()
     {
-        // 11 bits, so 2047 total. A caller with more to say has to fragment, and finding that out from an
-        // exception here beats the console silently abandoning the datagram.
+        // 11 bits, so 2047 total. A caller with more to send must fragment; the encoder throws.
         int longestBody = HalyardControlChunkCodec.MaxChunkLength
             - HalyardControlChunkCodec.PairedPrefixLength
             - HalyardControlChunkCodec.TypeAndFlagsLength;
@@ -223,8 +211,8 @@ public class HalyardControlChunkTests
     [Fact]
     public void Prelude_TypeIsLittleEndian()
     {
-        // The one little-endian field in the protocol, so it is worth a test of its own: written big-endian it
-        // becomes 0x06000000 and the console sees an unknown type.
+        // The one little-endian field in the protocol: written big-endian it becomes 0x06000000 and the
+        // console sees an unknown type.
         byte[] wire = new HalyardControlPrelude(
             HalyardControlPrelude.Init, new byte[20], new byte[20], 0, 0, 0, ReadOnlyMemory<byte>.Empty).Serialize();
 
@@ -234,8 +222,7 @@ public class HalyardControlChunkTests
     [Fact]
     public void Prelude_SwappedTagPair_ExchangesTheHalves()
     {
-        // The console answers with the halves exchanged, which is what identifies them as a pair rather than
-        // one 32-bit value.
+        // The console answers with the halves exchanged, which identifies them as a pair, not one 32-bit value.
         var prelude = new HalyardControlPrelude(
             HalyardControlPrelude.Init, new byte[20], new byte[20],
             TagPair: 0x000168B9, RequestWord: 0, Token: 0, Tail: ReadOnlyMemory<byte>.Empty);
@@ -268,7 +255,7 @@ public class HalyardControlChunkTests
     public void Prelude_AndChunk_AreNotConfusableForEachOther()
     {
         byte[] chunk = HalyardControlChunkCodec.Encode(HalyardControlChunkType.Data, 0x30, new byte[80]);
-        Assert.Equal(HalyardControlPrelude.Length, chunk.Length);   // same size, deliberately
+        Assert.Equal(HalyardControlPrelude.Length, chunk.Length);   // same size on purpose
 
         Assert.False(HalyardControlPrelude.TryParse(chunk, out _));
 

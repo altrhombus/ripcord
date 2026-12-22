@@ -5,8 +5,7 @@ using Microsoft.UI.Xaml.Media;
 namespace Ripcord_App.Controls;
 
 /// <summary>
-/// The Ripcord wordmark, as outlines. See the XAML for its provenance in
-/// <c>brand/ripcord-wordmark.svg</c> and for why it is never shown without the mark.
+/// The Ripcord wordmark, as outlines, from <c>brand/ripcord-wordmark.svg</c>. Never shown without the mark.
 /// </summary>
 public sealed partial class RipcordWordmark : UserControl
 {
@@ -16,16 +15,9 @@ public sealed partial class RipcordWordmark : UserControl
     }
 
     /// <summary>
-    /// The word's colour, supplied by the caller in markup so it can be a <c>ThemeResource</c> and follow
-    /// the theme — <c>brand/README.md</c> gives graphite on light grounds and white on dark, which is what
-    /// the ordinary foreground brush already resolves to.
-    ///
-    /// <para>
-    /// Named <c>Ink</c> rather than <c>Foreground</c>, which a <see cref="UserControl"/> already has: that
-    /// one inherits, so a caller who set nothing would silently get the parent's. No default, for the reason
-    /// <see cref="RipcordMark.WedgeFill"/> has none — a brush resolved in code here would freeze at
-    /// whichever theme was current when the control loaded.
-    /// </para>
+    /// The word's colour. No default: the caller supplies it in markup as a <c>ThemeResource</c> so it follows
+    /// the theme (<c>brand/README.md</c>: graphite on light grounds, white on dark). Named <c>Ink</c> because
+    /// a <see cref="UserControl"/>'s own <c>Foreground</c> inherits from the parent.
     /// </summary>
     public Brush Ink
     {

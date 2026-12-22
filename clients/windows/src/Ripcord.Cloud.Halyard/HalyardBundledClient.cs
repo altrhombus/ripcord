@@ -5,35 +5,13 @@ using System.Text.Json.Serialization;
 namespace Ripcord.Cloud.Halyard;
 
 /// <summary>
-/// The OAuth client credential bundled with this build, if any.
+/// The OAuth client credential bundled with this build, if any. It authenticates an application, not a person:
+/// identical for every user and console, and tied to no account. No user credential is bundled. See
+/// <c>NOTICE</c>.
 ///
 /// <para>
-/// <b>What this is, stated plainly.</b> It is the credential the vendor's own desktop client authenticates
-/// with, recovered from this project's own capture of its own traffic. PlayStation Network offers no
-/// third-party client registration, so there is no credential of "ours" to obtain: without this one, the
-/// account tier is unreachable by any client that is not Sony's.
-/// </para>
-///
-/// <para>
-/// <b>How it differs from the v1 interoperability constants</b>, because the distinction is worth keeping
-/// sharp rather than blurring the two into one exception. Those are wire-protocol facts — the console computes
-/// against them, and a client cannot speak the protocol at all without them. This is an <em>access
-/// credential</em> for a network service, and a client demonstrably speaks the protocol without it: a LAN
-/// session works against a console with no internet connection. It is bundled because it is the only way to
-/// reach the account tier, not because the protocol requires it, and <c>NOTICE</c> makes that argument
-/// separately for exactly that reason.
-/// </para>
-///
-/// <para>
-/// It is generic: identical for every user and every console, tied to no account, and authenticating an
-/// application rather than a person. No user credential is bundled with anything — the signed-in account's
-/// tokens are generated per user and stay on that user's machine.
-/// </para>
-///
-/// <para>
-/// Absent when built with <c>-p:BundleOAuthClient=false</c>, or when the embedded file's fields are empty.
-/// Both cases report <see cref="IsBundled"/> false and degrade to "sign-in is unavailable", which every
-/// account surface renders.
+/// Absent when built with <c>-p:BundleOAuthClient=false</c>, or when the embedded file's fields are empty. Both
+/// report <see cref="IsBundled"/> false, and sign-in is unavailable.
 /// </para>
 /// </summary>
 public static partial class HalyardBundledClient
@@ -47,17 +25,13 @@ public static partial class HalyardBundledClient
 
     private const string ResourceName = "Ripcord.Cloud.Halyard.Data.halyard-oauth-client.json";
 
-    // Read once. The resource cannot change for the lifetime of the process, and a sign-in that had to
-    // re-parse it would be paying for nothing.
+    // Read once: the resource cannot change for the lifetime of the process.
     private static readonly HalyardClientConfig Resolved = Read();
 
     /// <summary>Whether this build carries a usable credential.</summary>
     public static bool IsBundled => Resolved.IsConfigured;
 
-    /// <summary>
-    /// The bundled credential, or an unconfigured one. Never null, so callers chain it as the last resort
-    /// without a branch.
-    /// </summary>
+    /// <summary>The bundled credential, or an unconfigured one. Never null.</summary>
     public static HalyardClientConfig Credential => Resolved;
 
     private static HalyardClientConfig Read()
@@ -74,9 +48,7 @@ public static partial class HalyardBundledClient
             BundledCredential? parsed = JsonSerializer.Deserialize(
                 stream, BundledClientContext.Default.BundledCredential);
 
-            // The committed file is populated, so empty fields are not the normal path -- they are what a
-            // deliberately emptied file produces. That resolves to the same thing as a build made with
-            // -p:BundleOAuthClient=false, and means the same thing to every caller.
+            // Empty fields, from a deliberately emptied file, resolve the same as -p:BundleOAuthClient=false.
             return string.IsNullOrWhiteSpace(parsed?.ClientId) || string.IsNullOrWhiteSpace(parsed.ClientSecret)
                 ? HalyardClientConfig.Unconfigured
                 : new HalyardClientConfig(
@@ -87,17 +59,15 @@ public static partial class HalyardBundledClient
         }
         catch (Exception ex) when (ex is JsonException or IOException or BadImageFormatException)
         {
-            // A corrupt resource means "no credential", which is a state the whole app already handles.
-            // Throwing here would take down startup over something the user cannot act on.
+            // A corrupt resource means "no credential"; it must not throw at startup.
             return HalyardClientConfig.Unconfigured;
         }
     }
 }
 
 /// <summary>
-/// A convenience for reading what this build actually embedded, used by the tests that guard the
-/// bundle. Separate from <see cref="HalyardBundledClient"/> so the guard cannot be satisfied by the same
-/// code path it is checking.
+/// Reads what this build embedded, for the tests that guard the bundle. Separate from
+/// <see cref="HalyardBundledClient"/> so the guard does not go through the code path it checks.
 /// </summary>
 public static class HalyardBundledClientDiagnostics
 {

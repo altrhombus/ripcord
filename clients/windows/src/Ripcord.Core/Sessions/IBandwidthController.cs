@@ -1,17 +1,10 @@
 namespace Ripcord.Core.Sessions;
 
-/// <param name="RoundTripTimeMs">Measured RTT in milliseconds, fractional — a wired link is well under 1 ms
-/// and rounding that to an integer erases the difference between it and a Wi-Fi link.</param>
 /// <summary>
-/// One report-window observation of the link.
-///
-/// <para>
-/// <paramref name="ObservedUnits"/> is deliberately NOT defaulted: a loss <em>ratio</em> is not actionable
-/// without the count it was computed from. At connect the first window held about eight units, so a single
-/// lost one read as 12% loss and dropped a healthy 1080p60 stream a rung before it had settled. A caller that
-/// omits the count should fail to compile.
-/// </para>
+/// One report-window observation of the link. <paramref name="ObservedUnits"/> is required, not defaulted: a
+/// loss ratio is not actionable without the count it was computed from.
 /// </summary>
+/// <param name="RoundTripTimeMs">Measured RTT in milliseconds, fractional: a wired link is well under 1 ms.</param>
 public sealed record NetworkSample(
     double RoundTripTimeMs,
     double PacketLossRatio,
@@ -26,12 +19,11 @@ public enum PowerSource
 
 /// <param name="ThermalThrottling">
 /// True only when the host reports genuine thermal throttling. Windows exposes no reliable public API for this,
-/// so a real implementation may never set it — see <c>WindowsPowerThermalMonitor</c>, which deliberately does not
-/// guess from CPU clock ratios (they drop at idle too, so the "signal" fires on a menu screen).
+/// so a real implementation may never set it; see <c>WindowsPowerThermalMonitor</c>.
 /// </param>
 /// <param name="EnergySaverActive">
-/// True when the OS energy saver / battery saver is on. Unlike thermal state this is precisely detectable, and
-/// it is an explicit statement of user intent — treat it as at least as strong a reason to reduce quality.
+/// True when the OS energy saver / battery saver is on. Explicit user intent: treat it as at least as strong a
+/// reason to reduce quality as thermal state.
 /// </param>
 /// <param name="BatteryCritical">True when the host reports a critical battery level.</param>
 public sealed record PowerState(
@@ -44,19 +36,13 @@ public sealed record PowerState(
 public sealed record BitrateDecision(int BitrateKbps, int Width, int Height, int Fps);
 
 /// <summary>
-/// Lives in Core (not per-protocol) so the same adaptive-bitrate and thermal-aware logic serves
-/// both console families' sessions. Also the shared signal source for
-/// <see cref="Ripcord.Core.Sessions.IStreamingSession"/>'s upscale-mode selection, so quality and
-/// upscale mode are chosen jointly rather than independently contending for the same NPU/GPU
-/// budget under thermal throttling.
+/// In Core, not per-protocol, so the same adaptive-bitrate and thermal-aware logic serves both console
+/// families' sessions. Also the shared signal source for <see cref="Ripcord.Core.Sessions.IStreamingSession"/>'s
+/// upscale-mode selection, so quality and upscale mode are chosen jointly.
 /// </summary>
 public interface IBandwidthController
 {
-    /// <summary>
-    /// Plain-language reason for the most recent quality decision. On the interface because the layer that
-    /// traces and displays decisions is not the layer that makes them — and "stepped down after 5.2% packet
-    /// loss" is the part that makes a wobbling stream diagnosable.
-    /// </summary>
+    /// <summary>Plain-language reason for the most recent quality decision, for tracing and display.</summary>
     string LastDecisionReason { get; }
 
     void ReportNetworkSample(NetworkSample sample);

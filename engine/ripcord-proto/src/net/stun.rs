@@ -1,5 +1,4 @@
-//! STUN (RFC 5389) Binding, for the reflexive address an internet connect offers. Ported from
-//! `ports/libripcord/net/rc_stun*.c`, following `StunMessage.cs` and `StunClient.cs`.
+//! STUN (RFC 5389) Binding, for the reflexive address an internet connect offers.
 //!
 //! The codec reads XOR-MAPPED-ADDRESS (0x0020, and the pre-standard 0x8020 the vendor's own relay sends)
 //! in preference to MAPPED-ADDRESS, on IPv4 and IPv6. The gatherer is sans-IO: it says where to send what,
@@ -16,7 +15,7 @@ const ATTR_MAPPED_ADDRESS: u16 = 0x0001;
 const ATTR_XOR_MAPPED_ADDRESS: u16 = 0x0020;
 const ATTR_XOR_MAPPED_ADDRESS_LEGACY: u16 = 0x8020;
 
-/// .NET's defaults: three attempts per server, 500 ms each.
+/// The defaults: three attempts per server, 500 ms each.
 pub const DEFAULT_ATTEMPTS: u32 = 3;
 pub const DEFAULT_TIMEOUT_US: u64 = 500_000;
 
@@ -33,8 +32,7 @@ impl Address {
         }
     }
 
-    /// The mapping as a candidate can carry it. An IPv6 mapping is decoded but never offered, as the C
-    /// leg discards it; .NET's production path (`StunReflexiveAddress`) never decodes one at all.
+    /// The mapping as a candidate can carry it. An IPv6 mapping is decoded but never offered.
     pub fn ipv4(&self) -> Option<([u8; 4], u16)> {
         match *self {
             Address::V4(a, p) => Some((a, p)),

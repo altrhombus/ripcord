@@ -53,7 +53,7 @@ public enum SessionEndKind
 }
 
 /// <param name="BitrateKbps">
-/// The <em>measured</em> incoming bitrate over the last sampling window, not the requested rate. 0 before the
+/// The measured incoming bitrate over the last sampling window, not the requested rate. 0 before the
 /// first sample.
 /// </param>
 public sealed record SessionStatistics(
@@ -63,15 +63,13 @@ public sealed record SessionStatistics(
     double PacketLossRatio,
     double DecodeTimeMs,
     int ReceiveQueueDepth = 0,
-    /// <summary>MTU declared to the console in the launchSpec, measured where possible. Session-constant rather
-    /// than per-sample, but carried here because this is the record that already reaches the overlay.</summary>
+    /// <summary>MTU declared to the console in the launchSpec, measured where possible. Session-constant.</summary>
     int DeclaredMtu = 0,
     /// <summary>Round-trip time declared at launch, or null if the bring-up could not measure one. Distinct from
     /// <see cref="RoundTripTimeMs"/>, which is the live per-sample figure.</summary>
     double? DeclaredRttMs = null,
-    /// <summary>Whether the declared MTU was VERIFIED by the senkusha probe on the real path, as opposed to
-    /// inferred from the local interface. Surfaced because a measurement and an assumption should not read
-    /// identically.</summary>
+    /// <summary>Whether the declared MTU was verified by the senkusha probe on the real path, as opposed to
+    /// inferred from the local interface.</summary>
     bool MtuConfirmed = false,
     /// <summary>The bitrate the console says it is aiming for, in kbps; 0 until it says. Beside
     /// <see cref="BitrateKbps"/>, the rate that arrived, it shows whether the console is holding back.</summary>
@@ -107,13 +105,8 @@ public interface IStreamingSession : IAsyncDisposable
     SessionEndKind EndKind => SessionEndKind.Unknown;
 
     /// <summary>
-    /// Milliseconds since ANYTHING arrived from the console, or null if nothing has yet.
-    ///
-    /// <para>
-    /// Deliberately separate from video-frame liveness. A static scene gives the encoder nothing to encode, so
-    /// frames stop while the session is healthy — a stall watchdog that cannot tell those apart will reconnect a
-    /// working session because the user paused their game.
-    /// </para>
+    /// Milliseconds since anything arrived from the console, or null if nothing has yet. Separate from
+    /// video-frame liveness: a static scene stops frames while the session is healthy.
     /// </summary>
     double? MillisecondsSinceConsoleActivity { get; }
 
@@ -121,17 +114,14 @@ public interface IStreamingSession : IAsyncDisposable
 
     /// <summary>
     /// Whether to ask the console to enter rest mode when this session ends. Seeded from
-    /// <see cref="SessionConfig.RestConsoleOnDisconnect"/> at connect, but settable right up until teardown —
-    /// the user makes this choice at the disconnect prompt, not at connect — and read once, during disposal.
-    /// A backend with no rest concept may leave this a no-op.
+    /// <see cref="SessionConfig.RestConsoleOnDisconnect"/> at connect, settable until teardown, and read once,
+    /// during disposal. A backend with no rest concept may leave this a no-op.
     /// </summary>
     bool RestConsoleOnDisconnect { get; set; }
 
     /// <summary>
-    /// Ask the console for a fresh key frame (IDR). Used to resynchronise after frames have been dropped: the
-    /// reference chain is broken at that point, so a clean restart point is the fastest route back to a correct
-    /// picture. Best-effort and expected to be rate-limited by the implementation — callers may invoke it
-    /// whenever they detect corruption without worrying about flooding the uplink.
+    /// Ask the console for a fresh key frame (IDR), to resynchronise after frames have been dropped. Best-effort
+    /// and rate-limited by the implementation, so callers may invoke it whenever they detect corruption.
     /// </summary>
     void RequestKeyFrame();
 }

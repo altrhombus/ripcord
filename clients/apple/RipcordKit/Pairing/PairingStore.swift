@@ -1,13 +1,11 @@
 // Where pairings are kept: the lab's owner-only file, or the Keychain for the app (docs/macos-plan.md,
-// "Credentials"). Storage is the host's, not the engine's: registration hands back a record, and this is
-// the one place that decides where it lives. Both stores keep the same record, so the lab and the app
-// differ only in the store they are given.
+// "Credentials"). Registration hands back a record, and this is the one place that decides where it lives.
+// Both stores keep the same record.
 //
-// THE LEGACY FILE. `pairing.txt` is the C core's own pairing file
+// The legacy file. `pairing.txt` is the C core's own pairing file
 // (ports/libripcord/session/halyard_pairing_file.c): shared settings at the top, then one `[console]` section per
-// console, or a single record with no sections. PairingFileStore imports it
-// once, on the first load that finds it with no `pairings.json` beside it, and renames it
-// `pairing.txt.imported` so the import does not repeat. The reader is Swift's own, so importing needs no C.
+// console, or a single record with no sections. PairingFileStore imports it once, on the first load that
+// finds it with no `pairings.json` beside it, and renames it `pairing.txt.imported`.
 
 import Foundation
 import Security

@@ -1,18 +1,14 @@
 /*
  * libripcord - self-test of the /sess/init and /sess/ctrl exchange, minus the crypto itself.
  *
- * The control-field cipher this layer builds on is already checked byte-for-byte against the .NET side
- * in vector_runner.c/control-crypto.kat - this file does not re-litigate that. What it checks is
- * everything in session/ above that cipher: the binary ctrl-frame codec (against bytes lifted from
- * HalyardCtrlMessageTests.cs), the /sess/ctrl field plaintext constructions (against the shapes in
- * docs/protocol/ps5-remoteplay-v1-spec.md sec2.1 and the wire-confirmed HalyardSessCtrlFields.cs), the
- * HTTP-like request/response builder and parser (against hand-transcribed text), the base64 codec
- * (round-trip plus a couple of RFC 4648 test-vector-shaped cases), the control-arm probe, the
- * console-direction field counter and the login-submit payload. One end-to-end case chains
- * field-plaintext -> control-field encrypt -> base64, exercising the whole pipeline a port actually
- * runs, even though each stage is separately verified elsewhere.
+ * The control-field cipher is checked in vector_runner.c against control-crypto.kat. This file checks
+ * what session/ builds above it: the binary ctrl-frame codec, the /sess/ctrl field plaintexts
+ * (docs/protocol/ps5-remoteplay-v1-spec.md sec2.1), the HTTP-like request/response builder and parser
+ * (against hand-transcribed text), the base64 codec (RFC 4648 cases plus a round trip), the control-arm
+ * probe, the console-direction field counter and the login-submit payload. One end-to-end case chains
+ * field plaintext -> control-field encrypt -> base64.
  *
- * THIS BUILDS FOR THE HOST, NOT A CONSOLE - see tests/Makefile.
+ * Builds for the host, not a console. See tests/Makefile.
  */
 #include "../halyard/halyard_v1.h"
 #include "../session/halyard_control_arm.h"
@@ -106,7 +102,7 @@ static void test_base64(void)
     }
 }
 
-/* ---- the binary ctrl-channel frame, against HalyardCtrlMessageTests.cs's own vectors ---- */
+/* ---- the binary ctrl-channel frame ---- */
 
 static void test_ctrl_message(void)
 {
@@ -139,8 +135,7 @@ static void test_ctrl_message(void)
     {
         uint8_t session_payload[17];
         uint8_t wire[8 + 17 + 8];
-        /* Synthetic: 0x10 then ASCII "SyntheticSessId!" - the real frame's shape, invented content.
-         * See HalyardCtrlMessageTests.cs and CaptureProvenanceTests. */
+        /* Synthetic: 0x10 then ASCII "SyntheticSessId!", the real frame's shape with invented content. */
         size_t payload_len = from_hex("1053796e74686574696353657373496421", session_payload, sizeof(session_payload));
         size_t offset = 0;
 
@@ -185,7 +180,7 @@ static void test_ctrl_message(void)
     CHECK(n == 0, "undersized buffer should report 0, not a truncated frame");
 }
 
-/* ---- /sess/ctrl field plaintexts (spec sec2.1 / HalyardSessCtrlFields.cs) ---- */
+/* ---- /sess/ctrl field plaintexts (spec sec2.1) ---- */
 
 static void test_sess_fields(void)
 {
@@ -296,8 +291,7 @@ static void test_sess_init_request_serialize(void)
     n = halyard_sess_request_serialize(&req, buf, sizeof(buf));
     CHECK(n == strlen(expect) && memcmp(buf, expect, n) == 0, "/sess/init request bytes did not match");
 
-    /* An undersized buffer must fail closed rather than silently truncate a request the caller would
-     * otherwise send as-is. */
+    /* An undersized buffer must fail, not truncate. */
     n = halyard_sess_request_serialize(&req, buf, 8);
     CHECK(n == 0, "undersized buffer should report 0, not a truncated request");
 }
@@ -382,9 +376,8 @@ static void test_end_to_end_field_pipeline(void)
     n = rc_base64_encode(ciphertext, sizeof(ciphertext), encoded, sizeof(encoded));
     CHECK(n == 24, "a 16-byte ciphertext should base64-encode to 24 characters");
 
-    /* Decrypting what was just encrypted, at the same counter, must recover the plaintext - this is the
-     * exact shape the console performs on RP-Auth. Decoding the base64 back first exercises the whole
-     * chain a real /sess/ctrl request would go through end to end. */
+    /* Decoding the base64 and decrypting at the same counter must recover the plaintext, which is what
+     * the console does with RP-Auth. */
     {
         uint8_t decoded[16];
         n = rc_base64_decode(encoded, n, decoded, sizeof(decoded));
@@ -398,8 +391,8 @@ static void test_end_to_end_field_pipeline(void)
 
 /*
  * The console's direction counts separately from ours, and only payload-carrying frames spend a counter.
- * Both halves matter: starting at the wrong value, or spending one on an empty heartbeat, shifts every
- * later frame onto a counter that decrypts to plausible garbage rather than to an error.
+ * A wrong start, or a counter spent on an empty heartbeat, shifts every later frame onto a counter that
+ * decrypts to plausible garbage, not to an error.
  */
 static void test_console_direction_counter(void)
 {
@@ -420,11 +413,9 @@ static void test_console_direction_counter(void)
           "the two directions must not share a counter origin");
 
     /*
-     * THE LOGIN PASSCODE COUNTER IS FAMILY-DEPENDENT, and getting it wrong is a wrong-IV that reads as a
-     * wrong passcode - a silent failure with no error, which is exactly what it did on PS4 before b473.
-     * A PS5 spends five /sess/ctrl headers (0-4) so the passcode is 5; a PS4 spends four so it is 4. The
-     * real /sess/ctrl builder does TCP I/O and cannot run here, but the counter it hands the passcode
-     * comes from this pure function, so this pins the rule the builder obeys.
+     * The login passcode counter is family-dependent: a PS5 spends five /sess/ctrl headers (0-4) so the
+     * passcode is 5; a PS4 spends four so it is 4. A wrong counter is a wrong IV, which reads as a wrong
+     * passcode with no error.
      */
     CHECK(halyard_sess_login_pin_counter(1) == HALYARD_SESS_COUNTER_LOGIN_PIN_START,
           "a PS5 encrypts the login passcode at counter 5");
@@ -457,12 +448,9 @@ static void test_console_direction_counter(void)
 }
 
 /*
- * The login-submit payload, and in particular the property that cannot be seen on the wire.
- *
- * halyard_ctrl_message.h states it: the field counter is one running per-connection value, the five
- * /sess/ctrl headers consume 0-4, and every retry must advance it because reusing one reuses an IV under
- * the same key. A build that got this wrong would produce an acceptable-looking frame that the console
- * answers normally.
+ * The login-submit payload. The field counter is one running per-connection value (see
+ * halyard_ctrl_message.h): the five /sess/ctrl headers consume 0-4, and every retry must advance it,
+ * because reusing one reuses an IV under the same key.
  */
 static void test_login_submit_payload(void)
 {
@@ -498,8 +486,7 @@ static void test_login_submit_payload(void)
     CHECK(n == 4 && memcmp(first, again, 4) == 0,
           "the same passcode at the same counter should encrypt identically");
 
-    /* THE POINT OF THIS TEST: a retry advances the counter, so the ciphertext differs even though the
-     * passcode does not. Equal ciphertext here would mean a reused IV. */
+    /* A retry advances the counter, so the ciphertext differs even though the passcode does not. */
     n = halyard_ctrl_build_login_submit(&ctx, HALYARD_SESS_COUNTER_LOGIN_PIN_START + 1u,
                                         "1234", 4, retry, sizeof(retry));
     CHECK(n == 4 && memcmp(first, retry, 4) != 0,
@@ -509,8 +496,7 @@ static void test_login_submit_payload(void)
     halyard_control_field_decrypt(&ctx, HALYARD_SESS_COUNTER_LOGIN_PIN_START, first, plain, 4);
     CHECK(memcmp(plain, "1234", 4) == 0, "the payload should decrypt back to the passcode");
 
-    /* Refusals. The console accepts digits and nothing else, so anything else is refused rather than
-     * encrypted - spending a counter on a frame that can only be rejected. */
+    /* Refusals: the console accepts digits and nothing else, so anything else is refused, not encrypted. */
     CHECK(halyard_ctrl_build_login_submit(&ctx, 5u, "12a4", 4, first, sizeof(first)) == 0,
           "a non-digit passcode should be refused");
     CHECK(halyard_ctrl_build_login_submit(&ctx, 5u, "", 0, first, sizeof(first)) == 0,

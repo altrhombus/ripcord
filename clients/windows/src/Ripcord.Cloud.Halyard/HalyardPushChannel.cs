@@ -3,9 +3,8 @@ using Ripcord.Core.Net.WebSockets;
 namespace Ripcord.Cloud.Halyard;
 
 /// <summary>
-/// The required values on the push WebSocket upgrade, captured verbatim from a vendor handshake (cap68). These
-/// are interoperability facts — the front-end 400s an upgrade that omits the subprotocol, and expects the
-/// <c>X-PSN-*</c> set — not naming choices, so they stay as literal protocol constants.
+/// The required values on the push WebSocket upgrade, captured verbatim from a vendor handshake. The front end
+/// 400s an upgrade that omits the subprotocol, and expects the <c>X-PSN-*</c> set.
 /// </summary>
 public static class HalyardPushHeaders
 {
@@ -29,19 +28,16 @@ public static class HalyardPushHeaders
 }
 
 /// <summary>
-/// The persistent push connection: the WebSocket the console's signaling arrives on.
+/// The persistent push connection: the WebSocket the console's signaling arrives on, the inbound half of the
+/// rendezvous. The client POSTs its OFFER through the session-manager REST surface
+/// (<see cref="HalyardCloudClient.SendOfferAsync"/>); the console's OFFER, carrying its candidates, comes back
+/// here wrapped in a session-manager push notification. Every text frame is run through
+/// <see cref="HalyardSignalingMessage.TryParse"/>; signaling, a <c>customData1</c> update and the console's
+/// join are surfaced, and everything else is dropped.
 ///
 /// <para>
-/// This is the inbound half of the rendezvous. The client POSTs its OFFER through the session-manager REST
-/// surface (<see cref="HalyardCloudClient.SendOfferAsync"/>); the console's OFFER — carrying the candidates the
-/// client cannot otherwise learn — comes back here, wrapped in a session-manager push notification. Every text
-/// frame is run through <see cref="HalyardSignalingMessage.TryParse"/>; the ones that are signaling are
-/// surfaced, as are a <c>customData1</c> update and the console's join. Everything else is dropped.
-/// </para>
-///
-/// <para>
-/// The socket is injected as <see cref="IWebSocketChannel"/> so the dispatch loop is testable against captured
-/// frames without a live server; the front end passes a <see cref="ClientWebSocketChannel"/>.
+/// The socket is injected as <see cref="IWebSocketChannel"/>; the front end passes a
+/// <see cref="ClientWebSocketChannel"/>.
 /// </para>
 /// </summary>
 public sealed class HalyardPushChannel(IWebSocketChannel socket) : IAsyncDisposable
@@ -52,31 +48,29 @@ public sealed class HalyardPushChannel(IWebSocketChannel socket) : IAsyncDisposa
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
-    /// Completes once the WebSocket upgrade has succeeded (or faults if it fails). A caller that must not act
-    /// until the push connection exists — creating the cloud session, which binds its message channel to the
-    /// account's live push connection — awaits this before proceeding. Without it, the session is created
-    /// before the connection exists and its <c>sessionMessage</c> sub-resource 404s.
+    /// Completes once the WebSocket upgrade has succeeded, or faults if it fails. Await it before creating the
+    /// cloud session, which binds its message channel to the account's live push connection: created earlier,
+    /// the session's <c>sessionMessage</c> sub-resource 404s.
     /// </summary>
     public Task Connected => _connected.Task;
 
     /// <summary>
-    /// Raised on the receive loop for every signaling message — OFFER, ACCEPT, RESULT, from either peer.
-    /// Consumers filter with <see cref="HalyardSignalingMessage.IsConsoleOffer"/> for the candidates that
-    /// matter. Handlers must be quick and not throw; an exception from one is swallowed so a bad consumer
-    /// cannot kill the connection.
+    /// Raised on the receive loop for every signaling message: OFFER, ACCEPT, RESULT, from either peer. Filter
+    /// with <see cref="HalyardSignalingMessage.IsConsoleOffer"/> for the console's candidates. Handlers must be
+    /// quick and not throw; an exception from one is swallowed.
     /// </summary>
     public event Action<HalyardSignalingMessage>? SignalingReceived;
 
     /// <summary>
     /// Raised on the receive loop with the raw (double-base64) <c>customData1</c> value whenever the console
-    /// publishes one — the account ("web"/no-PIN) registration seed, field-encrypted with the connect
-    /// command's <c>data1</c>/<c>data2</c>. The protocol layer decrypts it to the seed (this layer holds no
-    /// crypto). Same non-throwing contract as <see cref="SignalingReceived"/>.
+    /// publishes one: the account ("web"/no-PIN) registration seed, field-encrypted with the connect command's
+    /// <c>data1</c>/<c>data2</c>. The protocol layer decrypts it to the seed. Same non-throwing contract as
+    /// <see cref="SignalingReceived"/>.
     /// </summary>
     public event Action<string>? CustomData1Received;
 
     /// <summary>
-    /// Raised when the console joins the session — the first moment a client may message it, and before the
+    /// Raised when the console joins the session: the first moment a client may message it, and before the
     /// console starts its own control association.
     /// </summary>
     public event Action? ConsoleJoined;
@@ -88,14 +82,8 @@ public sealed class HalyardPushChannel(IWebSocketChannel socket) : IAsyncDisposa
 
     /// <summary>
     /// The session this channel is for. Once set, a frame that names another session (<c>body.data.sessionId</c>)
-    /// raises only <see cref="FrameReceived"/>: no join, seed or signaling from it reaches a consumer.
-    ///
-    /// <para>
-    /// The push channel carries every session on the account. Unfiltered, from a phone hotspot the console
-    /// joined, published its seed and offered in a session our own remote wake had created, and every message
-    /// the route then sent the console was refused as "Member not joined session." (2026-10-10). Every frame in
-    /// our captures of the vendor client names its session.
-    /// </para>
+    /// raises only <see cref="FrameReceived"/>: no join, seed or signaling from it reaches a consumer. The push
+    /// channel carries every session on the account.
     /// </summary>
     public string? SessionId
     {
@@ -105,23 +93,21 @@ public sealed class HalyardPushChannel(IWebSocketChannel socket) : IAsyncDisposa
 
     /// <summary>
     /// Connect and pump frames until the connection closes or <paramref name="cancellationToken"/> fires.
-    /// Returns when the peer closes (a null receive) — normal at session teardown — so a caller can await the
-    /// channel's lifetime directly.
+    /// Returns when the peer closes (a null receive), which is normal at session teardown.
     /// </summary>
     /// <param name="server">The push server from <see cref="HalyardCloudClient.GetPushServerAsync"/>.</param>
     /// <param name="accessToken">
-    /// The account access token, sent as <c>Authorization: Bearer</c> on the upgrade — confirmed from a captured
-    /// vendor handshake (cap68).
+    /// The account access token, sent as <c>Authorization: Bearer</c> on the upgrade, as a captured vendor
+    /// handshake does.
     /// </param>
     public async Task RunAsync(HalyardPushServerInfo server, string accessToken, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(server);
         ArgumentException.ThrowIfNullOrEmpty(accessToken);
 
-        // The upgrade request, matched field-for-field to a captured vendor handshake. The subprotocol and the
-        // X-PSN-* set are what the push front-end requires — omitting the subprotocol is a 400. Values are
-        // required on-wire protocol constants (see HalyardPushHeaders), not naming choices. Sec-WebSocket-Key/
-        // Version/Upgrade/Connection are ClientWebSocket's own and must NOT be set here.
+        // The upgrade request, matched field for field to a captured vendor handshake. The subprotocol and the
+        // X-PSN-* set are required (see HalyardPushHeaders); omitting the subprotocol is a 400.
+        // Sec-WebSocket-Key/Version/Upgrade/Connection are ClientWebSocket's own and must not be set here.
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["Authorization"] = $"Bearer {accessToken}",
@@ -211,10 +197,7 @@ public sealed class HalyardPushChannel(IWebSocketChannel socket) : IAsyncDisposa
         }
     }
 
-    /// <summary>
-    /// Invoke a handler without letting its exception escape the receive loop. A consumer that throws is a
-    /// consumer bug; it must not take the push connection — and with it the whole connect attempt — down.
-    /// </summary>
+    /// <summary>Invoke a handler without letting its exception escape the receive loop.</summary>
     private static void Raise(Action? handler)
     {
         if (handler is null)
@@ -228,7 +211,7 @@ public sealed class HalyardPushChannel(IWebSocketChannel socket) : IAsyncDisposa
         }
         catch (Exception)
         {
-            // Deliberately swallowed; see the summary.
+            // Deliberately swallowed: a consumer's exception must not take the push connection down.
         }
     }
 
@@ -245,7 +228,7 @@ public sealed class HalyardPushChannel(IWebSocketChannel socket) : IAsyncDisposa
         }
         catch (Exception)
         {
-            // Deliberately swallowed; see the summary.
+            // Deliberately swallowed: a consumer's exception must not take the push connection down.
         }
     }
 

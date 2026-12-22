@@ -5,31 +5,14 @@ using System.Reflection;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// Writes a desktop shortcut that launches Ripcord straight into one console.
-///
-/// <para>
-/// <b>Why a .lnk and not a jump-list entry.</b> A jump list needs package identity, so it exists in the MSIX
-/// and silently does not in the zip. A shortcut file works in both, and it is what a Steam or
-/// handheld-launcher user needs: "add a non-Steam game" wants a path and an argument.
-/// </para>
-///
-/// <para>
-/// <b>Why late binding and not IShellLink.</b> A hand-declared <c>IShellLinkW</c> means an eighteen-entry
-/// vtable written by hand, where a slot out of order does not fail to compile but calls the wrong function
-/// through a COM pointer, in a feature no unit test can exercise. <c>WScript.Shell</c> has shipped in Windows
-/// since 1998 and does the same job.
-/// </para>
+/// Writes a desktop shortcut that launches Ripcord straight into one console. A .lnk works with and without
+/// package identity. Written through late-bound <c>WScript.Shell</c>.
 /// </summary>
 internal static class PlayShortcut
 {
     /// <summary>
-    /// Write "Play &lt;name&gt;.lnk" to the desktop, pointing at this executable with <c>--play</c>.
-    ///
-    /// <para>
-    /// Returns the path written, or null when it could not be. Failure is a normal outcome rather than an
-    /// exception worth propagating: the desktop may be redirected somewhere read-only or onto a share that is
-    /// not there, and none of that should reach a player who clicked a menu item.
-    /// </para>
+    /// Writes "Play &lt;name&gt;.lnk" to the desktop, pointing at this executable with <c>--play</c>. Returns
+    /// the path written, or null when it could not be. Never throws.
     /// </summary>
     public static string? WriteToDesktop(string consoleName)
     {
@@ -71,7 +54,7 @@ internal static class PlayShortcut
             Type linkType = link.GetType();
             Set(linkType, link, "TargetPath", exe);
 
-            // Quoted, because console names have spaces far more often than not.
+            // Quoted: console names often have spaces.
             Set(linkType, link, "Arguments", $"--play \"{consoleName}\"");
             Set(linkType, link, "WorkingDirectory", Path.GetDirectoryName(exe) ?? desktop);
             Set(linkType, link, "Description", $"Play {consoleName} with Ripcord");
@@ -83,7 +66,7 @@ internal static class PlayShortcut
         }
         catch (Exception)
         {
-            // See the summary: every failure here is environmental, and none of it is the player's problem.
+            // Every failure here is environmental.
             return null;
         }
     }
@@ -92,13 +75,8 @@ internal static class PlayShortcut
         => type.InvokeMember(property, BindingFlags.SetProperty, null, target, [value]);
 
     /// <summary>
-    /// Strip what a file name may not contain.
-    ///
-    /// <para>
-    /// A console's name is whatever its owner typed, and people do put colons and slashes in them. The
-    /// shortcut's file name is cosmetic — the argument inside it carries the real name — so replacing rather
-    /// than rejecting is the right trade.
-    /// </para>
+    /// Replaces what a file name may not contain. The file name is cosmetic: the argument inside the shortcut
+    /// carries the real name.
     /// </summary>
     private static string Sanitise(string name)
     {

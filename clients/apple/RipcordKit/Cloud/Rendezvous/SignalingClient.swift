@@ -1,6 +1,5 @@
-// The cloud calls a rendezvous makes, as a seam, so the timelines can be tested without PSN. Ported from
-// IHalyardSignalingClient.cs; CloudClient is the real implementation (the .NET HalyardCloudSignalingClient
-// adapter is an extension here).
+// The cloud calls a rendezvous makes, as a seam, so the timelines can be tested without PSN. CloudClient is
+// the real implementation.
 
 import Foundation
 
@@ -31,5 +30,5 @@ extension CloudClient: SignalingClient {
     }
 }
 
-/// A fresh push context id, as .NET's `Guid.NewGuid().ToString()` writes one: lowercase, with dashes.
+/// A fresh push context id: a UUID, lowercase, with dashes.
 func newPushContextID() -> String { UUID().uuidString.lowercased() }

@@ -1,22 +1,12 @@
 /*
  * ripcord-ps3 - wake a console and open the control session.
  *
- * The next thing after discovery, and the first that needs a PAIRING RECORD: a registration key and a
- * companion key tied to one console and one account. Registration is not in this file: rc_pair_ps3.c
- * pairs from the console and writes the record, a key=value file, and a record produced by
- * `ProtocolLab -- register` on a PC can be copied over instead. Wake is purely local, and cap49 proved
- * it by working with the console's internet blocked at the router.
+ * Needs a pairing record (a registration key and a companion key), written by rc_pair_ps3.c or copied
+ * over from `ProtocolLab -- register`. Wake is local and needs no internet. Nothing acknowledges the
+ * WAKEUP, so readiness is observed by polling SRCH until is_awake flips (halyard_wake.h).
  *
- * THE RECORD IS CAPTURES-FOLDER MATERIAL. registkey and companion are tied to a specific console and account,
- * which is the wrong side of CONTRIBUTING.md's generic-versus-personal test. The file lives on the console,
- * is not embedded in any binary, and NOTHING HERE LOGS ITS CONTENTS - not the keys, not the
- * derived wake credential, not the host address. The report says whether a field was present and what
- * happened, never what it was.
- *
- * Wake first, because standby is the ordinary state. halyard_wake.h describes the exchange: nothing
- * ever acknowledges the WAKEUP, so readiness is observed by polling SRCH until is_awake flips; and the
- * datagram may have to originate from a specific SOURCE port, which is a socket concern and therefore
- * this file's job rather than the core's.
+ * Never log the record's contents: not the keys, the derived wake credential or the host address. The
+ * report says whether a field was present and what happened, never its value.
  */
 #ifndef RC_CONNECT_H
 #define RC_CONNECT_H
@@ -52,12 +42,7 @@ typedef enum {
     RC_CONNECT_STREAM_READY     /* sealing on, STREAM_INFO received and acked              */
 } rc_connect_stage;
 
-/*
- * The drain bound, here rather than only in the .c so the report cannot drift from the code. The timers
- * are checked inside the drain itself, so the bound is sized for the burst alone and not to protect a
- * heartbeat. A keyframe under motion is ~50 KB, which is forty-odd packets, and IDR requests make
- * those frequent.
- */
+/* The most datagrams one drain of the A/V socket takes. Sized for a keyframe burst. */
 #define RC_AV_DRAIN_BURST 256
 
 typedef struct {
@@ -66,73 +51,52 @@ typedef struct {
     const char *record_dir;  /* which of the candidate directories it came from (a literal, not owned) */
     int  host_parsed;        /* the recorded address is a dotted quad we can send to               */
     int  unicast_replied;    /* the recorded address answered SRCH                                 */
-    int  broadcast_found;    /* SOME console answered a broadcast, when the recorded one did not    */
+    int  broadcast_found;    /* some console answered a broadcast, when the recorded one did not    */
     int  broadcast_matches;  /* ...and it is the address in the record. 0 here means a stale record */
-    /*
-     * The stale record was FIXED rather than just diagnosed: the console that answered proved its
-     * identity with the id in the record, so the record now points at where it actually is. Reported
-     * because somebody should be told their console moved even though nothing went wrong.
-     */
+    /* The stale record was fixed: the console that answered carried the record's id, so the record now
+     * holds its new address. */
     int  readdressed;
     int  credential_ok;      /* the wake credential derived from the registration key      */
     int  wake_source_bound;  /* the WAKEUP went out from the source port the spec names    */
     int  wakeups_sent;
     int  polls;              /* SRCH polls while waiting for is_awake to flip              */
     int  was_asleep;         /* it answered 620 Server Standby before any wake was sent    */
-    unsigned woke_after_ms;  /* how long the flip took, for the record                     */
+    unsigned woke_after_ms;  /* how long the flip took                                     */
     int  session_error;      /* whatever the control session reported, if it failed        */
     int  tcp_preflight_ok;   /* the control port accepted a bounded TCP connect            */
 
     /*
-     * DOES inet_aton AGREE WITH inet_pton ON THIS PLATFORM? This file parses addresses with inet_pton;
-     * libripcord uses inet_aton and nothing else - in rc_tcp_connect, rc_udp_open and the arming probe.
-     * An address that parses to a different value there sends the core's connect somewhere this file
-     * never probed, so rc_connect refuses to open the session when the two disagree.
-     *
-     * Both are given the same string and the results compared as 32-bit values. Neither address is
-     * logged; only whether they agree.
+     * Whether inet_aton (which libripcord uses) and inet_pton (which this file uses) parse the recorded
+     * address to the same value. rc_connect refuses to open the session when they disagree. Neither
+     * address is logged.
      */
     int  aton_ok;            /* inet_aton reported success                                  */
     int  pton_ok;            /* inet_pton reported success                                  */
     int  aton_matches_pton;  /* ...and they produced the same address                       */
 
     /*
-     * Whether fcntl can make a PS3 socket non-blocking. Probed with calls that cannot block: set the
-     * flag, read it back, and separately try SO_NBIO. If the readback does not carry O_NONBLOCK, every
-     * poll loop in libripcord has been running against a blocking socket - which makes a bounded
-     * deadline unreachable, because the recv guarding it never returns.
+     * Whether fcntl can make a socket non-blocking. If the readback lacks O_NONBLOCK, libripcord's poll
+     * loops run against a blocking socket and their deadlines cannot fire.
      */
     int  fcntl_set_rc;             /* what F_SETFL returned                                   */
     int  fcntl_readback_nonblock;  /* F_GETFL shows O_NONBLOCK afterwards                     */
     int  so_nbio_ok;               /* setsockopt(SO_NBIO) was accepted                        */
 
-    /*
-     * WHAT THE CONSOLE ACTUALLY SAID while we waited for SESSION_ID. b36 reached "control session open"
-     * and then sat silent for eight seconds, which reported the absence of one message and nothing about
-     * the presence of others. A console that has just woken from standby may be asking for a sign-in PIN
-     * - the 3DS flow watches for exactly that before waiting for session-ready - and that is a different
-     * problem from a console that is simply slow.
-     */
+    /* What the console sent while we waited for SESSION_ID. A console just woken from standby may ask
+     * for a sign-in PIN instead. */
     int  frames_seen;        /* control frames received while waiting                       */
     unsigned first_type;     /* the first frame's type, 0 if none                           */
     unsigned last_type;      /* and the last                                                */
     int  login_prompt;       /* the console asked for a sign-in PIN                          */
     int  login_submitted;    /* ...and a passcode from the pairing record went back to it   */
 
-    /*
-     * The console's verdict on that passcode, read from LOGIN (0x0005). -1 means it never arrived, which
-     * is a different fact from "rejected" and is kept distinct on purpose: a console that goes quiet and
-     * a console that says no want different things looked at next.
-     */
-    int  login_verdict;      /* -1 none, 0 accepted, 1 rejected, 2 something else entirely   */
+    /* The console's verdict on that passcode, from LOGIN (0x0005). */
+    int  login_verdict;      /* -1 none arrived, 0 accepted, 1 rejected, 2 something else    */
 
     /*
-     * The two Takion channels. Senkusha (9297) is brought up first because the console gates the
-     * stream channel's SESSION exchange on it having happened; the stream channel is 9296.
-     *
-     * The tags are recorded because they are the cheapest proof the handshake was real: a four-way
-     * exchange that completed has a peer tag the console chose, which no amount of local optimism
-     * can produce.
+     * The two Takion channels. Senkusha (9297) comes up first because the console gates the stream
+     * channel's (9296) SESSION exchange on it. A peer tag is the console's choice, so it
+     * shows the handshake completed.
      */
     int  senkusha_up;
     int  takion_up;
@@ -145,27 +109,21 @@ typedef struct {
     int  senkusha_version_ack;   /* PROTOCOL_VERSION_ACK came back                             */
     int  senkusha_complete;      /* ...and the keyless SESSION exchange completed too          */
 
-    /* The measurement legs. These unlock nothing; they decide what the launch spec declares, and the
-     * console's rate controller plans against those figures. */
+    /* The measurement legs. They decide what the launch spec declares, which the console's rate
+     * controller plans against. */
     unsigned echo_samples;       /* echoes received of SENKUSHA_PING_COUNT pings                */
     int  measured_rtt_ms;        /* what the launch spec will declare; 0 if nothing was measured */
-    int  rtt_from_echo;          /* 1 = the echo probe; 0 = the handshake fallback. The reference
-                                  * warns that a non-null RTT does not imply the echo succeeded,
-                                  * so the two are reported apart rather than inferred.          */
-    int  handshake_rtt_ms;       /* the PROTOCOL_VERSION round trip, for the record              */
+    int  rtt_from_echo;          /* 1 = the echo probe; 0 = the handshake fallback               */
+    int  handshake_rtt_ms;       /* the PROTOCOL_VERSION round trip                              */
     int  mtu_downstream;
     int  mtu_upstream;
     int  measured_mtu;           /* 0 unless both directions confirmed                          */
 
     /*
-     * The stream SESSION exchange. `stream_keys_derived` is the milestone: it means the console's
-     * SESSION_REPLY arrived, its ECDH point verified under the handshake key, and all four
-     * per-direction key/IV values exist. The byte counts are recorded because a reply that arrives
-     * and fails to verify is a different problem from one that never arrives.
+     * The stream SESSION exchange. `stream_keys_derived` means the console's SESSION_REPLY arrived, its
+     * ECDH point verified under the handshake key, and all four per-direction key/IV values exist.
      */
-    /* How far the request got: which build step actually returned 0 (launch spec, base64 or the ECDH
-     * backend), so the report names one step rather than the candidates, as b48's did. */
-    int  stream_build_step;      /* see RC_STREAM_STEP_* below - the last step that SUCCEEDED */
+    int  stream_build_step;      /* RC_STREAM_STEP_*: the last step that succeeded            */
     unsigned launch_spec_bytes;  /* plaintext JSON length, before encryption and base64       */
     unsigned launch_spec_b64_bytes;
 
@@ -173,33 +131,27 @@ typedef struct {
     unsigned session_reply_bytes;
     int  curve_p521;
     int  stream_version_acked;  /* the stream channel answered PROTOCOL_VERSION_ACK        */
-    unsigned stream_version;    /* the version actually used - the console's choice if it
-                                 * named one, otherwise the highest we offered. This picks
-                                 * the ECDH curve, which is why it is reported.            */
+    unsigned stream_version;    /* the version used: the console's choice if it named one,
+                                 * otherwise the highest we offered. It picks the ECDH curve. */
     int  reply_reject_reason;  /* TAKION_SESSION_REJECT_* - why accept_reply said no */
     unsigned peer_key_length;  /* the console's ECDH point as it arrived: 65 = P-256, */
     unsigned peer_key_prefix;  /* 133 = P-521; prefix 0x04 = uncompressed             */
     /*
-     * The console's ECDH point itself, kept so it can be examined off the console.
-     *
-     * An EPHEMERAL PUBLIC key for one session: not a secret, not tied to an account, and worthless once
-     * the session ends. It is logged because the alternative is another round trip per hypothesis, and
-     * the four P-521 vectors on this console pass the very check this point fails - a contradiction that
-     * cannot be settled by reading code. It must not be committed: the log it lands in is captures-folder
-     * material like every other capture.
+     * The console's ECDH point: an ephemeral public key for one session, not a secret. It is logged for
+     * diagnosis, and that log is captures-folder material that must not be committed.
      */
     unsigned char peer_key[133];
 
     int  ecdh_step;            /* RC_ECDH_STEP_* when the derivation itself failed    */
     int  ecdh_code;            /* ...and the backend's own return value               */
 
-    /* The control experiment - see rc_connect.c. A known-good P-521 point and the console's own,
-     * put through one validator at one call depth in one run. */
+    /* The control experiment (rc_connect.c): a known-good P-521 point and the console's own, put
+     * through one validator in one run. */
     int  control_point_ok;
     int  control_step;
     int  control_code;
     int  peer_point_ok;
-    /* Stack at the deepest point of the session exchange - see rc_stack_ps3.h for why. */
+    /* Stack at the deepest point of the session exchange. See rc_stack_ps3.h. */
     unsigned long stack_size;
     unsigned long stack_used;
     unsigned long stack_headroom;
@@ -214,34 +166,26 @@ typedef struct {
     int  stream_keys_derived;
 
     /*
-     * Past the keys. `sealing_on` means every outgoing control packet is now GMAC-authenticated, SACKs
-     * included. STREAM_INFO is the console's own answer about the stream: the resolution it CHOSE,
-     * which need not be the one asked for, and the SPS/PPS without which the first IDR cannot be
-     * decoded - they are not carried in the video stream.
+     * `sealing_on` means every outgoing control packet is GMAC-authenticated, SACKs included.
+     * STREAM_INFO carries the resolution the console chose, which need not be the one asked for, and the
+     * SPS/PPS, which are not in the video stream.
      */
     int  sealing_on;
 
-    /*
-     * Incoming authentication, counted rather than enforced on this build. The useful reading is the
-     * proportion: a handful of failures among many is a different finding from all of them, and only
-     * the second means the receive key schedule is wrong.
-     */
+    /* Incoming authentication, enforced: a packet that does not authenticate is dropped. Every check
+     * failing means the receive key schedule is wrong; a few among many does not. */
     unsigned long verify_checked;
     unsigned long verify_failed;
     unsigned long verify_dropped;
 
-    /* What turned up while the session was held open - for as long as it ran; see hold_ms. */
+    /* What arrived while the session was held open; see hold_ms. */
     unsigned held_messages;
     unsigned held_last_type;
     unsigned held_stream_info_repeats;
-    unsigned heartbeats_answered; /* the console's, on the stream channel (cap48)             */
+    unsigned heartbeats_answered; /* the console's, on the stream channel                     */
     unsigned loss_reports_sent;   /* input packets - what the rate controller adapts to       */
 
-    /*
-     * A/V, which shares the stream channel's UDP socket with the control association. Counted here
-     * before anything tries to decode it: whether the console is sending at all, and whether the
-     * packets authenticate under the A/V rule, are two separate questions and both come first.
-     */
+    /* A/V, which shares the stream channel's UDP socket with the control association. */
     unsigned av_packets;
     unsigned av_video;
     unsigned av_audio;
@@ -252,11 +196,8 @@ typedef struct {
     unsigned av_worst_burst;    /* most datagrams taken in one drain - headroom against the bound */
     unsigned long av_bytes;
 
-    /*
-     * Out of the demuxer: whole frames, reassembled from units and FEC-recovered where needed. The
-     * keyframe count is the one that matters most - a stream with no keyframe is a stream no decoder
-     * can start on, and it is not the same finding as no frames at all.
-     */
+    /* Out of the demuxer: whole frames, reassembled from units and FEC-recovered where needed. No
+     * decoder can start on a stream with no keyframe. */
     int  demux_ready;
     int  decode_thread_failed;   /* decoder open, but its thread would not start */
     const char *decode_backend;  /* which decoder answered - never inferred from the frame rate */
@@ -277,7 +218,7 @@ typedef struct {
     unsigned au_largest;         /* the largest one submitted */
     unsigned au_max_nals;
     unsigned au_max_slices;      /* how many slices a picture is split into, at its worst */
-    unsigned au_last_slices;     /* and most recently - a max cannot show the console responding */
+    unsigned au_last_slices;     /* and most recently */
     unsigned drop_ring_full;     /* frames the decoder never saw, by reason */
     unsigned drop_submit;
     int      drop_submit_error;
@@ -289,8 +230,7 @@ typedef struct {
     int      decoder_rgb;         /* the decoder was asked for RGB rather than planes */
     int      bilinear_upscale;    /* the viewer asked for a smoothed upscale */
 
-    /* CONNECTION_QUALITY - the client's own statement of what it can consume. Off unless the pairing
-     * record asks for it; see halyard_pairing_file.h for why. */
+    /* CONNECTION_QUALITY reports. Off unless the pairing record asks; see halyard_pairing_file.h. */
     int      connquality_enabled;
     unsigned connquality_sent;
     int      connquality_target;  /* the last bitrate asked for, in kbps */
@@ -300,7 +240,7 @@ typedef struct {
     int      resolution_capped_from_height;
     unsigned first_nal_types;
 
-    /* Audio. See rc_audio_ps3.h - silence written is the one fault a listener can hear. */
+    /* Audio. See rc_audio_ps3.h. */
     int      audio_ready;
     unsigned audio_frames_decoded;
     unsigned audio_decode_errors;
@@ -327,7 +267,7 @@ typedef struct {
     long units_lost;
 
     /* The decoder, fed live from the sink. `decoded_pictures` below `decoded_fed` is normal at the
-     * start of a stream - the decoder needs its first keyframe before it can produce anything. */
+     * start of a stream: the decoder needs its first keyframe. */
     int  decoded_fed;
     int  decoded_pictures;
     int  decoded_errors;
@@ -345,16 +285,16 @@ typedef struct {
     int  display_width;
     int  display_height;
     unsigned frames_queued;     /* handed from the receive loop to the decoder            */
-    unsigned frames_overrun;
-    unsigned frames_skipped;     /* arrived, and deliberately not shown - see skip_until_keyframe */    /* dropped because the queue was full - we were behind       */
-    unsigned frames_oversized;  /* too large for a queue slot - dropped in silence before b166 */
+    unsigned frames_overrun;    /* dropped because the queue was full                     */
+    unsigned frames_skipped;     /* arrived, and deliberately not shown - see skip_until_keyframe */
+    unsigned frames_oversized;  /* too large for a queue slot, dropped                     */
     long     frames_too_many_units; /* refused by the demuxer for wanting too many unit slots  */
     int      declared_bitrate_kbps; /* bwKbpsSent - what the console sizes the stream against  */
     unsigned worst_drain_ms;    /* longest single drain                                    */
     unsigned worst_decode_ms;   /* longest run of decodes in one pass                      */
-    unsigned worst_other_ms;
+    unsigned worst_other_ms;    /* longest everything-else: poll, blit, the loop's own work */
     unsigned crypto_avg_us;     /* of which: the GMAC verify plus the CTR decrypt           */
-    unsigned ingest_avg_us;     /* average cost of one stream_demux_ingest                  */    /* longest everything-else: poll, blit, the loop's own work */
+    unsigned ingest_avg_us;     /* average cost of one stream_demux_ingest                  */
     unsigned worst_read_gap_ms; /* longest interval between two reads of the A/V socket     */
     unsigned queue_worst;       /* deepest the queue got, against its 8 slots             */
     unsigned pictures_dropped;  /* decoded, but the display was still busy - see on_picture */
@@ -373,11 +313,7 @@ typedef struct {
     int  asked_fps;
     int  heartbeats;         /* HEARTBEAT_REQ answered - proof the channel is live           */
 
-    /*
-     * Cell and RSX temperature, sampled once before the hold and once after it. Here rather than with the
-     * SPE statistics because the question it answers is about the whole machine: one fan serves both
-     * chips, so what matters is the pair, not either reading on its own. See rc_thermal.h.
-     */
+    /* Cell and RSX temperature, sampled once before the hold and once after it. See rc_thermal.h. */
     rc_thermal_record thermal;
 
     int      hardware_scale;     /* what was asked for */
@@ -388,42 +324,32 @@ typedef struct {
     unsigned input_history_packets; /* button transitions sent        */
     int      pad_connected;
     unsigned pad_reads;
-    unsigned pad_fresh;          /* of those, polls that carried NEW pad data */
+    unsigned pad_fresh;          /* of those, polls that carried new pad data */
     int      pad_analog_triggers;/* a shoulder reported a level that was neither off nor full on */
     unsigned pad_changes;        /* times a pad connected or went away */
 
     int      diagnostics;        /* the overlay was asked for at start */
     unsigned overlay_toggles;    /* times the chord opened the in-session menu */
-    /* Times the PS button was synthesised from that menu. The system consumes the real press before any
-     * application sees it, so this is the only way one reaches the console - and a count is how a run
-     * says whether the path was exercised at all. */
+    /* Times the PS button was synthesised from that menu. The system consumes the real press, so this
+     * is the only way one reaches the console. */
     unsigned ps_presses_sent;
-    /* Disconnect was chosen in that menu. Distinguishes the session a person ENDED from every other way
-     * one can stop, which otherwise all arrive at the caller looking like the stream having failed. */
+    /* Disconnect was chosen in that menu: the person ended the session. */
     int      menu_disconnect;
-    /* A Takion DISCONNECT went to the console before the sockets closed. Reported because its absence
-     * is invisible from this end - the teardown looks identical either way, and the difference is only
-     * ever felt on the console. */
+    /* A Takion DISCONNECT went to the console before the sockets closed. */
     int      disconnect_sent;
-    /* Quit was chosen from the PS menu while the stream was up. The third of the three deliberate
-     * endings, recorded so the summary can tell it from a fault. */
+    /* Quit was chosen from the PS menu while the stream was up. */
     int      xmb_quit;
-    /* The console was asked to go to rest on the way out, which only happens when somebody chose it
-     * from the disconnect question. Reported because the console acts on it after we are gone. */
+    /* The console was asked to rest on the way out, chosen from the disconnect question. */
     int      rest_requested;
-    /* The "wait for a clean picture after a loss" setting, as it applied to this run, beside the count
-     * of what it actually cost - see frames_skipped. */
+    /* The skip-until-keyframe setting as it applied to this run. frames_skipped is what it cost. */
     int      skip_until_keyframe;
-    /* What the console's own SPS says about colour. -1 means it did not say. See rc_decode_vdec.h for
-     * why this is worth knowing when the decoder has no range input. */
+    /* What the console's own SPS says about colour. -1 means it did not say. See rc_decode_vdec.h. */
     int      sps_full_range;
     int      sps_matrix;
-    /* The sign-in gate ended the attempt, and has already said how on the television: cancelled at the
-     * keyboard, or every passcode refused. Stops the generic outcome below overwriting the specific
-     * reason with "the console refused the session", which is both wrong and unactionable. */
+    /* The sign-in gate ended the attempt (cancelled at the keyboard, or every passcode refused) and
+     * has already said so on the television. rc_connect_report_outcome then adds nothing. */
     int      login_blocked;
-    /* The cipher counter the passcode was submitted at, or -1 if none was. 5 for a PS5 and 4 for a
-     * PS4 - see the sign-in gate in rc_connect.c. */
+    /* The cipher counter the passcode was submitted at, or -1 if none was. 5 for a PS5, 4 for a PS4. */
     int      login_counter;
     int      overlay_system_font;/* the console's own face opened, rather than the drawn fallback */
     char     overlay_font_status[96];
@@ -436,19 +362,17 @@ typedef struct {
 } rc_connect_result;
 
 /*
- * Progress, reported as it happens. The callback is invoked before each step that can block, so if
- * one hangs (b31 did, on hardware) the last line in the log names the call that did not return.
+ * Progress, reported as it happens. Called before each step that can block, so the last line logged
+ * names a call that did not return.
  */
 typedef void (*rc_connect_log_fn)(const char *stage_text);
 
 /*
  * Runs as far as it can and stops. `wake_timeout_ms` bounds the poll for is_awake. `log` may be NULL.
- * Returns the stage reached; `out` is filled either way, because how far it got is the finding when it
- * does not finish.
+ * Returns the stage reached; `out` is filled either way.
  *
- * `dirs` is an ordered list of directories to look for "pairing.txt" in - pass the same list the log
- * probes, so the two cannot disagree about where this program keeps its files. NULL uses the
- * compile-time RC_CONNECT_PAIRING_DIR instead.
+ * `dirs` is an ordered list of directories to look for "pairing.txt" in; pass the same list the log
+ * probes. NULL uses the compile-time RC_CONNECT_PAIRING_DIR instead.
  */
 rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
                             const char *const *dirs, int dir_count, rc_connect_result *out);
@@ -460,12 +384,9 @@ const char *rc_connect_stage_name(rc_connect_stage stage);
 const rc_session_state *rc_connect_session_state(void);
 
 /*
- * Turns the stage rc_connect returned into something a viewer can read, and puts it on the television.
- * Takes the whole result rather than the stage alone, because several of the ways a session can end
- * are indistinguishable by stage: a person choosing Disconnect and a console refusing to start both
- * leave from RC_CONNECT_STREAM_READY, and a cancelled sign-in leaves from RC_CONNECT_SESSION_OPEN
- * looking like a console that would not talk. Anything that has already said something more specific
- * (a stream that stalled mid-session, a blocked sign-in) is left alone - see the flags it reads.
+ * Puts a readable account of how the session ended on the television. Takes the whole result because
+ * several endings share a stage. Anything already reported more specifically (a stream that stalled, a
+ * blocked sign-in) is left alone.
  */
 void rc_connect_report_outcome(rc_connect_stage stage, const rc_connect_result *result);
 

@@ -6,9 +6,9 @@ using Ripcord.Protocol.Halyard.Common.Discovery;
 namespace Ripcord.Protocol.Halyard.Native;
 
 /// <summary>
-/// Reachability by SRCH probe on the Rust engine: the console's own family, the same one-second window and the
-/// same answers as the managed <c>HalyardReachabilityProbe</c> (true awake, false standby, null silent), with
-/// the engine building the probe and reading the reply. Safe to call from any thread, several at once.
+/// Reachability by SRCH probe on the Rust engine: the console's own family, a one-second window, and true for
+/// awake, false for standby, null for silent. The engine builds the probe and reads the reply. Safe to call
+/// from any thread, several at once.
 /// </summary>
 /// <param name="endpoints">Where the probe goes: the LAN unless a test points it at a scripted console.</param>
 public sealed class NativeReachabilityProbe(HalyardLanEndpoints? endpoints = null) : IConsoleReachabilityProbe

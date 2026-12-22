@@ -8,18 +8,8 @@ using Ripcord.Presentation.Resources;
 public sealed record ConsoleDetail(string Label, string Value);
 
 /// <summary>
-/// Everything the card's overflow menu and its dialogs say.
-///
-/// <para>
-/// <b>Why this is a type and not markup.</b> These surfaces are built in code — a <c>MenuFlyout</c> and three
-/// <c>ContentDialog</c>s — so they can carry no <c>x:Uid</c>, and the app's resource guard deliberately
-/// refuses entries that no markup references. Holding the strings here keeps them translatable and testable.
-/// </para>
-///
-/// <para>
-/// Which rows appear is decided here too: a stored console's record may lack any of these facts, so each is
-/// shown only when there is something to show.
-/// </para>
+/// Everything the card's overflow menu and its dialogs say. Those surfaces are built in code and can carry no
+/// <c>x:Uid</c>, so their strings are held here. Also decides which details rows appear.
 /// </summary>
 public static class ConsoleCardCopy
 {
@@ -29,10 +19,10 @@ public static class ConsoleCardCopy
 
     public static string MenuRemove => Strings.Console_MenuRemove;
 
-    /// <summary>Write a desktop shortcut that launches straight into this console.</summary>
+    /// <summary>Writes a desktop shortcut that launches straight into this console.</summary>
     public static string MenuShortcut => Strings.Console_MenuShortcut;
 
-    /// <summary>Link an unlinked card to the account's entry for its console (<see cref="ConsoleLinking"/>).</summary>
+    /// <summary>Links an unlinked card to the account's entry for its console (<see cref="ConsoleLinking"/>).</summary>
     public static string MenuLink => Strings.Console_MenuLink;
 
     public static string LinkTitle => Strings.Console_LinkTitle;
@@ -67,16 +57,11 @@ public static class ConsoleCardCopy
 
     public static string RemoveFailed => Strings.Console_RemoveFailed;
 
-    /// <summary>
-    /// The card menu's accessible name. Named for the console, for the same reason as the remove prompt: a menu
-    /// that can open from any card should say whose it is.
-    /// </summary>
+    /// <summary>The card menu's accessible name, which names the console.</summary>
     public static string MenuName(string displayName)
         => string.Format(Strings.Console_MenuName, displayName);
 
-    /// <summary>
-    /// The details rows, in display order, omitting anything this console does not know about itself.
-    /// </summary>
+    /// <summary>The details rows, in display order, omitting anything the console's record lacks.</summary>
     public static IReadOnlyList<ConsoleDetail> Details(ConsoleCardViewModel card)
     {
         ArgumentNullException.ThrowIfNull(card);
@@ -89,8 +74,7 @@ public static class ConsoleCardCopy
             new(Strings.Console_DetailStatus, card.State.StatusLabel),
         ];
 
-        // Only when it differs: a "reported name" row repeating the name three lines above it is noise that
-        // makes the rows that do differ harder to spot.
+        // Only when it differs from the display name.
         if (card.Console.ReportedName is { Length: > 0 } reported && reported != card.State.DisplayName)
         {
             rows.Add(new ConsoleDetail(Strings.Console_DetailReportedName, reported));

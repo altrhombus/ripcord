@@ -1,5 +1,5 @@
 //! The A/V stream plane: packet framing, the per-direction key schedule, per-packet crypto, Cauchy
-//! Reed-Solomon FEC and frame reassembly. Ported from `ports/libripcord/stream/`.
+//! Reed-Solomon FEC and frame reassembly.
 
 pub mod demux;
 pub mod fec;

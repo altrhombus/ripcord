@@ -1,5 +1,4 @@
-/* See halyard_launch_spec.h - especially the note on the OFB counter and the adaptiveStreamMode
- * divergence, both of which are the first suspects if a console goes quiet after /sess/ctrl. */
+/* See halyard_launch_spec.h. */
 
 #include "halyard_launch_spec.h"
 
@@ -8,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The standard ladder, in ascending order (HalyardStreamingSession.StandardLadder). */
+/* The standard ladder, in ascending order. */
 static const struct { int width; int height; } kStandardLadder[] = {
     { 640, 360 },
     { 960, 540 },
@@ -112,7 +111,7 @@ size_t halyard_launch_spec_build(const halyard_launch_spec_params *params,
     append(out, out_size, &offset, "],\"network\":{\"bwKbpsSent\":");
     append_int(out, out_size, &offset, params->bitrate_kbps);
     /* bwLoss is the literal string 0.001, as the vendor's own launch-spec template writes it (spec 4.3).
-     * Printing a float here would risk a locale-dependent decimal comma, which newlib can do. */
+     * Printing a float here would risk a locale-dependent decimal comma. */
     append(out, out_size, &offset, ",\"bwLoss\":0.001,\"mtu\":");
     append_int(out, out_size, &offset, params->mtu);
     append(out, out_size, &offset, ",\"rtt\":");

@@ -1,14 +1,8 @@
 namespace Ripcord.Diagnostics;
 
 /// <summary>
-/// A fixed-size rolling window of samples for one metric, plus the normalisation needed to plot it.
-///
-/// <para>
-/// An instantaneous readout of a stream that alternates between "healthy" and "below target" several times a
-/// second is a flickering verdict; a short history makes oscillation, spikes and slow drift distinguishable.
-/// </para>
-///
-/// <para>Pure and allocation-light: a preallocated ring, no per-sample allocation.</para>
+/// A fixed-size rolling window of samples for one metric, plus the normalisation needed to plot it. A
+/// preallocated ring: no per-sample allocation.
 /// </summary>
 public sealed class MetricHistory
 {
@@ -25,7 +19,7 @@ public sealed class MetricHistory
     /// <summary>Number of samples retained (the window size).</summary>
     public int Capacity => _samples.Length;
 
-    /// <summary>How many samples have actually been recorded, up to <see cref="Capacity"/>.</summary>
+    /// <summary>How many samples have been recorded, up to <see cref="Capacity"/>.</summary>
     public int Count { get; private set; }
 
     /// <summary>The most recent sample, or 0 if none.</summary>
@@ -50,7 +44,7 @@ public sealed class MetricHistory
         Latest = 0;
     }
 
-    /// <summary>Highest retained sample, or 0 when empty. Useful for auto-scaling an axis.</summary>
+    /// <summary>Highest retained sample, or 0 when empty.</summary>
     public double Max()
     {
         double max = 0;
@@ -68,7 +62,6 @@ public sealed class MetricHistory
 
     /// <summary>
     /// Samples in chronological order: index 0 is the oldest retained sample, <see cref="Count"/>-1 the newest.
-    /// Indexing rather than an iterator so a renderer can walk it without allocating.
     /// </summary>
     public double this[int index]
     {
@@ -85,8 +78,7 @@ public sealed class MetricHistory
 
     /// <summary>
     /// Map sample <paramref name="index"/> to a normalised height in 0..1 against <paramref name="fullScale"/>,
-    /// clamped. Values above full scale flatten at the top rather than escaping the plot area, which is the
-    /// right trade for a diagnostic strip: an off-scale spike should still read as "at maximum".
+    /// clamped: values above full scale read as 1.
     /// </summary>
     public double NormalisedAt(int index, double fullScale)
     {

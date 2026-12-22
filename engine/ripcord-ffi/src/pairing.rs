@@ -112,8 +112,8 @@ pub unsafe extern "C" fn ripcord_discovery_parse(
 
 /// The wake datagram for a pairing's registration key (the record's bytes, which are hex text), the port
 /// it goes to, and the source port to send it from where it can be bound (a resting console may honour
-/// only the vendor's; fall back to an ephemeral port rather than not waking). `Rejected` for a key that is
-/// not a 32-bit hex number.
+/// only the vendor's; fall back to an ephemeral port). `Rejected` for a key that is not a 32-bit hex
+/// number.
 ///
 /// # Safety
 /// `registration_key` valid for `key_length` bytes; `out` for `capacity`; the others for writes.
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn ripcord_account_id_normalise(
 }
 
 /// Fresh key material for the account route's `commands` call: two independent draws from the host's
-/// CSPRNG, as .NET's GenerateEphemeralKeyMaterial makes.
+/// CSPRNG.
 ///
 /// # Safety
 /// `random` valid; `data1` and `data2` valid for 16 bytes each.
@@ -295,7 +295,7 @@ pub const RIPCORD_REGIST_NO_REPLY: u32 = 5;
 pub const RIPCORD_REGIST_MALFORMED: u32 = 6;
 /// A non-2xx answer; `http_status` and `console_reason` say more.
 pub const RIPCORD_REGIST_REFUSED: u32 = 7;
-/// 2xx, but the body is not a pairing record: a wrong PIN, or a wrong seed.
+/// 2xx, but the body is not a pairing record. A wrong PIN is not this: the console refuses it.
 pub const RIPCORD_REGIST_BAD_RECORD: u32 = 8;
 /// Rendezvous: the 9303 exchange failed, or it was not between begin and connect.
 pub const RIPCORD_REGIST_TRANSPORT: u32 = 9;

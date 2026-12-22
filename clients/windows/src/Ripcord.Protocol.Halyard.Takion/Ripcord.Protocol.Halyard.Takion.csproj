@@ -6,8 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <!-- Matches the sibling protocol assemblies: lets the tests verify internals such as the senkusha echo packet
-       layout against the captured vendor bytes, without widening the public API for testability. -->
+  <!-- Lets the tests verify internals such as the senkusha echo packet layout against the captured
+       vendor bytes. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Ripcord.Protocol.Halyard.Tests" />
   </ItemGroup>

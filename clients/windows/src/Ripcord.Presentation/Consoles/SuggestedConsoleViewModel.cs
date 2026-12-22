@@ -32,16 +32,15 @@ public sealed record SuggestedConsoleState(
 /// (docs/console-flow.md, "Your consoles appear without asking").
 ///
 /// <para>
-/// Add pairs through the account on the suggestion itself, no wizard; when it lands, <see cref="Added"/> hands
-/// the new record to the page, which turns the suggestion into the console's own card. "Not now" remembers the
-/// console in settings and raises <see cref="Dismissed"/>. Both are raised on the UI thread, inside a
-/// <c>Mutate</c>.
+/// Add pairs through the account on the suggestion itself; when it lands, <see cref="Added"/> hands the new
+/// record to the page. "Not now" remembers the console in settings and raises <see cref="Dismissed"/>. Both
+/// are raised on the UI thread, inside a <c>Mutate</c>.
 /// </para>
 ///
 /// <para>
-/// <b>A console on this network that the account doesn't list</b> (<see cref="ForNetwork"/>) is offered the same
-/// way, but it may need a code, so its Add raises <see cref="PairOnAddPage"/> and the add page takes it from its
-/// link step (docs/console-flow.md, step 1).
+/// A console on this network that the account doesn't list (<see cref="ForNetwork"/>) may need a code, so its
+/// Add raises <see cref="PairOnAddPage"/> and the add page takes it from its link step
+/// (docs/console-flow.md, step 1).
 /// </para>
 /// </summary>
 public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsoleState>
@@ -52,9 +51,13 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
     private bool _adding;
     private string _note = string.Empty;
 
+    /// <param name="console">The account's entry for the console.</param>
+    /// <param name="adder">Pairs it through the account.</param>
+    /// <param name="settings">Where "Not now" is remembered.</param>
+    /// <param name="dispatcher">The UI dispatcher.</param>
     /// <param name="where">
     /// Where to say it is: "On your account" on the console list (the default), "On your account, away from
-    /// here" on the add page, beside consoles that answered on this network.
+    /// here" on the add page.
     /// </param>
     public SuggestedConsoleViewModel(
         CloudConsole console, AccountConsoleAdder adder, ISettingsStore settings, IUiDispatcher dispatcher,
@@ -100,10 +103,10 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
     /// <summary>The player said "Not now".</summary>
     public event Action? Dismissed;
 
-    /// <summary>Pair it through the account, on this suggestion. A second press while it pairs does nothing.</summary>
+    /// <summary>Pairs it through the account, on this suggestion. A second press while it pairs does nothing.</summary>
     public async Task AddAsync(CancellationToken cancellationToken = default)
     {
-        // Decided here, synchronously, and not inside a posted closure (the layer's second rule).
+        // Decided here, synchronously, not inside a posted closure.
         if (_adding)
         {
             return;
@@ -149,7 +152,7 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
     /// <summary>For a binding: <see cref="AddAsync"/>, started and not awaited; it reports through the state.</summary>
     public void Add() => _ = AddAsync();
 
-    /// <summary>Stop suggesting this console. Kept in settings, so it stays gone after a restart.</summary>
+    /// <summary>Stops suggesting this console. Kept in settings, so it stays gone after a restart.</summary>
     public void NotNow()
     {
         RipcordSettings current = _settings.Current;

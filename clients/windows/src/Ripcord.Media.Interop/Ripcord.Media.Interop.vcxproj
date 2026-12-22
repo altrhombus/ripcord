@@ -38,9 +38,8 @@
     <CharacterSet>Unicode</CharacterSet>
     <UseOfMfc>false</UseOfMfc>
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
-    <!-- Own output folder: see Ripcord.Input.Interop.vcxproj for why this matters. $(RipcordRepoRoot)
-         rather than $(SolutionDir) so that building this project on its own still lands in the same
-         place the managed consumers look — see Directory.Build.props. -->
+    <!-- Own output folder: see Ripcord.Input.Interop.vcxproj. $(RipcordRepoRoot), not $(SolutionDir), so
+         building this project on its own lands where the managed consumers look. -->
     <OutDir>$(RipcordRepoRoot)$(Platform)\$(Configuration)\$(ProjectName)\</OutDir>
     <!-- Without this, activating this component's WinRT classes from an unpackaged .NET consumer
          fails with REGDB_E_CLASSNOTREG - registration-free WinRT activation for desktop apps
@@ -72,35 +71,22 @@
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
       <WarningLevel>Level4</WarningLevel>
-      <!--
-        Code analysis is on for every build of this project. It is affordable here (a handful of
-        translation units) and the codebase currently comes back clean, so the signal-to-noise is the
-        best it will ever be - turning it on later, against a backlog of findings, is how static
-        analysis ends up permanently disabled.
-
-        Know what it does NOT cover. It was enabled after a dangling-else bug shipped in three
-        commits, and it would not have caught that one: binding an else to the wrong if is valid C++
-        and MSVC has no misleading-indentation check. It catches a different and still worthwhile
-        class - uninitialised reads, null dereferences, buffer arithmetic, annotation mismatches.
-      -->
+      <!-- Code analysis is on for every build of this project. -->
       <EnableMicrosoftCodeAnalysis>true</EnableMicrosoftCodeAnalysis>
     </ClCompile>
     <Link>
-      <!-- dxguid.lib supplies the *definitions* of the D3D/DXGI GUID symbols that d3d12video.h only declares
-           extern (D3D12_VIDEO_DECODE_PROFILE_H264 and friends). It is the D3D counterpart to mfuuid.lib /
-           wmcodecdspuuid.lib below, which are here for the same reason on the Media Foundation side. -->
+      <!-- dxguid.lib defines the D3D/DXGI GUID symbols that d3d12video.h only declares extern. mfuuid.lib
+           and wmcodecdspuuid.lib do the same on the Media Foundation side. -->
       <AdditionalDependencies>d3d12.lib;d3d11.lib;dxgi.lib;dxguid.lib;d3dcompiler.lib;mfplat.lib;mfuuid.lib;mf.lib;wmcodecdspuuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <SubSystem>Console</SubSystem>
       <ModuleDefinitionFile>dllmain.def</ModuleDefinitionFile>
     </Link>
   </ItemDefinitionGroup>
   <!--
-    The hybrid CRT, for Release: the VC++ runtime linked in statically, the Universal CRT taken from Windows.
-    The release zip is self-contained for .NET and the Windows App SDK, and neither supplies vcruntime140.dll
-    or msvcp140.dll; linked dynamically (the default, /MD), this DLL would fail to load on a machine that has
-    never had the Visual C++ redistributable, and video or input with it (the second 2026-10-01 review). The
-    UCRT ships with every Windows 10 and 11, so it stays dynamic: ignore the static libucrt, link its import
-    library. Debug keeps /MDd; it only runs where Visual Studio is installed.
+    The hybrid CRT, for Release: the VC++ runtime linked in statically, the Universal CRT taken from
+    Windows. The release zip does not supply vcruntime140.dll or msvcp140.dll, so with the default /MD
+    this DLL would fail to load on a machine without the Visual C++ redistributable. The UCRT ships with
+    Windows, so it stays dynamic: ignore the static libucrt, link its import library. Debug keeps /MDd.
   -->
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
     <ClCompile>
@@ -129,16 +115,10 @@
     <ClCompile Include="AudioRenderer.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <!--
-      module.g.cpp defines the activation logic (WINRT_GetActivationFactory/WINRT_CanUnloadNow)
-      but exports nothing itself - dllmain.cpp bridges those to the actual exported
-      DllGetActivationFactory/DllCanUnloadNow entry points that WinRT activation looks up via
-      GetProcAddress. Without compiling module.g.cpp, WinRT activation fails with
-      CO_E_ERRORINDLL: LoadLibrary succeeds (found via the reg-free manifest entry) but the
-      activation factory lookup finds nothing. The VS "Windows Runtime Component (C++/WinRT)"
-      wizard scaffolds both files as part of project creation; CppWinRT's NuGet targets don't
-      inject either automatically for a hand-authored project. cppwinrt.exe generates module.g.cpp
-      during the build, so it is added by the AddCppWinRTComponentModule target below (a static
-      Exists()-gated ClCompile is evaluated before generation and silently dropped on clean builds).
+      module.g.cpp defines the activation logic (WINRT_GetActivationFactory/WINRT_CanUnloadNow), and
+      dllmain.cpp bridges it to the exported DllGetActivationFactory/DllCanUnloadNow. Without
+      module.g.cpp compiled in, WinRT activation fails with CO_E_ERRORINDLL. It is generated during the
+      build, so the AddCppWinRTComponentModule target below adds it.
     -->
   </ItemGroup>
   <ItemGroup>
@@ -156,12 +136,11 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 
   <!--
-    Add the C++/WinRT-generated module.g.cpp (WINRT_GetActivationFactory / WINRT_CanUnloadNow) to the
-    compile set. It is generated during the build, so it is injected in a target that DependsOn the
-    projection generation (guaranteeing it exists) and runs before the compile via FixupCLCompileOptions
-    (the same hook CppWinRT uses for its own generated ClCompile items). A static Exists()-gated ClCompile
-    is evaluated at project-load time, before generation, so on a clean build it is dropped and never
-    compiled -> LNK2019 on both WINRT_* symbols. It inherits the PCH "Use" default, matching its #include.
+    Adds the C++/WinRT-generated module.g.cpp to the compile set. It is generated during the build, so
+    this target DependsOn the projection generation and runs before the compile through
+    FixupCLCompileOptions, the hook CppWinRT uses for its own generated ClCompile items. A static
+    Exists()-gated ClCompile is evaluated at project-load time, and a clean build then fails with
+    LNK2019 on both WINRT_* symbols. It inherits the PCH "Use" default.
   -->
   <Target Name="AddCppWinRTComponentModule"
           DependsOnTargets="CppWinRTMakeProjections"
@@ -171,12 +150,8 @@
     </ItemGroup>
   </Target>
   <!--
-    Say which component is missing, rather than letting the SDK say the wrong thing.
-
-    Without the C++ ARM64 build tools installed, MSBuild has no Platforms\ARM64 directory for the
-    toolset, Windows SDK resolution falls back to TargetPlatformVersion 7.0, and CppWinRT reports
-    "The Windows SDK version 10.0.17134.0 (or later) was not found" - which sends you looking for a
-    Windows SDK that is in fact installed and complete. The SDK is not the problem; the platform is.
+    Names the missing component. Without the C++ ARM64 build tools installed, CppWinRT otherwise reports
+    "The Windows SDK version 10.0.17134.0 (or later) was not found", though the SDK is installed.
   -->
   <Target Name="RipcordVerifyArm64Toolset" BeforeTargets="CppWinRTVerifyKitVersion;PrepareForBuild"
           Condition="'$(Platform)' == 'ARM64'">

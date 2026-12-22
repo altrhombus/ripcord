@@ -7,11 +7,9 @@ namespace Ripcord.Presentation.Halyard.Sessions;
 ///
 /// <para>
 /// The route is a last resort (<see cref="HalyardStreamingSessionSource.ChooseRouteAsync"/>): the console was paired
-/// without an account, or this build has no account route, so there is nothing else to try. It can still work,
-/// through a VPN or a route this PC has to the console's network, which is why it is tried at all. But a failure
-/// is not one a retry fixes, and on hardware (2026-12-17, a PS4 from a hotspot) the session controller spent three
-/// attempts of 20 s each on it before saying so. A failed connect is returned as permanent, with the failure it
-/// was given in place of the transport's words, so the controller stops after one.
+/// without an account, or this build has no account route. It can still work, through a VPN or a route this PC
+/// has to the console's network. A failed connect is returned as permanent, with the failure it was given in
+/// place of the transport's words, so the controller stops after one attempt.
 /// </para>
 /// </summary>
 public sealed class LastAddressSession(IStreamingSession inner, string failure) : IStreamingSession

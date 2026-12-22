@@ -2,7 +2,7 @@ namespace Ripcord.Core.Sessions;
 
 /// <summary>
 /// One rung on the quality ladder. Descending the ladder trades pixels for reliability; the fps drop only
-/// happens at the bottom, because a lower frame rate is far more noticeable in play than a softer image.
+/// happens at the bottom.
 /// </summary>
 public readonly record struct QualityRung(int Width, int Height, int Fps, int BitrateKbps)
 {
@@ -11,24 +11,10 @@ public readonly record struct QualityRung(int Width, int Height, int Fps, int Bi
 
 /// <summary>
 /// Adaptive bitrate/resolution with power and thermal awareness: the real implementation of
-/// <see cref="IBandwidthController"/>.
-///
-/// <para>
-/// The design goals, in priority order:
-/// <list type="number">
-///   <item><description><b>React fast to trouble, return slowly to quality.</b> Loss is felt immediately and
-///   is unambiguous, so a bad sample steps down at once. Recovery requires a sustained clean streak, because
-///   stepping back up into a marginal link produces an oscillation the user sees as repeated glitching — worse
-///   than simply sitting one rung low.</description></item>
-///   <item><description><b>Never oscillate.</b> A cooldown after any change, plus asymmetric thresholds
-///   (hysteresis), so the controller cannot ping-pong between two rungs.</description></item>
-///   <item><description><b>Respect the device, not just the link.</b> On battery, and harder under thermal
-///   throttling, the ladder is capped — on a handheld, sustained max quality is the difference between a
-///   two-hour session and a one-hour one, and throttle stutter gets blamed on the network.</description></item>
-/// </list>
-/// </para>
-///
-/// <para>Pure and deterministic (time is injected), so the whole policy is unit-testable off-device.</para>
+/// <see cref="IBandwidthController"/>. A bad sample steps down at once; stepping back up needs a sustained
+/// clean streak. A cooldown after any change and asymmetric thresholds (hysteresis) prevent oscillation. On
+/// battery, and harder under thermal throttling, the ladder is capped. Pure and deterministic (time is
+/// injected).
 /// </summary>
 public sealed class AdaptiveBandwidthController : IBandwidthController
 {
@@ -36,18 +22,13 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
     public const double StepDownLossRatio = 0.02;
 
     /// <summary>
-    /// Fewest observed A/V units before a loss ratio is treated as meaningful.
-    ///
-    /// <para>
-    /// Set above 1/<see cref="StepDownLossRatio"/> (= 50) so that a single lost unit can never on its own exceed
-    /// the step-down threshold. Below this the ratio is noise: the first report window after connect held
-    /// around eight units, where one loss reads as 12% and cost a healthy stream a quality rung immediately on
-    /// connect.
-    /// </para>
+    /// Fewest observed A/V units before a loss ratio is treated as meaningful. Set above
+    /// 1/<see cref="StepDownLossRatio"/> (= 50) so that a single lost unit can never on its own exceed the
+    /// step-down threshold.
     /// </summary>
     public const int MinimumUnitsForLossDecision = 100;
 
-    /// <summary>Loss must stay below this (lower than the step-down threshold — hysteresis) to earn a step up.</summary>
+    /// <summary>Loss must stay below this (lower than the step-down threshold: hysteresis) to step up.</summary>
     public const double StepUpLossRatio = 0.005;
 
     /// <summary>RTT above this suppresses upward moves: the link is already queueing.</summary>
@@ -63,10 +44,8 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
     public const int BatteryMaxHeight = 720;
 
     /// <summary>
-    /// Battery charge at or below which the height cap applies. Being on battery is not by itself a reason to
-    /// halve resolution: capping at any charge overrode an explicit 1080p request on a 95%-charged laptop with a
-    /// flawless link, which reads as the app ignoring you rather than looking after your battery. Energy saver
-    /// and critical battery still cap at any charge, because those are explicit or urgent rather than inferred.
+    /// Battery charge at or below which the height cap applies. Energy saver and critical battery cap at any
+    /// charge.
     /// </summary>
     public const int BatteryCapAtOrBelowPercent = 30;
 
@@ -100,8 +79,7 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
 
     /// <summary>
     /// Ladder derived from the requested config: full rate, then two bitrate-only reductions (keeping
-    /// resolution, which reads as "slightly softer" rather than "blurry"), then a resolution drop, then a
-    /// frame-rate drop as the last resort.
+    /// resolution), then a resolution drop, then a frame-rate drop as the last resort.
     /// </summary>
     private static List<QualityRung> BuildLadder(SessionConfig c)
     {
@@ -120,7 +98,7 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
             rungs.Add(new QualityRung(1280, 720, fps, Math.Max(3_000, (int)(br * 0.3))));
         }
 
-        // Then 540p, then halve the frame rate — last, because judder is worse than softness.
+        // Then 540p, then halve the frame rate, last.
         rungs.Add(new QualityRung(960, 540, fps, 3_000));
         rungs.Add(new QualityRung(960, 540, Math.Max(30, fps / 2), 2_000));
         return rungs;
@@ -130,8 +108,7 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
     {
         DateTimeOffset now = _clock();
 
-        // Too small a sample carries no information, so do nothing at all with it — not even restart the clean
-        // streak, which would let a meaningless window delay a legitimate step back up.
+        // Too small a sample carries no information: ignore it, without restarting the clean streak.
         if (sample.ObservedUnits < MinimumUnitsForLossDecision)
         {
             return;
@@ -191,7 +168,7 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
         }
     }
 
-    /// <summary>Name the specific device reason for a cap, so the UI and the trace can say which one applies.</summary>
+    /// <summary>Name the device reason for a cap, for the UI and the trace.</summary>
     private string DescribeCap(PowerState state) => state switch
     {
         { ThermalThrottling: true } => $"limited to {Current} because the device is thermally throttling",
@@ -208,17 +185,14 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
     }
 
     /// <summary>
-    /// The rung actually in force: the network-chosen rung, floored by any device cap. The network index is
-    /// left untouched so that unplugging and replugging restores the previously earned quality rather than
-    /// forcing the ladder to be re-climbed.
+    /// The rung in force: the network-chosen rung, floored by any device cap. The network index is left
+    /// untouched, so lifting the cap restores the previously earned quality.
     /// </summary>
     private int EffectiveIndex()
     {
         int index = _index;
 
-        // On battery, cap the ladder height — but only once the charge is actually low. An unknown percentage
-        // reads as "don't know", which is not grounds to cap on a guess (the same principle by which
-        // WindowsPowerThermalMonitor treats an unknown AC line as external power).
+        // On battery, cap the ladder height once the charge is low. An unknown percentage does not cap.
         if (_power.Source == PowerSource.Battery
             && _power.BatteryPercent is int percent
             && percent <= BatteryCapAtOrBelowPercent)
@@ -226,10 +200,7 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
             index = Math.Max(index, FirstIndexAtOrBelow(BatteryMaxHeight));
         }
 
-        // Any of these means "conserve harder": genuine thermal throttling, the user explicitly turning on
-        // energy saver, or a critical battery. Each drops one further rung below the battery cap. Energy saver
-        // is treated as strongly as thermal deliberately — it is an explicit instruction rather than an
-        // inference, and unlike thermal state Windows reports it precisely.
+        // Thermal throttling, energy saver or a critical battery: one further rung below the battery cap.
         if (_power.ThermalThrottling || _power.EnergySaverActive || _power.BatteryCritical)
         {
             index = Math.Min(_ladder.Count - 1, Math.Max(index, FirstIndexAtOrBelow(BatteryMaxHeight)) + 1);

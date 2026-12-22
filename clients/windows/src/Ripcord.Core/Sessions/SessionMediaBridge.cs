@@ -4,8 +4,7 @@ namespace Ripcord.Core.Sessions;
 
 /// <summary>
 /// Wires a session to its consumers: encoded video/audio frames into a decode pipeline, and neutral
-/// controller frames from a source into the session's input sink. This is the composition glue the
-/// app performs once per session - kept in Core (platform-neutral) so it serves every backend.
+/// controller frames from a source into the session's input sink.
 /// </summary>
 public static class SessionMediaBridge
 {

@@ -1,20 +1,14 @@
 /*
- * libripcord - the 9303 control association: a state machine with no I/O.
+ * libripcord - the 9303 control association: a state machine with no I/O. Feed it a datagram, and it
+ * calls back with the datagrams to send and the events that occurred.
  *
- * Ported from clients/windows/src/Ripcord.Protocol.Halyard.Common/Control/HalyardControlAssociation.cs, which is
- * the reference and carries the full reasoning behind each rule. Feed it a datagram, and it calls back
- * with the datagrams to send and the events that occurred.
+ * A peer association, not a client: both sides echo, and either may open the prelude or a chunk
+ * connection.
  *
- * A PEER ASSOCIATION, NOT A CLIENT. On a WAN path the client opens the prelude to punch out through
- * NAT; on a shared LAN the console may open it as soon as signaling hands it our candidate. Both sides
- * echo, and either may open a chunk connection, so neither role is a mode here.
- *
- * RANDOMNESS ORDER IS PART OF THE PORT. Every branch draws its random bytes in the same order and sizes
- * as the .NET type (a 2-byte tag half then a 4-byte token; a 2-byte sequence then a 4-byte connection
- * tag; ...), so tests/dgram_test.c can replay the .NET association's own transcript with the same
- * counting source and compare every emitted byte. Where C must draw before mutating state - so an
- * entropy failure leaves the association untouched, which .NET's infallible source never needed - the
- * draws are hoisted but their order is kept.
+ * The order and sizes of the random draws are fixed (a 2-byte tag half then a 4-byte token; a 2-byte
+ * sequence then a 4-byte connection tag; ...): tests/dgram_test.c replays a transcript from the same
+ * counting source and compares every emitted byte. Draws happen before any state is mutated, so an
+ * entropy failure leaves the association untouched.
  */
 #include "halyard_dgram.h"
 
@@ -30,9 +24,9 @@ static const uint8_t k_capability_block[6] = { 0x0B, 0x01, 0x01, 0x00, 0x01, 0x0
 #define DEFAULT_FLAGS 0x30u
 
 /*
- * How much of a cookie's body is a fixed header the echo must NOT return: observed as the words
- * 0x00000002, 0x00000000 in every cookie held. The captured client answers a 42-byte cookie body with
- * its last 34 bytes, and a console rejects an echo carrying all 42.
+ * How much of a cookie's body is a fixed header the echo must not return: the words 0x00000002,
+ * 0x00000000 in every cookie observed. A 42-byte cookie body is answered with its last 34 bytes, and a
+ * console rejects an echo carrying all 42.
  */
 #define COOKIE_HEADER_LENGTH 8u
 
@@ -99,10 +93,7 @@ static void emit_simple(halyard_dgram_assoc *assoc, halyard_dgram_event_kind kin
     emit_event(assoc, &event);
 }
 
-/*
- * Reported, never dropped: a run that can only say "the console sent nothing" says nothing about
- * what it HAD sent.
- */
+/* Reports what was not handled. Nothing is dropped silently. */
 static void emit_unhandled(halyard_dgram_assoc *assoc, const char *reason, const uint8_t *datagram,
                            size_t length, uint8_t chunk_type)
 {
@@ -137,10 +128,8 @@ static void send_prelude(halyard_dgram_assoc *assoc, uint32_t type, uint32_t req
               halyard_dgram_prelude_write(&prelude, assoc->scratch, sizeof(assoc->scratch)));
 }
 
-/*
- * Builds one chunk into the scratch buffer and sends it. Returns 0 - having sent nothing - when the
- * chunk cannot be encoded, which is where .NET's encoder would throw out of OnDatagram.
- */
+/* Builds one chunk into the scratch buffer and sends it. Returns 0, having sent nothing, when the chunk
+ * cannot be encoded. */
 static int send_chunk(halyard_dgram_assoc *assoc, uint8_t type, uint8_t flags, const uint8_t *body,
                       size_t body_length, unsigned word_count)
 {
@@ -246,10 +235,8 @@ static halyard_dgram_status on_prelude(halyard_dgram_assoc *assoc, const halyard
         return HALYARD_DGRAM_OK;
     }
 
-    /*
-     * An Init. Either it answers ours, or the peer is opening the association itself - the two differ only
-     * in whose tag pair it carries, which is why a wrongly-shaped answer is adopted rather than refused.
-     */
+    /* An Init. Either it answers ours, or the peer is opening the association itself. The two differ only
+     * in whose tag pair it carries, so a wrongly-shaped answer is adopted, not refused. */
     if (assoc->phase == HALYARD_DGRAM_PHASE_IDLE || peer->tag_pair != halyard_dgram_swap_halves(assoc->tag_pair)) {
         if (assoc->our_token == 0) {
             uint8_t token[4];
@@ -266,10 +253,10 @@ static halyard_dgram_status on_prelude(halyard_dgram_assoc *assoc, const halyard
     }
 
     /*
-     * Echo the peer's token back - for EVERY Init, not only the first. The peer probes for as long as the
-     * association lives, each probe a fresh timestamp; a client that echoes once and goes quiet is dropped
-     * after about ten seconds. And the echo must reflect the peer's endpoint, or the console never
-     * validates the path and ignores every chunk that follows.
+     * Echo the peer's token back for every Init, not only the first: the peer probes for as long as the
+     * association lives, and drops a client that echoes once and goes quiet after about ten seconds. The
+     * echo must reflect the peer's endpoint, or the console never validates the path and ignores every
+     * chunk that follows.
      */
     halyard_dgram_reflect_peer_endpoint(assoc->peer_address, assoc->peer_port, assoc->tag_pair, tail);
     send_prelude(assoc, HALYARD_DGRAM_PRELUDE_COOKIE_ECHO, 0, peer->token, tail);
@@ -298,9 +285,9 @@ halyard_dgram_status halyard_dgram_assoc_open_connection(halyard_dgram_assoc *as
         return HALYARD_DGRAM_NO_ENTROPY;
 
     /*
-     * Opening a connection says nothing about the previous one: the console tears each down once it has
-     * answered, and the captured session runs rgst, init and ctrl as three connections over one prelude.
-     * It has to work from CONNECTED too, because that teardown is often still in flight.
+     * The console tears each connection down once it has answered, and rgst, init and ctrl run as three
+     * connections over one prelude. This must work from CONNECTED too, because that teardown is often
+     * still in flight.
      */
     if (assoc->phase != HALYARD_DGRAM_PHASE_ESTABLISHED) {
         assoc->phase = HALYARD_DGRAM_PHASE_ESTABLISHED;
@@ -326,7 +313,7 @@ halyard_dgram_status halyard_dgram_assoc_reopen_connection(halyard_dgram_assoc *
     if (assoc == NULL)
         return HALYARD_DGRAM_BAD_ARGUMENT;
 
-    /* The peer's teardown of the PREVIOUS connection can land after this one's hello went out. Re-sending
+    /* The peer's teardown of the previous connection can land after this one's hello went out. Re-sending
      * is still right; the connection being opened is not the one that closed. */
     if (assoc->phase == HALYARD_DGRAM_PHASE_CLOSED && assoc->have_hello)
         assoc->phase = HALYARD_DGRAM_PHASE_ESTABLISHED;
@@ -367,10 +354,8 @@ halyard_dgram_status halyard_dgram_assoc_send(halyard_dgram_assoc *assoc, const 
     if (length > HALYARD_DGRAM_MAX_PAYLOAD)
         return HALYARD_DGRAM_TOO_LONG;
 
-    /*
-     * An acknowledgement in front of the data, in one datagram: the shape the captured client sends. Both
-     * at the paired word count regardless of how the hello was addressed, exactly as .NET's Send does.
-     */
+    /* An acknowledgement in front of the data, in one datagram. Both at the paired word count regardless
+     * of how the hello was addressed. */
     sequence_pair(pair, assoc->sequence, (uint16_t)(assoc->peer_sequence + 1u));
     ack_length = halyard_dgram_chunk_write(assoc->scratch, sizeof(assoc->scratch), HALYARD_DGRAM_CHUNK_ACK,
                                            DEFAULT_FLAGS, pair, sizeof(pair), HALYARD_DGRAM_PAIRED_WORD_COUNT);
@@ -387,11 +372,8 @@ halyard_dgram_status halyard_dgram_assoc_send(halyard_dgram_assoc *assoc, const 
     if (length > 0)
         memcpy(data + 10, payload, length);
 
-    /*
-     * Each payload gets its own sequence. Without this the console takes the first payload on a connection
-     * and discards every later one as a duplicate - invisible to request/response, which sends once per
-     * connection, and fatal to the persistent control channel that follows.
-     */
+    /* Each payload gets its own sequence. Without this the console takes the first payload on a connection
+     * and discards every later one as a duplicate. */
     assoc->sequence++;
 
     emit_send(assoc, assoc->scratch, ack_length + data_length);
@@ -422,16 +404,15 @@ static halyard_dgram_status on_data(halyard_dgram_assoc *assoc, const halyard_dg
     already_delivered = assoc->delivered && (int16_t)(uint16_t)(sequence - assoc->peer_sequence) <= 0;
 
     if (already_delivered) {
-        /* Acknowledge, always - the console retransmits until it hears one - but deliver once. */
+        /* Acknowledge every time, because the console retransmits until it hears one, but deliver once. */
         sequence_pair(pair, assoc->sequence, (uint16_t)(assoc->peer_sequence + 1u));
         (void)send_chunk(assoc, HALYARD_DGRAM_CHUNK_ACK, DEFAULT_FLAGS, pair, sizeof(pair), chunk->word_count);
         return HALYARD_DGRAM_OK;
     }
 
     /*
-     * C only: the inbound buffer is bounded. Refuse the chunk outright - no delivery and, crucially, no
-     * acknowledgement - so the peer retransmits once the caller has drained, rather than acknowledging data
-     * that was then thrown away.
+     * The inbound buffer is bounded. Refuse the chunk outright, with no delivery and no acknowledgement,
+     * so the peer retransmits once the caller has drained.
      */
     if (payload_length > sizeof(assoc->inbound) - assoc->inbound_length) {
         emit_unhandled(assoc, "received payload does not fit the inbound buffer; drain it", chunk->body,
@@ -465,7 +446,7 @@ static halyard_dgram_status on_chunk(halyard_dgram_assoc *assoc, const halyard_d
     switch (chunk->type) {
     case HALYARD_DGRAM_CHUNK_COOKIE:
         /* We opened the connection and the peer wants its cookie back: our hello body, then the cookie's
-         * echoable region - NOT its first 8 bytes (see COOKIE_HEADER_LENGTH). */
+         * echoable region, not its first 8 bytes (see COOKIE_HEADER_LENGTH). */
         if (!assoc->have_hello) {
             emit_unhandled(assoc, "a cookie arrived for a connection we never opened", datagram, datagram_length, 0);
             return HALYARD_DGRAM_OK;
@@ -479,7 +460,7 @@ static halyard_dgram_status on_chunk(halyard_dgram_assoc *assoc, const halyard_d
         if (HELLO_BODY_LENGTH + chunk->body_length - COOKIE_HEADER_LENGTH <= sizeof(body))
             memcpy(body + HELLO_BODY_LENGTH, chunk->body + COOKIE_HEADER_LENGTH,
                    chunk->body_length - COOKIE_HEADER_LENGTH);
-        /* C only: a cookie so long its echo would overflow one chunk is reported, where .NET's encoder throws. */
+        /* A cookie so long its echo would overflow one chunk is reported. */
         if (HELLO_BODY_LENGTH + chunk->body_length - COOKIE_HEADER_LENGTH > sizeof(body)
             || !send_chunk(assoc, HALYARD_DGRAM_CHUNK_HELLO_ECHO, DEFAULT_FLAGS, body,
                            HELLO_BODY_LENGTH + chunk->body_length - COOKIE_HEADER_LENGTH,
@@ -502,9 +483,9 @@ static halyard_dgram_status on_chunk(halyard_dgram_assoc *assoc, const halyard_d
 
     case HALYARD_DGRAM_CHUNK_HELLO: {
         /*
-         * The peer is opening a connection. [X] No capture shows this side - every recording has the client
-         * opening - so the cookie mirrors the console's own shape with fresh bytes where its cookie sat. If
-         * a console ignores it, this is the line to suspect. The reply mirrors the peer's addressing.
+         * The peer is opening a connection. [X] No capture shows this side, so the cookie mirrors the
+         * console's own shape with fresh bytes where its cookie sat. If a console ignores it, this is the
+         * line to suspect. The reply mirrors the peer's addressing.
          */
         uint8_t cookie[sizeof(k_peer_cookie_prefix) + PEER_COOKIE_RANDOM_LENGTH];
 
@@ -568,11 +549,8 @@ halyard_dgram_status halyard_dgram_assoc_on_datagram(halyard_dgram_assoc *assoc,
     if (halyard_dgram_prelude_parse(data, length, &prelude))
         return on_prelude(assoc, &prelude);
 
-    /*
-     * .NET reads every chunk into a list and then reacts; reacting as each is read is the same, because
-     * reading depends on nothing the reaction changes. An entropy failure stops at that chunk, having
-     * reacted to the ones before it - there is no undoing a datagram already sent.
-     */
+    /* React to each chunk as it is read. An entropy failure stops at that chunk, having reacted to the
+     * ones before it. */
     while (halyard_dgram_chunk_next(data, length, &offset, &chunk)) {
         halyard_dgram_status status;
 

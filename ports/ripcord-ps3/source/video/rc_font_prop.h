@@ -1,23 +1,14 @@
 /*
  * ripcord-ps3 - a proportional 9-row font for the overlay's words.
  *
- * WHY A SECOND FONT. The 5x7 in rc_font5x7.h is monospaced and upper case only, which is right for
- * numbers - a column of figures has to hold still while the figures change, and a digit that is one
- * pixel narrower than its neighbour makes the whole row shuffle every time it ticks. It is wrong for
- * words: fixed-pitch prose reads like a teletype, and every label on the panel is prose.
+ * Words are set in this font; figures that change are set in the monospaced 5x7 (rc_font5x7.h).
  *
- * So the panel uses both, on purpose. Words are set in this; anything that MOVES is set in the
- * monospaced one and right-aligned. That division is the entire reason there are two.
+ * Original to this project, drawn as ASCII art and converted by script. No file is redistributed and
+ * no existing typeface's outlines or bitmaps are reproduced.
  *
- * Original to this project, drawn here as ASCII art and converted by
- * tools-side script rather than taken from any existing font. No file is redistributed and no
- * existing typeface's outlines or bitmaps are reproduced.
- *
- * NINE ROWS, BASELINE AFTER ROW 6. Rows 0-6 carry capitals and ascenders, lower case x-height starts
- * at row 2, and rows 7-8 are the descender - so g, j, p, q and y hang below the line like they should
- * instead of being squashed up into the body, which is what makes a small bitmap font look cheap.
- *
- * One byte a row, MOST significant bit on the left, and each glyph carries its own width. Codes 32..126.
+ * Codes 32..126. Nine rows, baseline after row 6: rows 0-6 carry capitals and ascenders, lower case
+ * x-height starts at row 2, and rows 7-8 are the descender. One byte a row, most significant bit on
+ * the left, and each glyph carries its own width.
  */
 #ifndef RC_FONT_PROP_H
 #define RC_FONT_PROP_H

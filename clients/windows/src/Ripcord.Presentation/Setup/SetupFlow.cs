@@ -10,19 +10,13 @@ using Ripcord.Presentation.Threading;
 namespace Ripcord.Presentation.Setup;
 
 /// <summary>
-/// The first-run setup: the picture, a console, a controller.
-///
-/// <para>
-/// <b>Why it exists.</b> The defaults are H.264 without HDR, because every PC can decode H.264. HEVC
-/// with HDR is the better picture where the PC can decode it: the console's SDR stream clips HDR games' highlights
-/// when its own HDR is on. A setting nobody knows about is a setting nobody turns on, so the choice is put to
-/// everyone once, at the start, with the better picture preselected where the PC can show it.
-/// </para>
+/// The first-run setup: the picture, a console, a controller. The picture step offers HEVC with HDR,
+/// preselected where the PC can decode it; the stored default is H.264 without HDR.
 ///
 /// <para>
 /// Every step can be passed over. Skipping the whole setup leaves the defaults and does not ask again; leaving
-/// part-way asks again on the next start. Navigation stays with the front end: the console step is the add-console
-/// page, which this flow is told about when it comes back.
+/// part-way asks again on the next start. Navigation stays with the front end, which opens the add-console
+/// page and calls <see cref="ReturnedFromAddConsole"/> when it closes.
 /// </para>
 /// </summary>
 public sealed class SetupFlow : ObservableState<SetupFlowState>
@@ -39,8 +33,7 @@ public sealed class SetupFlow : ObservableState<SetupFlowState>
     private bool _checking = true;
     private bool _hevcAvailable;
     private bool _displayHdr;
-    // The better picture while the check runs, as the likely answer: the choices stay live during the check, so a
-    // quick mover is never held on a step of greyed-out options. The check settles it.
+    // The better picture while the check runs. The choices stay live during the check, which then settles it.
     private PictureChoice _choice = PictureChoice.BestPicture;
     private bool _choiceMadeWhileChecking;
     private bool _goOnWhenChecked;
@@ -87,7 +80,7 @@ public sealed class SetupFlow : ObservableState<SetupFlowState>
     /// <summary>Check the PC for HEVC and an HDR display, which decide what the picture step offers.</summary>
     public async Task StartAsync()
     {
-        // Side by side: the two answers do not depend on each other, and the check is what a quick mover waits on.
+        // Both probes run concurrently.
         Task<bool> hevcCheck = ProbeAsync(_capabilities.IsHevcDecodeAvailableAsync);
         Task<bool> hdrCheck = ProbeAsync(_capabilities.IsHdrDisplayAvailableAsync);
         bool hevc = await hevcCheck.ConfigureAwait(false);
@@ -100,10 +93,8 @@ public sealed class SetupFlow : ObservableState<SetupFlowState>
             _hevcAvailable = hevc;
             _displayHdr = hdr;
 
-            // The better picture preselected wherever the PC can decode it. A
-            // choice made during the check stands, unless it was the better picture and the PC cannot decode it;
-            // the better picture is also what is shown while checking, so either way that is the one case where
-            // the answer changes the choice.
+            // The better picture is preselected wherever the PC can decode it. A choice made during the check
+            // stands, unless it was the better picture and the PC cannot decode it.
             bool changed = _choice == PictureChoice.BestPicture && !hevc;
             if (!_choiceMadeWhileChecking || changed)
             {
@@ -201,8 +192,7 @@ public sealed class SetupFlow : ObservableState<SetupFlowState>
             return false;
         }
 
-        // A Continue pressed during the check is taken back with the step, so the check finishing later does not
-        // carry the player forward from wherever they went.
+        // A Continue pressed during the check is cancelled with the step.
         Mutate(() =>
         {
             _goOnWhenChecked = false;
@@ -221,8 +211,7 @@ public sealed class SetupFlow : ObservableState<SetupFlowState>
     /// <summary>A controller connected or went away. Off the UI thread is fine.</summary>
     public void SetPadAttached(bool attached, PadFamily family) => Mutate(() =>
     {
-        // The family is the pad last used, so it follows a change even after a press: the first frame of a pad
-        // can arrive before the router has noticed which engine it came from.
+        // The family is the pad last used, so it follows a change even after a press.
         _padAttached = attached;
         _padFamily = family;
     });
@@ -268,8 +257,7 @@ public sealed class SetupFlow : ObservableState<SetupFlowState>
                 SetupStep.Console => Strings.Setup_ConsoleTitle,
                 SetupStep.Controller => Strings.Setup_ControllerTitle,
 
-                // "All set." over a line saying no console is paired would say the opposite of the line beneath
-                // it. With nothing paired, the headline says what is left rather than that nothing is.
+                // With nothing paired, the headline says what is left to do.
                 _ when _added is null && _consolesAtStart.Count == 0 => Strings.Setup_DoneTitleNoConsole,
                 _ => Strings.Setup_DoneTitle,
             },
@@ -348,8 +336,7 @@ public sealed class SetupFlow : ObservableState<SetupFlowState>
 
     /// <summary>
     /// The exit gesture's buttons as this step should name them: the pad in hand once there is one, both
-    /// families before then. With nothing attached the family defaults to the generic pad, and naming only that
-    /// one would teach Xbox button names to someone who might be holding a DualSense, or nothing.
+    /// families before then. Null when the gesture has no buttons.
     /// </summary>
     private string? ExitButtons(ExitGesture gesture)
     {

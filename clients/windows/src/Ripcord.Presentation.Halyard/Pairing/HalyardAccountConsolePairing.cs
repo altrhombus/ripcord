@@ -26,13 +26,11 @@ namespace Ripcord.Presentation.Halyard.Pairing;
 /// <see cref="HalyardAccountPairing"/> does the exchange: generate the ephemeral key material, listen on the
 /// push channel before triggering the console, recover the seed from <c>customData1</c>, register. This seam
 /// resolves the crypto from the same chain the code route uses, gathers the three cloud values the coordinator
-/// needs (a token, the push server, a socket), and turns both halves' failures into a result rather than an
-/// exception.
+/// needs (a token, the push server, a socket), and turns both halves' failures into a result, not an exception.
 /// </para>
 ///
 /// <para>
-/// The socket is created per attempt through a factory rather than held, because it is single-use: a push
-/// WebSocket that has been run and torn down cannot be run again, and pairing is a thing a user retries.
+/// The push socket is single-use, so it is created per attempt through a factory.
 /// </para>
 /// </summary>
 public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
@@ -44,25 +42,17 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     private readonly Action<HalyardPushChannel>? _observeChannel;
     private readonly Func<HalyardConsolePlatform, IReadOnlyList<IPEndPoint>, NativeAccountRegistration>? _engineAssociation;
 
-    /// <param name="socketFactory">
-    /// Makes the push WebSocket for one attempt. Defaults to the real client; a test or harness substitutes a
-    /// scripted socket here, which is what makes the whole flow drivable from captured frames.
-    /// </param>
+    /// <param name="socketFactory">Makes the push WebSocket for one attempt. Defaults to the real client.</param>
     /// <param name="observeChannel">
-    /// Called with the push channel for each attempt, immediately after it is built and before it runs.
-    ///
-    /// <para>
-    /// For diagnosis. The console publishes <c>customData1</c> only after it <em>joins</em> the session, and
-    /// the join is announced on this same channel, so "did the console join?" and "did it join and then not
-    /// publish?" have the same symptom unless something watches the raw frames. The channel raises every one
-    /// via <see cref="HalyardPushChannel.FrameReceived"/>; nothing in the app subscribes, and the harness does.
-    /// </para>
+    /// Called with the push channel for each attempt, after it is built and before it runs, for diagnosis: the
+    /// channel raises every raw frame via <see cref="HalyardPushChannel.FrameReceived"/>. Nothing in the app
+    /// subscribes; the harness does.
     /// </param>
     /// <param name="engineAssociation">
-    /// Seam 4: opens the Rust engine's registration client, whose bound control
-    /// leg the OFFER advertises and which then opens the association and registers. Null keeps the managed 9303
-    /// transport. The cloud half is the same either way. Its second argument is the STUN servers to ask about the
-    /// leg: empty for a console on this network, the resolved servers for one elsewhere.
+    /// Opens the Rust engine's registration client, whose bound control leg the OFFER advertises and which then
+    /// opens the association and registers. Null keeps the managed 9303 transport. Its second argument is the
+    /// STUN servers to ask about the leg: empty for a console on this network, the resolved servers for one
+    /// elsewhere.
     /// </param>
     public HalyardAccountConsolePairing(
         HalyardAccountGateway gateway,
@@ -81,19 +71,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     }
 
     /// <summary>
-    /// Write down which console we are about to command, and what the account says about it.
-    ///
-    /// <para>
-    /// <b>Because the duid is matched by NAME.</b> The request arrives with it already resolved: the
-    /// add-console flow matches the name the console reports for itself against the account's list
-    /// (<c>CloudConsoleMatch.Resolve</c>). A duid the account does not list produces a command the cloud
-    /// accepts, addressed to something that is not there. The symptom is identical to a console that will
-    /// not wake: nothing joins, and nothing says why.
-    /// </para>
-    ///
-    /// <para>
-    /// Only runs when a trace is on, because it costs a cloud round trip. Never fails the pairing.
-    /// </para>
+    /// Trace which console we are about to command, and what the account says about it. The duid arrives already
+    /// resolved by name (<c>CloudConsoleMatch.Resolve</c>), and a duid the account does not list produces a
+    /// command the cloud accepts and nothing answers. Only runs when a trace is on, because it costs a cloud
+    /// round trip. Never fails the pairing.
     /// </summary>
     private async Task LogTargetAsync(AccountPairingRequest request, CancellationToken cancellationToken)
     {
@@ -117,11 +98,9 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             {
                 bool isTarget = string.Equals(console.Duid, request.CloudDeviceId, StringComparison.Ordinal);
 
-                // The MODES, not just whether the list is non-empty. CanWake collapses
-                // wakeupEnabledPowerModes to a bool, and the spec records values like
-                // ["networkStandby", "mainOnStandby"] — a console that permits waking from one standby mode
-                // and is currently in the other is wakeable by that bool and not in fact wakeable. The
-                // features list is here for the same reason: "remotePlay is enabled" is one entry in it.
+                // The modes, not only whether the list is non-empty: a console that permits waking from one
+                // standby mode and is in the other is not wakeable. The features list is here for the same
+                // reason: "remotePlay is enabled" is one entry in it.
                 string modes = console.Device.WakeupEnabledPowerModes is { Length: > 0 } w
                     ? string.Join(",", w)
                     : "(none)";
@@ -149,8 +128,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     }
 
     /// <summary>
-    /// A UDP port nothing is currently using. Bound and released rather than held, because the socket that
-    /// will use it is created later, behind the registration factory.
+    /// A UDP port nothing is currently using. Bound and released, not held: the socket that will use it is
+    /// created later, behind the registration factory.
     /// </summary>
     private static int FreeUdpPort()
     {
@@ -194,8 +173,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             return new AccountPairingAvailability(false, resolved.Source);
         }
 
-        // The seed arrives field-encrypted under this key. A source that yielded a cipher but no context key
-        // would fail much later, as a seed that decrypts to noise — so it is refused here instead.
+        // The seed arrives field-encrypted under this key, so a source that yielded a cipher but no context key
+        // is refused here.
         return resolved.ContextKey.Length == 16
             ? new AccountPairingAvailability(true, resolved.Source)
             : new AccountPairingAvailability(false,
@@ -215,9 +194,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
             return new ConsoleRegistrationResult(false, CheckAvailability(request.Family).Detail, null);
         }
 
-        // Same reasoning as the connect path: a stored session that nothing has restored is a signed-in user,
-        // not a signed-out one. Pairing must not depend on being reached from a surface that has already
-        // restored it.
+        // A stored session that nothing has restored is a signed-in user, so restore it here.
         if (!await _gateway.EnsureSignedInAsync(cancellationToken).ConfigureAwait(false))
         {
             return new ConsoleRegistrationResult(false,
@@ -235,18 +212,13 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
 
             byte[] localHashedId = HalyardLocalHashedId.Fresh();
 
-            // Chosen before the OFFER, because the OFFER must advertise the port the transport will actually
-            // speak from — the vendor's does, and it is how the console ties the peer that offered to the peer
-            // that opens a transport. Picked by binding and releasing, so there is a small window in which
-            // something else could take it; the alternative is holding a socket open across a seam that does
-            // not want one, and a port collision here fails loudly at the prelude rather than silently.
-            //
-            // On the engine there is no window: its client binds the leg now and the OFFER advertises that port.
-            // Disposed with this call, after the registration that used it.
+            // Chosen before the OFFER, because the OFFER must advertise the port the transport will speak from:
+            // it is how the console ties the peer that offered to the peer that opens a transport. The managed
+            // path picks a port by binding and releasing it. The engine's client binds the leg now, and is
+            // disposed with this call, after the registration that used it.
             //
             // A console on another network needs to be told where our NAT puts us, so the engine asks STUN about
-            // its leg then (docs/console-flow.md, step 4). On this network it asks nobody: the local candidate is
-            // all a console here uses, and pairing at home sends nothing it didn't before.
+            // its leg then (docs/console-flow.md, step 4). On this network it asks nobody.
             IPAddress? consoleAddress = IPAddress.TryParse(request.Host, out IPAddress? parsed) ? parsed : null;
             bool consoleElsewhere = consoleAddress is null
                 || !HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(consoleAddress);
@@ -295,16 +267,16 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 : HalyardDatagramRegistrationTransport.DefaultRouteAddress();
 
             var pairing = new HalyardAccountPairing(
-                // Messages name the console by its family's tag; a PS4 is "PS4" where a PS5 is "PS5" (cap65).
+                // Messages name the console by its family's tag; a PS4 is "PS4" where a PS5 is "PS5".
                 new HalyardCloudSignalingClient(
                     _gateway.Cloud,
                     platform == HalyardConsolePlatform.Ps4
                         ? HalyardEndpoints.LegacyPlatformTag
                         : HalyardEndpoints.CurrentGenPlatformTag),
 
-                // The account route registers over UDP 9303, not the PIN route's TCP 9295 — a console reached
-                // this way answers the latter with a 403. The transport can only be built here,
-                // once the console's OFFER has said where it is and what it calls itself.
+                // The account route registers over UDP 9303, not the PIN route's TCP 9295, which a console
+                // reached this way answers with a 403. The transport can only be built here, once the console's
+                // OFFER has said where it is and what it calls itself.
                 context =>
                 {
                     offered = context.ConsoleOffer.Candidates;
@@ -326,9 +298,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 resolved.ContextKey,
                 _options);
 
-            // Built here, not by the coordinator: the coordinator only runs and stops the receive loop, by
-            // design, so that a caller can hand it a channel it is replaying frames through. Disposing the
-            // channel disposes the socket with it, which is why the socket is not held separately.
+            // Built here, not by the coordinator, which only runs and stops the receive loop. Disposing the
+            // channel disposes the socket with it.
             await using var pushChannel = new HalyardPushChannel(_socketFactory());
             _observeChannel?.Invoke(pushChannel);
 
@@ -342,10 +313,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                         ConsoleDuid: request.CloudDeviceId,
                         AccountId: request.AccountId,
 
-                        // 32 bytes, matching the code route exactly — see HalyardConsoleRegistrar, where the
-                        // discrepancy with HalyardRegistrationRequest's own "16-byte" doc comment is recorded.
-                        // The two routes differ in how the transport key is obtained and in nothing else, so a
-                        // different length here would be a second unexplained wire difference.
+                        // 32 bytes, matching the code route exactly (see HalyardConsoleRegistrar).
                         ClientDeviceId: RandomNumberGenerator.GetBytes(32),
                         Platform: platform,
                         LocalHashedId: localHashedId,
@@ -371,17 +339,14 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
         }
         catch (HalyardCloudException ex)
         {
-            // The account service refused something — an expired session, a console the account no longer
-            // owns. Ordinary enough that the user should read it rather than see a crash.
+            // The account service refused something: an expired session, a console the account no longer owns.
             return new ConsoleRegistrationResult(false, $"PlayStation Network refused the request: {ex.Message}", null);
         }
         catch (Exception ex) when (ex is HttpRequestException or WebSocketException or SocketException or IOException)
         {
             // A network-level fault on one of the legs this route depends on: the cloud REST calls
-            // (HttpRequestException), the push WebSocket the seed and signaling arrive on (WebSocketException),
-            // or the STUN/registration sockets (SocketException/IOException). Internet pairing has many such
-            // legs and any can blip; they are almost always transient, so the user gets one clear line that
-            // invites a retry rather than a raw framework message or the generic "Pairing failed."
+            // (HttpRequestException), the push WebSocket (WebSocketException), or the STUN/registration sockets
+            // (SocketException/IOException). Usually transient, so the user gets one line that invites a retry.
             _options.Log?.Invoke($"account pairing hit a network error: {ex.GetType().Name}: {ex.Message}");
             return new ConsoleRegistrationResult(false, Strings.Pairing_NetworkProblem, null);
         }

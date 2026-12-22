@@ -17,13 +17,8 @@ using Ripcord.Protocol.Halyard.Transport;
 namespace Ripcord.Presentation.Halyard.Sessions;
 
 /// <summary>
-/// A streaming session opened over the account ("web") route, and the association it runs on.
-///
-/// <para>
-/// Both are handed back because both must be disposed, and in this order: the session first, then the
-/// association underneath it. A caller that dropped the association would leave the socket and its receive
-/// loop alive for the life of the process.
-/// </para>
+/// A streaming session opened over the account ("web") route, and the association it runs on. Dispose the
+/// session first, then the association underneath it.
 /// </summary>
 public sealed record HalyardAccountSessionResult(
     IStreamingSession? Session,
@@ -36,29 +31,7 @@ public sealed record HalyardAccountSessionResult(
 }
 
 /// <summary>
-/// Opens a streaming session against an already-paired console over the account route.
-///
-/// <para>
-/// The counterpart of <see cref="Pairing.HalyardAccountConsolePairing"/>, and deliberately its shape: gather
-/// the three cloud values the coordinator needs (a token, the push server, a socket), run the rendezvous, and
-/// turn both halves' failures into a result rather than an exception.
-/// </para>
-///
-/// <para>
-/// <b>What differs from the LAN path.</b> A console reached this way serves its whole control plane on the
-/// 9303 association the rendezvous just established — <c>/sess/init</c>, <c>/sess/ctrl</c> and the control
-/// frames after them — and refuses TCP 9295. So the association is wrapped in a
-/// <see cref="HalyardDatagramSessionControlChannel"/> and handed to the ordinary session factory. Nothing
-/// above the channel changes, which is the whole point of that seam.
-/// </para>
-///
-/// <para>
-/// No registration crypto is resolved here, unlike pairing: a connect carries no seed, because the pairing
-/// record it needs is already in the credential store.
-/// </para>
-/// </summary>
-/// <summary>
-/// Builds the account route's session on the Rust engine (seam 4): the console's id and stored address
+/// Builds the account route's session on the Rust engine: the console's id and stored address
 /// (<see cref="IPAddress.Any"/> when none is known yet), the cloud half to run once the engine has bound its control
 /// leg, the resolved STUN servers, the passcode prompt, and the console's family, which a session that pairs as it
 /// connects has no stored record to read it from.
@@ -71,6 +44,18 @@ public delegate IStreamingSession EngineAccountSessionFactory(
     Func<bool, CancellationToken, Task<string?>>? loginPin,
     HalyardConsolePlatform platform);
 
+/// <summary>
+/// Opens a streaming session against an already-paired console over the account route: gathers the three cloud
+/// values the coordinator needs (a token, the push server, a socket), runs the rendezvous, and turns both
+/// halves' failures into a result, not an exception.
+///
+/// <para>
+/// A console reached this way serves its whole control plane (<c>/sess/init</c>, <c>/sess/ctrl</c> and the
+/// control frames after them) on the 9303 association the rendezvous established, and refuses TCP 9295. So the
+/// association is wrapped in a <see cref="HalyardDatagramSessionControlChannel"/> and handed to the ordinary
+/// session factory.
+/// </para>
+/// </summary>
 public sealed class HalyardAccountConsoleSession
 {
     private readonly HalyardAccountGateway _gateway;
@@ -81,15 +66,8 @@ public sealed class HalyardAccountConsoleSession
     private readonly Action<HalyardPushChannel>? _observeChannel;
     private readonly EngineAccountSessionFactory? _engineSession;
 
-    /// <param name="socketFactory">
-    /// Makes the push WebSocket for one attempt. Single-use: a channel that has been run and torn down cannot
-    /// be run again, and connecting is a thing a user retries.
-    /// </param>
-    /// <param name="observeChannel">
-    /// Called with the push channel before it runs, for diagnosis — the same hook pairing has, and for the
-    /// same reason: "the console never joined" and "it joined and then went quiet" are different failures with
-    /// the same symptom unless somebody is watching the raw frames.
-    /// </param>
+    /// <param name="socketFactory">Makes the push WebSocket for one attempt. Single-use.</param>
+    /// <param name="observeChannel">Called with the push channel before it runs, to watch the raw frames.</param>
     public HalyardAccountConsoleSession(
         HalyardAccountGateway gateway,
         HalyardSessionFactory sessions,
@@ -140,15 +118,10 @@ public sealed class HalyardAccountConsoleSession
         ArgumentNullException.ThrowIfNull(consoleHost);
         ArgumentException.ThrowIfNullOrEmpty(consoleDuid);
 
-        // The very first thing, ahead of even the signed-in check. A route that reports nothing until after
-        // its preconditions is indistinguishable from one that was never entered, and telling those two apart
-        // is the whole reason this trace exists.
+        // Logged first, ahead of even the signed-in check, so the trace shows the route was entered.
         _options.Log?.Invoke("account route entered");
 
-        // Restores the session if it is only on disk, rather than reading "not loaded" as "not signed in".
-        // IsSignedIn is an in-memory question: asking it here would refuse a user whose stored token is
-        // perfectly good but whom nothing has restored, and this route would work only for somebody who had
-        // happened to open a surface that restores it.
+        // Restores the session if it is only on disk; IsSignedIn is an in-memory question.
         if (!await _gateway.EnsureSignedInAsync(cancellationToken).ConfigureAwait(false))
         {
             return HalyardAccountSessionResult.Failed(
@@ -171,11 +144,7 @@ public sealed class HalyardAccountConsoleSession
         HalyardPushChannel? pushChannel = null;
         try
         {
-            // **Announced before they are attempted, not after.** These are the first two things a connect
-            // does and both are HTTPS to the account service, so both can be slow or hang — and until this
-            // was here, a connect stuck in either wrote nothing at all. Reported from hardware as five
-            // minutes of "Connecting" with an empty trace, which is the worst shape a log can take: it looks
-            // like the code never ran.
+            // Announced before they are attempted: both are HTTPS to the account service and can be slow or hang.
             _options.Log?.Invoke("requesting an access token");
             string token = await _gateway.AccessTokenAsync(cancellationToken).ConfigureAwait(false);
 
@@ -192,9 +161,8 @@ public sealed class HalyardAccountConsoleSession
             // that is how the console ties the peer that offered to the peer that opens an association.
             int localPort = FreeUdpPort();
 
-            // What the NAT presents on our behalf for that port, so a console on a different network has an
-            // address it can actually send to. Discovered before the port is bound for real, and best-effort:
-            // on the console's own LAN it is unnecessary, and where it fails the local candidate still stands.
+            // What the NAT presents for that port, so a console on a different network has an address it can
+            // send to. Best-effort: where it fails the local candidate still stands.
             (string Address, int Port)? reflexive = null;
             StunMapping? mapping = await StunReflexiveAddress
                 .DiscoverAsync(localPort, TimeSpan.FromSeconds(3), cancellationToken).ConfigureAwait(false);
@@ -218,9 +186,9 @@ public sealed class HalyardAccountConsoleSession
             string localAddress = HalyardDatagramRegistrationTransport.LocalAddressFor(
                 IPAddress.Parse(consoleHost));
 
-            // The account route publishes a registration seed on every session, connects included, and both
-            // captures show rgst, init and ctrl on one association -- so a connect registers too, on the same
-            // association it then runs the session over.
+            // The account route publishes a registration seed on every session, connects included, with rgst,
+            // init and ctrl on one association, so a connect registers too, on the association it then runs the
+            // session over.
             HalyardRegistrationCipherResolution resolved = _cipherResolver.Resolve(platform);
             if (!resolved.Cipher.IsAvailable || resolved.ContextKey.Length != 16)
             {
@@ -238,10 +206,9 @@ public sealed class HalyardAccountConsoleSession
                 resolved.ContextKey,
                 _options);
 
-            // NOT `await using`: the cloud session must stay joined for as long as the stream runs. Leaving
-            // it ends the session the console joined, and the console tears the association down with it --
-            // observed live as a control connection that timed out straight after a rendezvous that had
-            // otherwise gone perfectly. Ownership passes to the returned association.
+            // Not `await using`: the cloud session must stay joined for as long as the stream runs. Leaving it
+            // ends the session the console joined, and the console tears the association down with it.
+            // Ownership passes to the returned association.
             pushChannel = new HalyardPushChannel(_socketFactory());
             _observeChannel?.Invoke(pushChannel);
 
@@ -321,17 +288,13 @@ public sealed class HalyardAccountConsoleSession
                     IPAddress.Parse(consoleHost), HalyardSessionFactory.DefaultStreamPort),
                 ConnectionPath: HalyardConnectionPath.Rendezvous);
 
-            // Longer than the LAN default: this console gates its control plane on the rendezvous completing,
-            // and one was measured taking about twenty seconds to send its signaling ACCEPT -- which the
-            // default deadline turned into a failure on a link that was working.
             // The A/V leg is a second negotiated connection, not the LAN stream port. Prepared lazily, when
             // the session starts streaming, because the console only offers it once the control plane is up.
             async Task<HalyardStreamTransport> PrepareStreamAsync(CancellationToken streamToken)
             {
-                // The A/V leg needs its own reflexive address, because it is its own connection on its own
-                // port and the NAT maps each port separately. That has to be asked before the port is bound
-                // for the stream, so the port is chosen first and bound second -- a window where something
-                // else could take it, which is why the bind is checked rather than assumed below.
+                // The A/V leg is its own connection on its own port, and the NAT maps each port separately, so
+                // it needs its own reflexive address. The port is chosen first and bound second, so the bind is
+                // checked below.
                 int mediaPort = FreeUdpPort();
                 (string Address, int Port)? mediaReflexive = null;
                 StunMapping? mediaMapping = await StunReflexiveAddress
@@ -359,9 +322,9 @@ public sealed class HalyardAccountConsoleSession
 
                     var mediaEndpoint = new IPEndPoint(IPAddress.Parse(media.Address), media.Port);
 
-                    // Same 88-byte prelude the control association opens with -- wire-confirmed on 9297, where
-                    // it precedes the first Takion byte. Run over the very socket Takion will use, and the
-                    // transport does not own it.
+                    // The same 88-byte prelude the control association opens with, wire-confirmed on 9297, where
+                    // it precedes the first Takion byte. Run over the socket Takion will use; the transport does
+                    // not own it.
                     await using (var prelude = new HalyardDatagramControlChannel(
                         new HalyardUdpDatagramTransport(socket, mediaEndpoint),
                         mediaEndpoint,
@@ -411,14 +374,10 @@ public sealed class HalyardAccountConsoleSession
     }
 
     /// <summary>
-    /// Seam 4: the session is the engine's, and this supplies its cloud half.
-    ///
-    /// <para>
-    /// The order differs from the managed path because the engine binds the control leg itself: the session is
-    /// returned at once, and when it connects it binds the leg (with its own STUN) and runs <c>drive</c>, which
-    /// is the same rendezvous as below with the association opened and registered on through the link. The cloud
-    /// session and the push channel are handed to the session to keep until the stream ends.
-    /// </para>
+    /// The engine route: the session is the engine's, and this supplies its cloud half. The session is returned
+    /// at once; when it connects it binds the control leg (with its own STUN) and runs <c>drive</c>, the same
+    /// rendezvous as the managed path's with the association opened and registered on through the link. The
+    /// cloud session and the push channel are handed to the session to keep until the stream ends.
     /// </summary>
     private async Task<HalyardAccountSessionResult> OpenOnEngineAsync(
         string consoleId,
@@ -481,7 +440,7 @@ public sealed class HalyardAccountConsoleSession
                     contextKey,
                     _options);
 
-                // NOT disposed here on success: the cloud session must stay joined for as long as the stream runs.
+                // Not disposed here on success: the cloud session must stay joined for as long as the stream runs.
                 pushChannel = new HalyardPushChannel(_socketFactory());
                 _observeChannel?.Invoke(pushChannel);
 
@@ -579,7 +538,10 @@ public sealed class HalyardAccountConsoleSession
         }
     }
 
-    /// <summary>How long the control plane may take on this route. See where it is passed.</summary>
+    /// <summary>
+    /// How long the control plane may take on this route. Longer than the LAN default: this console gates its
+    /// control plane on the rendezvous completing, and can take about twenty seconds to send its signaling ACCEPT.
+    /// </summary>
     private static readonly TimeSpan ControlPlaneDeadline = TimeSpan.FromSeconds(60);
 
     private static int FreeUdpPort()
@@ -590,20 +552,11 @@ public sealed class HalyardAccountConsoleSession
     }
 
     /// <summary>
-    /// Which of the console's offered candidates to actually talk to.
-    ///
-    /// <para>
-    /// The console offers a <c>LOCAL</c> address and a <c>STATIC</c> (reflexive) one for every connection, and
-    /// which is usable depends on where <em>we</em> are, so this asks the interface table. On the same
-    /// network the local address wins, and traffic stays on the LAN. Anywhere else the local address is
-    /// somebody else's private range and the reflexive one is the only way in.
-    /// </para>
-    ///
-    /// <para>
-    /// Do not require the local candidate to equal the host the caller passed in: off-network the caller has
-    /// no reachable address to pass (the address the console was paired on routes nowhere), so that would
-    /// make the whole route LAN-only.
-    /// </para>
+    /// Which of the console's offered candidates to talk to. The console offers a <c>LOCAL</c> address and a
+    /// <c>STATIC</c> (reflexive) one for every connection: on the same network the local address wins, and
+    /// anywhere else the reflexive one is the only way in. The interface table decides which. Do not require the
+    /// local candidate to equal the host the caller passed in: off-network the caller has no reachable address
+    /// to pass.
     /// </summary>
     private static IPEndPoint ConsoleEndpoint(HalyardAccountTransportContext context)
         => HalyardConsoleCandidates.Resolve(

@@ -1,21 +1,17 @@
-# ripcord-3ds - the 3DS build.
+# ripcord-3ds: the 3DS build.
 #
 # Produces ripcord-3ds.3dsx (Homebrew Launcher). Requires devkitPro with devkitARM and libctru:
-# https://devkitpro.org/wiki/Getting_Started. On Windows that means running this from the devkitPro MSYS2
-# shell, which is where `make` and the ARM toolchain live.
+# https://devkitpro.org/wiki/Getting_Started. On Windows, run this from the devkitPro MSYS2 shell.
 #
 #     make                build every .3dsx
 #     make constants      regenerate the interop constants only
 #     make crosscheck     compile the stream-plane core modules to objects, linking nothing (see CROSSCHECK_SOURCES)
 #     make clean
-#     make test           run the HOST-side known-answer tests (no 3DS involved) - see ports/libripcord/tests/Makefile
+#     make test           run the host-side known-answer tests (no 3DS involved): see ports/libripcord/tests/Makefile
 #
-# NOT IN THE SOLUTION FILE, AND NOT BUILDABLE BY dotnet. Ripcord.slnx is MSBuild driving .NET and
-# C++/WinRT; this is a Makefile driving a cross-compiler for a different CPU and a different OS entirely.
-# Sharing a repository with Ripcord buys shared specs, shared constants and shared test vectors - it does
-# not and should not mean sharing a build system.
+# Not in Ripcord.slnx and not buildable by dotnet.
 #
-# What each program has and has not been RUN against is recorded in BRINGUP.md, not here.
+# What each program has and has not been run against is recorded in BRINGUP.md.
 
 ifeq ($(strip $(DEVKITPRO)),)
 $(error DEVKITPRO is not set. Install devkitPro and run this from its shell - see the URL above)
@@ -32,8 +28,8 @@ OBJCOPY := $(PREFIX)objcopy
 
 CTRULIB := $(DEVKITPRO)/libctru
 
-# The portable protocol core, shared with every other Ripcord port. See ports/libripcord/platform/
-# rc_platform.h for the seam this build implements in source/platform/rc_platform_3ds.c.
+# The portable protocol core. source/platform/rc_platform_3ds.c implements its seam,
+# ports/libripcord/platform/rc_platform.h.
 CORE    := ../libripcord
 
 TARGET    := ripcord-3ds
@@ -49,21 +45,14 @@ REPO_ROOT := ../..
 BUNDLE    := $(REPO_ROOT)/engine/data/halyard-v1-constants.json
 GENERATED := $(BUILD)/halyard_v1_constants.g.c
 
-# ARM11 MPCore: ARMv6K, hard-float, soft thread pointer. These are the standard devkitARM 3DS flags; they
-# are not negotiable in the way ordinary optimisation flags are, because libctru is built with them and a
-# mismatched float ABI links cleanly and then misbehaves at runtime.
+# ARM11 MPCore: ARMv6K, hard-float, soft thread pointer. The standard devkitARM 3DS flags: libctru is
+# built with them, and a mismatched float ABI links cleanly and then misbehaves at runtime.
 ARCH    := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 
-# -Wframe-larger-than is not a style preference here, it is a crash the hardware already found.
-#
-# libctru's default __stacksize__ for a .3dsx is 0x8000 - 32 KB, for the WHOLE main thread. This port's
-# protocol state does not fit in that: takion_reliable_channel is 49.6 KB (32 unacked 1500-byte packets)
-# and stream_demux is 513 KB. Declaring either as an ordinary local overflows the stack in the function
-# PROLOGUE, before a single line of the function body runs - which on 2026-08-12 presented as a data
-# abort writing 12 bytes below SP, with a log file that stopped after the banner.
-#
-# 8 KB per frame leaves room for a reasonable call depth inside 32 KB. Anything bigger belongs in .bss
-# (file-scope or `static`) or on the heap; with -Werror below, exceeding it fails the build.
+# -Wframe-larger-than: libctru's default __stacksize__ for a .3dsx is 0x8000, 32 KB for the whole main
+# thread. takion_reliable_channel (49.6 KB) and stream_demux (513 KB) do not fit there as locals.
+# Anything over 8 KB per frame belongs in .bss (file-scope or `static`) or on the heap; with -Werror
+# below, exceeding it fails the build.
 CFLAGS  := $(ARCH) -std=c99 -O2 -g \
            -Wall -Wextra -Werror -Wshadow -Wconversion -Wsign-conversion \
            -Wframe-larger-than=8192 \
@@ -74,19 +63,15 @@ CFLAGS  := $(ARCH) -std=c99 -O2 -g \
 LDFLAGS := $(ARCH) -specs=3dsx.specs -Wl,--gc-sections -L$(CTRULIB)/lib
 LIBS    := -lctru -lm
 
-# mbedtls, the ECDH backend: the only cryptographic primitive this port does not implement itself - see
-# ports/libripcord/crypto/rc_ecdh.h for that argument. Install with:
+# mbedtls, the ECDH backend (see ports/libripcord/crypto/rc_ecdh.h). Install with:
 #
 #     dkp-pacman -S 3ds-mbedtls
 #
-# Set ECDH_BACKEND=none to build without it; rc_ecdh.c then compiles to functions that fail cleanly
-# rather than to a stub that fakes a key agreement.
+# Set ECDH_BACKEND=none to build without it; rc_ecdh.c then compiles to functions that fail cleanly.
 PORTLIBS := $(DEVKITPRO)/portlibs/3ds
 
-# Opus, for the audio path. Independent of the ECDH backend on purpose: audio and key agreement are
-# unrelated, and tying them together would make "built without mbedtls" silently mean "built without
-# sound". -isystem for the same reason libctru gets it - this project's -Werror -Wconversion policy has
-# no business being applied to headers it does not own.
+# Opus, for the audio path, independent of the ECDH backend. -isystem keeps -Werror -Wconversion off
+# headers this project does not own.
 AUDIO_CFLAGS := -isystem $(PORTLIBS)/include
 AUDIO_LIBS   := -L$(PORTLIBS)/lib -lopus
 
@@ -110,8 +95,7 @@ SOURCES := \
 	$(CORE)/util/rc_program_dir.c \
 	source/app/main.c
 
-# The UDP link test. Links no crypto or protocol code from the core - it answers a network question, not
-# a protocol one, and building it standalone keeps that true rather than assumed. rc_log, rc_stack and
+# The UDP link test. Links no crypto or protocol code from the core. rc_log, rc_stack and
 # rc_program_dir are shared with the crypto smoke test above.
 LINKTEST_SOURCES := \
 	source/net/rc_soc.c \
@@ -120,10 +104,8 @@ LINKTEST_SOURCES := \
 	$(CORE)/util/rc_program_dir.c \
 	source/linktest/main.c
 
-# LAN discovery. Links no crypto either - see ports/libripcord/discovery/halyard_discovery.h for why the parser
-# itself has no socket dependency, and source/discovery/main.c for where sockets and parsing meet.
-# $(CORE)/util/rc_text.c is the trim/case-insensitive-match helper shared with the session probe's
-# HTTP-like parsing below.
+# LAN discovery. Links no crypto. $(CORE)/util/rc_text.c is the trim/case-insensitive-match helper
+# shared with the session probe below.
 DISCOVERY_SOURCES := \
 	source/net/rc_soc.c \
 	$(CORE)/util/rc_log.c \
@@ -133,8 +115,8 @@ DISCOVERY_SOURCES := \
 	$(CORE)/discovery/halyard_discovery.c \
 	source/discovery/main.c
 
-# The /sess/init -> /sess/ctrl exchange. Unlike discovery and linktest, this needs $(CORE)/halyard (the
-# control-field cipher, established from /sess/init's RP-Nonce) and therefore $(CORE)/crypto beneath it.
+# The /sess/init -> /sess/ctrl exchange. Needs $(CORE)/halyard (the control-field cipher, established
+# from /sess/init's RP-Nonce) and $(CORE)/crypto beneath it.
 SESSION_SOURCES := \
 	$(CORE)/crypto/rc_aes.c \
 	$(CORE)/crypto/rc_sha256.c \
@@ -172,10 +154,9 @@ TAKION_SOURCES := \
 	source/platform/rc_platform_3ds.c \
 	source/takion/main.c
 
-# The connect flow - the only program that carries a real control session all the way to derived stream
-# keys and on into A/V, and therefore the only way to test Takion or the ECDH agreement against a console
-# at all (see source/connect/main.c on why the standalone Takion probe cannot work). It links BOTH the
-# control plane and the stream plane, and is the only target needing mbedtls and Opus.
+# The connect flow: the only program that carries a real control session through to derived stream
+# keys and on into A/V. It links both the control plane and the stream plane, and is the only target
+# needing mbedtls and Opus.
 CONNECT_SOURCES := \
 	$(CORE)/crypto/rc_aes.c \
 	$(CORE)/crypto/rc_sha256.c \
@@ -222,8 +203,7 @@ CONNECT_SOURCES := \
 	source/connect/main.c
 
 # Stream-plane core modules, each compiled to an object with nothing linked: a check that they
-# cross-compile clean for ARM11, which is exactly as far as the check goes. The connect target links all
-# of them as well. Some files are listed more than once and are compiled once per listing.
+# cross-compile clean for ARM11. Some files are listed more than once and are compiled once per listing.
 CROSSCHECK_SOURCES := \
 	$(CORE)/stream/stream_demux.c \
 	$(CORE)/stream/fec_galois.c \
@@ -260,16 +240,12 @@ connect: $(CONNECT).3dsx
 
 mvdreplay: $(MVDREPLAY).3dsx
 
-# The interop constants are generated from the single committed JSON bundle rather than duplicated into
-# this port. ports/libripcord/tools/gen_constants.py explains why that is a deliberate constraint and not just
-# tidiness.
+# The interop constants are generated at build time from the single committed JSON bundle. See
+# ports/libripcord/tools/gen_constants.py.
 constants: $(GENERATED)
 
-# Each recipe creates its own output directory directly rather than depending on a separate directory
-# target: with several build products under build/, an order-only prerequisite on a shared "build" target
-# makes GNU Make's dependency graph see a cycle - ports/libripcord/tests/Makefile carries the same note -
-# and it silently drops the mkdir side effect instead of erroring, so the link step fails for a directory
-# that was never created. `@mkdir -p $(@D)` has no such graph to get confused about.
+# Each recipe creates its own output directory: an order-only prerequisite on a shared "build" target
+# makes GNU Make see a cycle and silently drop the mkdir.
 
 $(GENERATED): $(BUNDLE) $(CORE)/tools/gen_constants.py
 	@mkdir -p $(@D)
@@ -321,6 +297,7 @@ MVDREPLAY_SOURCES := \
 	source/util/rc_stack.c \
 	$(CORE)/util/rc_program_dir.c \
 	source/util/rc_profile.c \
+	source/platform/rc_platform_3ds.c \
 	source/media/rc_mvd.c \
 	source/mvdreplay/main.c
 
@@ -342,8 +319,7 @@ crosscheck:
 	done
 	@echo "all app-less modules compile clean for ARM11"
 
-# Convenience passthrough. The host tests are the ones that actually verify the crypto, so make them easy
-# to reach from the directory people will be standing in.
+# Convenience passthrough to the host tests, which are the ones that verify the crypto.
 test:
 	$(MAKE) -C $(CORE)/tests
 

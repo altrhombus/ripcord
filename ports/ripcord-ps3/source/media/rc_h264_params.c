@@ -1,14 +1,10 @@
-/*
- * ripcord-ps3 - H.264 parameter sets and slice headers. See rc_h264_params.h for scope, for where the
- * slice parser deliberately stops, and for the two REFUSED cases.
- */
+/* ripcord-ps3 - H.264 parameter sets and slice headers. See rc_h264_params.h. */
 #include "rc_h264_params.h"
 #include "rc_h264_bits.h"
 
 #include <string.h>
 
-/* Profiles whose SPS carries the chroma_format_idc block (sec 7.3.2.1.1). Main (77) is not among them,
- * which is why the measured stream's SPS goes straight from seq_parameter_set_id to log2_max_frame_num. */
+/* Profiles whose SPS carries the chroma_format_idc block (sec 7.3.2.1.1). Main (77) is not among them. */
 static int rc_h264_profile_has_chroma_block(uint32_t profile_idc)
 {
     switch (profile_idc) {
@@ -22,10 +18,8 @@ static int rc_h264_profile_has_chroma_block(uint32_t profile_idc)
 }
 
 /*
- * scaling_list (sec 7.3.2.1.1.1). The values are not retained: this parser exists to locate fields, and
- * a scaling list only matters to a transform stage that does not live here. It must still be *consumed*
- * correctly or every field after it is read at the wrong bit offset - which is the failure mode that
- * makes a half-implemented SPS parser worse than none.
+ * scaling_list (sec 7.3.2.1.1.1). The values are not retained, but the list must still be consumed
+ * correctly or every field after it is read at the wrong bit offset.
  */
 static int rc_h264_skip_scaling_list(rc_h264_bits *br, unsigned size)
 {
@@ -53,11 +47,8 @@ int rc_h264_sps_parse(const uint8_t *payload, size_t size, rc_h264_sps *out)
     int flag;
 
     memset(out, 0, sizeof(*out));
-    /*
-     * "NOT STATED" IS -1, NOT 0, and the memset above cannot express it: zero is a real value for every
-     * one of these - video_full_range_flag 0 means LIMITED range, which is the opposite of not knowing.
-     * A caller that read 0 from an unparsed VUI would conclude the stream had told it something.
-     */
+    /* "Not stated" is -1, not 0: zero is a real value for each of these (video_full_range_flag 0 means
+     * limited range). */
     out->video_full_range_flag = -1;
     out->matrix_coefficients = -1;
     out->colour_primaries = -1;
@@ -112,7 +103,7 @@ int rc_h264_sps_parse(const uint8_t *payload, size_t size, rc_h264_sps *out)
         if (!rc_h264_bits_se(&br, &ignored)) { return 0; }   /* offset_for_non_ref_pic */
         if (!rc_h264_bits_se(&br, &ignored)) { return 0; }   /* offset_for_top_to_bottom_field */
         if (!rc_h264_bits_ue(&br, &out->num_ref_frames_in_pic_order_cnt_cycle)) { return 0; }
-        /* The cycle itself is decoder state, but must be consumed - see rc_h264_skip_scaling_list. */
+        /* The cycle is not kept, but must be consumed. */
         for (i = 0u; i < out->num_ref_frames_in_pic_order_cnt_cycle; i++) {
             if (!rc_h264_bits_se(&br, &ignored)) { return 0; }
         }
@@ -145,17 +136,11 @@ int rc_h264_sps_parse(const uint8_t *payload, size_t size, rc_h264_sps *out)
     if (!rc_h264_bits_flag(&br, &out->vui_parameters_present_flag)) { return 0; }
 
     /*
-     * THE VUI, AS FAR AS THE COLOUR SIGNALLING AND NO FURTHER.
+     * The VUI, as far as the colour signalling and no further: it sits in the VUI's first fields
+     * (E.1.1), ahead of the timing and HRD sub-structures.
      *
-     * Everything wanted here sits in the first three of the VUI's fields (E.1.1), ahead of the timing
-     * and HRD sub-structures that make the rest of it long. So it is walked exactly that far and then
-     * abandoned - which costs a handful of reads and avoids implementing hrd_parameters to reach a
-     * flag that precedes it.
-     *
-     * A FAILED READ IS NOT A FAILED PARSE. These are diagnostic; the coded size below is what callers
-     * depend on and it was already known before this point. So a short or malformed VUI leaves the
-     * fields at "not stated" and the function still succeeds, rather than rejecting a parameter set a
-     * decoder would have accepted.
+     * A failed read here is not a failed parse. A short or malformed VUI leaves the fields at "not
+     * stated" and the function still succeeds.
      */
     if (out->vui_parameters_present_flag) {
         int aspect_present = 0, overscan_present = 0, overscan_ok = 0;
@@ -171,9 +156,7 @@ int rc_h264_sps_parse(const uint8_t *payload, size_t size, rc_h264_sps *out)
                 }
             }
             if (!rc_h264_bits_flag(&br, &overscan_present)) break;
-            /* Its own int, not a cast of the uint32_t above: rc_h264_bits_flag writes an int, and
-             * reading one object through a pointer to another type is a pun the compiler is entitled
-             * to assume never happens. Same width here, which is exactly what makes it easy to miss. */
+            /* Its own int, not a cast of the uint32_t above: rc_h264_bits_flag writes an int. */
             if (overscan_present && !rc_h264_bits_flag(&br, &overscan_ok)) break;
 
             if (!rc_h264_bits_flag(&br, &out->video_signal_type_present_flag)) break;
@@ -217,9 +200,8 @@ int rc_h264_pps_parse(const uint8_t *payload, size_t size, rc_h264_pps *out)
     if (!rc_h264_bits_flag(&br, &out->bottom_field_pic_order_in_frame_present_flag)) { return 0; }
     if (!rc_h264_bits_ue(&br, &out->num_slice_groups_minus1)) { return 0; }
 
-    /* REFUSED - see the header. Main profile forbids FMO, the measurement says 0, and the slice-group
-     * map grammar is a page of syntax for something this stream cannot contain. Refusing is the same
-     * choice this project made for an unobserved ECDH curve: a loud stop beats a quiet guess. */
+    /* Refused: see the header. Main profile forbids FMO, and the slice-group map grammar is not
+     * implemented. */
     if (out->num_slice_groups_minus1 != 0u) {
         return 0;
     }
@@ -240,10 +222,7 @@ int rc_h264_pps_parse(const uint8_t *payload, size_t size, rc_h264_pps *out)
     if (!rc_h264_bits_flag(&br, &out->redundant_pic_cnt_present_flag)) { return 0; }
 
     /* The optional tail (transform_8x8_mode_flag, a second scaling matrix, second_chroma_qp_index_offset)
-     * is present only when more RBSP data follows. Detecting that needs more_rbsp_data(), which means
-     * finding the rbsp_stop_one_bit from the end of the buffer. Nothing here needs those fields - the
-     * measured stream is Main, which has no 8x8 transform at all - so the parse ends here rather than
-     * carrying a trailing-bits scan for three values no caller reads. */
+     * is not parsed. Detecting it needs more_rbsp_data(), and no caller reads those fields. */
 
     return rc_h264_bits_ok(&br);
 }
@@ -261,8 +240,8 @@ int rc_h264_slice_header_parse(const uint8_t *payload, size_t size,
     if (sps == NULL || pps == NULL) {
         return 0;
     }
-    /* REFUSED - a caller mismatch, caught here because the symptom otherwise is a frame_num read at the
-     * wrong width, which looks like stream corruption rather than like the wiring mistake it is. */
+    /* Refused: a caller mismatch. Let through, frame_num is read at the wrong width, which looks like
+     * stream corruption. */
     if (pps->sps_id != sps->sps_id) {
         return 0;
     }
@@ -311,7 +290,7 @@ int rc_h264_slice_header_parse(const uint8_t *payload, size_t size,
         if (!rc_h264_bits_ue(&br, &out->redundant_pic_cnt)) { return 0; }
     }
 
-    /* STOPS HERE, deliberately - see rc_h264_params.h. */
+    /* Stops here. See rc_h264_params.h. */
     return rc_h264_bits_ok(&br);
 }
 

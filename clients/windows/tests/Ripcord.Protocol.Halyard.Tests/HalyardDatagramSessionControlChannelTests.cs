@@ -8,14 +8,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The session control plane over the account route's 9303 transport.
-///
-/// <para>
-/// What is worth asserting here is the part that differs from TCP: that several request/response cycles run
-/// as separate chunk connections over <b>one</b> association, and that the persistent control frames then
-/// flow on the last of them. The HTTP and frame codecs are shared with the TCP channel and tested elsewhere;
-/// this suite is about the transport underneath them.
-/// </para>
+/// The session control plane over the account route's 9303 transport: several request/response cycles run
+/// as separate chunk connections over one association, and the persistent control frames then flow on the
+/// last of them. The HTTP and frame codecs are tested elsewhere.
 /// </summary>
 public class HalyardDatagramSessionControlChannelTests
 {
@@ -32,8 +27,8 @@ public class HalyardDatagramSessionControlChannelTests
     };
 
     /// <summary>
-    /// A console that answers each chunk connection and then <b>closes it</b>, the way a real one does, so a
-    /// channel that tried to reuse a closed connection would stall rather than accidentally pass.
+    /// A console that answers each chunk connection and then closes it, as a real one does, so a channel that
+    /// reused a closed connection would stall.
     /// </summary>
     private sealed class ScriptedConsole : IHalyardDatagramTransport
     {
@@ -98,8 +93,8 @@ public class HalyardDatagramSessionControlChannelTests
 
         private void OnData(byte[] payload)
         {
-            // Discriminate on the request line rather than trying the frame parser first: an HTTP request
-            // is long enough that the frame parser will happily read a plausible type and length out of it.
+            // Discriminate on the request line first: the frame parser reads a plausible type and length out
+            // of an HTTP request.
             string text = Encoding.ASCII.GetString(payload);
             bool isHttp = text.StartsWith("GET ", StringComparison.Ordinal)
                           || text.StartsWith("POST ", StringComparison.Ordinal);
@@ -119,7 +114,7 @@ public class HalyardDatagramSessionControlChannelTests
             Push(Encoding.ASCII.GetBytes(
                 "HTTP/1.1 200 OK" + CRLF + "RP-Version: 1.0" + CRLF + "Content-Length: 0" + CRLF + CRLF));
 
-            // ...and tear the connection down, which is what makes the next request need a new one.
+            // Then tear the connection down, so the next request needs a new one.
             _outbound.Enqueue(HalyardControlChunkCodec.Encode(
                 HalyardControlChunkType.Close, 0x00, new byte[8]));
         }
@@ -158,9 +153,8 @@ public class HalyardDatagramSessionControlChannelTests
     [Fact]
     public async Task InitAndCtrl_RunAsSeparateConnectionsOverOneAssociation()
     {
-        // The shape the captured client uses, and the reason this class exists: the console closes each chunk
-        // connection once it has answered, so a session that reconnects between /sess/init and /sess/ctrl
-        // gets a new connection rather than a new socket -- and the prelude is paid for once.
+        // The console closes each chunk connection once it has answered, so /sess/init and /sess/ctrl use
+        // two connections on one association, and the prelude runs once.
         (HalyardDatagramSessionControlChannel channel, ScriptedConsole console) = Build();
         await using var _ = channel;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -186,8 +180,8 @@ public class HalyardDatagramSessionControlChannelTests
     [Fact]
     public async Task ControlFrames_FlowOnTheConnectionThatServedCtrl()
     {
-        // After /sess/ctrl the same connection carries the persistent binary channel -- the console's
-        // heartbeat lives there, and a session that stops answering it is torn down.
+        // After /sess/ctrl the same connection carries the persistent binary channel, where the console's
+        // heartbeat lives.
         (HalyardDatagramSessionControlChannel channel, ScriptedConsole console) = Build();
         await using var _ = channel;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -204,10 +198,9 @@ public class HalyardDatagramSessionControlChannelTests
     }
 
     /// <summary>
-    /// A running control channel may be quiet for longer than a stage, and that is not a failure. A read
-    /// that carried the stage deadline would time out in the keep-alive loop, which would stop answering
-    /// heartbeats while the session went on. Here the stage is 150 ms and the read outlives it by far, ending
-    /// only when the caller cancels.
+    /// A running control channel may be quiet for longer than a stage. The read does not carry the stage
+    /// deadline, or the keep-alive loop would time out and stop answering heartbeats. Here the stage is
+    /// 150 ms and the read ends only when the caller cancels.
     /// </summary>
     [Fact]
     public async Task AQuietControlChannel_WaitsPastTheStageDeadline()

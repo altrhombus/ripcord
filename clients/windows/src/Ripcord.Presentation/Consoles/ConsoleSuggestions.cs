@@ -5,18 +5,15 @@ using Ripcord.Presentation.Accounts;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
-/// Which consoles on the signed-in account to suggest adding: the ones not added yet, of a family Ripcord
-/// knows, that the player hasn't said "Not now" to (docs/console-flow.md, "Your consoles appear without asking").
-///
-/// <para>
-/// <b>Added means either link.</b> A paired console with the account's id for it is added, and so is one that
-/// reports the same name as the listed one: the reachability monitor links such a pair the first time the
-/// console is silent, and suggesting it in the meantime would offer to add a console the player already has.
-/// Names are compared as <see cref="CloudConsoleMatch"/> compares them, ignoring case.
-/// </para>
+/// Which consoles to suggest adding (docs/console-flow.md, "Your consoles appear without asking").
 /// </summary>
 public static class ConsoleSuggestions
 {
+    /// <summary>
+    /// Which consoles on the signed-in account to suggest adding: the ones not added yet
+    /// (<see cref="IsAdded(PairedConsole, CloudConsole)"/>), of a family Ripcord knows, that the player hasn't
+    /// said "Not now" to.
+    /// </summary>
     public static IReadOnlyList<CloudConsole> For(
         IReadOnlyList<PairedConsole> paired,
         IReadOnlyList<CloudConsole> listed,
@@ -37,9 +34,8 @@ public static class ConsoleSuggestions
 
     /// <summary>
     /// Which consoles that answered on this network to suggest adding: the ones not added, of a family Ripcord
-    /// knows, not dismissed (by the id they report), and not on the account at all. A console the account lists is
-    /// the account's suggestion to make, whose Add pairs here without a code; this is for the rest, a PS4 or a
-    /// console on nobody's account, and its Add opens the add page at that console (docs/console-flow.md, step 1).
+    /// knows, not dismissed (by the id they report), and not on the account, whose consoles
+    /// <see cref="For"/> suggests. Its Add opens the add page at that console (docs/console-flow.md, step 1).
     /// </summary>
     public static IReadOnlyList<DiscoveredConsole> OnThisNetwork(
         IReadOnlyList<PairedConsole> paired,
@@ -83,7 +79,10 @@ public static class ConsoleSuggestions
                    && ConsoleFamily.ForPlatform(found.Platform).Key == paired.Platform);
     }
 
-    /// <summary>Whether a stored console is this listed one, by its link or by the name it reports.</summary>
+    /// <summary>
+    /// Whether a stored console is this listed one, by its link or by the name it reports, ignoring case as
+    /// <see cref="CloudConsoleMatch"/> does.
+    /// </summary>
     public static bool IsAdded(PairedConsole paired, CloudConsole listed)
     {
         ArgumentNullException.ThrowIfNull(paired);

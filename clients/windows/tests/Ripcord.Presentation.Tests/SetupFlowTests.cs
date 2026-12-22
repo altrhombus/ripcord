@@ -391,8 +391,7 @@ public class SetupFlowTests
     [Fact]
     public async Task Controller_NoneConnected_NamesTheExitButtonsForBothPads()
     {
-        // Naming the Xbox buttons alone teaches them to someone who might be holding a DualSense or nothing at
-        // all.
+        // Naming the Xbox buttons alone would be wrong for someone holding a DualSense or nothing.
         (SetupFlow flow, _, _) = await StartAsync();
 
         Assert.Contains("Options + Create + L1 + R1", flow.State.ExitGestureLine, StringComparison.Ordinal);

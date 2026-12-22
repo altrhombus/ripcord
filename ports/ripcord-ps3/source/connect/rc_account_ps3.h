@@ -1,24 +1,12 @@
 /*
- * ripcord-ps3 - can this console tell us its own PSN account id?
+ * ripcord-ps3 - reading this console's own PSN account id.
  *
- * Why it matters: registration is the one exchange that needs the account id, and without this
- * rc_pair_run asks for it on an on-screen keyboard - a nineteen-digit number entered with a
- * controller - while this PS3 is signed in to the very account the number belongs to.
+ * Registration needs the account id; reading it here saves typing it on the on-screen keyboard.
+ * PSL1GHT has no NP bindings, so it is read from the filesystem. The probe finds where the console
+ * keeps it by searching for an id the pairing record already holds.
  *
- * Why the probe is a search rather than a read: PSL1GHT has no NP bindings at all -
- * `SYSMODULE_SYSUTIL_NP` exists as a module id and there is no header and no stub library to call into
- * it - so sceNpManagerGetAccountId is not reachable from here without resolving a PRX export by hand.
- * The other route is the filesystem, where a guessed file or offset would produce a value that cannot
- * be told apart from a wrong one.
- *
- * So the probe looks for a number it already has. A paired console has the account id in its pairing
- * record, typed by the person who owns it; finding where the console keeps its own copy is then a
- * substring search over a few small files, which needs no hypothesis about any file format and
- * reports an offset a reader can use directly.
- *
- * NOTHING HERE LOGS THE VALUE, IN ANY FORM. Not the account id, not the bytes around it, not the
- * filenames - an exdata filename carries a content id, which names something somebody bought. What is
- * reported is a directory, an index, an offset and a byte order.
+ * Never log the value in any form: not the account id, the bytes around it, or a filename. The probe
+ * reports a directory, an index, an offset and a byte order.
  */
 #ifndef RC_ACCOUNT_PS3_H
 #define RC_ACCOUNT_PS3_H
@@ -26,15 +14,9 @@
 #include <stddef.h>
 
 /*
- * WHERE IT IS (b335): /dev_hdd0/home/<user>/np_cache.dat, 248 bytes, the account id as a BIG-endian
- * uint64 at offset 0. The search below found it by looking for a number the pairing record already
- * had, which is why there is no hypothesis here to be wrong about.
- *
- * WHICH USER, THOUGH. A console can have several local users and only one of them is signed in. The
- * documented API gives the current user's NAME and not the numeric directory it lives in, so the two
- * are matched through `localusername` - the plain-text file each user directory carries. That is a
- * documented parameter and a documented file rather than an assumption about directory numbering,
- * which on a console with three users would otherwise pick somebody else's account.
+ * The id is in /dev_hdd0/home/<user>/np_cache.dat (248 bytes), a big-endian uint64 at offset 0. The
+ * signed-in user's directory is found by matching the current user's name against each directory's
+ * `localusername` file.
  */
 typedef enum {
     RC_ACCOUNT_OK = 0,
@@ -46,10 +28,8 @@ typedef enum {
 } rc_account_status;
 
 /*
- * Reads this console's own PSN account id as a decimal string. `out` needs 21 bytes.
- *
- * NOTHING HERE LOGS THE VALUE and neither should any caller: it identifies an account. It is written
- * into the pairing record, which is the one file in this port allowed to hold material of that kind.
+ * Reads this console's own PSN account id as a decimal string. `out` needs 21 bytes. Callers must not
+ * log the value; it belongs only in the pairing record.
  */
 rc_account_status rc_account_read(char *out, size_t size);
 
@@ -59,11 +39,7 @@ const char *rc_account_status_text(rc_account_status status);
 #define RC_ACCOUNT_HIT_PATH_MAX 96
 
 typedef struct {
-    /*
-     * SYSUTIL_SYSTEMPARAM_ID_CURRENT_USER_HAS_NP_ACCOUNT. Not the id - it is a yes or no - but it is the
-     * one question the documented API does answer, and a console that says no explains every empty
-     * result below without any searching.
-     */
+    /* SYSUTIL_SYSTEMPARAM_ID_CURRENT_USER_HAS_NP_ACCOUNT: whether this user has a PSN account. */
     int has_np_account;      /* 1, 0, or -1 when the call itself failed */
     int has_np_account_rc;
 
@@ -76,18 +52,16 @@ typedef struct {
 
     int hits;                /* files carrying the account id */
 
-    /* The first one, which is what a reader would be written against. */
-    char     hit_path[RC_ACCOUNT_HIT_PATH_MAX];  /* directory and an INDEX, never a filename */
+    /* The first hit. */
+    char     hit_path[RC_ACCOUNT_HIT_PATH_MAX];  /* directory and an index, never a filename */
     unsigned hit_offset;
     int      hit_big_endian; /* 1 = stored big-endian, 0 = little */
     unsigned hit_file_size;
 } rc_account_probe;
 
 /*
- * Walks the console's own storage looking for `known_account_id` - the decimal string from the pairing
- * record - as an eight-byte integer in either byte order. `out` is filled either way; a run that finds
- * nothing still reports how far it got, because "the console does not keep it anywhere we can read" and
- * "the search never got started" are different findings.
+ * Searches the console's storage for `known_account_id` (the decimal string from the pairing record) as
+ * an eight-byte integer in either byte order. `out` is filled either way.
  */
 void rc_account_probe_run(const char *known_account_id, rc_account_probe *out);
 

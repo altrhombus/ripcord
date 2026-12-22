@@ -3,12 +3,11 @@ using System.Text.Json.Serialization;
 namespace Ripcord.Cloud.Halyard;
 
 /// <summary>
-/// Every JSON shape the cloud client reads or writes, source-generated so none of it depends on reflection, which
-/// trimming removes. The request bodies are named records rather than anonymous types, which source generation
-/// cannot see, each property declared in the order the body carries it, because the serializer writes
-/// them in declaration order and several of these orders were matched against our own captures.
-/// <c>HalyardCloudClientWireTests</c> pins every body byte for byte.
-/// Default options: the default encoder and no null-skipping.
+/// Every JSON shape the cloud client reads or writes, source-generated so none of it depends on reflection,
+/// which trimming removes. Request bodies are named records with each property declared in the order the body
+/// carries it: the serializer writes them in declaration order, and several of these orders were matched
+/// against our own captures. <c>HalyardCloudClientWireTests</c> pins every body byte for byte. Default options:
+/// the default encoder and no null-skipping.
 /// </summary>
 [JsonSerializable(typeof(HalyardAccountInfo))]
 [JsonSerializable(typeof(HalyardPushServerInfo))]

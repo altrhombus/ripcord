@@ -5,15 +5,14 @@ namespace Ripcord.Protocol.Halyard.Session;
 
 /// <summary>
 /// Drives the v2 RPCS during-stream control channel over the connection that carried <c>/sess/ctrl</c> (spec §9).
-/// It keeps the channel alive — a periodic keepalive (<c>0x0036</c>) and, once at start, the probe report
-/// (<c>0x000d</c>, the v2 analogue of v1's pre-stream probe) — while reading incoming frames and surfacing each
-/// decoded message through <see cref="MessageReceived"/>. A frame that does not authenticate or decode is
-/// dropped. Teardown (<c>0x00fe</c>) or a closed connection ends the loop.
+/// Sends the probe report (<c>0x000d</c>, the v2 analogue of v1's pre-stream probe) once at start and a
+/// periodic keepalive (<c>0x0036</c>), and raises <see cref="MessageReceived"/> for each decoded incoming
+/// frame. A frame that does not authenticate or decode is dropped. Teardown (<c>0x00fe</c>) or a closed
+/// connection ends the loop.
 ///
-/// <para>The <b>framing, commands and payloads are confirmed</b> from our own capture (session 004); the
-/// <b>send schedule is <c>[X]</c></b> — whether the probe report is required, its ordering, and the keepalive
-/// cadence were not pinned offline. The defaults here (probe once up front, keepalive every second) are a
-/// guess from the confirmed commands and the v1 analogue.</para>
+/// <para>The framing, commands and payloads are confirmed from our own capture. The send schedule is
+/// <c>[X]</c>: whether the probe report is required, its ordering, and the keepalive cadence. The defaults
+/// (probe once up front, keepalive every second) are a guess.</para>
 /// </summary>
 internal sealed class HalyardRpcsLoop
 {
@@ -39,16 +38,16 @@ internal sealed class HalyardRpcsLoop
     }
 
     /// <summary>
-    /// Run until the connection closes, the console sends teardown, or <paramref name="cancellationToken"/> fires.
-    /// Sends the probe report once, then runs the reader and the periodic keepalive together; when either ends,
-    /// the other is stopped.
+    /// Runs until the connection closes, the console sends teardown, or <paramref name="cancellationToken"/> fires.
+    /// Sends the probe report once, then runs the reader and the keepalive together; when either ends, the
+    /// other is stopped.
     /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         CancellationToken token = linked.Token;
 
-        // [X] The probe report up front — v1 required an equivalent before the console declared the stream ready.
+        // [X] The probe report up front: v1 required an equivalent before the console declared the stream ready.
         await SendAsync(HalyardRpcsCommands.ProbeReport, HalyardRpcsCommands.BuildProbeReportPayload(_mtu), token)
             .ConfigureAwait(false);
 
@@ -64,8 +63,7 @@ internal sealed class HalyardRpcsLoop
         }
     }
 
-    /// <summary>Seal and send one RPCS message. Serialized so the keepalive and any session send never race the
-    /// channel's send counter.</summary>
+    /// <summary>Seals and sends one RPCS message. Serialized, so sends never race the channel's send counter.</summary>
     public async Task SendAsync(ushort cmd, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
         await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -90,7 +88,7 @@ internal sealed class HalyardRpcsLoop
 
             HalyardRpcsMessage? decoded = _channel.OpenMessage(frame);
             if (decoded is not { } message)
-                continue; // a frame that didn't authenticate/decode — drop it, keep the channel
+                continue; // a frame that did not authenticate or decode: dropped
 
             MessageReceived?.Invoke(message);
             if (message.Cmd == HalyardRpcsCommands.Teardown)

@@ -1,39 +1,8 @@
 /*
- * ripcord-ps3 - the console's own typeface, read as a font file rather than through cellFont.
+ * ripcord-ps3 - the console's own typeface, read as a font file with FreeType. See rc_sysfont.h.
  *
- * WHY NOT cellFont. The obvious route is fontOpenFontset with FONT_TYPE_NEWRODIN_GOTHIC_LATIN_SET,
- * which asks the firmware for the same face the XMB uses. It refuses to produce a renderer on this
- * console through PSL1GHT's bindings - six hardware runs eliminated the interface revision, the
- * renderer's buffering policy, the callback descriptors and a missing module, and all fifteen
- * combinations returned an identical 0x80540002. DECODE.md records it in full.
- *
- * WHAT THIS DOES INSTEAD. The faces are ordinary TrueType files in /dev_flash/data/font, and b255
- * confirmed a packaged homebrew can read them: 38,388 bytes and a 00 01 00 00 magic, through both the
- * lv2 syscalls and newlib. SCE-PS3-RD-R-LATIN.TTF is Rodin Regular, which is what the menus are set
- * in. The FreeType portlib parses it. Nothing is redistributed - the file stays on the console and is
- * read at runtime exactly as cellFont would have read it - and FreeType has a reference and a tutorial
- * where cellFont has a header with a typo in it.
- *
- * COVERAGE, NOT PIXELS. FT_LOAD_RENDER gives an 8-bit antialiased bitmap, which the caller composites
- * in whatever colour it wants. That is why the overlay's panel lives in main memory: blending needs
- * the destination read, and a Cell read from RSX memory is roughly two orders of magnitude slower than
- * a write.
- *
- * EVERY GLYPH IS RASTERISED ONCE, AT START-UP, AND NEVER AGAIN. Calling FT_LOAD_RENDER whenever a
- * character is wanted (b256) cost a 1,483 ms stall inside one panel rebuild, 3,237 of 3,534 frames
- * dropped for overrun, 299 keyframes requested and 2 fps on screen, for three reasons:
- *
- *   The rebuild runs on the DECODE THREAD, which also drains the socket and feeds the decoder, so a
- *   stall there is a stopped pipeline.
- *
- *   Measuring a run rasterised it, and right-aligned text is measured and then drawn.
- *
- *   The panel uses two sizes, so FT_Set_Pixel_Sizes was called several times per rebuild, which
- *   rescales the face.
- *
- * So the printable ASCII is rendered into an atlas at each size when the overlay opens - before the
- * stream starts, off the decode thread - and everything after that is a memcpy and a table lookup.
- * Drawing does not touch FreeType at all.
+ * Every glyph is rasterised once, in rc_sysfont_open, and never again. Drawing and measuring are a table
+ * lookup and a memcpy: they run on the decode thread, where a FreeType call stalls the pipeline.
  */
 #include "rc_sysfont.h"
 
@@ -49,26 +18,16 @@ static int s_ready;
 static char s_status[112] = "not tried";
 static const char *s_face_name = "?";
 
-/*
- * THE ATLAS. Two sizes, printable ASCII, rendered once. A glyph is its coverage plus the four numbers
- * needed to place it: where its box sits relative to the pen and baseline, and how far the pen moves
- * afterwards. All of them are what FreeType reported at the size it was rendered for - none is derived
- * from another, because a face's metrics are its own at every size.
- */
+/* The atlas: printable ASCII at each size. A glyph is its coverage plus where its box sits relative to
+ * the pen and baseline and how far the pen moves afterwards, all as FreeType reported them at that
+ * size. */
 #define RC_SF_FIRST   32
 #define RC_SF_LAST    126
 #define RC_SF_COUNT   (RC_SF_LAST - RC_SF_FIRST + 1)
-/*
- * THREE SIZES: body, heading, and a display size for the shell's wordmark and console names, which
- * have to read from a sofa rather than from a desk. The third costs its own arena and its own pass over
- * printable ASCII at open - see the note on why they are all built there and never on demand.
- */
+/* Body, heading, and a display size for the shell's wordmark and console names. */
 #define RC_SF_SIZES   3
-/*
- * Per size. A 56-pixel face is roughly 35x55 of coverage per glyph across 95 of them, which is 183 KB -
- * inside 192 by a margin too thin to be a decision, hence 384. build_size refuses rather than
- * overruns, so this being wrong is a loud failure, but a loud failure at start-up is still a failure.
- */
+/* Per size. A 56-pixel face needs about 183 KB for its 95 glyphs. build_size refuses a glyph that does
+ * not fit. */
 #define RC_SF_ARENA   (384u * 1024u)
 
 typedef struct {
@@ -82,28 +41,10 @@ static rc_sf_glyph s_glyph[RC_SF_SIZES][RC_SF_COUNT];
 static unsigned char s_arena[RC_SF_SIZES][RC_SF_ARENA];
 static unsigned s_arena_used[RC_SF_SIZES];
 static int s_px[RC_SF_SIZES];
-/*
- * THE WIDEST DIGIT'S ADVANCE, per size, which is what makes proportional numerals hold still.
- *
- * A proportional face gives '1' a narrower advance than '8', so a figure that ticks from 11 to 88
- * changes width and drags everything after it - which is the usual reason for setting numbers in a
- * second, monospaced face. That is not needed: a digit drawn into a fixed cell the width
- * of the widest digit, centred in it, is a tabular figure, and real faces ship exactly this as a
- * separate set. Synthesising it costs one number per size and lets the panel be set in one typeface.
- */
+/* The widest digit's advance, per size: the cell a tabular digit is centred in. */
 static short s_digit_cell[RC_SF_SIZES];
 static int s_ascent_px[RC_SF_SIZES];
-/*
- * THE CAP HEIGHT, WHICH IS THE ONE TO CENTRE A LABEL ON.
- *
- * The ascent is where the baseline sits below the top of the LINE, and a line reserves room for accents
- * and for descenders that a word like "START" does not have. Centring a run by its line box therefore
- * hangs it high inside a pill or a row by exactly the space those unused parts take, and it reads as
- * the text having slipped upwards rather than as a metric being the wrong one.
- *
- * Capitals are what these labels are made of, so the height of a capital is what gets centred. Measured
- * off 'H' rather than taken as a fraction of the em, for the same reason the ascent is.
- */
+/* The height of a capital, per size, measured off 'H'. */
 static int s_cap_px[RC_SF_SIZES];
 static int s_slot;           /* which size rc_sysfont_set_size selected */
 static int s_tabular;        /* digits in fixed cells - see s_digit_cell */
@@ -115,12 +56,7 @@ static int fail(const char *step, int rc)
     return 0;
 }
 
-/*
- * The faces worth having, in order. Rodin Regular first because it IS the XMB's Latin face; New Rodin
- * JP after it because that set carries Latin too and is present on firmware where the Latin-only file
- * might not be. Swept rather than assumed: which files a given firmware carries is not knowable from
- * here, and a missing one opens exactly like a corrupt one.
- */
+/* The faces to try, in order. Which files a given firmware carries is not known in advance. */
 static const struct {
     const char *what;
     const char *path;
@@ -130,10 +66,7 @@ static const struct {
     { "Seurat Regular",    "/dev_flash/data/font/SCE-PS3-SR-R-LATIN.TTF" },
 };
 
-/*
- * Renders the printable ASCII at one size into that size's arena. Called only from rc_sysfont_open, so
- * it happens during session setup rather than in the middle of a frame.
- */
+/* Renders the printable ASCII at one size into that size's arena. Called only from rc_sysfont_open. */
 static int build_size(int slot, int pixels)
 {
     unsigned code;
@@ -142,10 +75,9 @@ static int build_size(int slot, int pixels)
         return 0;
 
     s_px[slot] = pixels;
-    /* Asked for rather than taken as a fraction of the em, because it is not one: a face's baseline
-     * sits where the face says it does, at every size. 26.6 fixed point, hence the shift. */
+    /* The face's own ascender at this size, in 26.6 fixed point. */
     s_ascent_px[slot] = (int)(s_face->size->metrics.ascender >> 6);
-    /* See s_cap_px. A face with no 'H' is not one of these, but the ascent is a safe stand-in. */
+    /* A face with no 'H' falls back to the ascent. */
     if (FT_Load_Char(s_face, (FT_ULong)'H', FT_LOAD_DEFAULT) == 0)
         s_cap_px[slot] = (int)(s_face->glyph->metrics.horiBearingY >> 6);
     if (s_cap_px[slot] <= 0)
@@ -173,8 +105,8 @@ static int build_size(int slot, int pixels)
         if (need == 0u || slotp->bitmap.buffer == NULL)
             continue;
         if (s_arena_used[slot] + need > RC_SF_ARENA) {
-            /* Out of arena. The glyph keeps its advance so the run still spaces correctly and simply
-             * draws nothing - a gap is a better failure than a wrong layout. */
+            /* Out of arena. The glyph keeps its advance, so the run still spaces correctly, and draws
+             * nothing. */
             g->w = 0;
             g->h = 0;
             continue;
@@ -228,16 +160,8 @@ int rc_sysfont_open(float body_px, float heading_px, float display_px)
         return fail("FT_New_Face (no system face opened)", rc);
     }
 
-    /*
-     * ALL THREE SIZES ARE BUILT HERE rather than on demand, because on demand means on the decode
-     * thread, and that is what b256 cost a session to establish.
-     *
-     * THE SIZES ARE GIVEN, not one and a ratio. The caller derives them from the display - a panel
-     * designed at 1080p is set at two thirds of that on a 720p screen - and a multiplier here would
-     * quietly ignore that. b265 built its atlas at a hardcoded 26 and 37 while the layout asked for 24
-     * and 34, which happened to work at 1080p and would have left the type at full size on every
-     * smaller display.
-     */
+    /* All three sizes are built here, never on demand, at the sizes the caller derived from the
+     * display. */
     if (!build_size(0, (int)body_px) || !build_size(1, (int)heading_px) ||
         !build_size(2, (int)display_px)) {
         FT_Done_Face(s_face);
@@ -249,11 +173,7 @@ int rc_sysfont_open(float body_px, float heading_px, float display_px)
     s_sizes_built = 3;
     s_slot = 0;
 
-    /*
-     * FreeType is finished with. Everything after this is a table lookup and a memcpy, so the face and
-     * the library are closed rather than left open holding their caches - a megabyte of arena for the
-     * glyphs is the whole cost of the overlay's text from here on.
-     */
+    /* FreeType is finished with: close the face and the library. */
     FT_Done_Face(s_face);
     s_face = NULL;
     FT_Done_FreeType(s_lib);
@@ -282,10 +202,7 @@ int rc_sysfont_cap_height(void)
     return s_ready ? s_cap_px[s_slot] : 0;
 }
 
-/*
- * Digits in fixed cells, for a column of figures that must not shuffle as the figures change. Sticky
- * like the size, because measuring and drawing are two calls and they have to agree.
- */
+/* Sticky like the size: measuring and drawing are two calls and must agree. */
 void rc_sysfont_set_tabular(int on)
 {
     s_tabular = on;
@@ -297,13 +214,7 @@ void rc_sysfont_set_size(float pixels)
 
     if (!s_ready)
         return;
-    /*
-     * NEAREST OF THE SIZES ACTUALLY BUILT, rather than rebuilding: a size that was not prepared cannot
-     * be drawn without going back to FreeType, which is the thing this exists to avoid.
-     *
-     * A nearest-of-all search rather than a midpoint test, which does not generalise past two sizes
-     * and would leave the third unreachable.
-     */
+    /* The nearest of the sizes built. */
     for (i = 0; i < s_sizes_built && i < RC_SF_SIZES; i++) {
         int d = (int)pixels - s_px[i];
 
@@ -335,19 +246,14 @@ int rc_sysfont_render(unsigned char *cov, int cov_w, int cov_h, int x, int basel
             c = '?';
         g = &s_glyph[s_slot][c - RC_SF_FIRST];
 
-        /*
-         * A NULL buffer MEASURES, and measuring is free: it reads advances out of the atlas. In b256
-         * measuring went through FT_LOAD_RENDER, so every right-aligned run was rasterised twice and
-         * half of it thrown away - which is half of why a rebuild took 1,483 ms.
-         */
+        /* A NULL buffer measures: it only reads advances out of the atlas. */
         {
             int cell = 0;
             int pad = 0;
 
             if (s_tabular && c >= '0' && c <= '9') {
                 cell = s_digit_cell[s_slot];
-                /* Centred in its cell rather than left-aligned: a narrow 1 hugging the left of a wide
-                 * cell reads as a gap in the number, which is worse than the jitter this replaces. */
+                /* Centred in its cell. */
                 pad = (cell - g->advance) / 2;
             }
 
@@ -368,11 +274,8 @@ int rc_sysfont_render(unsigned char *cov, int cov_w, int cov_h, int x, int basel
 
                     if (px < 0 || px >= cov_w)
                         continue;
-                    /*
-                     * The MAXIMUM rather than an assignment. Glyphs in a run overlap by a pixel where
-                     * one's bearing reaches under its neighbour, and overwriting there cuts a notch out
-                     * of whichever was drawn first.
-                     */
+                    /* The maximum, not an assignment: glyphs in a run overlap by a pixel, and
+                     * overwriting cuts a notch out of the earlier one. */
                     if (src[gx] > dst[px])
                         dst[px] = src[gx];
                 }

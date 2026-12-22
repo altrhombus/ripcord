@@ -18,38 +18,29 @@ public sealed class HalyardWanRendezvousOptions
 
     /// <summary>
     /// How often to re-send our OFFER while waiting. The console can take several seconds to wake and join, and
-    /// the observed client re-sends its OFFER (reqId 1) throughout that window rather than sending once.
+    /// the observed client re-sends its OFFER (reqId 1) throughout that window.
     /// </summary>
     public TimeSpan OfferInterval { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Optional progress sink for a harness. Receives short human-readable lines as the rendezvous proceeds —
-    /// session created, session readback (does ours exist, has the console joined), offers, the console's
-    /// answer. Invaluable on a live run, where "it timed out" is otherwise the whole diagnostic.
+    /// Optional progress sink for a harness: short human-readable lines as the rendezvous proceeds.
     /// </summary>
     public Action<string>? Log { get; init; }
 }
 
 /// <summary>
-/// Drives the cloud rendezvous end to end and returns the console's reachable candidates — the last thing the
-/// direct transport needs before it can connect off the LAN.
-///
-/// <para>
-/// The sequence, which is the whole point of this type:
-/// </para>
+/// Drives the cloud rendezvous end to end and returns the console's reachable candidates. The sequence:
 /// <list type="number">
-///   <item><description>Start the push channel (the console's OFFER arrives there) running in the background, and wait for its upgrade.</description></item>
+///   <item><description>Start the push channel in the background, and wait for its upgrade.</description></item>
 ///   <item><description>Create the account session.</description></item>
 ///   <item><description>Send the wake/connect command so the console joins.</description></item>
-///   <item><description>Gather our reflexive candidate <b>on the media socket</b> via STUN.</description></item>
-///   <item><description>POST our OFFER (reflexive + LAN candidates), re-sending on an interval while we wait.</description></item>
-///   <item><description>Return once the console's OFFER — its candidates — comes back over the push channel.</description></item>
+///   <item><description>Gather our reflexive candidate on the media socket via STUN.</description></item>
+///   <item><description>POST our OFFER (reflexive + LAN candidates), re-sending on an interval.</description></item>
+///   <item><description>Return once the console's OFFER comes back over the push channel.</description></item>
 /// </list>
 ///
 /// <para>
-/// The gather happens on the socket the caller will stream from, because a NAT binding is per source port: a
-/// reflexive candidate discovered on any other socket would point at a port the media never uses. That is why
-/// the media socket is a parameter rather than something this type creates.
+/// The gather must use the socket the caller will stream from: a NAT binding is per source port.
 /// </para>
 /// </summary>
 public sealed class HalyardWanRendezvous(
@@ -106,16 +97,14 @@ public sealed class HalyardWanRendezvous(
 
         pushChannel.SignalingReceived += OnSignaling;
 
-        // Start receiving before we trigger the console, so an OFFER that arrives the instant it joins is not
-        // missed. The loop runs until lifetime is cancelled or the peer closes.
+        // Start receiving before triggering the console, so an OFFER that arrives as it joins is not missed.
         Task pushLoop = pushChannel.RunAsync(pushServer, accessToken, lifetime.Token);
 
         try
         {
             // The session's message channel is bound to the account's live push connection at create time, so
-            // the push WebSocket must be connected BEFORE the session is created — otherwise the session has no
-            // sessionMessage sub-resource and our OFFER POST 404s. This ordering mirrors the vendor client
-            // (push upgrade, then create). If the upgrade failed, awaiting this throws it here.
+            // the push WebSocket must be connected before the session is created; otherwise our OFFER POST 404s.
+            // If the upgrade failed, awaiting this throws it here.
             await pushChannel.Connected.WaitAsync(cancellationToken).ConfigureAwait(false);
 
             string pushContextId = Guid.NewGuid().ToString();
@@ -124,9 +113,8 @@ public sealed class HalyardWanRendezvous(
                 .ConfigureAwait(false);
             Log($"session created: {sessionId}");
 
-            // Confirm the session actually exists server-side before doing anything with it. A create that
-            // returns an id but whose session is not then readable is the difference between "the console won't
-            // answer" and "there is nothing to answer to", and only this readback tells them apart.
+            // Confirm the session exists server-side, to tell "the console won't answer" from "there is nothing
+            // to answer to".
             await ReadbackAsync(sessionId, "after create", cancellationToken).ConfigureAwait(false);
 
             await _signaling.SendConnectCommandAsync(
@@ -167,8 +155,7 @@ public sealed class HalyardWanRendezvous(
             candidates.Add(new HalyardCandidate("STATIC", reflexive.Address.ToString(), reflexive.Port));
         }
 
-        // The LAN candidate is always offered — on the same network it is the fast path, and off it it costs
-        // nothing to include.
+        // The LAN candidate is always offered.
         if (LocalLanAddress() is { } lan)
         {
             candidates.Add(new HalyardCandidate("LOCAL", lan.ToString(), localPort));
@@ -206,16 +193,14 @@ public sealed class HalyardWanRendezvous(
             }
             catch (HalyardCloudException ex)
             {
-                // A just-created session can take a moment to become addressable across PSN's backend, so an
-                // OFFER POST can transiently fail (a 404 in particular) before it settles. Keep re-offering
-                // rather than aborting; the overall timeout still bounds it, and the last error is reported if
-                // we never succeed.
+                // A just-created session can take a moment to become addressable, so an OFFER POST can fail
+                // transiently (a 404 in particular). Keep re-offering; the overall timeout bounds it, and the
+                // last error is reported if we never succeed.
                 lastOfferError = ex;
                 Log($"offer #{round + 1} failed: {ex.Message}");
             }
 
-            // Every few rounds, read the session back so a live run can see whether the console has joined —
-            // the difference between "our OFFER is fine, the console just isn't in yet" and a dead end.
+            // Every few rounds, read the session back so a live run can see whether the console has joined.
             if (++round % 3 == 0)
             {
                 await ReadbackAsync(sessionId, $"round {round}", cancellationToken).ConfigureAwait(false);
@@ -246,8 +231,7 @@ public sealed class HalyardWanRendezvous(
 
     /// <summary>
     /// Read the session back and report what the account service sees: whether our session is present, how many
-    /// members it has, and whether the console (a non-<c>REMOTE_PLAY</c> member) has joined. Never throws — a
-    /// readback failure is diagnostic noise, not a reason to abort the connect.
+    /// members it has, and whether the console (a non-<c>REMOTE_PLAY</c> member) has joined. Never throws.
     /// </summary>
     private async Task ReadbackAsync(string sessionId, string when, CancellationToken cancellationToken)
     {
@@ -293,12 +277,8 @@ public sealed class HalyardWanRendezvous(
     {
         try
         {
-            // Connecting a UDP socket sends nothing but makes the OS choose the interface it would route from —
-            // the address worth advertising, and more reliable than picking the first non-loopback NIC.
-            //
-            // The target only has to be somewhere the default route would carry a packet; nothing is ever sent
-            // to it. RFC 5737 TEST-NET-1 is deliberate: it says "any off-link address" out loud, and it means
-            // this does not quietly depend on a particular company's resolver staying reachable.
+            // Connecting a UDP socket sends nothing but makes the OS choose the interface it would route from.
+            // The target only has to be off-link; RFC 5737 TEST-NET-1 is used so no real host is involved.
             using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
             probe.Connect(new IPEndPoint(IPAddress.Parse("192.0.2.1"), 65530));
             return (probe.LocalEndPoint as IPEndPoint)?.Address;

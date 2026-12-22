@@ -3,61 +3,32 @@ using System.Buffers.Binary;
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// The senkusha echo (ping) packet, reconstructed byte-for-byte from a captured vendor session.
-///
-/// <para>
-/// <b>Provenance [W] — observed on the wire.</b> Every field below was derived from
-/// <c>docs/protocol/captures/session8-wireshark.pcapng</c> (senkusha is keyless, so the exchange is in the clear)
-/// and the frame numbers are cited so each claim is re-checkable. The protobuf field numbers come from
-/// <c>bandwidth_probe.proto</c>, whose own header records them as
-/// recovered from our copy of the client binary. Generated output was verified byte-identical to captured frame 155.
-/// </para>
-///
-/// <para>
-/// Every field here is an observation, not a guess. From <c>session8-wireshark.pcapng</c> frames 155-175 — ten
-/// pings, each returned by the console <em>byte-identically</em>:
-/// </para>
+/// The senkusha echo (ping) packet. Layout <b>[W]</b>, observed on the wire (senkusha is keyless, so the
+/// exchange is in the clear); the console returns each ping byte-identically:
 /// <list type="bullet">
-///   <item><description>548-byte payload — 556 as a UDP datagram, 576 as an IP datagram (see
-///   <see cref="SenkushaEchoProbe.PayloadLength"/>; 576 is the classic figure, not 556).</description></item>
+///   <item><description>548-byte payload: 556 as a UDP datagram, 576 as an IP datagram (see
+///   <see cref="SenkushaEchoProbe.PayloadLength"/>).</description></item>
 ///   <item><description>Byte 0: base type <c>0x03</c>.</description></item>
 ///   <item><description>Byte 5: sequence, 0..9 across the ten pings.</description></item>
 ///   <item><description>Bytes 6 and 9: <c>0xFF</c>, constant across every ping and both sizes observed.</description></item>
-///   <item><description>Bytes 22-26: a monotonic counter whose deltas matched the capture's own inter-packet
-///   timing to within a few microseconds (576 vs 485, 344 vs 340, 406 vs 408, ...), i.e. a microsecond send
-///   timestamp.</description></item>
+///   <item><description>Bytes 22-26: the client's microsecond send timestamp.</description></item>
 ///   <item><description>Everything else: zero.</description></item>
 /// </list>
-///
-/// <para>
-/// Because the console returns the packet unchanged, the timestamp can only be the CLIENT's own send time, read
-/// back to compute a round trip — it is not a checksum over the payload, so we are free to write our own. RTT is
-/// still measured with a monotonic stopwatch rather than by reading the echoed field, because the wall clock can
-/// step and the stopwatch cannot.
-/// </para>
+/// The timestamp is the client's own and only the client reads it back, so any monotonic value will do.
 /// </summary>
 internal static class SenkushaEchoProbe
 {
     /// <summary>
-    /// Payload size the vendor uses for the RTT pings. Three numbers describe the same packet: <b>548</b>
-    /// payload, <b>556</b> UDP datagram (548 + 8), <b>576</b> IP datagram
-    /// (548 + <see cref="IpAndUdpOverhead"/>).
-    ///
-    /// <para><b>576</b> is the classic figure — RFC 791's minimum reassembly buffer, and the reason a probe
-    /// that must survive any path picks this size. It denotes the whole IP datagram (not 556). Consistent with
-    /// <c>LinkMetrics.MinimumMtu</c> and with this file's own rule that an <c>mtuReq</c> denotes the whole IP
-    /// datagram: 548 + 28 = 576, i.e. these pings are an <c>mtuReq</c> of exactly the classic minimum.</para>
+    /// Payload size the vendor uses for the RTT pings: 548 payload, 556 as a UDP datagram (548 + 8), 576 as an
+    /// IP datagram (548 + <see cref="IpAndUdpOverhead"/>). 576 is RFC 791's minimum reassembly buffer, and
+    /// matches <c>LinkMetrics.MinimumMtu</c>.
     /// </summary>
     public const int PayloadLength = 548;
 
     /// <summary>
     /// Bytes between an <c>mtuReq</c> value and the UDP payload that realises it: IPv4 header 20 + UDP header 8.
-    ///
-    /// <para>
-    /// Confirmed twice at different sizes in the same capture, which is why it is stated rather than assumed: the
-    /// downstream probe requested 1454 and carried 1426 bytes, and the upstream probe requested 1254 and carried
-    /// 1226. So <c>mtuReq</c> denotes the whole IP datagram, not the payload.
-    /// </para>
+    /// So <c>mtuReq</c> denotes the whole IP datagram, not the payload (a request of 1454 carries 1426 bytes,
+    /// and 1254 carries 1226).
     /// </summary>
     public const int IpAndUdpOverhead = 28;
 
@@ -65,21 +36,16 @@ internal static class SenkushaEchoProbe
     public static int PayloadForMtu(int mtu) => mtu - IpAndUdpOverhead;
 
     /// <summary>
-    /// Byte the vendor pads the MTU-test packet with, from <see cref="PaddingOffset"/> to the end.
-    ///
-    /// <para>
-    /// Observed identically in two independent captures (session8 frame 187 and cap47), and it is NOT zero — unlike
-    /// the RTT ping, whose tail is all zero in both. That asymmetry looks deliberate: a zero-filled payload is
-    /// compressible, so a link performing compression could pass an MTU test at a size the path cannot actually
-    /// deliver.
-    /// </para>
+    /// Byte the vendor pads the MTU-test packet with, from <see cref="PaddingOffset"/> to the end. Not zero,
+    /// unlike the RTT ping's tail: a zero-filled payload is compressible, and a compressing link could pass a
+    /// size the path cannot carry.
     /// </summary>
     public const byte MtuPaddingByte = 0x47;
 
     /// <summary>First byte of the payload tail, after the header fields and the timestamp.</summary>
     public const int PaddingOffset = 27;
 
-    /// <summary>Pings the vendor sends before turning echo back off (spec §6.4: session8, cap47).</summary>
+    /// <summary>Pings the vendor sends before turning echo back off (spec §6.4).</summary>
     public const int PingCount = 10;
 
     private const int SequenceOffset = 5;
@@ -89,18 +55,15 @@ internal static class SenkushaEchoProbe
     private const byte Marker = 0xFF;
 
     /// <summary>
-    /// Build one ping. <paramref name="microseconds"/> goes into the observed timestamp field; only we read it back,
-    /// so any monotonic value is as valid as the vendor's.
+    /// Builds one ping. <paramref name="microseconds"/> goes into the timestamp field; any monotonic value works.
     /// </summary>
     /// <param name="padding">
-    /// Fill for the payload tail. Zero for the RTT ping and <see cref="MtuPaddingByte"/> for the MTU test, matching
-    /// what both captures show — see <see cref="MtuPaddingByte"/> for why the difference matters.
+    /// Fill for the payload tail: zero for the RTT ping, <see cref="MtuPaddingByte"/> for the MTU test.
     /// </param>
     public static byte[] Build(
         byte sequence, long microseconds, int payloadLength = PayloadLength, byte padding = 0x00)
     {
-        // The upstream MTU test reuses this exact format at a different size (1226 bytes in both captures, same
-        // header, echoed identically), so the length is a parameter rather than a constant.
+        // The upstream MTU test reuses this format at a different size, with the same header.
         var packet = new byte[payloadLength];
         if (padding != 0x00 && payloadLength > PaddingOffset)
         {
@@ -112,8 +75,7 @@ internal static class SenkushaEchoProbe
         packet[FirstMarkerOffset] = Marker;
         packet[SecondMarkerOffset] = Marker;
 
-        // Five bytes, matching the observed width: a 32-bit microsecond counter wraps in about 71 minutes, and the
-        // capture's high byte was clearly the top of a wider value.
+        // Five bytes, the observed width.
         long value = microseconds & 0xFF_FFFF_FFFFL;
         packet[TimestampOffset] = (byte)(value >> 32);
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(TimestampOffset + 1), (uint)value);
@@ -121,12 +83,8 @@ internal static class SenkushaEchoProbe
     }
 
     /// <summary>
-    /// Whether a received datagram is an echo of one of our pings, and if so which sequence it carries.
-    ///
-    /// <para>
-    /// Matched on the sequence byte rather than by comparing the whole packet: the console echoes verbatim,
-    /// but keying off one field we know the meaning of is more robust than depending on every byte we do not.
-    /// </para>
+    /// Whether a received datagram is an echo of one of our pings, and if so which sequence it carries. Matched
+    /// on the base type and markers, not the whole packet.
     /// </summary>
     public static bool TryReadEcho(ReadOnlySpan<byte> datagram, out byte sequence)
     {

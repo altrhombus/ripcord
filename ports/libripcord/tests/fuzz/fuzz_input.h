@@ -1,11 +1,9 @@
 /*
  * libripcord fuzzing - splitting one fuzzer input into several datagrams.
  *
- * Most of what these harnesses exercise is stateful across packets: a reassembler holding a first
- * fragment, a demuxer halfway through a frame. A single-buffer harness can never reach the state a
- * second packet finds, so each input is read as a sequence of records, each a 2-byte big-endian length
- * followed by that many bytes. A length running past the end is truncated to what remains rather than
- * rejected, so every input the fuzzer can produce means something and none is wasted on a framing error.
+ * The harnesses are stateful across packets, so each input is read as a sequence of records: a 2-byte
+ * big-endian length followed by that many bytes. A length running past the end is truncated to what
+ * remains, so no input is rejected for framing.
  */
 #ifndef RC_FUZZ_INPUT_H
 #define RC_FUZZ_INPUT_H
@@ -43,9 +41,8 @@ static inline int rc_fuzz_next(rc_fuzz_input *in, const uint8_t **out, size_t *o
     return 1;
 }
 
-/* Reads every byte of a region a parser handed back, so AddressSanitizer checks the bounds it claimed
- * rather than only the ones the parser itself touched. The volatile sink keeps the loop from being
- * optimised away. */
+/* Reads every byte of a region a parser handed back, so AddressSanitizer checks the bounds the parser
+ * claimed. The volatile sink keeps the loop from being optimised away. */
 static inline void rc_fuzz_touch(const uint8_t *data, size_t length)
 {
     static volatile uint8_t sink;

@@ -2,24 +2,14 @@
 <!--
     The card's material: the gradient, the stroke, the top highlight, and the focus ring.
 
-    Split from Surfaces because this is the one shared dictionary with THEME DICTIONARIES. Everything
-    else resolves theme through {ThemeResource} onto a system brush; the card cannot, because the gradient is
+    Split from Surfaces because this is the one shared dictionary with theme dictionaries: the gradient is
     Ripcord's own and Windows has no stock brush for it.
 
-    > The gradient's direction and its ratio are Ripcord's; its lightness belongs to the theme.
-
-    In dark theme the card runs deeper than the Mica ground (#23272E to #12151A), and deeper than the app
-    tile (#303743 to #1B1F26). The card deliberately does not take the tile's values: the wedge facet below is
-    defined as the card lifted, and its values are almost exactly the tile's, so a card at the tile's values
-    would erase the facet.
-    In light theme it runs LIGHTER than the ground, so it reads as raised paper rather than a hole cut in the
-    page. A dark card on a light desktop is not offered: it overrules a preference the user stated to the
-    operating system, which is not a thing an app gets to do for style.
-
-    High contrast takes neither. Every brush below falls back to a system colour there, because a gradient is
-    decoration and high contrast is the one theme where decoration is not permitted to carry meaning. What
-    replaces it is the stroke, which high contrast draws in the system window text colour and which is
-    therefore the only card edge that survives.
+    Dark: the card runs deeper than the Mica ground (#23272E to #12151A), and deeper than the app tile
+    (#303743 to #1B1F26). It does not take the tile's values, because the wedge facet below is the card
+    lifted, at almost exactly the tile's values.
+    Light: the card runs lighter than the ground, so it reads as raised paper.
+    High contrast: every brush falls back to a system colour, and the stroke is the only card edge.
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -27,7 +17,7 @@
 
     <ResourceDictionary.ThemeDictionaries>
 
-        <!--  Dark. Deeper than the app tile, in the tile's own direction. See the note above.  -->
+        <!--  Dark. Deeper than the app tile, in the tile's own direction.  -->
         <ResourceDictionary x:Key="Default">
             <LinearGradientBrush x:Key="RipcordCardFillBrush" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Offset="0" Color="#23272E" />
@@ -35,9 +25,8 @@
             </LinearGradientBrush>
 
             <!--
-                The inner top highlight: one hairline of light along the top edge, which is what stops a dark
-                card reading as a cut-out. Drawn as a gradient that is opaque for the first pixel or so and
-                transparent immediately after, rather than as a second Border, so it costs no layout.
+                The inner top highlight: one hairline of light along the top edge, drawn as a gradient that
+                is opaque for the first pixel or so, so it costs no layout.
             -->
             <LinearGradientBrush x:Key="RipcordCardHighlightBrush" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Offset="0" Color="#26FFFFFF" />
@@ -46,19 +35,19 @@
 
             <SolidColorBrush x:Key="RipcordCardStrokeBrush" Color="#2EFFFFFF" />
 
-            <!--  The pointer wash. Lifts the card a little; deliberately quieter than focus. See below.  -->
+            <!--  The pointer wash. Lifts the card a little; quieter than focus.  -->
             <SolidColorBrush x:Key="RipcordCardHoverOverlayBrush" Color="#16FFFFFF" />
             <SolidColorBrush x:Key="RipcordWedgeButtonFacetBrush" Color="#24FFFFFF" />
             <x:Double x:Key="RipcordWedgeButtonEdgeOpacity">0.45</x:Double>
 
-            <!--  The wedge's plane: the card's own gradient, lifted. See the facet note below.  -->
+            <!--  The wedge's plane: the card's own gradient, lifted.  -->
             <LinearGradientBrush x:Key="RipcordWedgeFacetBrush" StartPoint="0,1" EndPoint="1,0">
                 <GradientStop Offset="0" Color="#2E333C" />
                 <GradientStop Offset="1" Color="#1B1F26" />
             </LinearGradientBrush>
         </ResourceDictionary>
 
-        <!--  Light. Lighter than the ground, not darker. The whole point of the rule.  -->
+        <!--  Light. Lighter than the ground, not darker.  -->
         <ResourceDictionary x:Key="Light">
             <LinearGradientBrush x:Key="RipcordCardFillBrush" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Offset="0" Color="#FFFFFF" />
@@ -76,9 +65,8 @@
             <x:Double x:Key="RipcordWedgeButtonEdgeOpacity">0.45</x:Double>
 
             <!--
-                Deeper, not lighter, and that is not an inconsistency with the card's own rule. The card runs
-                lighter than the GROUND so it reads as raised paper; the facet runs deeper than the CARD so it
-                reads as a plane cut into that paper. There is no room above white to go lighter anyway.
+                Deeper, not lighter: the card runs lighter than the ground, and the facet runs deeper than
+                the card, so it reads as a plane cut into it.
             -->
             <LinearGradientBrush x:Key="RipcordWedgeFacetBrush" StartPoint="0,1" EndPoint="1,0">
                 <GradientStop Offset="0" Color="#F4F6FA" />
@@ -87,13 +75,11 @@
         </ResourceDictionary>
 
         <!--
-            High contrast. No gradient, no wash, no hairline: the card is its stroke and nothing else.
+            High contrast. No gradient, no wash, no hairline: the card is its stroke.
 
-            These alias the STOCK card brushes rather than naming SystemColor* keys directly. WinUI already
-            remaps CardBackgroundFillColorDefaultBrush and CardStrokeColorDefaultBrush to the right system
-            colours under high contrast, so aliasing gets the same result through keys the rest of the app
-            already uses. Naming a system colour by hand buys nothing and risks a key that resolves
-            nowhere - which in a theme dictionary is a crash in the one theme nobody can casually test.
+            These alias the stock card brushes, which WinUI already remaps to system colours under high
+            contrast. Do not name SystemColor* keys by hand: a key that resolves nowhere in a theme
+            dictionary is a crash in that theme.
         -->
         <ResourceDictionary x:Key="HighContrast">
             <StaticResource x:Key="RipcordCardFillBrush" ResourceKey="CardBackgroundFillColorDefaultBrush" />
@@ -102,10 +88,8 @@
             <SolidColorBrush x:Key="RipcordCardHoverOverlayBrush" Color="Transparent" />
 
             <!--
-                Transparent, so the wedge is its rim and nothing else. This is the case the whole facet idea
-                is built to satisfy: strip every decorative colour and the diagonal must still be there. A
-                zone filled with the accent would not do: in high contrast the accent resolves to the TEXT
-                colour, and a third of the card becomes a solid slab of it with the play mark lost inside.
+                Transparent, so the wedge is its rim and nothing else. In high contrast the accent resolves
+                to the text colour, and a zone filled with it would hide the play mark.
             -->
             <SolidColorBrush x:Key="RipcordWedgeFacetBrush" Color="Transparent" />
             <SolidColorBrush x:Key="RipcordWedgeButtonFacetBrush" Color="Transparent" />
@@ -115,83 +99,44 @@
     </ResourceDictionary.ThemeDictionaries>
 
     <!--
-        THE FACET, AND WHY THE WEDGE IS NOT A PANEL OF COLOUR.
+        The facet. The wedge zone is the card's own gradient, shifted, so it reads as a plane cut into the
+        same material, and the accent is a rim along the diagonal: a line, not a field. That keeps the
+        shape in high contrast, where decorative colour must go (docs/design.md). The mark takes the
+        ordinary foreground brush.
 
-        docs/design.md puts this one section above the wedge itself: "Identity therefore comes from material
-        and form... That is also what survives high contrast, where decorative colour must disappear entirely
-        and only shape is left."
-
-        A zone filled with the vendor accent at full strength inverts that. The wedge becomes a field of
-        colour that happens to be diagonal - which reads as loud (a third of the card shouting) while being
-        weak in the way that matters, because removing the colour leaves nothing behind. In high contrast,
-        where AccentResources resolves the accent to the TEXT brush, it is a solid slab of text colour with
-        the play mark invisible inside it.
-
-        So the zone is a FACET: the card's own gradient, shifted, so it reads as a plane cut into the same
-        material. The accent is a RIM along the diagonal - a line, not a field - which is what makes the
-        diagonal the loud thing rather than the area, and what lets high contrast keep the shape while
-        dropping the colour.
-
-        The mark takes the ordinary foreground brush for the same reason. On a facet it is a glyph on a
-        surface like any other, and a fixed white would be a contrast bug in the first theme that disagrees.
-
-        The mark and label brushes are deliberately NOT aliased into this dictionary. Two StaticResource
-        entries at this dictionary's root, pointing at TextFillColorPrimaryBrush and
-        TextFillColorSecondaryBrush, render the ENTIRE WINDOW BLACK. StaticResource is a parse-time lookup,
-        and while this dictionary is being built it cannot reliably see XamlControlsResources even though
-        App.xaml merges that first. Nothing throws and no crash is logged - the page simply comes up empty,
-        which is the worst possible failure mode for a resource dictionary.
-
-        Callers reference the system brushes with ThemeResource at the point of use instead, which resolves
-        later and tracks theme changes properly. The aliases inside the theme dictionaries above are a
-        different case and are fine: those resolve only when that theme becomes active, by which time
-        everything they name exists.
+        Do not alias the mark and label brushes into this dictionary. Two StaticResource entries at this
+        dictionary's root, pointing at TextFillColorPrimaryBrush and TextFillColorSecondaryBrush, render
+        the entire window black with nothing thrown or logged: StaticResource is a parse-time lookup, and
+        while this dictionary is being built it cannot reliably see XamlControlsResources. Callers use
+        ThemeResource at the point of use. The aliases inside the theme dictionaries above are fine: they
+        resolve only when that theme becomes active.
     -->
 
     <!--
-        The focus ring, and why it is these numbers.
+        The focus ring. Hover is a wash over the card; focus is a ring drawn outside it, because a wash is
+        suppressed in high contrast. The ring is the system focus visual, so Windows draws it in the system
+        focus colour. Its weight is set here: 3px primary and 2px secondary against WinUI's 2 and 1, so
+        focus is legible at 2 m.
 
-        Hover and focus are different KINDS of thing, not two strengths of one wash. A stronger tint is a
-        delta rather than an outline: it is invisible on a real screen, and in high contrast a wash is
-        suppressed to zero, so a pad user could not tell where focus was.
-
-          hover  a wash over the card - pointer feedback, low stakes, and it follows the mouse
-          focus  a ring drawn outside the card - the keyboard and pad answer to "where am I?"
-
-        The ring is the system focus visual rather than something drawn here, which is what makes it correct
-        in high contrast for free: Windows draws it in the system focus colour and it cannot be suppressed by
-        an app that forgot to think about it. What IS set here is its weight - 3px primary against a 2px
-        secondary, against WinUI's 2 and 1 - because the standing invariant for this app is that focus is
-        legible at 2 m, and the stock weight was drawn for a mouse at desk distance.
-
-        The negative margin lifts the ring off the card's own stroke. Without it the two lines sit adjacent
-        and read as one thick edge, which is the failure mode that makes a focus ring easy to miss on a
-        surface that already has a border.
-
-        It has to clear BOTH lines of the ring, and -4 does not: 3px primary outside 2px secondary puts the
-        secondary from 1px outside the card's edge to 1px inside it, on top of the card's own 1px stroke. On
-        the straight runs it paints the stroke out; at the rounded corners it misses, so in high contrast a
-        focused card shows four stray corner arcs inside the ring. At -6 the secondary ends a pixel short of
-        the card, and the card's whole border shows inside the ring.
+        The negative margin lifts the ring off the card's own stroke, and it must clear both lines of the
+        ring. At -4 the secondary overlaps the card's 1px stroke, and in high contrast a focused card shows
+        four stray corner arcs inside the ring. At -6 the card's whole border shows inside the ring.
     -->
     <Thickness x:Key="RipcordFocusPrimaryThickness">3</Thickness>
     <Thickness x:Key="RipcordFocusSecondaryThickness">2</Thickness>
     <Thickness x:Key="RipcordFocusMargin">-6</Thickness>
 
     <!--
-        THE WEDGE BUTTON: the primary action where something launches, outside the console card. docs/design.md
-        allows a wedge in three places - the card's play action, first run's primary action and the pairing
-        celebration's - and this is the form of the other two.
+        The wedge button: the primary action where something launches, outside the console card (first
+        run's primary action and the pairing celebration's; docs/design.md).
 
-        An accent button with a wedge cut into its trailing end. The body is Windows' own accent button, by its
-        own resources, so it reads as the primary action to anyone who knows Windows, follows the user's accent
-        colour, and is right in high contrast without a line written for it. What Ripcord adds is form, not
-        colour: a slanted facet at the trailing end, at the card's angle, carrying the play mark. In high
-        contrast the facet has no fill and its edge is a full-strength line, so the diagonal survives as shape.
+        The body is Windows' own accent button, by its own resources, with a slanted facet at the trailing
+        end carrying the play mark. In high contrast the facet has no fill and its edge is a full-strength
+        line.
 
-        Not BasedOn AccentButtonStyle: a StaticResource to a system resource at this dictionary's root is the
-        lookup the note above records blanking the window. Every system value here is a ThemeResource at the
-        point of use instead.
+        Not BasedOn AccentButtonStyle: a StaticResource to a system resource at this dictionary's root is
+        the lookup that blanks the window (see above). Every system value here is a ThemeResource at the
+        point of use.
     -->
     <Style x:Key="RipcordWedgeButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="{ThemeResource AccentButtonBackground}" />
@@ -225,9 +170,8 @@
                         </Grid.ColumnDefinitions>
 
                         <!--
-                            HighContrastAdjustment None: the label's colours are already the contrast theme's own
-                            (AccentButtonForeground on AccentButtonBackground), and with the adjustment Windows puts
-                            a black backplate behind it, white text in a box inside the button.
+                            HighContrastAdjustment None: the label's colours are already the contrast theme's
+                            own, and with the adjustment Windows puts a black backplate behind the text.
                         -->
                         <ContentPresenter
                             x:Name="ContentPresenter"
@@ -241,10 +185,9 @@
                             Foreground="{TemplateBinding Foreground}" />
 
                         <!--
-                            The facet, at the console card's angle, and its edge drawn as a line. The line's Width
-                            is the slant's run (0.16 of the 56 px column): Stretch fills a path's own bounds, and
-                            a lone diagonal stretched across the whole column would run corner to corner, off the
-                            facet's edge.
+                            The facet, at the console card's angle, with its edge drawn as a line. The line's
+                            Width is the slant's run (0.16 of the 56 px column): Stretch fills a path's own
+                            bounds, so an unsized diagonal would run corner to corner across the column.
                         -->
                         <Path
                             Grid.Column="1"

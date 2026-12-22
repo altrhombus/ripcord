@@ -4,19 +4,12 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Validates <see cref="HalyardSignalingMessage.TryParse"/> against the real captured push frames — the
-/// decoded WebSocket dump from cap66/cap67, held in the captures folder.
+/// Validates <see cref="HalyardSignalingMessage.TryParse"/> against captured push frames, where
+/// <see cref="HalyardSignalingMessageTests"/> uses synthetic ones.
 ///
 /// <para>
-/// This is what turns the parser from "handles the shapes I wrote" into "handles what the console actually
-/// sends". The synthetic tests in <see cref="HalyardSignalingMessageTests"/> pin the contract; this one pins
-/// it to ground truth, and would catch a shape the synthetic frames simplified away. Skips when the captures-folder
-/// dump is absent, so CI and a clean checkout stay green.
-/// </para>
-///
-/// <para>
-/// Fixture: <c>docs/protocol/captures/ws_frames.txt</c> — the raw <c>dump_ws.py</c> output (one frame per
-/// line, direction-prefixed). Gitignored.
+/// Fixture: <c>docs/protocol/captures/ws_frames.txt</c> (gitignored), one direction-prefixed frame per line.
+/// Skips when absent.
 /// </para>
 /// </summary>
 public class LiveSignalingVectorTests
@@ -36,13 +29,13 @@ public class LiveSignalingVectorTests
             }
         }
 
-        // The capture contains at least one console OFFER (PS5 and PS4 sessions were both recorded).
+        // The fixture contains at least one console OFFER.
         Assert.NotEmpty(consoleOffers);
 
         foreach (HalyardSignalingMessage offer in consoleOffers)
         {
             // Every console OFFER advertises reachable candidates on the account-route port, and carries the
-            // populated skey/hashedId the console fills in (16B / 20B) — the facts the decode established.
+            // populated skey/hashedId (16B / 20B).
             Assert.NotEmpty(offer.Candidates);
             Assert.Contains(offer.Candidates, c => c.Port == 9303);
             Assert.All(offer.Candidates, c =>
@@ -61,9 +54,8 @@ public class LiveSignalingVectorTests
     [SkippableFact]
     public void EveryFrameParsesWithoutThrowing_AndNonSignalingOnesAreNull()
     {
-        // The dump is mostly presence/membership/customData notifications with a few signaling messages. The
-        // parser must treat the whole stream as ordinary input: signaling frames parse, everything else is
-        // null, nothing throws.
+        // The dump is mostly presence/membership/customData notifications with a few signaling messages:
+        // signaling frames parse, everything else is null, nothing throws.
         string[] frames = LoadFramesOrSkip();
 
         int signaling = 0;
@@ -83,9 +75,8 @@ public class LiveSignalingVectorTests
     [SkippableFact]
     public async Task PushChannel_ReplayingRealFrames_SurfacesTheConsoleOffer()
     {
-        // End-to-end on ground truth: the real captured frames pushed through HalyardPushChannel's dispatch
-        // loop (via a fake socket) must yield the console's OFFER with candidates — proving the channel, not
-        // just the parser, handles what the console actually sends.
+        // The captured frames pushed through HalyardPushChannel's dispatch loop (via a fake socket) yield
+        // the console's OFFER with candidates.
         string[] frames = LoadFramesOrSkip();
 
         var socket = new ReplayWebSocket(frames);
@@ -127,7 +118,7 @@ public class LiveSignalingVectorTests
         string path = Locate();
         Skip.IfNot(File.Exists(path), $"Captures-folder push dump not present ({path}).");
 
-        // dump_ws.py prefixes each frame with ">>> " / "<<< "; strip that and keep non-empty JSON lines.
+        // Each frame is prefixed with ">>> " / "<<< "; strip that and keep non-empty JSON lines.
         return [.. File.ReadAllLines(path)
             .Select(l => l.StartsWith(">>> ", StringComparison.Ordinal) || l.StartsWith("<<< ", StringComparison.Ordinal)
                 ? l[4..]

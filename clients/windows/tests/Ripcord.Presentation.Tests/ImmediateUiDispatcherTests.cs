@@ -8,8 +8,7 @@ public class ImmediateUiDispatcherTests
     [Fact]
     public void Post_RunsInline_SoACallerObservesItsOwnWrite()
     {
-        // The property this exists for: a test (or a host with no separate UI thread) can call a view-model
-        // method and read the result on the very next line, with no draining step in between.
+        // A caller can invoke a view-model method and read the result on the next line, with no draining step.
         var dispatcher = new ImmediateUiDispatcher();
         int value = 0;
 

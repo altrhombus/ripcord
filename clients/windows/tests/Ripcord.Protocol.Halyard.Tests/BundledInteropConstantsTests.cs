@@ -7,15 +7,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The interop constants bundled with the build must parse into usable secrets, so that a clone with no local
-/// fixture can still pair and stream. These assert <em>shape</em>, never values — the point is that the bundle
-/// is well-formed and wired to the right seams, and asserting bytes here would duplicate the live-vector tests
-/// while making this file a second copy of the data.
-///
-/// <para>
-/// All of these skip when the build omitted the bundle (<c>-p:BundleInteropConstants=false</c>), which is a
-/// supported configuration rather than a failure.
-/// </para>
+/// The bundled interop constants parse into usable secrets, so a clone with no local fixture can pair and
+/// stream. These assert shape, never values. All skip when the build omitted the bundle
+/// (<c>-p:BundleInteropConstants=false</c>), a supported configuration.
 /// </summary>
 public class BundledInteropConstantsTests
 {
@@ -27,16 +21,16 @@ public class BundledInteropConstantsTests
         var secrets = HalyardInteropConstants.Control();
         Assert.NotNull(secrets);
 
-        // Both KDF tables must be the full 32 x 16-byte entry set the derivation indexes into.
+        // Both KDF tables are the full 32 x 16-byte entry set.
         Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets!.KdfTable1.Length);
         Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets.KdfTable2.Length);
 
-        // The PS4 (mode-0) pair must ship too, at the same full shape, so a PS4 session can key its control crypto.
+        // The PS4 (mode-0) pair ships too, at the same shape.
         Assert.True(secrets.HasPs4Tables, "Bundle is missing the PS4 control-KDF tables.");
         Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets.Ps4KdfTable1.Length);
         Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets.Ps4KdfTable2.Length);
 
-        // Every table entry must be addressable — a truncated bundle would throw here rather than at connect.
+        // Every table entry is addressable.
         for (int i = 0; i < HalyardControlSecrets.KdfTableEntryCount; i++)
         {
             Assert.Equal(HalyardControlSecrets.KdfTableEntrySize, secrets.KdfTable1Entry(i).Length);
@@ -60,9 +54,8 @@ public class BundledInteropConstantsTests
     {
         Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
 
-        // The bundle is only useful if it can actually key the derivation. Feed it fixed, meaningless inputs
-        // and assert the KDF produces full-length outputs that differ from each other and from the inputs —
-        // enough to prove the tables are wired in, without pinning any value.
+        // Fixed, meaningless inputs must give full-length outputs that differ from each other and from the
+        // inputs. No value is pinned.
         var kdf = new HalyardControlKdf(HalyardInteropConstants.Control()!);
         byte[] nonce = new byte[16];
         byte[] companion = new byte[16];
@@ -82,9 +75,8 @@ public class BundledInteropConstantsTests
     {
         Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
 
-        // Regression pin for the committed PS4 (mode-0) tables: fixed SYNTHETIC inputs (not captured material)
-        // must derive this exact key/material through the bundled tables. A corrupted or swapped PS4 table
-        // would change the output; the vector was produced from the reversed FUN_1fdd80 against these tables.
+        // Regression pin for the committed PS4 (mode-0) tables: fixed synthetic inputs, not captured material,
+        // must derive this exact key and material. The vector came from our analysis of FUN_1fdd80.
         var kdf = new HalyardControlKdf(HalyardInteropConstants.Control()!);
         byte[] nonce = new byte[16];
         byte[] companion = new byte[16];
@@ -110,8 +102,7 @@ public class BundledInteropConstantsTests
         Assert.True(secrets.SelectorOffset > 0);
         Assert.Equal(1, versionSelector); // PS5
 
-        // The send path needs the wrap table; without it BuildRequest throws. This is the check that would
-        // have caught the fixture-key rename silently disabling pairing.
+        // The send path needs the wrap table; without it BuildRequest throws.
         Assert.False(secrets.MaterialWrapTable.IsEmpty, "Bundle is missing the material wrap table.");
 
         RoundTrip(new HalyardRegistrationCipher(new HalyardRegistrationKdf(secrets, versionSelector), contextKey));
@@ -134,7 +125,7 @@ public class BundledInteropConstantsTests
         var ps5 = HalyardInteropConstants.Registration()!.Value;
         Assert.NotEqual(Convert.ToHexString(ps5.ContextKey), Convert.ToHexString(contextKey));
 
-        // Same end-to-end console round-trip, but through the PS4 tables + bias (versionSelector 0).
+        // The same round trip through the PS4 tables and bias (versionSelector 0).
         RoundTrip(new HalyardRegistrationCipher(new HalyardRegistrationKdf(secrets, versionSelector), contextKey));
     }
 
@@ -143,17 +134,15 @@ public class BundledInteropConstantsTests
     {
         Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
 
-        // The v2 PS5 registration-authentication key must be present and the full 16 bytes, and not the all-zero
-        // placeholder an absent constant would read as. Shape only — the value is pinned nowhere but the bundle
-        // (NOTICE, "Interoperability constants"); the live-vector tests own the bytes.
+        // The v2 PS5 registration-authentication key is present, 16 bytes and not all zero. Shape only: the
+        // bundle is the value's one home (NOTICE, "Interoperability constants").
         byte[]? key = HalyardInteropConstants.RegistrationAuthKey();
         Assert.NotNull(key);
         Assert.Equal(16, key!.Length);
         Assert.NotEqual(new byte[16], key);
     }
 
-    // Build a request, then recover the field from the transmitted context exactly as the console would —
-    // proving the key + material wrap are self-consistent for whichever family variant the cipher carries.
+    // Builds a request, then recovers the field from the transmitted context as the console would.
     private static void RoundTrip(HalyardRegistrationCipher cipher)
     {
         const string passcode = "12345678";
@@ -174,27 +163,22 @@ public class BundledInteropConstantsTests
     {
         Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
 
-        // A guard against the bundle carrying the personal half of the captures-folder fixtures. The
-        // generic tables are shipped deliberately; anything tied to a specific console or account is not.
+        // The bundle carries only the generic tables: nothing tied to a specific console or account.
         using var stream = typeof(HalyardInteropConstants).Assembly
             .GetManifestResourceStream("Ripcord.Protocol.Halyard.Data.halyard-v1-constants.json");
         Assert.NotNull(stream);
         string json = new StreamReader(stream!).ReadToEnd();
 
-        // Per-console / per-account material. The list is deliberately wider than the vector-file field names:
-        // it also covers the identifiers a future regeneration could plausibly sweep in (registkey, session and
-        // device ids, duid). Those four were named in ROADMAP as being enforced here when they were not — the
-        // guard was narrower than the promise made for it, which is the failure mode this test exists to prevent.
+        // Per-console and per-account material. Wider than the vector-file field names: it also covers
+        // identifiers a regeneration could sweep in.
         foreach (string forbidden in new[]
                  {
                      "companion", "nonce", "passcode", "responseBody", "plaintext", "ciphertext",
                      "ctrlHandshake", "kdfVectors", "fieldVectors", "keyVectors", "Np-Account", "RP-Did", "RP-Auth",
                      "registkey", "registrationKey", "sessionKey", "deviceId", "duid", "accountId", "handshakeKey",
-                     // snake_case twins: PSN's own API mixes conventions, so a camelCase-only list has a hole.
+                     // snake_case twins
                      "regist_key", "session_key", "device_id", "account_id", "handshake_key",
-                     // Identifiers absent from the original list. AP-Bssid and AP-Name are the developer's own
-                     // Wi-Fi BSSID and SSID and are carried by the registration response, which makes their
-                     // absence here the most consequential of the set.
+                     // AP-Bssid and AP-Name are a Wi-Fi BSSID and SSID carried by the registration response.
                      "AP-Bssid", "AP-Name", "RP-Key", "mac", "hostId", "host_id", "onlineId", "online_id",
                      "seed", "skey", "customData1", "MachineGuid", "nickname",
                  })
@@ -204,18 +188,11 @@ public class BundledInteropConstantsTests
     }
 
     /// <summary>
-    /// <c>Client-Type</c>'s one home is the bundle's <c>clientType</c>, and every implementation reads it from there
-    /// or is checked against it.
-    ///
-    /// <para><c>NOTICE</c> lists this value beside the bundled interop constants. The dotnet client generates
-    /// <see cref="HalyardRegistrationMessage.ClientTypeHex"/> from the bundle at build time, and the Rust engine's
-    /// <c>build.rs</c> reads the same key. The C core, the console ports' frozen core, keeps one literal in
-    /// <c>ports/libripcord/session/halyard_regist_message.h</c> so its message builder can concatenate it at compile
-    /// time; this test holds that copy to the bundle.</para>
-    ///
-    /// <para>The value is the first thing inside the encrypted registration field, so a wrong one corrupts exactly
-    /// its first 16 bytes and the console answers 403 / 80108b09 without saying why. These compare values with
-    /// each other and assert nothing about what they contain, which keeps this file's rule (shape, never values).</para>
+    /// <c>Client-Type</c>'s one home is the bundle's <c>clientType</c>. The dotnet client generates
+    /// <see cref="HalyardRegistrationMessage.ClientTypeHex"/> from it at build time, and the C core keeps one
+    /// literal in <c>ports/libripcord/session/halyard_regist_message.h</c>, which this test holds to the bundle.
+    /// A wrong value corrupts the first 16 bytes of the encrypted registration field, and the console answers
+    /// 403 / 80108b09. Values are compared with each other, never asserted.
     /// </summary>
     [SkippableFact]
     public void ClientType_EveryImplementationAgreesWithTheBundle()
@@ -247,9 +224,8 @@ public class BundledInteropConstantsTests
     }
 
     /// <summary>
-    /// No other committed file holds <c>Client-Type</c>: only the bundle (its home) and the C core's checked copy.
-    /// The Rust engine must read the bundle's key rather than keep a literal, and the dotnet client's literal is
-    /// generated into <c>obj/</c>, never committed.
+    /// No other committed file holds <c>Client-Type</c>: only the bundle and the C core's checked copy. The
+    /// Rust engine reads the bundle's key, and the dotnet client's literal is generated into <c>obj/</c>.
     /// </summary>
     [SkippableFact]
     public void ClientType_HasNoHomeOutsideTheBundle()
@@ -287,8 +263,7 @@ public class BundledInteropConstantsTests
         }
     }
 
-    /// <summary>Locates the repository root by walking up to the solution file, as the other
-    /// tree-reading suites in this project do.</summary>
+    /// <summary>Locates the repository root by walking up to the solution file.</summary>
     private static string RepoRoot()
     {
         DirectoryInfo? dir = new(AppContext.BaseDirectory);

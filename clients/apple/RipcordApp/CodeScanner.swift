@@ -1,7 +1,6 @@
-// Scanning the pairing code off the television (docs/macos-plan.md's Continuity Camera stretch): a camera
-// sheet in the pairing flow that reads the eight digits and fills the code field. An iPhone nearby appears as
-// a Continuity Camera and is preferred, since a Mac's own camera points at the person rather than the TV.
-// Any other camera can be chosen.
+// Scanning the pairing code off the television: a camera sheet in the pairing flow that reads the eight
+// digits and fills the code field. An iPhone nearby appears as a Continuity Camera and is preferred, since a
+// Mac's own camera points at the person rather than the TV. Any other camera can be chosen.
 //
 // Vision's text recognition reads each frame, a few times a second rather than every frame, and
 // PairingCodeReader decides what counts as the code. Nothing is sent anywhere: the frames go no further than

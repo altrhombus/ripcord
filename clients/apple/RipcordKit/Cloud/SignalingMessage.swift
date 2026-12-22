@@ -1,13 +1,10 @@
 // The console's signaling, recovered from push frames, and the other two push notifications the connect
-// flow acts on. Ported from HalyardSignalingMessage.cs and HalyardCustomDataNotification.cs.
+// flow acts on.
 //
-// A FORGIVING READER, NOT Codable. The frame nests a JSON document inside a string field
+// A forgiving reader, not Codable. The frame nests a JSON document inside a string field
 // (`payload = "ver=1.0, type=text, body={...}"`), the shape varies by action, unknown fields must be
-// tolerated, and most frames are not signaling at all. .NET uses JsonDocument for the same reasons; the
-// Swift counterpart is JSONSerialization over [String: Any]. Where .NET would throw on a field of the wrong
-// JSON type (its GetString and TryGetInt32 do, outside the JsonException they catch), this treats the field
-// as absent instead: a malformed frame parses to "not signaling" either way, but here it cannot escape as
-// an exception from the push loop.
+// tolerated, and most frames are not signaling at all. A field of the wrong JSON type is treated as absent,
+// so a malformed frame parses to "not signaling" and nothing escapes as an exception from the push loop.
 
 import Foundation
 
@@ -49,10 +46,8 @@ public struct SignalingMessage: Sendable, Equatable {
 
     /// The peer sent this and expects a RESULT carrying its reqId.
     ///
-    /// The ACCEPT counts as well as the OFFER: five captures of the vendor client (ps-rendezvous cap71,
-    /// cap72, cap96, cap99, cap107) show it acknowledging the console's ACCEPT every time, and a Ripcord that
-    /// acknowledged only the OFFER watched the console send its ACCEPT, wait, and TERMINATE in every live
-    /// run. A RESULT is not acknowledged: nothing in any capture acks an ack.
+    /// The ACCEPT counts as well as the OFFER: the vendor client acknowledges the console's ACCEPT every
+    /// time, and a console whose ACCEPT goes unacknowledged sends TERMINATE. A RESULT is not acknowledged.
     public var expectsResult: Bool {
         (action == "OFFER" || action == "ACCEPT") && fromPlatform != Self.ownPlatform
     }
@@ -80,11 +75,7 @@ public struct SignalingMessage: Sendable, Equatable {
     }
 
     /// The vendor writes `"localPeerAddr":,` (a key with no value) in an ACCEPT, which is not JSON. Repaired
-    /// to `null` before parsing.
-    ///
-    /// Unrepaired, the failure is silent: the parse throws, the frame is dropped as "not signaling", the
-    /// console's ACCEPT is never acknowledged, and a live pairing ends in its TERMINATE. Ripcord sends this
-    /// exact malformation itself, so it must read it back.
+    /// to `null` before parsing. Ripcord sends this exact malformation itself, so it must read it back.
     static func repairVendorJSON(_ body: String) -> String {
         body.replacing(#/"localPeerAddr"\s*:\s*,/#) { _ in "\"localPeerAddr\":null," }
     }
@@ -121,8 +112,8 @@ public enum CustomDataNotification {
     static let consolePlatform = "PROSPERO"
 
     /// The raw (double-base64) `customData1` from a frame, or nil when the frame is not one. It carries the
-    /// account-pairing seed, field-encrypted with the connect command's data1/data2; decrypting it is the C
-    /// core's job (halyard_account_seed_recover_custom_data1), since this layer holds no crypto.
+    /// account-pairing seed, field-encrypted with the connect command's data1/data2; decrypting it is the
+    /// transport's job, since this layer holds no crypto.
     public static func customData1(inPushFrame frame: String) -> String? {
         guard let root = PushJSON.object(frame),
               PushJSON.string(root["dataType"])?.hasSuffix(customData1DataType) == true,
@@ -142,7 +133,7 @@ public enum CustomDataNotification {
     }
 }
 
-/// JSONSerialization, read the way JsonDocument's accessors read.
+/// Strict readers over JSONSerialization's values.
 enum PushJSON {
     static func object(_ text: String) -> [String: Any]? {
         guard !text.isBlank, let data = text.data(using: .utf8) else { return nil }
@@ -151,7 +142,7 @@ enum PushJSON {
 
     static func string(_ value: Any?) -> String? { value as? String }
 
-    /// `TryGetInt32`: an integral JSON number that fits 32 bits, and nothing else (not a bool, not a string).
+    /// An integral JSON number that fits 32 bits, and nothing else (not a bool, not a string).
     static func int32(_ value: Any?) -> Int? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         let double = number.doubleValue
@@ -159,7 +150,7 @@ enum PushJSON {
         return number.intValue
     }
 
-    /// `Convert.FromBase64String` over a non-empty string, or nil.
+    /// Base64 from a non-empty string, or nil.
     static func base64(_ value: Any?) -> [UInt8]? {
         guard let text = value as? String, !text.isEmpty, let data = Data(base64Encoded: text) else { return nil }
         return Array(data)

@@ -1,28 +1,18 @@
 /*
- * ripcord-ps3 - the on-screen diagnostics overlay.
+ * ripcord-ps3 - the on-screen diagnostics overlay. See rc_overlay.h.
  *
- * The same answers the .NET client's diagnostics report gives, on a console with no second window to
- * put them in. The alternative is a log file readable only after the session ended, over FTP, from
- * another machine.
+ * It draws into its own bitmap, not the back buffer: the picture blit is queued, so the RSX runs it
+ * after anything the PPE wrote there and paints over it. The bitmap is copied over the picture by a
+ * command issued after the picture's.
  *
- * IT DRAWS INTO ITS OWN BITMAP, NOT INTO THE BACK BUFFER. Text drawn into the back buffer by the PPE
- * lands immediately after the picture blit has been QUEUED, so the RSX runs the picture afterwards and
- * paints over every pixel of it (b225). The bitmap is copied over the picture by a command issued
- * after it, which is an ordering the hardware keeps.
+ * The bitmap is in main memory, because blending reads the destination and a read from RSX memory is
+ * about a hundred times slower than a write. The RSX reads it there through rc_video_map_main; if that
+ * mapping is refused, the bitmap is copied to RSX memory when it changes.
  *
- * THE BITMAP IS BUILT IN MAIN MEMORY. Antialiasing blends a glyph's coverage over a background, which
- * is a read, and a Cell read from RSX memory is roughly two orders of magnitude slower than a write. So
- * the drawing happens where reads are cheap. The RSX then reads the bitmap where it is, through the
- * window rc_video_map_main gives it; if that mapping is refused, the bitmap is copied to RSX memory
- * when it changes and the RSX copies from there. Either way the RSX copies it over the picture every
- * frame.
+ * Figures are fixed pitch and right-aligned, so a changing number does not shuffle its row.
  *
- * TWO FONTS, ON PURPOSE. Words are set in the proportional face and anything that MOVES is set in the
- * monospaced one and right-aligned: a digit one pixel narrower than its neighbour makes the whole row
- * shuffle every time it ticks. Fixed pitch is wrong for the words - every label here is prose.
- *
- * THE TEXT IS REBUILT A FEW TIMES A SECOND, NOT EVERY FRAME. All of it is rates and totals nobody reads
- * at 60 Hz. The COPY is queued every frame, because the picture blit clears the back buffer each time.
+ * The text is rebuilt a few times a second. The copy is queued every frame, because the picture blit
+ * clears the back buffer each time.
  */
 #include "rc_overlay.h"
 
@@ -40,32 +30,16 @@
 #include "halyard_input.h"
 #include "platform/rc_platform.h"
 
-/*
- * THE PANEL IS DESIGNED AT 1080p AND BUILT AT WHATEVER THE TELEVISION NEGOTIATED.
- *
- * Every measurement here and in the layout is a "design pixel" against a 1920x1080 screen, and
- * rc_overlay_px converts one to a real one. Without that the panel is a fixed 760 pixels wide: 40% of
- * a 1080p screen, 59% of a 720p one, and WIDER THAN a 720x480 one - at which point
- * rc_video_overlay_blit refuses the rectangle and the overlay silently is not there.
- *
- * Scaling the bitmap on the way to the screen would have softened every glyph. The atlas is built once
- * at open, so building it at the right size instead costs nothing.
- */
+/* The panel, in design pixels against a 1920x1080 screen. rc_overlay_px converts to real ones. */
 #define RC_OV_DESIGN_W     760
 #define RC_OV_DESIGN_H     352
 #define RC_OV_DESIGN_SCR_H 1080
 #define RC_OV_REBUILD_MS   250u
 
 /*
- * THE SURFACE IS THE WHOLE SCREEN, which is what lets the shell put a moving background behind
- * antialiased text. Blending means reading what is underneath; reads from RSX memory are about a
- * hundred times slower than writes, and the one time a blend was handed to the RSX instead its command
- * processor stopped and every flip after the first stayed pending forever (b232 - "no video just
- * audio"). So everything composites here, in main memory, and exactly one opaque copy reaches the
- * screen.
- *
- * It costs 8 MB of main memory and 8 MB of video memory at 1080p, held for the run. 1080p is the
- * largest it is sized for; a smaller display uses less.
+ * The surface is the whole screen, sized for 1080p at most: 8 MB of main memory and 8 MB of video
+ * memory there, held for the run. Everything composites in it and one opaque copy reaches the screen.
+ * Never hand a blend to the RSX (rc_video_overlay_blit).
  */
 #define RC_OV_MAX_W        1920
 #define RC_OV_MAX_H        1088
@@ -87,33 +61,18 @@ static int s_y = 40;
 
 static uint32_t *s_bitmap;      /* main memory - drawn into, read from, blended in          */
 
-/*
- * WHERE THE TEXT ACTUALLY LANDS, which is not always the surface.
- *
- * The shell draws its whole interface once into a cached LAYER and composites that over the moving
- * background every frame - see rc_shell.c - so this file has to be able to aim somewhere else.
- *
- * It is a destination and a pitch, not a mode: the compositing arithmetic below is the same either way.
- * A layer starts transparent and accumulates an alpha, where the surface starts opaque and stays
- * opaque - and writing the alpha out properly covers both, because a blend onto an opaque destination
- * arrives at 255 on its own.
- */
+/* The bitmap's offset in the RSX's main-memory window, and whether the RSX reads it there. */
 static uint32_t s_main_offset;
 static int s_from_main;
 
 #define RC_OV_MB (1024u * 1024u)
 
+/* Where drawing lands: the surface, or a caller's layer (rc_overlay_target). A layer starts transparent
+ * and accumulates alpha; the surface starts opaque and stays opaque. The arithmetic is the same. */
 static uint32_t *s_dst;
 static int s_dst_pitch;
 
-/*
- * WHERE THE INK LANDED, told rather than looked for.
- *
- * A caller keeping a cached layer has to know which part of each row has anything on it, or every frame
- * composites the whole screen. Finding out afterwards means reading the layer back - eight megabytes,
- * on the one path that is supposed to be rare and quick. This file already knows the answer as it
- * draws, so it says so.
- */
+/* Called with the span each drawn row touched, so a caller caching a layer need not read it back. */
 static void (*s_ink)(int y, int x0, int x1);
 
 void rc_overlay_set_ink_hook(void (*hook)(int y, int x0, int x1))
@@ -126,24 +85,21 @@ static int s_ready;
 static int s_rebuilt;           /* a rebuild happened this frame and owes the RSX a copy    */
 static uint64_t s_next_rebuild;
 
-/*
- * Coverage from the system font, one line's worth. Cleared per run rather than per rebuild, because a
- * run has to be composited in its own colour and runs overlap on a line.
- */
+/* Coverage from the system font, one line's worth, cleared per run. */
 #define RC_OV_COV_H 72
 static unsigned char s_cov[RC_OV_MAX_W * RC_OV_COV_H];
 static int s_sysfont;
 static int s_want_sysfont;
 
-/* Defined below; rc_overlay_set needs both of the panel's sizes to build the atlas with. */
+/* Defined below. */
 static float size_for(int scale);
 static void blend_px(uint32_t *dst, uint32_t argb, unsigned cov);
 
-/* The PANEL - what the diagnostics overlay and the status card lay out against. */
+/* The panel: what the diagnostics overlay and the status card lay out against. */
 int rc_overlay_width(void)  { return s_panel_w; }
 int rc_overlay_height(void) { return s_panel_h; }
 
-/* The SURFACE - the whole bitmap, which is larger. A menu uses this. */
+/* The surface: the whole bitmap. */
 int rc_overlay_surface_width(void)  { return s_w; }
 int rc_overlay_surface_height(void) { return s_h; }
 
@@ -162,15 +118,8 @@ uint32_t *rc_overlay_pixels(int *pitch_px)
     return s_bitmap;
 }
 
-/*
- * PREPARED AND SHOWN ARE DIFFERENT QUESTIONS, and separating them is what makes a runtime toggle safe.
- *
- * Preparing means allocating the surface and rasterising an atlas of a couple of hundred
- * glyphs. Doing that when someone presses the toggle would do it ON THE DECODE THREAD, mid-stream,
- * which is the b256 fault: 1,483 ms inside one rebuild and 2 fps. So preparation happens once at
- * session set-up whether or not the overlay is wanted, and the toggle only decides whether to draw.
- * The cost is memory that is there anyway and a few milliseconds before the stream starts.
- */
+/* Preparing allocates the surface and rasterises the atlas, once, at session set-up. Showing only
+ * decides whether to draw, so a toggle on the decode thread is cheap. */
 static int s_shown;
 
 void rc_overlay_show(int on)
@@ -183,8 +132,7 @@ int rc_overlay_shown(void)
     return s_shown;
 }
 
-/* Whether the bitmap and atlas exist at all. Distinct from `shown`: something can be prepared and
- * hidden, and only one of those two can be fixed by asking for it. */
+/* Whether the bitmap and atlas exist. */
 int rc_overlay_prepared(void)
 {
     return s_ready;
@@ -195,14 +143,8 @@ int rc_overlay_on(void)
     return s_on && s_ready && s_shown;
 }
 
-/*
- * Straight ARGB in, premultiplied ARGB out.
- *
- * The surface and a cached layer hold colour already scaled by the alpha; writing the constants that way
- * would make every one of them unreadable and impossible to adjust. The division is by 255 rather than a
- * shift by 8 so that full opacity stays exactly the input colour - >>8 loses a level and turns white
- * into 254 grey, which is invisible alone and shows up as a seam where two "white" things meet.
- */
+/* Straight ARGB in, premultiplied ARGB out. Divides by 255, not >>8, so full opacity stays exactly the
+ * input colour. */
 static uint32_t premul(uint32_t argb)
 {
     unsigned a = (argb >> 24) & 0xffu;
@@ -237,14 +179,7 @@ void rc_overlay_rect(int x, int y, int w, int h, uint32_t argb)
     }
 }
 
-/*
- * A FILL THAT LETS WHAT IS UNDERNEATH THROUGH, which rc_overlay_rect deliberately does not.
- *
- * rc_overlay_rect writes its colour and is right to: the diagnostics panel is opaque by decision, and a
- * blended fill that reads every pixel it touches is real work. A card floating over a moving background
- * is the case that needs the other behaviour, and it is affordable for exactly the reason the panel's
- * was not - this runs at the menu, where nothing else is competing for the machine at all.
- */
+/* A blended fill. It reads every pixel it touches, so it is for the menu, not the stream. */
 void rc_overlay_blend_rect(int x, int y, int w, int h, uint32_t argb)
 {
     unsigned alpha = (argb >> 24) & 0xffu;
@@ -274,23 +209,15 @@ void rc_overlay_blend_rect(int x, int y, int w, int h, uint32_t argb)
 }
 
 /* ------------------------------------------------------------------------------------------------
- * THE BUTTON GLYPHS.
- *
- * Same principle rc_shell.c draws its footer on: an exact distance to the shape's outline, so the
- * diagonals of a cross come out as clean lines rather than as stairs. It is a second implementation
- * rather than a shared one because the shell's rasteriser is built around its own cached layer - its
- * sub-pixel grid, its ink-bounds recording, its own pixel writer - and none of that exists here. What
- * is shared is the arithmetic, which is short, and the two are independently checkable by looking at
- * them. If a third caller ever wants these, that is the moment to move the shell's version down here.
+ * The button glyphs, drawn from an exact distance to the shape's outline. rc_shell.c has its own
+ * rasteriser for its footer, built around its cached layer; only the arithmetic is the same.
  * ------------------------------------------------------------------------------------------------ */
 
 #define OV_SUB      64      /* sub-pixel steps per pixel, for the distance arithmetic */
 #define OV_SUB_HALF 32
 
-/*
- * Integer square root, Newton from a power-of-four seed. The seed MUST be a power of four: seeded at
- * 1<<15 this answers sqrt(2v) and saturates, which draws corners at the wrong radius.
- */
+/* Integer square root. The seed must be a power of four: seeded at 1<<15 this answers sqrt(2v) and
+ * saturates, which draws corners at the wrong radius. */
 static int ov_isqrt(int v)
 {
     int g = 1 << 30;
@@ -347,9 +274,7 @@ int rc_overlay_glyph(uint32_t button, int x, int y, int size, uint32_t argb)
             continue;
         p = s_dst + (size_t)py * (size_t)s_dst_pitch;
         if (s_ink != NULL) {
-            /* Conservative is fine - the contract says so - but OFF THE SURFACE is not: a caller
-             * recording ink bounds indexes its rows by these, and a negative column is an index out of
-             * its array rather than a wide one. The columns below are clipped the same way. */
+            /* Clipped to the surface: a caller recording ink bounds indexes its rows by these. */
             int ink0 = (x < 0) ? 0 : x;
             int ink1 = (x + size > s_w) ? s_w : x + size;
 
@@ -373,11 +298,9 @@ int rc_overlay_glyph(uint32_t button, int x, int y, int size, uint32_t argb)
                     dist = -dist;
                 d = dist - stroke / 2;
             } else {
-                /*
-                 * Two bars through the centre at forty-five degrees. The perpendicular distance to
+                /* Two bars through the centre at forty-five degrees. The perpendicular distance to
                  * such a line is |vx -+ vy| / sqrt(2), and 181/256 is that divisor. The bars are then
-                 * cut to length, so the cross is a cross and not two full-width diagonals.
-                 */
+                 * cut to length. */
                 int a = vx - vy, b = vx + vy;
                 int da, db, ext;
 
@@ -413,11 +336,8 @@ void rc_overlay_set(int on)
 
     s_on = on;
     if (on && !s_ready) {
-        /*
-         * The display's height drives everything: the atlas sizes, the panel, and the layout the
-         * caller computes through rc_overlay_px. Read once at open because it cannot change without
-         * the display being reopened, and the atlas is built here.
-         */
+        /* The display's height drives the atlas sizes, the panel and rc_overlay_px. Read once: it
+         * cannot change without the display being reopened. */
         if (rc_video_info_get(&info) && info.height > 0) {
             s_scr_h = info.height;
             s_x = rc_overlay_px(48);
@@ -437,15 +357,8 @@ void rc_overlay_set(int on)
         }
         if (s_w <= 0 || s_h <= 0)
             return;
-        /*
-         * MEGABYTE-ALIGNED AND A WHOLE NUMBER OF MEGABYTES, so the RSX can be given a window onto it.
-         * See rc_video_map_main: if the mapping is accepted, the 2D engine reads this buffer where it
-         * stands and the eight-megabyte copy into video memory is not needed. That copy measured
-         * 10,884 us a frame, 29 percent of the budget.
-         *
-         * The alignment costs a little padding and nothing else, so it is done unconditionally: a
-         * refusal then falls back to the copy without needing a second allocation.
-         */
+        /* Megabyte-aligned and a whole number of megabytes, so rc_video_map_main can give the RSX a
+         * window onto it. A refusal falls back to the copy into video memory. */
         {
             size_t want = (size_t)s_w * (size_t)s_h * 4u;
             size_t mapped = (want + (RC_OV_MB - 1u)) & ~(size_t)(RC_OV_MB - 1u);
@@ -462,12 +375,7 @@ void rc_overlay_set(int on)
         s_dst = s_bitmap;
         s_dst_pitch = s_w;
 
-        /*
-         * The console's own face, read out of /dev_flash with FreeType, if it was asked for and will
-         * open; the drawn one if not. Opt-in only because the hand-drawn fallback is the thing that
-         * cannot fail to load; see rc_sysfont.c. A refusal costs nothing but the face: everything
-         * below falls back glyph for glyph.
-         */
+        /* The console's own face if it was asked for and opens; the drawn one if not. */
         if (s_ready && s_want_sysfont)
             s_sysfont = rc_sysfont_open(size_for(1), size_for(2), size_for(3));
     }
@@ -478,11 +386,8 @@ int rc_overlay_using_system_font(void)
     return s_sysfont;
 }
 
-/*
- * One glyph, from rows of bits. `msb` is the mask for the leftmost column - the two fonts pack from
- * opposite ends of the byte (5 wide in the low bits, up to 8 wide from the top) and passing the mask in
- * is cheaper than making them agree, which would mean rewriting one of the tables.
- */
+/* One glyph, from rows of bits. `msb` is the mask for the leftmost column: the two fonts pack from
+ * opposite ends of the byte (5 wide in the low bits, up to 8 wide from the top). */
 static void draw_bits(int x, int y, int scale, const unsigned char *rows, int nrows, int width,
                       unsigned msb, uint32_t premul_colour)
 {
@@ -511,7 +416,7 @@ static void draw_bits(int x, int y, int scale, const unsigned char *rows, int nr
     }
 }
 
-/* Monospaced 5x7, for numbers. See the note at the top of this file for why there are two. */
+/* Monospaced 5x7, for numbers. */
 static void draw_mono_char(int x, int y, int scale, char c, uint32_t premul_colour)
 {
     if (c >= 'a' && c <= 'z')
@@ -521,7 +426,7 @@ static void draw_mono_char(int x, int y, int scale, char c, uint32_t premul_colo
     draw_bits(x, y, scale, kFont5x7[c - RC_FONT_FIRST], RC_FONT_H, RC_FONT_W, 0x10u, premul_colour);
 }
 
-/* Proportional, for words. Returns the advance so a caller can lay out a run of them. */
+/* Proportional, for words. Returns the advance. */
 static int draw_prop_char(int x, int y, int scale, char c, uint32_t premul_colour)
 {
     const rc_prop_glyph *g;
@@ -547,17 +452,9 @@ static int prop_width(const char *text, int scale)
     return w;
 }
 
-/*
- * One pixel of antialiased text: the glyph's coverage says how much of the run's colour to put over
- * what is already there. This is the read that keeps the panel out of RSX memory.
- *
- * THE ALPHA IS WRITTEN RATHER THAN ASSUMED, which is what lets the same arithmetic serve the opaque
- * surface and a transparent layer.
- *
- * A layer holds PREMULTIPLIED colour, so a source's contribution is src * cov and what is already
- * there contributes dst * (255 - cov). The top byte is computed the same way - and that costs nothing
- * on the surface, because a destination that is already opaque arrives back at 255 by itself.
- */
+/* One pixel of antialiased text: `cov` of the colour over what is already there. The destination holds
+ * premultiplied colour, and the alpha is computed the same way, so this serves both the opaque surface
+ * and a transparent layer. */
 static void blend_px(uint32_t *dst, uint32_t argb, unsigned cov)
 {
     unsigned inv = 255u - cov;
@@ -572,12 +469,8 @@ static void blend_px(uint32_t *dst, uint32_t argb, unsigned cov)
     *dst = (a << 24) | (r << 16) | (g << 8) | b;
 }
 
-/*
- * `scale` carries over from the drawn font, where it means "multiply every pixel". For the system face
- * it selects a size instead: body, heading, or the display size. Keeping the parameter rather than
- * adding a second one means one set of layout code serves both faces. The sizes are design pixels,
- * converted like every other measurement here.
- */
+/* The system face's size for a `scale`: 1 body, 2 heading, 3 display, in design pixels. In the drawn
+ * font `scale` multiplies every pixel instead. */
 static float size_for(int scale)
 {
     if (scale >= 3)
@@ -585,11 +478,7 @@ static float size_for(int scale)
     return (float)rc_overlay_px((scale >= 2) ? 34 : 24);
 }
 
-/*
- * A run in the console's own face. The coverage buffer is one line tall and the run is rendered at a
- * baseline inside it, then composited at `y`, which is the TOP of the line - callers lay out against
- * boxes, not against a baseline they cannot see.
- */
+/* A run in the console's own face. `y` is the top of the line, not the baseline. */
 static void draw_sys(int x, int y, int scale, uint32_t argb, const char *text)
 {
     int base, w, x0, x1;
@@ -598,26 +487,11 @@ static void draw_sys(int x, int y, int scale, uint32_t argb, const char *text)
     rc_sysfont_set_size(size_for(scale));
     base = rc_sysfont_ascent();
 
-    /*
-     * A RUN THAT CANNOT BE SEEN COSTS NOTHING.
-     *
-     * Callers measure a string by drawing it at y = -10000 and taking the returned advance - the width
-     * comes from text_width and is free. Without this guard such a call clears its band of the
-     * coverage buffer and rasterises every glyph into it before skipping the composite row by row,
-     * and the shell measures nearly everything it draws. The guard halves the text cost of a frame
-     * (b363).
-     */
+    /* A run off the surface draws nothing. Callers measure a string by drawing it at y = -10000. */
     if (y >= s_h || y + RC_OV_COV_H <= 0)
         return;
 
-    /*
-     * ONLY THE COLUMNS THIS RUN TOUCHES ARE CLEARED AND COMPOSITED.
-     *
-     * Measuring is free because the glyphs are an atlas, so the run's width is known before it is
-     * drawn - and clearing the whole 760-pixel band for a six-character label, twenty times a rebuild,
-     * is most of a megabyte of memset and a million pixel tests to put a few thousand pixels down.
-     * This runs on the thread that drains the socket.
-     */
+    /* Only the columns this run touches are cleared and composited. */
     w = rc_sysfont_render(NULL, 0, 0, 0, 0, text);
     x0 = x - 2;
     x1 = x + w + 2;
@@ -663,19 +537,14 @@ static void draw_prop(int x, int y, int scale, uint32_t argb, const char *text)
         draw_sys(x, y, scale, argb, text);
         return;
     }
-    /*
-     * THE DRAWN FONT IS STEPPED UP TO MATCH. `scale` is written for the system face, where 1 means
-     * body text at 26 px; the same 1 through the drawn 9-row face is 9 px, which is unreadable across
-     * a room - and across a room is where this is read. Doubling keeps one set of layout constants
-     * describing both faces instead of two sets that have to be kept in step.
-     */
+    /* The drawn font is doubled: `scale` 1 is body text in the system face, and 9 px in this one. */
     c = premul(argb);
     scale *= 2;
     for (i = 0; text[i] != '\0'; i++)
         x += draw_prop_char(x, y, scale, text[i], c);
 }
 
-/* Measured through whichever face is in use, so right-alignment does not depend on which one opened. */
+/* Measured through whichever face is in use. */
 static int text_width(const char *text, int scale)
 {
     if (s_sysfont) {
@@ -685,8 +554,8 @@ static int text_width(const char *text, int scale)
     return prop_width(text, scale * 2);
 }
 
-/* The same, for a figure - which is a different width, because tabular cells are wider than the
- * digits in them. Measuring and drawing have to agree or right-aligned numbers drift. */
+/* The same, for a figure: tabular cells are wider than the digits in them. Measuring and drawing must
+ * agree or right-aligned numbers drift. */
 static int num_width(const char *text, int scale)
 {
     int w;
@@ -700,11 +569,7 @@ static int num_width(const char *text, int scale)
     return w;
 }
 
-/*
- * Figures. In the system face they are drawn tabular - fixed cells - so the panel is set in ONE
- * typeface and the numbers still hold still. The drawn fallback has no proportional digits to make
- * tabular, so it keeps the monospaced 5x7, which is what that face is for.
- */
+/* Figures: tabular in the system face, the monospaced 5x7 in the drawn fallback. */
 static void draw_mono(int x, int y, int scale, uint32_t argb, const char *text)
 {
     uint32_t c;
@@ -718,7 +583,7 @@ static void draw_mono(int x, int y, int scale, uint32_t argb, const char *text)
     }
     c = premul(argb);
 
-    /* Stepped up for the same reason as the drawn proportional face - see draw_prop. */
+    /* Doubled, as in draw_prop. */
     scale *= 2;
     for (i = 0; text[i] != '\0'; i++) {
         draw_mono_char(x, y, scale, text[i], c);
@@ -726,12 +591,7 @@ static void draw_mono(int x, int y, int scale, uint32_t argb, const char *text)
     }
 }
 
-/*
- * WHAT THE TEXT COSTS, kept here rather than at the call sites, because the shell measures its drawing
- * as one number and a caller cannot tell a slow glyph from a slow rectangle. b367 put the shell's
- * drawing at 67 ms a frame against an estimate of ten, and an estimate wrong by six times is not
- * something to reason further from - it means something is being paid for that nobody has named.
- */
+/* The time spent in text runs and their count, for rc_overlay_text_cost. */
 static uint64_t s_text_us;
 static unsigned s_text_runs;
 
@@ -808,10 +668,7 @@ int rc_overlay_num(int x, int y, int scale, uint32_t argb, const char *fmt, ...)
     return num_width(text, scale);
 }
 
-/*
- * The one that matters for a figure that changes: the RIGHT edge lands on x, so digits grow leftwards
- * and everything after the number stays where it was. See the two-font note at the top of the file.
- */
+/* The right edge lands on x, so digits grow leftwards. */
 void rc_overlay_num_right(int x, int y, int scale, uint32_t argb, const char *fmt, ...)
 {
     char text[96];
@@ -844,11 +701,7 @@ void rc_overlay_bars(int x, int y, int w, int h, const unsigned *v, unsigned n, 
         int bh = (int)((unsigned long)value * (unsigned long)h / max);
         int bx = x + (int)i * bar_w;
 
-        /*
-         * The track is drawn first and the bar over it, so a short bar reads as "low" rather than as
-         * "missing" - an empty column and a column that never got data look identical otherwise, and
-         * one of those is a fault.
-         */
+        /* The track first and the bar over it, so a low value does not look like a missing one. */
         rc_overlay_rect(bx, y, bar_w - 1, h, RC_OV_TRACK);
         if (bh < 1)
             bh = 1;
@@ -856,11 +709,7 @@ void rc_overlay_bars(int x, int y, int w, int h, const unsigned *v, unsigned n, 
     }
 }
 
-/*
- * The baseline offset for a size, so two sizes on one row can share a baseline instead of sharing a
- * top edge. Aligning tops puts two sizes of text at different heights: their boxes line up and their
- * letters do not.
- */
+/* The baseline offset for a size. */
 int rc_overlay_ascent(int scale)
 {
     if (s_sysfont) {
@@ -876,34 +725,22 @@ int rc_overlay_cap_height(int scale)
         rc_sysfont_set_size(size_for(scale));
         return rc_sysfont_cap_height();
     }
-    /* The drawn font has no descenders and no accents: its cell IS its capital. */
+    /* The drawn font has no descenders and no accents: its cell is its capital. */
     return RC_FONT_H * scale * 2;
 }
 
 int rc_overlay_text_y(int box_y, int box_h, int scale)
 {
-    /* rc_overlay_text takes the top of the RUN; the baseline is that plus the ascent. Put the baseline
-     * where it has to be for the capitals to sit centred, then work back to the top. */
+    /* rc_overlay_text takes the top of the run; the baseline is that plus the ascent. */
     return box_y + (box_h + rc_overlay_cap_height(scale)) / 2 - rc_overlay_ascent(scale);
 }
 
-/*
- * A rebuild that ignores the throttle.
- *
- * The throttle exists because the diagnostics panel is redrawn from a 60 Hz present path and its
- * numbers are rates nobody reads at that speed. A status card is drawn when the state CHANGES, which is
- * rare and is exactly when waiting a quarter of a second would be wrong - the change is the thing the
- * viewer is waiting to see.
- */
+/* A rebuild that ignores the throttle, for a caller that draws when its state changes. */
 int rc_overlay_begin_now(void)
 {
     if (!s_ready)
         return 0;
-    /*
-     * ONLY THE PANEL, not the whole surface. The surface is the screen; clearing all of it for a
-     * 760-pixel panel would be eight megabytes of memset four times a second on the thread that is also
-     * draining a socket. The shell, which does want all of it, asks for it by name.
-     */
+    /* Clears only the panel, not the whole surface. */
     rc_overlay_rect(0, 0, s_panel_w, s_panel_h, 0x00000000u);
     s_rebuilt = 1;
     return 1;
@@ -932,29 +769,16 @@ int rc_overlay_begin(void)
     s_next_rebuild = now + RC_OV_REBUILD_MS;
     s_rebuilt = 1;
 
-    /*
-     * Cleared to fully transparent rather than to the panel colour. The caller paints the panel, and
-     * the corners it leaves alone stay see-through - which is what makes a rounded corner possible at
-     * all when nothing here can read what is underneath.
-     */
+    /* Cleared to fully transparent: the corners the caller leaves alone stay see-through. */
     rc_overlay_rect(0, 0, s_panel_w, s_panel_h, 0x00000000u);
     return 1;
 }
 
 /*
- * PUSH THE BITMAP OUT OF THE CACHE BEFORE THE RSX READS IT - AND READ THIS BEFORE DELETING IT.
- *
- * Nothing has shown this to fix anything. The smearing it was tried against was rc_shell.c's glow
- * drawing outside the bounds it reported.
- *
+ * Pushes the bitmap out of the cache before the RSX reads it. Nothing has shown this to fix anything.
  * It is kept because the RSX reads a buffer the PPE writes through its cache, and whether that read
- * path snoops the PPE's L2 is a question this project has not answered either way. `sync` orders the
- * stores and costs nothing; dcbf pushes the lines to memory, and they have to reach memory anyway, so
- * it brings a writeback forward rather than adding one.
- *
- * WHAT IT COSTS, measured: 482 us a frame of a 34,232 us frame, against 10,884 us for the copy that
- * is needed without the mapping. If somebody needs that 482 us back, this is the first thing to try
- * removing - and the way to test it is a long run watching for one bad frame, not a clean minute.
+ * snoops the PPE's L2 is unknown. Costs about 0.5 ms a frame. To test removing it, do a long run
+ * watching for one bad frame.
  */
 static void flush_for_rsx(int h)
 {
@@ -976,11 +800,7 @@ int rc_overlay_reads_main(void)
     return s_from_main;
 }
 
-/*
- * The copy, without the `shown` gate. rc_overlay_end is for the diagnostics panel and correctly does
- * nothing when it is hidden; a status card is drawn because something asked for it, not because a
- * toggle is on.
- */
+/* The copy, without the `shown` gate. */
 void rc_overlay_end_now(int x, int y, int w, int h)
 {
     if (!s_ready)
@@ -989,12 +809,7 @@ void rc_overlay_end_now(int x, int y, int w, int h)
         w = s_w;
     if (h <= 0 || h > s_h)
         h = s_h;
-    /*
-     * Copied only when something was actually drawn. A caller that redraws because a frame went past
-     * rather than because anything moved - a menu nobody is touching - reaches this with the bitmap
-     * unchanged, and the copy is the whole surface. rc_overlay_end is gated the same way; the shell
-     * calls this at the flip rate.
-     */
+    /* Copied only when something was drawn: the shell calls this at the flip rate. */
     if (s_rebuilt) {
         if (!s_from_main)
             memcpy(s_vram, s_bitmap, (size_t)s_w * (size_t)s_h * 4u);
@@ -1002,13 +817,7 @@ void rc_overlay_end_now(int x, int y, int w, int h)
     }
     if (s_from_main)
         flush_for_rsx(h);
-    /*
-     * THE POSITION IS AN ARGUMENT, NOT STATE. A shared origin that the status card set to centre
-     * itself would leave the diagnostics overlay - which wants the top left - in the middle for the
-     * rest of the session. Two callers wanting different positions is not a reason for either to
-     * mutate the other's.
-     */
-    /* Only the region the caller drew. The surface is bigger than most of its users. */
+    /* The position is an argument, not shared state, and only the region the caller drew is copied. */
     rc_video_overlay_blit(s_from_main ? s_main_offset : s_offset, s_w * 4, w, h, x, y,
                           s_from_main);
 }
@@ -1018,11 +827,8 @@ void rc_overlay_end(void)
     if (!s_on || !s_ready)
         return;
 
-    /*
-     * The copy across is needed only when the RSX cannot read the bitmap where it is, and it happens
-     * only when the panel actually changed: the whole surface, at most four times a second, rather
-     * than every frame for a picture that is identical fourteen times out of fifteen.
-     */
+    /* The copy across is needed only when the RSX cannot read the bitmap where it is, and only when
+     * the panel changed. */
     if (s_rebuilt) {
         if (!s_from_main)
             memcpy(s_vram, s_bitmap, (size_t)s_w * (size_t)s_h * 4u);

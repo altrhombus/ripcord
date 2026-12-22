@@ -4,17 +4,14 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The video FEC math: GF(2^8) field laws and systematic Cauchy Reed-Solomon round-trips.
+/// The video FEC math: GF(2^8) field laws and systematic Cauchy Reed-Solomon round trips.
 ///
-/// <para><b>Scope — the round-trip tests are self-consistency tests, not ground truth.</b> They prove our
-/// decoder inverts our encoder, over synthetic frames. Recovery from parity the console itself produced is
-/// <see cref="FecRealFrameRecoveryTests"/>, which needs a private fixture.</para>
+/// <para>The round trips are self-consistency tests over synthetic frames. Recovery from the console's own
+/// parity is <see cref="FecRealFrameRecoveryTests"/>.</para>
 ///
-/// <para>What ties these tests to the console is first-party analysis of our own client, on both halves that
-/// had to agree: the matrix form is [C]-confirmed by decompilation (see <see cref="CauchyReedSolomon"/>), and
-/// the field it is built over is [V]-confirmed by a runtime dump of the client's inverse table on 2026-08-02
-/// (<see cref="GaloisField256_MatchesConsoleInverseTable"/>). The round-trips run over that field and that
-/// matrix.</para>
+/// <para>The matrix form is [C]-confirmed by decompilation (see <see cref="CauchyReedSolomon"/>), and the
+/// field is [V]-confirmed by a runtime dump of the client's inverse table
+/// (<see cref="GaloisField256_MatchesConsoleInverseTable"/>).</para>
 /// </summary>
 public class FecTests
 {
@@ -44,17 +41,12 @@ public class FecTests
     }
 
     /// <summary>
-    /// Ground truth: the vendor client's own GF(2^8) division table, dumped from its live field object on
-    /// 2026-08-02 (breakpoint at `0x101036db` in the coding-matrix builder `FUN_101035e0`, where the table
-    /// base is already in a register). The dumped 0x200 bytes are the first two rows of a 64 KB
-    /// `[a &lt;&lt; 8 | b]` divide table; row `a = 1` is `1 / b`, which is the inverse table the matrix
-    /// construction indexes as `table[value | 0x100]`. Pinned here as the head and tail of that row — those
-    /// bytes are unique to polynomial 0x11d across all 16 primitive degree-8 polynomials, so this fails
-    /// loudly if the field is ever changed.
+    /// The vendor client's own GF(2^8) inverse table (<c>1 / b</c>), dumped at run time from the field object
+    /// the coding-matrix builder <c>FUN_101035e0</c> indexes. Pinned as the head and tail of that row: those
+    /// bytes are unique to polynomial 0x11d among the 16 primitive degree-8 polynomials.
     ///
-    /// <para>Index 0 is deliberately excluded: the console stores a 0xff sentinel for the undefined inverse
-    /// of zero, where <see cref="GaloisField256.Inverse"/> throws. Nothing indexes it (see
-    /// <see cref="CauchyReedSolomon"/>), so the two conventions never diverge in practice.</para>
+    /// <para>Index 0 is excluded: the console stores a 0xff sentinel for the inverse of zero, where
+    /// <see cref="GaloisField256.Inverse"/> throws. Nothing indexes it.</para>
     /// </summary>
     [Fact]
     public void GaloisField256_MatchesConsoleInverseTable()
@@ -77,7 +69,7 @@ public class FecTests
     [Fact]
     public void CauchyMatrix_MatchesReferenceConstruction()
     {
-        // matrix[i*k+j] = 1 / (i XOR (m+j)) in GF(2^8) — the standard Cauchy coding-matrix construction.
+        // matrix[i*k+j] = 1 / (i XOR (m+j)) in GF(2^8), the standard Cauchy coding-matrix construction.
         const int k = 4, m = 2;
         byte[] matrix = CauchyReedSolomon.BuildCodingMatrix(k, m);
         for (int i = 0; i < m; i++)
@@ -124,9 +116,8 @@ public class FecTests
     }
 
     /// <summary>
-    /// Every loss pattern that leaves enough parity is recovered, whichever parity units survive. Any square
-    /// submatrix of a Cauchy matrix is invertible, so no pattern should fail; this walks all of them for a
-    /// small frame.
+    /// Every loss pattern that leaves enough parity is recovered, whichever parity units survive. Walks all
+    /// of them for a small frame.
     /// </summary>
     [Fact]
     public void ReedSolomon_RecoversEveryLossPatternThatLeavesEnoughParity()
@@ -162,7 +153,7 @@ public class FecTests
 
     /// <summary>
     /// The coded length is whatever the console coded over (a multiple of 4, spec §6.2), and units sit
-    /// back to back at that spacing. A real cap47 length that is 4-aligned but not 16-aligned recovers.
+    /// back to back at that spacing. A length that is 4-aligned but not 16-aligned recovers.
     /// </summary>
     [Theory]
     [InlineData(6, 3, 1004)]

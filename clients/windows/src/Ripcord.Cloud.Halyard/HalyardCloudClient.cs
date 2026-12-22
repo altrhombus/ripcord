@@ -52,6 +52,10 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         return response.RemotePlaySessions[0];
     }
 
+    /// <summary>
+    /// [X] Cannot succeed as written: it sends no <c>X-PSN-SESSION-MANAGER-SESSION-IDS</c> header, and the
+    /// service answers a bare <c>GET remotePlaySessions</c> with a 400.
+    /// </summary>
     public async Task<IReadOnlyList<HalyardCloudSession>> GetSessionsAsync(CancellationToken cancellationToken)
     {
         var response = await GetJsonAsync(HalyardEndpoints.Sessions, HalyardCloudJsonContext.Default.HalyardSessionsResponse, cancellationToken).ConfigureAwait(false);
@@ -93,18 +97,14 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         (string Data1, string Data2, string Data3) seeds,
         CancellationToken cancellationToken)
     {
-        // initialParams is itself a JSON *string* inside the command body. Fields and order match a captured
-        // vendor command exactly (cap64, re-confirmed against cap96/cap97/cap107): accountId, roomId,
-        // sessionId, clientType, data1, data2 — and nothing else. No capture shows supportCmd/protocolVer/data3
-        // here; those belong to the direct handshake. seeds.Data3 is unused (the command carries only two).
+        // initialParams is itself a JSON string inside the command body. Fields and order match a captured
+        // vendor command exactly: accountId, roomId, sessionId, clientType, data1, data2, and nothing else. No
+        // capture shows supportCmd/protocolVer/data3 here; those belong to the direct handshake. seeds.Data3 is
+        // unused (the command carries only two).
         //
-        // Composed by hand rather than serialized from an anonymous type, for one reason that is wire-visible:
-        // **accountId is a JSON number, not a string.** Every capture shows a bare 19-digit integer, and a C#
-        // `string accountId` serializes as a quoted one — a candidate for the console accepting the command's
-        // wake and then not joining the session. The comma spacing matches the captures too (cosmetic).
-        //
-        // Each string is escaped through the serializer rather than interpolated raw, so a value containing a
-        // quote cannot break the document. accountId falls back to a quoted form if it is not numeric.
+        // Composed by hand because accountId is a JSON number, not a string: every capture shows a bare 19-digit
+        // integer. The comma spacing matches the captures too. Each string is escaped through the serializer;
+        // accountId falls back to a quoted form if it is not numeric.
         string accountIdJson = ulong.TryParse(accountId, out ulong numericAccountId)
             ? numericAccountId.ToString(CultureInfo.InvariantCulture)
             : JsonSerializer.Serialize(accountId, HalyardCloudJsonContext.Default.String);
@@ -134,8 +134,8 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
     /// <summary>
     /// Wake the account's previous-generation console into a session, its counterpart of
     /// <see cref="SendConnectCommandAsync"/>. Captured once, in our own capture of the vendor client adding a PS4
-    /// found by search (cap65): no <c>commands</c> call, and in its place this one, to the profile service the
-    /// <c>asm</c> lookup names, addressed by the account's online id and carrying the same <c>data1</c>/<c>data2</c>.
+    /// found by search: no <c>commands</c> call, and in its place this one, to the profile service the <c>asm</c>
+    /// lookup names, addressed by the account's online id and carrying the same <c>data1</c>/<c>data2</c>.
     ///
     /// <para>
     /// It names no console: which PS4 answers when an account has two is <c>[X]</c>. The caller learns the one
@@ -162,8 +162,8 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
             + $"\"clientType\": {JsonSerializer.Serialize(clientType, HalyardCloudJsonContext.Default.String)},"
             + $"\"data1\":{JsonSerializer.Serialize(seeds.Data1, HalyardCloudJsonContext.Default.String)},"
             + $"\"data2\":{JsonSerializer.Serialize(seeds.Data2, HalyardCloudJsonContext.Default.String)},"
-            // supportCmd/protocolVer: the current vendor carries them here (cap124); an older capture (cap65) did
-            // not. Named scheme 130000 is what the registration request also announces (RP-SupportCmd). [X].
+            // supportCmd/protocolVer: the current vendor client carries them here; an older capture did not.
+            // Named scheme 130000 is what the registration request also announces (RP-SupportCmd). [X].
             + $"\"supportCmd\":{JsonSerializer.Serialize(HalyardEndpoints.LegacyWakeSupportCmd, HalyardCloudJsonContext.Default.String)},"
             + $"\"protocolVer\":{JsonSerializer.Serialize(HalyardEndpoints.LegacyWakeProtocolVersion, HalyardCloudJsonContext.Default.String)}}}}}";
 
@@ -174,7 +174,9 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         using HttpResponseMessage response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The profile service's base URL, from the <c>asm</c> lookup (cap65 asks before every wake).</summary>
+    /// <summary>
+    /// The profile service's base URL, from the <c>asm</c> lookup (the captured client asks before every wake).
+    /// </summary>
     private async Task<string> UserProfileBaseAsync(CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, HalyardEndpoints.UserProfileBaseLookup);
@@ -199,13 +201,12 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
     }
 
     /// <summary>
-    /// Send the <b>v2</b> <c>remotePlay</c> command. It is the v1 <see cref="SendConnectCommandAsync"/> plus three
+    /// Send the v2 <c>remotePlay</c> command: the v1 <see cref="SendConnectCommandAsync"/> plus three
     /// <c>initialParams</c> fields that the v2 session flow carries and v1 pairing does not: <c>data3</c> (the
-    /// third client ephemeral — the stream companion / K16), <c>supportCmd</c> and <c>protocolVer</c>. Field order
+    /// third client ephemeral, the stream companion / K16), <c>supportCmd</c> and <c>protocolVer</c>. Field order
     /// and comma spacing match our own single-session v2 capture exactly (accountId, roomId, sessionId,
-    /// clientType, data1, data2, supportCmd, protocolVer, data3); the
-    /// v1 method keeps its two-field form, which is the one three pairing captures settle. accountId is
-    /// a bare JSON number for the same wire-faithfulness reason documented on the v1 method.
+    /// clientType, data1, data2, supportCmd, protocolVer, data3). accountId is a bare JSON number, as in the v1
+    /// method.
     /// </summary>
     public async Task<string> SendRemotePlayCommandV2Async(
         string consoleDuid,
@@ -251,10 +252,9 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
     /// Send a signaling OFFER (candidate list) to the console over the session's message channel.
     ///
     /// <para>
-    /// <paramref name="sid"/> and <paramref name="reqId"/> are the caller's because a session offers more than
-    /// one connection and each needs its own identity. The console takes our id for a leg from this message, so
-    /// two offers both claiming stream 1 collide: the second connection preludes fine and is never served. The
-    /// captured client numbers them 1 and 2, with reqIds 1 and 3.
+    /// A session offers more than one connection, and each needs its own <paramref name="sid"/> and
+    /// <paramref name="reqId"/>: the console takes our id for a leg from this message, so two offers both
+    /// claiming stream 1 collide. The captured client numbers them 1 and 2, with reqIds 1 and 3.
     /// </para>
     /// </summary>
     public async Task SendOfferAsync(
@@ -268,10 +268,9 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         int sid = 1,
         string recipientPlatform = HalyardEndpoints.CurrentGenPlatformTag)
     {
-        // Field-for-field against our own capture of one OFFER, with two deliberate differences noted below.
-        // `skey` really is 16 zero bytes at this stage and `mappedAddr` really is the literal "0.0.0.0" — both
-        // were verified rather than assumed, because both look like placeholders a reimplementation would be
-        // tempted to "fix".
+        // Field for field against our own capture of one OFFER, with two deliberate differences noted below.
+        // `skey` is 16 zero bytes at this stage and `mappedAddr` is the literal "0.0.0.0": both verified, not
+        // placeholders to fix.
         var offer = new OfferBody(
             Action: "OFFER",
             ReqId: reqId,
@@ -284,14 +283,13 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
                 Candidate: [.. candidates.Select(c => new OfferCandidate(
                     Type: c.Type, Addr: c.Address, MappedAddr: "0.0.0.0", Port: c.Port, MappedPort: 0))],
 
-                // Empty in the capture too — the vendor sends the key with no value rather than omitting it.
+                // Empty in the capture too: the vendor sends the key with no value; it does not omit it.
                 DefaultRouteMacAddr: string.Empty,
                 LocalPeerAddr: new PeerAddress(accountId, "REMOTE_PLAY"),
 
                 // Sent when the caller supplies one, empty otherwise. The 9303 control prelude names both peers
-                // by the ids they published here, so a client that omits it announces a transport peer the
-                // console never heard of. The vendor's own derivation is [X] (see HalyardLocalHashedId);
-                // what matters on the wire is that this value and the prelude's agree.
+                // by the ids they published here, so this value and the prelude's must agree. The vendor's own
+                // derivation is [X] (see HalyardLocalHashedId).
                 LocalHashedId: localHashedId.IsEmpty ? string.Empty : Convert.ToBase64String(localHashedId.Span)));
         string offerBody = JsonSerializer.Serialize(offer, HalyardCloudJsonContext.Default.OfferBody);
 
@@ -305,8 +303,7 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
 
     /// <summary>
     /// Acknowledge a message the peer sent. Every signaling message is answered by a <c>RESULT</c> carrying the
-    /// <em>sender's</em> <c>reqId</c> — the capture shows the console acking each of ours and vice versa, and a
-    /// negotiation that skips them stalls.
+    /// sender's <c>reqId</c>; a negotiation that skips them stalls.
     /// </summary>
     public Task SendResultAsync(
         string sessionId, string accountId, string consoleDuid, int reqId, CancellationToken cancellationToken,
@@ -320,18 +317,16 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
     /// Answer the console's OFFER: we accept the path, naming its stream id as our <c>peerSid</c>.
     ///
     /// <para>
-    /// The candidate in an ACCEPT is not another advertisement — it describes the <b>selected pair</b>. The
-    /// captured client puts the <em>console's</em> address and port in <c>addr</c>/<c>port</c> and its own in
-    /// <c>mappedAddr</c>/<c>mappedPort</c>, which is the opposite of an OFFER's candidate and easy to get
-    /// backwards.
+    /// The candidate in an ACCEPT describes the selected pair. The captured client puts the console's address and
+    /// port in <c>addr</c>/<c>port</c> and its own in <c>mappedAddr</c>/<c>mappedPort</c>, the opposite of an
+    /// OFFER's candidate.
     /// </para>
     ///
     /// <para>
-    /// <b>The body is hand-built, and it is deliberately malformed.</b> The vendor's own client emits
-    /// <c>"localPeerAddr":,</c> — a key with no value, which is not valid JSON — and the console accepts it.
-    /// PSN never parses this: the whole <c>body=</c> is an opaque string inside the payload it relays. So this
-    /// reproduces the bytes rather than correcting them, because "correcting" it would be an untested deviation
-    /// from the only version known to work. Do not tidy this.
+    /// The body is hand-built and deliberately malformed. The vendor's own client emits
+    /// <c>"localPeerAddr":,</c>, a key with no value, which is not valid JSON, and the console accepts it. PSN
+    /// never parses it: the whole <c>body=</c> is an opaque string inside the payload it relays. Do not tidy
+    /// this.
     /// </para>
     /// </summary>
     public Task SendAcceptAsync(
@@ -423,8 +418,8 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         string token = await _tokens.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        // Sent on every captured vendor cloud call. A required on-wire value rather than a naming choice, and
-        // set per-request rather than on the HttpClient because this type does not own the client it is given.
+        // Sent on every captured vendor cloud call: a required on-wire value. Set per request because this type
+        // does not own the HttpClient it is given.
         request.Headers.TryAddWithoutValidation("User-Agent", HalyardEndpoints.CloudUserAgent);
 
         HttpResponseMessage response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);

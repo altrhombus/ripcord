@@ -10,33 +10,18 @@ public readonly record struct ConnectionQualityReport(
     double LossPercent);
 
 /// <summary>
-/// Decides <em>when</em> to tell the console about our link, and what to say.
-///
-/// <para>
-/// The statistics that drive it arrive five times a second; sending a control message at that rate would add
-/// avoidable uplink traffic and give the console's own rate controller no time to settle between changes. A
-/// <em>change</em> in what we want goes out promptly; unchanged state gets only a periodic refresh so the
-/// console knows we are still measuring.
-/// </para>
-///
-/// <para>Pure and clock-injected, so the cadence policy is testable without a console or a delay.</para>
+/// Decides when to tell the console about our link, and what to say. A change in what we want goes out
+/// promptly; unchanged state gets only a periodic refresh. Pure and clock-injected.
 /// </summary>
 public sealed class ConnectionQualityReporter(TimeSpan? refreshInterval = null, TimeSpan? minimumSpacing = null)
 {
-    /// <summary>Resend unchanged state at least this often, so the console keeps a current view of the link.</summary>
+    /// <summary>Resend unchanged state at least this often.</summary>
     public static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromSeconds(2);
 
-    /// <summary>
-    /// Floor on the gap between any two reports, including change-driven ones. Without it, a bitrate ladder
-    /// oscillating under load would emit a burst of control messages exactly when the uplink is least able to
-    /// carry them.
-    /// </summary>
+    /// <summary>Floor on the gap between any two reports, including change-driven ones.</summary>
     public static readonly TimeSpan DefaultMinimumSpacing = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>
-    /// Relative change in target bitrate treated as significant. Below this it is ladder noise, not a decision
-    /// worth spending a control message on.
-    /// </summary>
+    /// <summary>Relative change in target bitrate treated as significant.</summary>
     public const double SignificantBitrateChange = 0.05;
 
     private readonly TimeSpan _refresh = refreshInterval ?? DefaultRefreshInterval;
@@ -46,12 +31,10 @@ public sealed class ConnectionQualityReporter(TimeSpan? refreshInterval = null, 
     private int _lastTargetKbps;
     private bool _haveSent;
 
-    /// <summary>How many reports this instance has emitted. Diagnostics; also proves the path is live.</summary>
+    /// <summary>How many reports this instance has emitted. For diagnostics.</summary>
     public int ReportsSent { get; private set; }
 
-    /// <summary>
-    /// Returns the report to send now, or null to stay quiet. Call on every statistics sample.
-    /// </summary>
+    /// <summary>Returns the report to send now, or null to stay quiet. Call on every statistics sample.</summary>
     public ConnectionQualityReport? Next(
         int targetBitrateKbps,
         double roundTripTimeMs,
@@ -63,8 +46,7 @@ public sealed class ConnectionQualityReporter(TimeSpan? refreshInterval = null, 
             return null; // nothing meaningful to ask for yet
         }
 
-        // The very first report goes out immediately: the console should learn our real RTT and loss as soon as
-        // we have them rather than waiting out a refresh interval.
+        // The first report goes out immediately.
         if (!_haveSent)
         {
             return Emit(targetBitrateKbps, roundTripTimeMs, lossPercent, now);
@@ -83,10 +65,7 @@ public sealed class ConnectionQualityReporter(TimeSpan? refreshInterval = null, 
             : null;
     }
 
-    /// <summary>
-    /// Whether the target moved enough to be a decision rather than noise. Public so the threshold is
-    /// verifiable directly rather than only through the cadence behaviour it produces.
-    /// </summary>
+    /// <summary>Whether the target moved enough to be a decision and not noise.</summary>
     public static bool IsSignificantChange(int previousKbps, int currentKbps)
     {
         if (previousKbps <= 0)
@@ -105,7 +84,7 @@ public sealed class ConnectionQualityReporter(TimeSpan? refreshInterval = null, 
         _haveSent = true;
         ReportsSent++;
 
-        // Clamp loss to a sane percentage: a malformed sample must not put nonsense on the wire.
+        // Clamp loss to a sane percentage.
         return new ConnectionQualityReport(
             targetKbps,
             Math.Max(0, rttMs),

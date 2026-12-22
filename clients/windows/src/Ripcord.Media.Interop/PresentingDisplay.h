@@ -1,22 +1,13 @@
 #pragma once
 
-// Which display a window is on, and whether that display is in HDR mode right now.
+// Which display a window is on, and whether that display is in HDR mode right now. Shared by
+// VideoCapabilities::IsHdrDisplayAvailable and VideoRenderer so the two agree.
 //
-// Two callers need it and must agree: VideoCapabilities::IsHdrDisplayAvailable, which the settings page's
-// readiness check reads, and VideoRenderer, which decides whether to present HDR10 or ask the driver to
-// tone-map. Scanning for ANY output in G2084 answers "is some display here HDR": on a laptop whose HDR panel
-// is on while the window sits on an SDR external monitor, that offers HDR and would present PQ to an SDR
-// panel.
+// The window's monitor (MonitorFromWindow) is matched against DXGI_OUTPUT_DESC1::Monitor across every
+// adapter: on a hybrid laptop the display often hangs off the integrated GPU while the device decodes on
+// the discrete one. A null or stale window handle falls back to the primary monitor.
 //
-// The window's monitor is resolved with MonitorFromWindow and matched against DXGI_OUTPUT_DESC1::Monitor,
-// across every adapter. Every adapter still matters: on a hybrid laptop the display often hangs off the
-// integrated GPU while the device decodes on the discrete one, whose EnumOutputs is empty.
-//
-// A null or stale window handle falls back to the primary monitor, which is the display a window with no
-// placement yet would open on.
-//
-// Same namespace rule as CodecSubtypes.h: a top-level name, because "Ripcord" inside
-// winrt::Ripcord::Media::Interop resolves to winrt::Ripcord first.
+// A top-level namespace for the same reason as CodecSubtypes.h.
 
 #include <dxgi1_6.h>
 #include <wrl/client.h>
@@ -25,16 +16,14 @@ namespace RipcordDisplay
 {
     struct PresentingDisplay
     {
-        // False when no DXGI output could be matched to the window's monitor (a remote session, a display
-        // that went away mid-query). Both flags below are false then too.
+        // False when no DXGI output matched the window's monitor (a remote session, a display that went
+        // away mid-query). Both flags below are false then too.
         bool Found = false;
 
-        // True only while Windows' "Use HDR" is on for this display: DXGI reports the G2084 colour space in
-        // that state alone, so this is a readiness answer, not a hardware one.
+        // True only while Windows' "Use HDR" is on for this display.
         bool Hdr = false;
 
-        // DXGI's MaxLuminance for this display. Diagnostics only; see VideoRenderer.h on why nothing keys
-        // off it.
+        // DXGI's MaxLuminance for this display. Diagnostics only: nothing may key off it.
         float MaxNits = 0.0f;
 
         // The adapter whose outputs include this display, which is the GPU that scans it out. A renderer on a

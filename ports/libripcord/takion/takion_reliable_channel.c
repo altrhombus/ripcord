@@ -10,8 +10,7 @@
 #include <errno.h>
 #include <string.h>
 
-/* RFC 1982 serial-number comparison, so TSN wraparound compares correctly on a long-lived connection -
- * matching TakionReliableChannel.TsnLessOrEqual. */
+/* RFC 1982 serial-number comparison, so TSN wraparound compares correctly on a long-lived connection. */
 static int tsn_less_or_equal(uint32_t a, uint32_t b)
 {
     return (int32_t)(a - b) <= 0;
@@ -25,8 +24,8 @@ void takion_channel_enable_sealing(takion_reliable_channel *ch, takion_seal_fn s
     ch->seal_ctx = seal_ctx;
 }
 
-/* Seals in place if sealing is on; a no-op before the keys exist, which is the correct behaviour for the
- * handshake and the SESSION exchange that precede them. */
+/* Seals in place if sealing is on. A no-op before the keys exist, as the handshake and the SESSION
+ * exchange need. */
 static void seal_if_enabled(takion_reliable_channel *ch, uint8_t *packet, size_t length)
 {
     if (ch->seal != NULL)
@@ -57,10 +56,9 @@ static void send_sack(takion_reliable_channel *ch)
 
 /*
  * One read from the channel's socket. Unfiltered it is a plain recvfrom that accepts any source.
- * Filtered, a datagram from anyone but the peer is consumed and dropped - taken for
- * real even when the caller only peeked, or it would sit at the head of the queue and be peeked forever -
- * and the read reports "nothing yet" (-1 with EAGAIN) once a bounded number of strays have gone, so a
- * flood from elsewhere cannot hold the caller here.
+ * Filtered, a datagram from anyone but the peer is consumed and dropped, even when the caller only
+ * peeked, or it would be peeked forever. Once a bounded number of strays have gone the read reports
+ * "nothing yet" (-1 with EAGAIN), so a flood from elsewhere cannot hold the caller here.
  */
 #define TAKION_STRAYS_PER_READ 16
 
@@ -144,8 +142,8 @@ static int connect_impl(takion_reliable_channel *ch, int sock, struct sockaddr_i
     ch->peer = peer;
     ch->filter_peer = filter_peer;
 
-    /* Not a cryptographic value - SCTP's own verification tag only needs to be "probably unique enough
-     * to reject stale packets from a prior association," the same bar rc_tick() clears. */
+    /* Not a cryptographic value: the verification tag only needs to be unique enough to reject stale
+     * packets from a prior association. */
     ch->local_tag = (uint32_t)rc_tick();
     if (ch->local_tag == 0)
         ch->local_tag = 1;
@@ -224,11 +222,9 @@ static int connect_impl(takion_reliable_channel *ch, int sock, struct sockaddr_i
         start_ms = rc_time_ms();
         while (rc_time_ms() - start_ms <= (uint64_t)per_attempt_timeout_ms) {
             uint8_t peek_buf[TAKION_MAX_PACKET];
-            /* MSG_PEEK: a DATA chunk here is equally valid proof of establishment (some real captures
-             * skip an explicit COOKIE_ACK), but this function has no reassembly/ack state to process it
-             * with - peeking leaves it in the socket's receive queue so the first takion_channel_poll()
-             * call handles it exactly like any other incoming DATA chunk, instead of this function
-             * quietly dropping it. */
+            /* MSG_PEEK: a DATA chunk here is equally valid proof of establishment (some captures show no
+             * explicit COOKIE_ACK), and peeking leaves it in the receive queue for the first
+             * takion_channel_poll() call to handle. */
             ssize_t n = channel_recv(ch, sock, peek_buf, sizeof(peek_buf), MSG_PEEK);
 
             if (n > 0) {
@@ -321,9 +317,8 @@ int takion_channel_send(takion_reliable_channel *ch, unsigned channel,
     return 1;
 }
 
-/* Shared by takion_channel_poll()'s two DATA-handling paths: accepts an in-order chunk into the
- * reassembler, advances the ack state, and SACKs. Returns whatever the reassembler returned
- * (1 = message complete, 0 = still assembling). */
+/* Accepts an in-order chunk into the reassembler, advances the ack state, and SACKs. Returns what the
+ * reassembler returned (1 = message complete, 0 = still assembling). */
 static int accept_data_chunk(takion_reliable_channel *ch, int is_first, unsigned channel,
                              const uint8_t *payload, size_t payload_length, int ending, uint32_t seq,
                              unsigned *out_channel, const uint8_t **out_message, size_t *out_length)
@@ -331,11 +326,9 @@ static int accept_data_chunk(takion_reliable_channel *ch, int is_first, unsigned
     int complete;
 
     if (is_first) {
-        /* takion_reassembler_first does not fill out_channel - it already knows the channel, because we
-         * just passed it in. Setting it here is not tidiness: without it a single-chunk message (the
-         * common case - anything under 1000 bytes) leaves the caller's channel variable uninitialised,
-         * which on hardware printed a control message as arriving on "channel 0x11bdc4". The
-         * continuation path gets it from takion_reassembler_continue. */
+        /* takion_reassembler_first does not fill out_channel, so without this a single-chunk message
+         * would leave the caller's channel uninitialised. The continuation path gets it from
+         * takion_reassembler_continue. */
         *out_channel = channel;
         complete = takion_reassembler_first(&ch->reassembler, channel, payload, payload_length, ending,
             out_message, out_length);
@@ -391,11 +384,7 @@ int takion_channel_await_control(takion_reliable_channel *ch, uint32_t want_type
         if (result == 1) {
             uint32_t type = 0xffffffffu;
 
-            /*
-             * A message whose type will not parse is dropped rather than treated as the one wanted.
-             * Returning success on an unparseable reply would turn "the console said something" into
-             * "the console said yes", which is the wrong direction to be wrong in.
-             */
+            /* A message whose type will not parse is dropped, not treated as the one wanted. */
             if (takion_control_peek_type(message, message_length, &type) && type == want_type) {
                 if (out_message != NULL)
                     *out_message = message;
@@ -433,15 +422,9 @@ int takion_channel_poll(takion_reliable_channel *ch, unsigned *out_channel,
     }
 
     /*
-     * PEEK BEFORE TAKING, because this socket is not ours alone.
-     *
-     * One UDP socket carries both the control association and the A/V stream. A recvfrom here on a
-     * packet whose verification tag does not match CONSUMES AND DESTROYS it: the PS3 port measured 9% of
-     * A/V units missing on a wired link that way.
-     *
-     * A caller that peeks before calling here cannot close the gap: a datagram can arrive between its
-     * peek and this call's recvfrom, and at three hundred packets a second that race fires constantly.
-     * So the peek is here, at the cost of one syscall per packet.
+     * Peek before taking: one UDP socket carries both the control association and the A/V stream, and a
+     * recvfrom here on an A/V packet would consume and destroy it. A caller's own peek cannot close the
+     * gap, because a datagram can arrive between its peek and this call's recvfrom.
      */
     n = channel_recv(ch, ch->sock, recv_buf, sizeof(recv_buf), MSG_PEEK);
     if (n < 0)
@@ -463,12 +446,8 @@ int takion_channel_poll(takion_reliable_channel *ch, unsigned *out_channel,
         return 0; /* not this association - ignore rather than trust an unverified peer */
 
     /*
-     * The GMAC check, after the association check and before anything acts on the contents. The
-     * association tag says which connection a packet claims to belong to; only this says whether it came
-     * from the peer that owns it.
-     *
-     * In counting mode the packet still goes through, so a mechanism that is wrong shows up as a number
-     * rather than as a session that mysteriously stops - see enable_verification.
+     * The GMAC check, after the association check and before anything acts on the contents. In counting
+     * mode the packet still goes through (see enable_verification).
      */
     if (ch->verify != NULL && !ch->verify(ch->verify_ctx, recv_buf, (size_t)n)) {
         ch->verify_dropped++;
@@ -509,8 +488,8 @@ int takion_channel_poll(takion_reliable_channel *ch, unsigned *out_channel,
                 out_channel, out_message, out_length) ? 1 : 0;
         }
 
-        /* Out of order: re-ack what we actually have, so the sender retransmits from there instead of
-         * waiting on a timer - "minimal in-order delivery" per spec sec8.2, not a buffering reassembler. */
+        /* Out of order: re-ack what we have, so the sender retransmits from there instead of waiting on a
+         * timer. Minimal in-order delivery per spec section 8.2, not a buffering reassembler. */
         if (ch->have_received_any)
             send_sack(ch);
         return 0;

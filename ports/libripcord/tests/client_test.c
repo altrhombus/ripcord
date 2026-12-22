@@ -1,21 +1,16 @@
 /*
  * ripcord - the connect sequence (ports/libripcord/client), on a host, with no console.
  *
- * WHAT CAN BE CHECKED WITHOUT A CONSOLE, and that is more than it sounds. halyard_client.c is a sequence
- * of network exchanges, and none of those can run here: nothing on this machine answers /sess/init, and
- * this suite never sends anything beyond loopback. But every decision it makes on a clock was factored
- * into halyard_client_policy.c so it could be held in place here, each with a hardware finding behind it:
+ * The network exchanges in halyard_client.c cannot run here. The decisions it makes on a clock, which
+ * live in halyard_client_policy.c, can:
  *
- *   the IDR latch      armed at the start (b141), re-requested every 200 ms until a keyframe (b124)
- *   the input cadence  cap48: state every 15 ms, history on a transition and every 200 ms unchanged
+ *   the IDR latch      armed at the start, re-requested every 200 ms until a keyframe
+ *   the input cadence  state every 15 ms, history on a transition and every 200 ms unchanged
  *   the defaults       every zero in the config, and the one flag where zero could not mean "default"
  *
- * The API around them is checked where it does not need a console: argument validation, the struct size
- * claim, the stage/end-reason bookkeeping, and teardown on an instance that never connected. Not a
- * connect() against loopback: see test_log_routing for why that would not stay on this machine.
- *
- * Two pieces of the core are checked here too: rc_tcp_connect's deadline (against loopback listeners)
- * and the rc_log sink.
+ * Also checked: argument validation, the struct size claim, the stage/end-reason bookkeeping, teardown
+ * on an instance that never connected, rc_tcp_connect's deadline (against loopback listeners) and the
+ * rc_log sink. This suite sends nothing beyond loopback.
  */
 #include "../client/halyard_client.h"
 #include "../client/halyard_client_policy.h"
@@ -35,7 +30,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-/* The host seam has no CSPRNG on purpose (see stun_test.c); nothing here derives a key. */
+/* The host seam has no CSPRNG on purpose (see rc_platform_host.c); nothing here derives a key. */
 int rc_random_bytes(uint8_t *out, size_t length)
 {
     size_t i;
@@ -216,14 +211,14 @@ static void test_config_defaults(void)
     memset(&in, 0, sizeof(in));
     halyard_client_config_resolve(&in, &out);
     CHECK(out.route == HALYARD_ROUTE_LOCAL, "route 0 is LOCAL");
-    CHECK(out.width == 1280 && out.height == 720, "the .NET default resolution");
-    CHECK(out.fps == 60, "the .NET default rate");
-    CHECK(out.bitrate_kbps == 10000, "the .NET default bitrate");
+    CHECK(out.width == 1280 && out.height == 720, "the default resolution");
+    CHECK(out.fps == 60, "the default rate");
+    CHECK(out.bitrate_kbps == 10000, "the default bitrate");
     CHECK(out.signin_prompt_window_ms == 20000u, "the PS3's sign-in window (b36)");
-    CHECK(out.senkusha_attempts == 20u, ".NET's senkusha attempts");
-    CHECK(out.stream_attempts == 100u, ".NET's stream attempts (cap55)");
+    CHECK(out.senkusha_attempts == 20u, "the default senkusha attempts");
+    CHECK(out.stream_attempts == 100u, "the default stream attempts");
     CHECK(out.attempt_interval_ms == 300u, "300 ms between attempts");
-    CHECK(out.rcvbuf_bytes == 4 * 1024 * 1024, ".NET's receive-buffer ask");
+    CHECK(out.rcvbuf_bytes == 4 * 1024 * 1024, "the default receive-buffer ask");
     CHECK(out.require_session_ready == 1, "a zero-initialised config waits for SESSION_ID");
     CHECK(out.allow_hevc == 0 && out.hdr == 0, "H.264 and SDR unless asked");
 
@@ -282,8 +277,7 @@ static void test_idr_latch(void)
     CHECK(!halyard_client_idr_due(&latch, t + 1000u), "a keyframe clears it");
     CHECK(latch.requests == 3u, "three requests went out (%u)", (unsigned)latch.requests);
 
-    /* The first request is not throttled even on a clock that starts at 0 - which the PS3's did not
-     * need to care about and a host's monotonic clock may. */
+    /* The first request is not throttled even on a clock that starts at 0. */
     halyard_client_idr_reset(&latch);
     halyard_client_idr_arm(&latch);
     CHECK(halyard_client_idr_due(&latch, 0u), "armed at t=0, the first request still goes");
@@ -440,11 +434,8 @@ static void test_cancel_before_anything_opens(void)
 
 /*
  * The core's own log lines reach the host's callback while a client exists, and stop when it is gone.
- *
- * NOT a connect against loopback, though that would exercise more: halyard_control_session_open sends
- * its ARM probe to the BROADCAST address as well as the unicast one (halyard_control_probe.c - a console
- * that has not been spoken to recently answers only the broadcast), so it cannot be run without a
- * datagram leaving the machine. This suite sends nothing beyond loopback.
+ * Not a connect against loopback: halyard_control_session_open sends its ARM probe to the broadcast
+ * address too, and this suite sends nothing beyond loopback.
  */
 static void test_log_routing(void)
 {
@@ -463,7 +454,7 @@ static void test_log_routing(void)
     CHECK(rc_log_sink_user() == NULL, "destroy returned the sink");
 }
 
-/* ---- Slice 0: rc_tcp_connect's deadline -------------------------------------------------------------- */
+/* ---- rc_tcp_connect's deadline ---------------------------------------------------------------------- */
 
 static int listen_loopback(unsigned short *out_port)
 {
@@ -519,7 +510,7 @@ static void test_tcp_connect_deadline(void)
     CHECK(rc_tcp_connect("not-an-address", port) < 0, "a host that is not a dotted quad is refused");
 }
 
-/* ---- Slice 0: the log sink -------------------------------------------------------------------------- */
+/* ---- The log sink ----------------------------------------------------------------------------------- */
 
 static char g_sink_lines[4][64];
 static int g_sink_count;
@@ -553,8 +544,7 @@ static void test_log_sink(void)
 
 static void test_senkusha_version_literal(void)
 {
-    /* halyard_client.c sends the PS3's hardware-proven literal; the builder must agree with it, or one
-     * of them encodes protobuf wrongly. */
+    /* halyard_client.c sends this literal; the builder must agree with it. */
     static const uint8_t kLiteral[] = { 0x08, 0x1F, 0xFA, 0x01, 0x02, 0x08, 0x09 };
     static const uint32_t kNine[] = { 9u };
     uint8_t built[32];

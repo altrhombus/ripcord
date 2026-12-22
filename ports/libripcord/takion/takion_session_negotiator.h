@@ -1,35 +1,26 @@
 /*
  * libripcord - the stream key agreement (spec sec4.2/sec5.1-5.3).
  *
- * Ported from Ripcord.Protocol.Halyard.Takion.TakionSessionNegotiator. This is the exchange that turns a
- * connected Takion transport into an encrypted one: each side sends an ephemeral ECDH public key
+ * Turns a connected Takion transport into an encrypted one: each side sends an ephemeral ECDH public key
  * authenticated by an HMAC over it, and the agreed secret becomes the per-direction AES-128 keys and
  * base IVs that stream/stream_packet_crypto.h is initialised with.
  *
- * NO SOCKET, DELIBERATELY - the same split halyard_discovery.h and the Takion codecs already use. This
- * module produces the bytes to send and consumes the bytes received; whoever owns the reliable channel
- * moves them. That keeps the whole key agreement host-testable.
+ * No socket: this module produces the bytes to send and consumes the bytes received, and the owner of
+ * the reliable channel moves them. It does not build the launch spec or generate the handshakeKey.
  *
- * WHERE THIS SITS in the connect sequence (HalyardTakionStream.StartAsync):
- *   1. /sess/ctrl control plane is up - it is what carries handshakeKey to the console, see below.
+ * Where it sits in the connect sequence:
+ *   1. /sess/ctrl control plane is up (it carries handshakeKey to the console).
  *   2. Takion SCTP handshake completes.
  *   3. The reliable channel is running, unsealed.
- *   4. >>> this module: SESSION_REQUEST out, SESSION_REPLY in, per-direction keys out <<<
- *   5. GMAC sealing is switched on with those keys; everything after this point is authenticated.
+ *   4. This module: SESSION_REQUEST out, SESSION_REPLY in, per-direction keys out.
+ *   5. GMAC sealing is switched on with those keys.
  * Both messages ride TAKION_CHANNEL_SESSION (0x0001) as reliable DATA.
  *
- * ON handshakeKey. It is 16 fresh random bytes generated per session by the CLIENT, NOT derived from
- * the pairing record and NOT related to the control-plane KDF. It reaches the console inside the launch
- * spec - AES-128-OFB-encrypted under the control plane's "out1" key and base64'd
- * (halyard_control_streaminfo_crypt), as the JSON member "handshakeKey" - so by the time this exchange
- * runs, both sides know it and can each authenticate the other's public key with it. It binds the two
- * ECDH public keys to a session the console already agreed to and contributes no long-term secrecy; a
- * caller that passes a fixed value instead of random bytes has removed the exchange's only protection
- * against a man in the middle.
- *
- * WHAT THIS DOES NOT DO. It does not build the launch spec (that needs session configuration - codec,
- * resolution, bitrate - and belongs to whoever owns the connect flow), and it does not generate the
- * handshakeKey. Both arrive as caller-supplied inputs.
+ * handshakeKey is 16 fresh random bytes the client generates per session. It is not derived from the
+ * pairing record or the control-plane KDF. It reaches the console inside the launch spec, as the JSON
+ * member "handshakeKey" (AES-128-OFB-encrypted under the control plane's "out1" key and base64'd,
+ * halyard_control_streaminfo_crypt), and each side authenticates the other's public key with it. It
+ * must be random: a fixed value removes the exchange's only protection against a man in the middle.
  */
 #ifndef TAKION_SESSION_NEGOTIATOR_H
 #define TAKION_SESSION_NEGOTIATOR_H
@@ -48,19 +39,14 @@
 #define TAKION_CLIENT_VERSION 17u
 
 /*
- * The largest peer point this code handles: an uncompressed P-521 point, 0x04 || X(66) || Y(66).
- *
- * Stated here rather than pulled in from rc_ecdh.h, because this header is included by callers that do
- * not otherwise need the crypto layer on their include path - and making a diagnostic field drag a new
- * dependency through every port's Makefile is the wrong trade. rc_ecdh.h's RC_ECDH_PUBKEY_MAX is the
- * same number for the same reason; if a larger curve ever appears, both move together.
+ * The largest peer point this code handles: an uncompressed P-521 point, 0x04 || X(66) || Y(66). Must
+ * equal rc_ecdh.h's RC_ECDH_PUBKEY_MAX.
  */
 #define TAKION_SESSION_PEER_KEY_MAX 133u
 
 /*
- * The observed session-key string. It is a literal, not an identifier this port is failing to fill in:
- * the vendor client sends exactly this on a direct LAN session, and the console accepts it. Treated as a
- * protocol constant for the same reason the "PS5" platform tag is.
+ * The session-key string. A protocol constant: the vendor client sends exactly this literal on a direct
+ * LAN session, and the console accepts it.
  */
 #define TAKION_SESSION_KEY "InvalidSessionId"
 
@@ -76,30 +62,17 @@ typedef struct {
     uint8_t receive_aes_key[16];
     uint8_t receive_base_iv[16];
     int established;
-    /*
-     * Set by accept_reply on every call - TAKION_SESSION_REJECT_* below. Diagnostic only: nothing in the
-     * protocol depends on it, and a caller may ignore it.
-     */
+    /* Set by accept_reply on every call: TAKION_SESSION_REJECT_* below. Diagnostic only. */
     int last_reject_reason;
 
     /*
-     * The peer's public key as it arrived, recorded for diagnosis only.
-     *
-     * A curve disagreement and a derivation that failed for some other reason are the same refusal from
-     * outside, and the length is what tells them apart: 65 is P-256, 133 is P-521, anything else is
-     * neither. The first byte is kept too - an uncompressed point starts 0x04, and a key that is the
-     * right length with the wrong prefix is a different problem again.
+     * The peer's public key length and first byte as they arrived. Diagnostic only: 65 is P-256, 133 is
+     * P-521, and an uncompressed point starts 0x04.
      */
     size_t last_peer_key_length;
     uint8_t last_peer_key_prefix;
 
-    /*
-     * The peer's point itself, copied here rather than left as a pointer into a buffer the caller may
-     * have moved on from: the reply points into the channel's own storage, and re-reading it after the
-     * next poll gives other bytes, a dump that contradicts the prefix recorded beside it.
-     *
-     * A public key for one session. Sized for the largest curve this code knows.
-     */
+    /* A copy of the peer's point. Diagnostic only. */
     uint8_t last_peer_key[TAKION_SESSION_PEER_KEY_MAX];
 
     /* When the refusal was DERIVE: which backend call failed and what it returned. RC_ECDH_STEP_* and
@@ -112,9 +85,8 @@ typedef struct {
     int last_precheck_step;
     int last_precheck_code;
 
-    /* What the derivation was handed, recorded inside it. Compare last_derive_fingerprint against a
-     * fingerprint of last_peer_key: equal means the same bytes reached both, and the difference is the
-     * environment rather than the data. */
+    /* What the derivation was handed, recorded inside it. last_derive_fingerprint equals a fingerprint
+     * of last_peer_key when the same bytes reached both. */
     unsigned long last_derive_fingerprint;
     size_t last_derive_private_length;
     unsigned last_derive_curve;
@@ -126,9 +98,8 @@ unsigned takion_session_curve_for_version(uint32_t protocol_version);
 /*
  * Starts a negotiation: generates the ephemeral pair and builds the SESSION_REQUEST to send.
  *
- * `launch_spec` is the already-encrypted, already-base64 launch spec (see the header note on
- * handshakeKey - the plaintext of that same spec is where handshakeKey travels). `handshake_key` must be
- * the same 16 bytes embedded in it.
+ * `launch_spec` is the already-encrypted, already-base64 launch spec. `handshake_key` must be the same
+ * 16 bytes embedded in its plaintext.
  *
  * Returns the number of bytes written to `out_request`, or 0 on failure (no ECDH backend, bad curve, RNG
  * refused, buffer too small).
@@ -141,14 +112,10 @@ size_t takion_session_negotiator_begin(takion_session_negotiator *ctx,
                                        uint8_t *out_request, size_t out_request_size);
 
 /*
- * WHY accept_reply SAID NO, recorded in the context (last_reject_reason) rather than returned.
+ * Why accept_reply refused, recorded in last_reject_reason.
  *
- * accept_reply returns a single 0 for every refusal; this says which. A field rather than a parameter,
- * so a caller that does not want the reason passes nothing for it.
- *
- * The distinction that matters most is SIGNATURE vs the rest: a signature that does not verify means the
- * console computed it under a different handshakeKey than the one we embedded, which points at the launch
- * spec's encryption rather than at anything in this file.
+ * SIGNATURE means the console signed under a different handshakeKey than the one we embedded, which
+ * points at the launch spec's encryption.
  */
 #define TAKION_SESSION_REJECT_NONE        0  /* no refusal recorded - either accepted, or never called */
 #define TAKION_SESSION_REJECT_ARGUMENTS   1
@@ -163,11 +130,9 @@ size_t takion_session_negotiator_begin(takion_session_negotiator *ctx,
 /*
  * Consumes a SESSION_REPLY and, if it checks out, derives all four key/IV values into `ctx`.
  *
- * Returns 1 on success. Returns 0 - leaving ctx->established clear - if the message is not a well-formed
+ * Returns 1 on success. Returns 0, leaving ctx->established clear, if the message is not a well-formed
  * SESSION_REPLY, if the console rejected our version, if it carried no ECDH key, if the peer key is not
  * on our curve or not on the curve at all, or if its ecdhSignature does not verify under handshakeKey.
- * That last check is the one that matters: without it, anything able to inject a DATA chunk on this
- * channel could substitute its own public key and read the whole session.
  */
 int takion_session_negotiator_accept_reply(takion_session_negotiator *ctx,
                                            const uint8_t *reply, size_t reply_length,

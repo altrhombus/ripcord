@@ -1,10 +1,9 @@
 // The authenticated cloud REST surface: account info, the console list, the session-manager lifecycle
-// (create, read, leave), the wake command, and the signaling channel. Ported from HalyardCloudClient.cs;
-// structure and ordering from docs/protocol/ps5-cloud-session-api.md.
+// (create, read, leave), the wake command, and the signaling channel
+// (docs/protocol/ps5-cloud-session-api.md).
 //
-// Every request body is built with WireJSON so it is the .NET body byte for byte (see WireEncoding.swift
-// for why that is the target, and why JSONEncoder cannot reach it). The builders are separate static
-// functions so the tests can pin each body without a network.
+// Every request body is built with WireJSON, which fixes key order and escaping (WireEncoding.swift). The
+// builders are separate static functions so the tests can pin each body without a network.
 
 import Foundation
 
@@ -77,8 +76,8 @@ public final class CloudClient: Sendable {
     }
 
     /// Sends a signaling OFFER. `sid` and `reqID` are the caller's because a session offers more than one
-    /// connection: the captured client numbers them 1 and 2, with reqIds 1 and 3, and two offers both
-    /// claiming stream 1 made the second connection collide with the first.
+    /// connection: the observed client numbers them 1 and 2, with reqIds 1 and 3. Two offers both claiming
+    /// stream 1 make the second connection collide with the first.
     public func sendOffer(sessionID: String, accountID: String, consoleDUID: String, candidates: [SignalingCandidate],
                           localHashedID: [UInt8] = [], reqID: Int = 1, sid: Int = 1) async throws(CloudError) {
         let body = Self.offerBody(accountID: accountID, candidates: candidates, localHashedID: localHashedID,
@@ -107,7 +106,7 @@ public final class CloudClient: Sendable {
         _ = try await sendJSON("POST", "\(CloudEndpoints.sessions)/\(sessionID)/sessionMessage", envelope)
     }
 
-    // MARK: - Bodies, byte for byte the .NET ones
+    // MARK: - Bodies, byte for byte
 
     static func createSessionBody(pushContextID: String) -> WireJSON {
         .object([("remotePlaySessions", .array([.object([("members", .array([.object([
@@ -131,12 +130,11 @@ public final class CloudClient: Sendable {
     }
 
     /// `initialParams`, which is itself a JSON *string* inside the command. Fields and order match a
-    /// captured vendor command exactly (cap64, re-confirmed against cap96, cap97 and cap107): accountId,
-    /// roomId, sessionId, clientType, data1, data2, and nothing else. `data3` is not sent.
+    /// captured vendor command exactly: accountId, roomId, sessionId, clientType, data1, data2, and nothing
+    /// else. `data3` is not sent.
     ///
-    /// **accountId is a JSON number, not a string**: every capture shows a bare 19-digit integer. It falls
-    /// back to a quoted string only if it is somehow not numeric, as .NET does. The comma spacing is the
-    /// captures' too.
+    /// accountId is a JSON number, not a string: a bare 19-digit integer. It falls back to a quoted string
+    /// only if it is not numeric. The comma spacing is the captures' too.
     static func initialParams(accountID: String, sessionID: String, clientType: String, seeds: ConnectSeeds) -> String {
         let accountJSON = numericAccountID(accountID).map(String.init) ?? WireJSON.quoted(accountID)
         return "{\"accountId\":\(accountJSON), "
@@ -147,7 +145,7 @@ public final class CloudClient: Sendable {
             + "\"data2\":\(WireJSON.quoted(seeds.data2))}"
     }
 
-    /// `ulong.TryParse` with its default style: optional surrounding whitespace and an optional leading `+`.
+    /// An unsigned 64-bit decimal, with optional surrounding whitespace and an optional leading `+`.
     static func numericAccountID(_ text: String) -> UInt64? {
         var digits = Substring(text.trimmingCharacters(in: .whitespaces))
         if digits.first == "+" { digits = digits.dropFirst() }
@@ -155,11 +153,10 @@ public final class CloudClient: Sendable {
         return UInt64(digits)
     }
 
-    /// Field for field against our own capture of one OFFER. `skey` really is sixteen zero bytes at this
-    /// stage and `mappedAddr` really is the literal "0.0.0.0": both look like placeholders a reimplementation
-    /// would be tempted to fix, and both were verified. `defaultRouteMacAddr` is sent empty rather than
-    /// omitted, as the capture shows. `localHashedId` is sent when there is one: the 9303 prelude names both
-    /// peers by the ids they published here.
+    /// Field for field against our own capture of one OFFER. `skey` is sixteen zero bytes at this stage and
+    /// `mappedAddr` is the literal "0.0.0.0": both verified, neither is a placeholder to fix.
+    /// `defaultRouteMacAddr` is sent empty rather than omitted. `localHashedId` is sent when there is one:
+    /// the 9303 prelude names both peers by the ids they published here.
     static func offerBody(accountID: String, candidates: [SignalingCandidate], localHashedID: [UInt8],
                           reqID: Int, sid: Int) -> String {
         WireJSON.object([
@@ -186,15 +183,13 @@ public final class CloudClient: Sendable {
         "{\"action\":\"RESULT\",\"reqId\":\(reqID),\"error\":0,\"connRequest\":{}}"
     }
 
-    /// The ACCEPT, hand-built, as .NET builds it.
+    /// The ACCEPT, hand-built.
     ///
     /// - The candidate describes the **selected pair**, not another advertisement: the *console's* address
-    ///   and port in `addr`/`port`, ours in `mappedAddr`/`mappedPort`. The opposite of an OFFER's, and easy
-    ///   to get backwards.
+    ///   and port in `addr`/`port`, ours in `mappedAddr`/`mappedPort`. The opposite of an OFFER's.
     /// - **It is deliberately malformed.** The vendor's client emits `"localPeerAddr":,`, a key with no
     ///   value, and the console accepts it. PSN never parses this (the whole body is an opaque string in the
-    ///   payload), so reproducing the bytes is safer than "correcting" them into an untested deviation. Do
-    ///   not tidy this. The values are interpolated unescaped, as .NET interpolates them.
+    ///   payload). Do not tidy this. The values are interpolated unescaped.
     static func acceptBody(reqID: Int, sid: Int, peerSid: Int, consoleCandidate: SignalingCandidate,
                            localAddress: String, localPort: Int) -> String {
         let candidate = "{\"type\":\"\(consoleCandidate.type)\",\"addr\":\"\(consoleCandidate.address)\""
@@ -220,8 +215,7 @@ public final class CloudClient: Sendable {
 
     private func getJSON<T: Decodable>(_ type: T.Type, _ url: String) async throws(CloudError) -> T {
         let body = try await send(Self.request("GET", url))
-        // `null` or unreadable is one failure, as .NET's "Empty/invalid response" (its JsonException on an
-        // unparseable body escapes as the framework's own type; here both are the same case).
+        // `null` or unreadable is one failure.
         guard let value = (try? JSONDecoder().decode(T?.self, from: body)) ?? nil else {
             throw .invalidResponse("Empty/invalid response from \(url).", body: String(decoding: body, as: UTF8.self))
         }
@@ -239,7 +233,7 @@ public final class CloudClient: Sendable {
         var request = request
         let token = try await tokens.accessToken()
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        // On every captured vendor cloud call. Required on-wire, set per request.
+        // Required on-wire, set per request.
         request.setValue(CloudEndpoints.cloudUserAgent, forHTTPHeaderField: "User-Agent")
 
         let (status, body) = try await http.send(request)

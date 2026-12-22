@@ -12,15 +12,12 @@ public enum HalyardStreamCurve
 /// <summary>
 /// The v1 stream key agreement. Each side generates an ephemeral ECDH keypair and exchanges the uncompressed
 /// public key, authenticated by <c>ecdhSignature = HMAC-SHA256(handshakeKey, pubkey)</c> (handshakeKey being
-/// the 16 random bytes carried in the streaminfo). After each side verifies the peer's signature, the shared
-/// secret is the ECDH X coordinate, from which per-direction AES-128 key/IV pairs are derived with an
-/// SP 800-108-style single-block HMAC-SHA256 KDF.
+/// the 16 random bytes carried in the streaminfo). The shared secret is the ECDH X coordinate, from which
+/// per-direction AES-128 key/IV pairs are derived with an SP 800-108-style single-block HMAC-SHA256 KDF.
 ///
-/// <para>The curve is <b>version-dependent</b> (wire-confirmed): protocol versions 0x0d–0x11 use <b>P-521</b>
-/// (133-byte pubkey), others use P-256 (65-byte). The shared X (32 bytes for P-256, 66 for P-521) is used
-/// directly as the HMAC key with <b>no reduction</b> - live-validated against a full 66-byte P-521 X dump,
-/// which reproduces the real console's per-direction keys byte-for-byte (HMAC-SHA256 internally hashes the
-/// over-length key).</para>
+/// <para>The curve is version-dependent (wire-confirmed): protocol versions 0x0d–0x11 use P-521 (133-byte
+/// pubkey), others use P-256 (65-byte). The shared X (32 bytes for P-256, 66 for P-521) is used directly as
+/// the HMAC key with no reduction, validated against a console's per-direction keys.</para>
 ///
 /// <para>Directions: client→server = 2, server→client = 3 (from the client's point of view).</para>
 /// </summary>
@@ -42,25 +39,16 @@ public static class HalyardStreamKeySchedule
 
     /// <summary>
     /// The version the console acks on the v2 path, outside the range above. Its curve is P-521 by the console's
-    /// 133-byte stream public key in the vendor client's own session (rp_sethk9 frame 10739). <c>[X]</c> for a
-    /// session of this client: observed only there.
+    /// 133-byte stream public key in the vendor client's own session. <c>[X]</c> for a session of this client:
+    /// observed only there.
     /// </summary>
     public const int V2Version = 0x14;
 
     /// <summary>
-    /// Map a negotiated protocol version to its ECDH curve.
-    ///
-    /// <para><b>Throws for any version outside 0x0d–0x11 and <see cref="V2Version"/>, deliberately.</b> There
-    /// is no P-256 default: versions 0xd–0x11 use P-521 (ps5-remoteplay-v1-spec.md §5.2, the 2026-07-22
-    /// live-parse), and P-256 for any other version is a guess no capture supports.</para>
-    ///
-    /// <para>A wrong curve does not fail where it is chosen. The handshake completes, both sides derive
-    /// different secrets, and the console rejects the session with no reason attached; an exception naming
-    /// the version is the better failure.</para>
-    ///
-    /// <para>The P-256 machinery is correct as it stands: <see cref="DeriveSharedSecret"/> selects it
-    /// from a 65-byte peer key, which is evidence rather than inference. To support another version, observe
-    /// a session on it and widen the range — do not add a fallback.</para>
+    /// Maps a negotiated protocol version to its ECDH curve: P-521 for 0x0d–0x11
+    /// (ps5-remoteplay-v1-spec.md §5.2) and <see cref="V2Version"/>. Throws for any other version; there is
+    /// no P-256 default. A wrong curve completes the handshake and then fails as a session rejection with no
+    /// reason. To support another version, observe a session on it and widen the range.
     /// </summary>
     /// <exception cref="NotSupportedException">The version's curve has never been observed.</exception>
     public static HalyardStreamCurve CurveForVersion(int protocolVersion)
@@ -95,14 +83,9 @@ public static class HalyardStreamKeySchedule
     }
 
     /// <summary>
-    /// Generate an ephemeral ECDH keypair on the given curve, returning the handle and its uncompressed public
-    /// key (65 bytes for P-256, 133 for P-521).
+    /// Generates an ephemeral ECDH keypair on the given curve, returning the handle and its uncompressed public
+    /// key (65 bytes for P-256, 133 for P-521). The caller owns the handle.
     /// </summary>
-    /// <remarks>
-    /// The curve is required, with no default, for the reason <see cref="CurveForVersion"/> has none: a
-    /// default of P-256 would silently give a caller that had not thought about the curve the one this
-    /// project has never validated against hardware.
-    /// </remarks>
     public static (ECDiffieHellman KeyPair, byte[] PublicKey) GenerateKeyPair(HalyardStreamCurve curve)
     {
         int cs = CoordinateSize(curve);
@@ -116,9 +99,8 @@ public static class HalyardStreamKeySchedule
     }
 
     /// <summary>
-    /// Compute the raw ECDH shared secret (the X coordinate) from our private key and the peer's uncompressed
-    /// public key. The curve is auto-detected from the key length (65 → P-256, 133 → P-521); the result is 32
-    /// or 66 bytes respectively.
+    /// Computes the raw ECDH shared secret (the X coordinate) from our private key and the peer's uncompressed
+    /// public key. The curve follows the key length (65 → P-256, 133 → P-521); the result is 32 or 66 bytes.
     /// </summary>
     public static byte[] DeriveSharedSecret(ECDiffieHellman localKeyPair, ReadOnlySpan<byte> peerPublicKey)
     {
@@ -145,7 +127,7 @@ public static class HalyardStreamKeySchedule
         return localKeyPair.DeriveRawSecretAgreement(peer.PublicKey);
     }
 
-    /// <summary>Right-align a field element into a fixed-size span (handles a leading-zero-trimmed export).</summary>
+    /// <summary>Right-aligns a field element into a fixed-size span (an export may trim leading zeros).</summary>
     private static void CopyFieldElement(ReadOnlySpan<byte> element, Span<byte> destination)
     {
         destination.Clear();
@@ -153,15 +135,15 @@ public static class HalyardStreamKeySchedule
     }
 
     /// <summary>
-    /// Derive the AES-128 key and 16-byte base IV for one channel direction (SP 800-108 counter mode, one
+    /// Derives the AES-128 key and 16-byte base IV for one channel direction (SP 800-108 counter mode, one
     /// block):
     /// <code>
     /// info  = 0x01 || dir || 0x00 || handshakeKey(16) || 0x01 0x00     (21 bytes; 0x0100 = 256 output bits)
     /// block = HMAC-SHA256(sharedSecret, info)      (sharedSecret = the ECDH X, 32 or 66 bytes; HMAC hashes it)
     /// aesKey = block[0:16] ; baseIv = block[16:32]
     /// </code>
-    /// Live-validated (2026-07-22): reproduces a real console's per-direction send/recv key+IV byte-for-byte
-    /// (P-521 X, dumped handshakeKey). The length field is <c>0x01 0x00</c>; <c>0x00 0x01</c> does not reproduce them.
+    /// Validated against a console's per-direction key and IV. The length field is <c>0x01 0x00</c>, not
+    /// <c>0x00 0x01</c>.
     /// </summary>
     public static DirectionKeys DeriveDirection(ReadOnlySpan<byte> sharedSecret, ReadOnlySpan<byte> handshakeKey, byte direction)
     {

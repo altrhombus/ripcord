@@ -9,15 +9,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// Reachability probing and the rest-settle watch.
-///
-/// <para>
-/// Run against a fake probe, so no real console is needed and the rest watch does not wait a real minute for
-/// its budget to run out. Both the concurrency claim ("one offline console must not delay the others") and the
-/// budget are asserted here.
-/// </para>
-/// </summary>
+/// <summary>Reachability probing and the rest-settle watch, against a fake probe and recorded delays.</summary>
 public class ConsoleReachabilityMonitorTests
 {
     private static PairedConsole Console(string host, string platform = "Ps5") =>
@@ -33,8 +25,7 @@ public class ConsoleReachabilityMonitorTests
 
     // ---- a console whose DHCP lease moved it -------------------------------------------------------
     //
-    // The address stored at pairing is a lease, not an identity. Probing the address we remember is the one
-    // question guaranteed to fail once it changes, and every console on a normal home network is a DHCP client.
+    // The address stored at pairing is a lease, not an identity.
 
     private static DiscoveredConsole Discovered(string hostId, string ip, bool awake = true) =>
         new(hostId, "PS5-8A2F", ConsolePlatform.Halyard, IPAddress.Parse(ip), awake, DiscoveryTransport.LanBroadcast);
@@ -44,13 +35,12 @@ public class ConsoleReachabilityMonitorTests
 
     // ---- silence is not an answer ------------------------------------------------------------------
     //
-    // Found on hardware: a console powered on for an entire session was reported unreachable, and picking it
-    // while the status still read "detecting" connected first time. One SRCH datagram, one second, no retry.
+    // One lost probe datagram must not report a powered-on console as unreachable.
 
     [Fact]
     public async Task AProbeThatIsLostOnce_DoesNotCondemnAConsoleThatIsThere()
     {
-        // The exact hardware symptom: the first ask is lost crossing a VLAN onto 2.4 GHz, the console is awake.
+        // The first ask is lost, and the console is awake.
         var probe = new FakeProbe().Answers("10.0.0.5", null, true);
         var card = new ConsoleCardViewModel(Console("10.0.0.5"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(probe);
@@ -63,8 +53,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task AConsoleThatAnswers_IsNotAskedTwice()
     {
-        // Retrying silence must not become polling. An answer of either kind is ground truth, so the common
-        // case still costs exactly one datagram per console.
+        // An answer of either kind is final, so the common case costs one datagram per console.
         var probe = new FakeProbe().Answers("10.0.0.5", true);
         var card = new ConsoleCardViewModel(Console("10.0.0.5"), new ImmediateUiDispatcher());
 
@@ -91,8 +80,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task AnUnreachableConsole_IsDimmedButStillOfferedToTheUser()
     {
-        // The dead end this removes: silence is the only route to Offline, and silence is not knowledge. It
-        // may dim the action to admit we could not reach the console; it may not take the action away.
+        // Silence may dim the action. It may not take the action away.
         var card = new ConsoleCardViewModel(Console("10.0.0.5"), new ImmediateUiDispatcher());
 
         await new ConsoleReachabilityMonitor(new FakeProbe().Answers("10.0.0.5", (bool?)null))
@@ -134,8 +122,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task AConsolePairedFromAway_LearnsItsHostIdWhenItAnswersAtItsHomeAddress()
     {
-        // Hardware, 2026-12-17: the away record held the console's home address, so at home it answered there,
-        // the relocation that learns a host id never ran, and the card stayed without one.
+        // The away record holds the console's home address, so at home it answers there with no relocation.
         PairedConsole? saved = null;
         int broadcasts = 0;
         var card = new ConsoleCardViewModel(PairedFromAway("10.0.0.5"), new ImmediateUiDispatcher());
@@ -228,8 +215,7 @@ public class ConsoleReachabilityMonitorTests
 
         Assert.Equal(ConsoleReachability.Online, card.Reachability);
 
-        // Followed in the card AND persisted: a relocation that lasted only as long as the page would leave
-        // every later connect using the stale address again, which is the whole bug.
+        // Followed in the card and persisted, so later connects do not use the stale address.
         Assert.Equal("10.0.0.99", card.Console.Host);
         Assert.Equal("10.0.0.99", saved?.Host);
         Assert.Equal("host-abc", saved?.HostId);
@@ -253,8 +239,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task ADifferentConsoleAnsweringTheBroadcast_IsNotMistakenForOurs()
     {
-        // Matched on host-id and never on anything else: adopting a stranger's address would point our
-        // credential at somebody else's console.
+        // Matched on host-id only: adopting a stranger's address would point our credential at another console.
         PairedConsole? saved = null;
         var card = new ConsoleCardViewModel(WithHostId("10.0.0.5", "host-abc"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
@@ -273,8 +258,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task AConsolePairedByTypedAddress_CannotBeFollowed()
     {
-        // No host-id, so there is nothing to match on. A real limitation, and the reason pairing prefers a
-        // discovered console over a typed address.
+        // No host-id, so there is nothing to match on.
         var asked = false;
         var card = Card("10.0.0.5");
         var monitor = new ConsoleReachabilityMonitor(
@@ -294,8 +278,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task RelocationIsTriedBeforeTheAccount_SoALocalConsoleStaysLocal()
     {
-        // Order matters: a console that merely moved is still on this network, and routing it through the
-        // cloud would trade a fast local stream for a slow remote one over a stale address.
+        // A console that merely moved is still on this network and must not be routed through the cloud.
         var askedAccount = false;
         var card = new ConsoleCardViewModel(
             WithHostId("10.0.0.5", "host-abc") with { CloudDeviceId = "duid-1" },
@@ -345,9 +328,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task AConsoleThatIsSilentButListedByTheAccount_IsAwayNotOffline()
     {
-        // The whole point of the distinction. A discovery probe cannot leave the subnet, so silence from a
-        // console elsewhere says nothing about it -- and calling it Offline made it unconnectable from the app
-        // while the account route could reach it perfectly well.
+        // A discovery probe cannot leave the subnet, so silence from a console elsewhere says nothing about it.
         var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
@@ -362,8 +343,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task AConsoleTheAccountDoesNotList_StaysOffline()
     {
-        // Listed for the account but not this console: it really is unreachable, and saying otherwise would
-        // promise a connect that fails.
+        // Listed for the account but not this console: it really is unreachable.
         var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
@@ -383,7 +363,6 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task ACodePairedConsoleTheAccountListsByName_IsLinkedSavedAndAway()
     {
-        // The hotspot evening: a console paired by code had no link, so it tried its home address and failed.
         // Silent, it is matched to the account's list by the name it reports, and the link is kept.
         PairedConsole? saved = null;
         var card = new ConsoleCardViewModel(Reporting("10.0.0.5", "Living room"), new ImmediateUiDispatcher());
@@ -403,8 +382,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task TwoListedConsolesWithItsName_LinkNothing()
     {
-        // An ambiguous name is not a guess worth making: a wrong link would send this console's connect to
-        // someone else's.
+        // An ambiguous name links nothing: a wrong link would send this console's connect to another.
         PairedConsole? saved = null;
         var card = new ConsoleCardViewModel(Reporting("10.0.0.5", "PS5"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
@@ -470,8 +448,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task AConsoleThatAnswersLocally_NeverCostsAnAccountCall()
     {
-        // The common case, and it must stay free: everything on this network answers, so the list is never
-        // fetched at all.
+        // Everything on this network answers, so the list is never fetched.
         var asked = 0;
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", true).Answers("10.0.0.6", false),
@@ -490,8 +467,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task SeveralSilentConsoles_ShareOneAccountCall()
     {
-        // One call for the list, not one per card -- which is the reason this takes a function and not the
-        // account seam itself.
+        // One call for the list, not one per card.
         var asked = 0;
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null).Answers("10.0.0.6", (bool?)null),
@@ -514,8 +490,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task WhenAskingTheAccountFails_TheConsoleIsOfflineRatherThanAnError()
     {
-        // A status dot is not worth surfacing an error over, and offline is what the user would have seen
-        // before there was an account tier at all.
+        // A status dot is not worth surfacing an error over.
         var card = new ConsoleCardViewModel(CloudConsole("10.0.0.5", "duid-1"), new ImmediateUiDispatcher());
         var monitor = new ConsoleReachabilityMonitor(
             new FakeProbe().Answers("10.0.0.5", (bool?)null),
@@ -632,7 +607,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task Probe_ThatThrows_LeavesTheCardCheckingRatherThanClaimingOffline()
     {
-        // A probe that blew up has told us nothing. Reporting "Offline" would be inventing a fact.
+        // A probe that threw has told us nothing.
         var probe = new FakeProbe { Throws = _ => new OperationCanceledException() };
         var card = Card("10.0.0.7");
 
@@ -644,8 +619,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task Probe_UsesTheConsolesOwnRecord_SoFamilyIsPreserved()
     {
-        // The probe needs the record, not just an address: a PS4 answers on a different port and version, and
-        // probing it as a PS5 would report a healthy console as offline.
+        // A PS4 answers on a different port and version, so the probe needs the record, not just an address.
         var probe = new FakeProbe().Answers("10.0.0.9", true);
         var ps4 = Card("10.0.0.9", platform: "Ps4");
 
@@ -659,8 +633,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task Probes_RunConcurrently_SoOneSlowConsoleDoesNotDelayTheOthers()
     {
-        // The claim the original code's comment made and nothing verified.
-        // (bool?)null, not a bare null: a bare null binds to the params ARRAY rather than to one element.
+        // (bool?)null, not a bare null: a bare null binds to the params array, not to one element.
         var probe = new FakeProbe().Answers("slow", (bool?)null).Answers("fast", true).Gate("slow");
         var slow = Card("slow");
         var fast = Card("fast");
@@ -739,8 +712,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task RestWatch_TreatsATransientNoReplyAsStillSettling()
     {
-        // A bare no-reply can be a momentary gap mid-transition, so it must not end the watch early with
-        // "Offline" when the very next probe would have reported clean rest.
+        // A bare no-reply can be a momentary gap mid-transition, so it must not end the watch with "Offline".
         var probe = new FakeProbe().Answers("10.0.0.7", null, false);
         var card = Card("10.0.0.7");
 
@@ -752,8 +724,7 @@ public class ConsoleReachabilityMonitorTests
     [Fact]
     public async Task RestWatch_BudgetExhausted_ReportsTheLastThingItActuallySaw()
     {
-        // The console never rested. Leaving the card stuck on "Going to sleep…" forever would be worse than
-        // telling the truth, so the last observed state wins.
+        // The console never rested, so the last observed state wins.
         var probe = new FakeProbe().Answers("10.0.0.7", true);
         var delay = new RecordingDelay();
         var card = Card("10.0.0.7");

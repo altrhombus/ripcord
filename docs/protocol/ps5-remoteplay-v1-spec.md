@@ -59,7 +59,7 @@ them (needs `pip install cryptography`); each prints `OK`:
 | `/sess/ctrl` field encryption | `rp_auth_reimpl.py` | full `RP-Auth`+`RP-OSType` reproduce wire-confirmed values **[V]** |
 | Streaminfo config | `streaminfo_reimpl.py` | `AES-128-OFB(out1)` regenerates the captured keystream **[V]** |
 | Stream key schedule + GMAC | `stream_crypto_reimpl.py` | ECDH→KDF→per-packet GMAC round-trip + rotation **[C]** |
-| Stream key derivation vs hardware | `LiveStreamKeyVectorTests` | `DeriveDirection` reproduces the dumped console send/recv keys **[V]** |
+| Stream key derivation vs hardware | `LiveStreamKeyVectorTests` | `DeriveDirection` reproduces the dumped console send/recv keys **[V]**; the engine's is `derive_direction`, `engine/ripcord-proto/src/stream/key_schedule.rs` |
 | Registration framing | `RegistrationMessageTests` | endpoint/token/HTTP framing + pairing-record parse (structural, synthetic) **[C]**; body cipher **[I]** |
 
 `kdf_reimpl.py` needs the client control library beside it (gitignored). Protobuf schema:
@@ -79,7 +79,7 @@ sample streaminfo is at [`captures/streaminfo_config_decrypted.json`](captures/s
    ├ control channel     control-plane protobuf messages (ControlMessage), reliable   (§4)  ── handshake, streaminfo, input
    └ data channels       A/V packets + 4-byte GMAC, unreliable + FEC       (§6)  ── video / audio / FEC
        (all multiplexed on the one socket, distinguished by the base-type byte; §3)
- Stream security        ECDH-P256 · HMAC-SHA256 · SP800-108 KDF · AES-128-GCM key-rotation   (§5)
+ Stream security        ECDH (P-521 at versions 0xd to 0x11, §5.2) · HMAC-SHA256 · SP800-108 KDF · AES-128-GCM key-rotation   (§5)
 ```
 
 Two independent crypto systems:
@@ -99,59 +99,61 @@ Before any session, the client must be **paired** with the console; this establi
 secrets the session crypto depends on: the **registkey** and the **companion**.
 
 > **Two registration routes.** Registration can be **PIN-based** (user enters the console's on-screen
-> 8-digit passcode; wire transport **TCP 9295**, cap5–cap12) or **account-based / no-PIN** (authorized by the
-> signed-in PSN account; wire transport **UDP 9303** in a lighter reliable-UDP framing — `0xC0/0xC1` header,
-> 32-bit connection tag, INIT/COOKIE handshake, NAT/holepunch pre-exchange — cap4). Both carry the *same*
-> HTTP/1.1 shape and body sizes. The PIN route is the one being reversed (fully wire-visible, own hardware);
-> the account route additionally involves the PSN account/token flow and is deferred.
+> 8-digit passcode; wire transport **TCP 9295**) or **account-based / no-PIN** (authorized by the
+> signed-in PSN account; wire transport **UDP 9303** in a lighter reliable-UDP framing: length-prefixed
+> chunks after an INIT/COOKIE prelude and a NAT/holepunch pre-exchange, §2.0.1). Both carry the *same*
+> HTTP/1.1 shape and body sizes. The PIN route was reversed first (fully wire-visible, own hardware). The
+> account route additionally involves the PSN account flow; it was solved on 2026-09-04 and pairs and
+> streams live (§2.0.1, §2.0.2).
 
 #### 2.0.1 The account (no-PIN) route — what is now established **[C]**, 2026-08-07
 
-Re-examined `app-startup-connect-and-pair-online-first-time-no-pin.pcapng.gz` (cap4). The capture carries a
-complete no-PIN pairing — `rgst` → `200 OK` with the pairing record → `init` → `ctrl` → `RPCS` — with **no
-traffic on TCP 9295 at all**; the entire control plane runs over UDP 9303 on this route, not just
-registration.
+Our own capture of a complete no-PIN pairing (`rgst` → `200 OK` with the pairing record → `init` → `ctrl` →
+`RPCS`) has **no traffic on TCP 9295 at all**: the entire control plane runs over UDP 9303 on this route, not
+just registration.
 
-**Framing [C].** Each chunk is a 2-byte big-endian header whose top two bits are set and whose low 14 bits are
-the chunk length, followed by two 16-bit connection tags, then the payload. Several chunks may be concatenated
+**Framing [C].** Each chunk is a 2-byte big-endian header whose top two bits count the 16-bit words in its
+prefix (3 on every chunk this protocol sends) and whose low 11 bits are the chunk length, followed by two
+16-bit port words (9295), then the type, the flags and the payload. Not a 14-bit length and not connection
+tags: that was the capture-only reading, corrected from the vendor's parser in
+[`ps5-session-transport.md`](ps5-session-transport.md) ("Phase 2 — the chunk layer"); the engine's reader is
+`read_chunk` in `engine/ripcord-proto/src/dgram/wire.rs`. Several chunks may be concatenated
 in one datagram (the `rgst` POST arrives as a 12-byte chunk followed immediately by an 819-byte one, 831
-total). `0xC0…`/`0xC1…` are simply the high bits of that length field rather than distinct message types, which
-supersedes the earlier "`0xC0/0xC1` header" phrasing above. Preceded by a 5-packet 88-byte INIT/COOKIE
-exchange (types `06`/`07`).
+total). `0xC0…`/`0xC1…` are the word count beside the high bits of that length, not distinct message types.
+Preceded by a 5-packet 88-byte INIT/COOKIE exchange (types `06`/`07`).
 
 **The request is byte-identical in size to the PIN route's [C].** Body = 587 bytes = the same 480-byte
 (`0x1e0`) context plus the same 107-byte encrypted field (`Client-Type: <64 hex>\r\nNp-AccountId:
 <base64>\r\n`). Recomputing our PIN-route builder's output gives 587 exactly. So the body *layout* is shared
 and does not need separate derivation.
 
-**`RP-Hmac` is a client-version detail, not the route's authorizer.** cap4 (a newer client, `User-Agent:
+**`RP-Hmac` is a client-version detail, not the route's authorizer.** A newer client (`User-Agent:
 remoteplay OSX`) sent `RP-Hmac` (44-char base64 = full HMAC-SHA256) and `RP-SupportCmd: 130000` on the rgst
-request. **cap63 (the older Windows client, off-network, `NoPasscode`) sends neither** — its rgst request
+request. The older vendor client (off-network, `NoPasscode`) sends neither: its rgst request
 headers are exactly the set our PIN-route builder emits (`HOST`/`User-Agent`/`Connection`/`Content-Length`/
 `RP-Version`). So `RP-Hmac` cannot be *the* no-PIN authorizer: a client that omits it still pairs. It is a
 newer-client addition (plausibly the v2 ECDH handshake bleeding into shared header space), and the earlier
 "obvious candidate" reading is withdrawn.
 
-**cap63 update (2026-08-07): the account route is confirmed present and dissected, and the "PIN route minus
-the fold" hypothesis is now falsified.** cap63 is a single off-network session containing a successful
+**The account route is confirmed present and dissected, and the "PIN route minus the fold" hypothesis is
+falsified (2026-08-07).** One off-network session of the older vendor client contains a successful
 PS5 and a successful PS4 no-PIN pair (plus two PS4 attempts that died in the RUDP `06`-type INIT with no
-server reply — reachability, not auth). Findings, all validated in `NoPinRegistrationVectorTests` against the
+server reply: reachability, not auth). Findings, all validated in `NoPinRegistrationVectorTests` against the
 gitignored `nopin_registration_vectors.json` fixture:
-- **Whole control plane is on UDP 9303** — no TCP 9295 anywhere in the capture. `rgst`, `init`, `ctrl` all run
-  over the 9303 reliable-UDP framing.
-- **The request is byte-identical to the PIN route** — 480-byte context + 107-byte `Client-Type`/`Np-AccountId`
+- **The whole control plane is on UDP 9303**, with no TCP 9295 anywhere in the capture. `rgst`, `init`, `ctrl`
+  all run over the 9303 reliable-UDP framing.
+- **The request is byte-identical to the PIN route**: 480-byte context + 107-byte `Client-Type`/`Np-AccountId`
   field, both PS5 and PS4. The send-side codec is reusable unchanged.
-- **The response key is NOT any pinless entry of the bundled registration table.** Using the IV-free CFB
+- **The response key is not any pinless entry of the bundled registration table.** Using the IV-free CFB
   block oracle (blocks ≥1 decrypt from the key alone; the registkey rides there), all 32 table entries were
   swept for both families with nothing folded in. **Zero produced a parseable pairing record**, cross-checked
   against the ground-truth registkey the client sent on the following `/sess/init`. So the account route is
   *not* "the PIN route with passcode 0", regardless of selector — the same result the RE log reached for the
   v2 case, now shown for the older client's v1 account route too.
 
-**cap64/cap65 update (2026-08-07): the correlation capture was obtained, and the `data1/2` hypothesis is
-FALSIFIED.** cap64 (PS5) and cap65 (PS4) are each a first-time no-PIN pair recorded as a Fiddler `.saz` *and*
-a raw `.pcapng` **simultaneously**, so the cloud bodies and the 9303 exchange are both readable for one event
-— the capture earlier believed impractical. Findings (validated in `NoPinKeyCorrelationTests` against the
+**The `data1/2` hypothesis is falsified (2026-08-07).** A first-time no-PIN pair on a PS5, and another on a
+PS4, were each recorded as a Fiddler `.saz` *and* a raw `.pcapng` simultaneously, so the cloud bodies and the
+9303 exchange are both readable for one event. Findings (validated in `NoPinKeyCorrelationTests` against the
 gitignored `nopin_correlation_ps5.json`):
 
 - **The cloud `commands` `initialParams` carries `data1` + `data2`, 16 bytes each (no `data3` this time).**
@@ -161,7 +163,7 @@ gitignored `nopin_correlation_ps5.json`):
   first on a known PIN key — was run over the response for every derivation worth trying: each value
   directly, reversed, XORed/fold-4 into the selected table entry, and `SHA-256`/`HMAC-SHA256` in the shapes
   the vendor uses elsewhere (24 candidates). **None recover the registkey.**
-- **The PS4 (cap65) settles it structurally.** It completed the same 9303 account-route pairing with **no
+- **The PS4 was read as settling it structurally.** It completed the same 9303 account-route pairing with **no
   `commands` call at all** — it was found by search rather than the cloud list, so it never received any
   `data1/2` — yet still obtained a registration key. A source the PS4 never saw cannot be the account-route
   key source.
@@ -170,35 +172,31 @@ gitignored `nopin_correlation_ps5.json`):
   below stands on the PS5 data alone; the PS4 is not the structural proof it was taken for.
 
 So "the `data1/2/3` authorise the no-PIN pairing" joins "they seed the session crypto" as a **falsified**
-reading of these values. The commands data is real, out-of-band, 16-byte material whose role keeps not being
-the thing it sits nearest to; treat any future `data1/2/3` hypothesis with corresponding suspicion.
+reading of these values.
 
-**SOLVED (2026-09-04) — this paragraph is kept only so the reasoning below is not repeated.** The
+**Solved (2026-09-04).** The
 account-route registration key comes from the seed the console publishes in `customData1`, recovered with
-`data1`/`data2`, and wrapped by a transform **distinct from the PIN route's** over the same table
-(`HalyardRegistrationKdf.WrapAccountMaterial`; the two routes differ in bias and in the order of the subtract
-and the XOR). It is `[V]`: it decrypts three independent captured sessions' `/sess/rgst` fields from first
+`data1`/`data2`: the transport key is the selected table entry XOR that seed (§2.0.2). The per-pairing
+material is then wrapped into the context by a transform **distinct from the PIN route's** over the same wrap
+table (`HalyardRegistrationKdf.WrapAccountMaterial`; engine: `wrap_account_material` and
+`derive_account_key`, `engine/ripcord-proto/src/halyard/registration.rs`). The two routes' wraps differ in
+bias and in the order of the arithmetic and the XOR; their keys differ only in the seed taking the PIN's
+place. It is `[V]`: it decrypts three independent captured sessions' `/sess/rgst` fields from first
 byte to last, and it pairs and streams live.
 
-The search below was the state before that, and every branch of it was wrong — the key was not in-band 9303
-material, nor the OAuth token, nor the session-manager exchange. Recorded because a plausible-sounding search
-space that turned out to be empty is worth exactly as much as a positive result to whoever asks the same
-question next:
+Not the key source, each searched before that answer and found empty: in-band 9303 material (the 9303 INIT
+`06` packets carry two ~20-byte high-entropy blobs), the OAuth token, and the session-manager rendezvous
+exchange.
 
-> Because the PS4 had no cloud trigger, the key source must be present in *both* families' flows — which
-> points away from the cloud payload and toward either **in-band material** (the 9303 INIT `06` packets carry
-> two ~20-byte high-entropy blobs) or **account/session material** common to both (the OAuth token, the
-> session-manager rendezvous).
-
-> **The vendor registration tag is DEAD CODE (do not chase it).** The client embeds a `sprintf("<vendor regist tag>_%04d", passcode/
-> 10000)` token + a ~63-char secret, referenced only from `FUN_101f5700`. Extensive work established this path
+> **The vendor registration tag is dead code.** The client embeds a `sprintf("<vendor regist tag>_%04d", passcode/
+> 10000)` token + a ~63-char secret, referenced only from `FUN_101f5700`. This path
 > is **never executed** for PS4 *or* PS5 pairing: a correct software breakpoint at `FUN_101f5700` never fires,
-> and the function statically returns error `0x80108d03` (its crypt-init entry points are `-1` stubs). All
-> token+secret brute-forcing was against code that does not run. The live crypto is below.
+> and the function statically returns error `0x80108d03` (its crypt-init entry points are `-1` stubs). The
+> live crypto is below.
 
 **Wire framing** (both routes, wire-confirmed):
 ```
-POST /sie/ps5/rp/sess/rgst HTTP/1.1     (PS4: /sie/ps4/… wire-confirmed [W] cap53; older fw /sce/rp/… DLL-present)
+POST /sie/ps5/rp/sess/rgst HTTP/1.1     (PS4: /sie/ps4/… wire-confirmed [W]; older fw /sce/rp/… DLL-present)
 HOST: <client-ip>                        (uppercase; the CLIENT's own IP, no port)
 User-Agent: remoteplay Windows
 Connection: close
@@ -211,22 +209,26 @@ Response: `HTTP/1.1 200 OK` · `Connection: close` · `RP-Feature: <keytype>` (P
 `Np-AccountId`/`Content-Type`/nonce header — the account identity and all key material live **inside** the
 encrypted bodies.
 
-**Response cipher — SOLVED [V]** (recovered via Frida runtime instrumentation, verified byte-for-byte on PS4
+**Response cipher [V]** (recovered via Frida runtime instrumentation, verified byte-for-byte on PS4
 and PS5): the response body is **AES-128-CFB** with the *same* field-crypt construction as the `/sess/ctrl`
 fields (§2.1):
 ```
-key = out1                                             # the 16-byte AES key (Crypt object +0x1c)
-IV  = HMAC-SHA256( context_key, out2 ‖ be64(counter) )[0:16]   # out2 = 16-byte material (Crypt object +0x0c)
+key = K                                                # the 16-byte AES key (Crypt object +0x1c)
+IV  = HMAC-SHA256( context_key, material ‖ be64(counter) )[0:16]   # 16-byte material (Crypt object +0x0c)
 plaintext = AES-128-CFB(key, IV).decrypt(body)
 ```
-`context_key` is the §2.1 selector (PS4 → `B_eq_0`, PS5 → `A_in_8_9`). The decrypted response is the pairing
+`K` and `material` are the registration transport key and the per-pairing material, both derived below. They
+fill the cipher-object slots that hold `out1` and `out2` in a session (§2.1), but they are not the session
+KDF's outputs. `context_key` follows the console family: PS5 → `B_eq_1`, PS4 → `B_eq_0`
+(`family_context_key`, `engine/ripcord-proto/src/halyard/registration.rs`). Not `A_in_8_9` for a PS5, as an
+earlier revision of this paragraph had it. The decrypted response is the pairing
 record as `Key: Value\r\n` lines: `PS5-RegistKey`/`PS4-RegistKey` (registkey, hex), `RP-Key` (companion, 16 B
 hex), `RP-KeyType`, `PS5-Nickname`/`PS4-Nickname`, `PS5-Mac`/`PS4-Mac`, `AP-Bssid`/`AP-Name`/`AP-Key`,
 `RP-SupportCmd`. The client stores `{registkey, companion, keytype}` as the persistent pairing record and
 reuses it for every subsequent session (`registkey → RP-Registkey/RP-Auth`, `companion → session KDF`,
 `keytype → §2.1 KDF variant`).
 
-**Key derivation — it is a PIN-authenticated KEY EXCHANGE, and it is SOLVED [V].** A single 16-byte
+**Key derivation: a PIN-authenticated key exchange [V].** A single 16-byte
 transport key `K` protects **both** the request field and the response, derived from the request body's
 leading random **context** (the client generates it; both peers hold it) and the on-screen passcode:
 ```
@@ -234,8 +236,8 @@ K = registrationTable[ context[selectorOffset] & 0x1f ]     # one of 32 static 1
 K[12:16] ^= big-endian-uint32(passcode)                     # the PIN folds into the last 4 bytes
 ```
 The PIN fold **is** the authentication: the console recomputes `K` from the transmitted context plus the
-PIN the user typed, so a client with the wrong PIN derives the wrong key and cannot decrypt the pairing
-record. The table lookup is obfuscation, not secrecy. The `(table, selectorOffset)` pair is chosen by the
+PIN the user typed, so a client with the wrong PIN derives the wrong key and the console refuses the
+request: `403` with error code `80108b09`, seen on hardware, and no pairing record comes back. The table lookup is obfuscation, not secrecy. The `(table, selectorOffset)` pair is chosen by the
 negotiated protocol variant (there are ~11; RP-Version 1.0 → the variant with selectorOffset `0x18d`). The
 table contents are extracted interop constants. They are **not reproduced in this document** — this spec
 redacts observed constant values by default — but they **are** shipped in this repository's client, in
@@ -245,46 +247,49 @@ KDF tables and on the same grounds: identical for every console and every accoun
 captures.
 
 Both fields then use the §2.1 field cipher unchanged: `AES-128-CFB(K, IV)`,
-`IV = HMAC-SHA256(context_key, material ‖ be64(counter))[0:16]`, context key **B_eq_1**, **counter 0**,
+`IV = HMAC-SHA256(context_key, material ‖ be64(counter))[0:16]`, context key **B_eq_1** (PS5; `B_eq_0` on a PS4), **counter 0**,
 one shared `material` per pairing (the KDF's material output; the client generates it and the console
 recomputes it from the context). Request field plaintext = `Client-Type: <hex>\r\nNp-AccountId: <base64>\r\n`;
 response plaintext = the pairing record.
 
 **Validated end-to-end** against live captures — `K` derived from the wire context + PIN alone reproduces
 the runtime keys byte-for-byte and decrypts the response to the pairing record (`PS5-RegistKey`, `RP-Key` =
-companion, `RP-KeyType`) on three independent pairings. Reference: `rgst_keyexchange_reimpl.py` (captures folder)
-and the C# implementation below.
+companion, `RP-KeyType`) on three independent pairings. The implementation is described below.
 
 Runtime map (RVA): `FUN_101f5290` registration entry (PS4/PS5 branch via `0x101dea20`/`0x101dea40`) →
 `FUN_1020cd50` crypt ctor / `FUN_1020ce30`→`FUN_102209c0` socket setup → `FUN_101f4fb0` HTTP dispatcher →
 `FUN_1020da40` send+recv+parse → field encrypt `FUN_101f8cc0`; key derivation `FUN_101ed040` (variant
 dispatch) → KDF core `FUN_101fd830` (RP-Version 1.0 variant). The request context is CSPRNG-filled
-(`FUN_101e99d0`→`FUN_100403b0`) — which is why `K` is per-pairing and never a static function of the PIN
-(the earlier hash/heap-scan hunts were doomed for that reason; only the table-lookup-plus-PIN-fold shape,
-visible via decompilation, fits).
+(`FUN_101e99d0`→`FUN_100403b0`), which is why `K` is per-pairing and never a static function of the PIN.
 
 **Implementation.** Committed, cross-platform, and unit-tested against the live vectors:
-`HalyardRegistrationKdf` (the `K` derivation) + `HalyardRegistrationSecrets` (the injected captures-folder table
-+ selector offset) + `HalyardRegistrationCipher` (ties `K` to the §2.1 field cipher for both directions).
+`HalyardRegistrationKdf` (the `K` derivation) + `HalyardRegistrationSecrets` (the table + selector offset,
+from a captures-folder fixture or the bundled constants) + `HalyardRegistrationCipher` (ties `K` to the §2.1 field cipher for both directions).
 `LiveRegistrationVectorTests` loads the gitignored fixture (`registration_crypto_vectors.json`, produced by
 `gen_registration_fixture.py`) and reproduces the captured keys and pairing records; it `Skip`s when the
-fixture is absent, so CI stays green and no constants are committed. The structural HTTP half
+fixture is absent, so CI stays green and no captured vectors are committed. The structural HTTP half
 (`HalyardRegistrationMessage`: endpoints, HTTP/1.1 framing, response splitting → `HalyardPairingRecord`)
-predates this and needs its header set refreshed to the wire shape above (the scaffold still carries the
-pre-reversal `Np-AccountId`/`Content-Type` headers and the dead vendor-registration-tag model).
+predates this and has since been brought to the wire shape above, with no `Np-AccountId` or `Content-Type`
+header. The engine's equivalents are `engine/ripcord-proto/src/halyard/registration.rs` (the `K` derivation,
+the material wraps and the field cipher's inputs) and `engine/ripcord-proto/src/sess/regist.rs` (the request,
+the reply and the pairing record, on both routes).
 
-**Remaining (implementation detail, not research):** for the client SEND path, derive the per-pairing
-`material` (IV input) by reimplementing the `FUN_101fd830` material transform over the client's own random
-block and lay out the context so `context[selectorOffset]` selects the intended entry; extract the other
-~10 variant `(table, selectorOffset)` tuples for non-1.0 protocols / other keytypes. The DECRYPT path
-(recovering registkey + companion from a response) is complete and tested.
+**Remaining (implementation detail, not research):** extract the other ~10 variant
+`(table, selectorOffset)` tuples for other protocols and keytypes; the bundle carries the PS5 and PS4 tables
+only. The client SEND path, open when this section was first written, is built: the client draws the random
+context and `material`, wraps the material through a second table and scatters it into the context at two
+offsets, where the console reads it back (`wrap_material` and `scatter` in
+`engine/ripcord-proto/src/halyard/registration.rs`; `Exchange::pin` in
+`engine/ripcord-proto/src/sess/regist.rs`). The DECRYPT path (recovering registkey + companion from a
+response) is complete and tested.
 
 #### 2.0.2 `/sess/rgst` transport crypto on the account (no-PIN) route **[C]**
 
 The 587-byte request body and 195-byte response are **field-cipher** (`HalyardControlFieldCrypto`:
 `IV = HMAC-SHA256(contextKey, material ‖ be64(counter))[:16]`, AES-128-CFB, bundled `contextKey`). The
 request body = a 480-byte plaintext **context** + a 107-byte encrypted field; the response = the encrypted
-field block carrying `PS5-RegistKey`, `RP-Key` (companion), nickname, MAC, `RP-KeyType`, `RP-SupportCmd`.
+field block carrying `PS5-RegistKey`, `RP-Key` (companion), nickname, MAC, `RP-KeyType`, `RP-SupportCmd`
+(`136000` in the one response decrypted; whether it varies is **[X]**).
 
 The transport key is `key' = seed XOR registrationTable[ context[0x18d] & 0x1f ]` — the no-PIN analog of the
 PIN route (where the PIN folds into `registrationTable[sel]`; here a per-registration **seed** XORs the whole
@@ -292,9 +297,13 @@ entry). `registrationTable` and the selector are the ones already in `HalyardReg
 decrypting a live `/sess/rgst` request offline (blocks 1..n of CFB are IV-independent, so `key'` validates
 outright) and, separately, the response.
 
-**Where the seed comes from — SOLVED end-to-end 2026-08-31.** The seed is **not derived locally; the console
-delivers it, encrypted, over the PSN cloud** (this is why every local-derivation hunt failed and the seed
-appears in no plaintext channel). The full chain, all `HalyardControlFieldCrypto`:
+The per-pairing material is wrapped into the context by the account route's own transform, not the PIN
+route's (§2.0.1). A request built with the PIN route's wrap is refused `403` with `80108b09`
+([`failure-signatures.md`](failure-signatures.md)).
+
+**Where the seed comes from (solved end-to-end 2026-08-31).** The seed is not derived locally: the console
+delivers it, encrypted, over the PSN cloud, and it appears in no plaintext channel. The full chain, all
+`HalyardControlFieldCrypto`:
 
 1. The client generates two **ephemeral 16-byte** values and sends them in the cloudAssistedNavigation
    `commands` call as **`data1`** (field-cipher **key**) and **`data2`** (field-cipher **material**) —
@@ -305,12 +314,14 @@ appears in no plaintext channel). The full chain, all `HalyardControlFieldCrypto
 3. Client: `seed = HalyardControlFieldCrypto.Decrypt(data1, data2, 0, base64⁻²(customData1))`, then
    `key' = seed XOR registrationTable[selector]`.
 
-Confirmed byte-exact against the vendor client's `session+0x10` on multiple fresh registrations. The long
-trail of ruled-out hypotheses (client RNG, scenp/TLS ECDH, the RP control-plane ECDH, the npticket cookie,
-every local KDF) is in the captures-folder note; the answer was that the seed rides the wire as `customData1`
-ciphertext. **Ripcord account route:** generate `data1`/`data2` → send in the `commands` call → read
+Confirmed byte-exact against the vendor client's `session+0x10` on multiple fresh registrations. Not the seed
+source, each ruled out: the client RNG, the scenp/TLS ECDH, the RP control-plane ECDH, the npticket cookie,
+and every local KDF. **Ripcord account route:** generate `data1`/`data2` → send in the `commands` call → read
 `customData1` from the push channel → field-decrypt → seed → `key'` → decrypt `/sess/rgst` → store
-`RP-Registkey` + companion. No new primitives.
+`RP-Registkey` + companion. No new primitives. In the engine: `recover` in
+`engine/ripcord-proto/src/halyard/account_seed.rs` is step 3, `derive_account_key` in
+`engine/ripcord-proto/src/halyard/registration.rs` is `key'`, and `ControlField` in
+`engine/ripcord-proto/src/halyard/control.rs` is the field cipher.
 
 ### 2.1 Session control — HTTP header field crypto  **[V]**
 
@@ -346,10 +357,13 @@ IV = HMAC-SHA256( context_key, out2 ‖ big-endian-uint64(counter) )[0:16]
 | Field | Counter | Plaintext |
 |-------|---------|-----------|
 | `RP-Auth` | 0 | `registkey(8 raw bytes) ‖ 0x00×8` |
-| `RP-Did` | 1 | `be16(24) ‖ be16(0) ‖ be16(7) ‖ be16(0x40) ‖ be16(0x80) ‖ hexdecode(Windows MachineGuid, dashes stripped) ‖ 6 zero bytes` (32 B). **[C]** `FUN_101e0d20` (and the x64 8.5 build); **[W]** `cap22` has the same shape with `0x41` as the third word, from a prebuilt id the vendor client can be handed (`FUN_101dc480` → `FUN_101e1390`). The console accepts `0x40` **[V]**; the words' meaning is **[X]** |
+| `RP-Did` | 1 | `be16(24) ‖ be16(0) ‖ be16(7) ‖ be16(0x40) ‖ be16(0x80) ‖ hexdecode(Windows MachineGuid, dashes stripped) ‖ 6 zero bytes` (32 B). **[C]** `FUN_101e0d20` (and the x64 8.5 build); **[W]** our own capture has the same shape with `0x41` in place of `0x40` (the fourth `be16`), from a prebuilt id the vendor client can be handed (`FUN_101dc480` → `FUN_101e1390`). The console accepts `0x40` **[V]**; the words' meaning is **[X]** |
 | `RP-OSType` | 2 | `"Win%d.%d"` from kernel32 version (e.g. `"Win10.0\0"`) |
 | `RP-StartBitrate` | 3 | 4-byte int |
 | `RP-StreamingType` | 4 | 4-byte int |
+
+A PS4 sends four: `RP-StreamingType` is PS5-only, so a PS4's fields spend counters 0 to 3 and its login
+passcode takes counter 4, where a PS5's takes 5 **[C]** (a hook on our own vendor client's field cipher).
 
 **Plaintext headers sent alongside them** — the console requires these on `/sess/ctrl` and rejects the
 request without them. They are not encrypted and take no counter, so they do not disturb the field order
@@ -391,7 +405,7 @@ negotiates one via `PROTOCOL_VERSION_REQUEST`; version ≥ 7 framing enables the
 | `0x03` | **audio** | down | 1107 | small |
 | `0x00` | control (protobuf + Takion chunks) | both | 272 | INIT/COOKIE handshake + DATA/SACK (§8) |
 | `0x05` | **loss report** | both | 48 | `{received,lost}` counts (§8.2) |
-| `0x12` | **FEC** | down | 31 | parity fragments (§6.2) |
+| `0x12` | **video**, extended-header flag set | down | 31 | type `2` with bit 4 set, not a type of its own (§6.1) |
 | `0x08` | control (client-info) | both | 9 | |
 | `0x01`,`0x06` | input (events / state) | up | 1 | controller input (encrypted, tag@8/keystream_offset@4) |
 | `0x04` | handshake | — | 0 | distinct handler; none seen this session |
@@ -401,7 +415,8 @@ negotiates one via `PROTOCOL_VERSION_REQUEST`; version ≥ 7 framing enables the
 
 **Packet classes** — the receive dispatcher `FUN_100ce1a0` switches on the base type (`buf[0] & 0x0f`) into:
 **control** (`0`,`8`), **input** (`1`,`6`), **A/V** (`2`=video,`3`=audio), **handshake** (`4`),
-**loss report** (`5`), plus further control types (`7`,`9`,`0xa`,`0xb`,…); FEC rides as type `0x12`. Each
+**loss report** (`5`), plus further control types (`7`,`9`,`0xa`,`0xb`,…). FEC has no type of its own: parity units are video
+packets (§6.2). Each
 class authenticates with a 4-byte GMAC but at class-specific header offsets.
 
 > **Correction (DLL-verified):** an earlier revision labeled **the loss report as type 4**. Re-reading
@@ -412,15 +427,16 @@ class authenticates with a 4-byte GMAC but at class-specific header offsets.
 
 **A/V data packet header** (**[C]** from the vendor's message parser + **[W]** wire-confirmed):
 ```
-off 0     : type (0x02 video / 0x03 audio / 0x12 FEC)
+off 0     : type in the low nibble (2 video / 3 audio); bit 4 = extended-header flag, so 0x12 is video
 off 1-2   : per-packet sequence (big-endian uint16, +1 per packet)
-off 3-9   : media sub-header (codec / fragment index / flags — type-specific)   [I: exact fields]
+off 3-9   : frame index (3-4), bit-packed unit fields (5-8), codec (9); see §6.1  [C: layout; names X]
 off 10-13 : 4-byte GMAC tag (§5.5)                          [C: read @+0x0a, then zeroed before verify]
 off 14-17 : keystream offset (big-endian uint32; running byte counter, not a timestamp) → key-pos routine [C: @+0x0e]
 off 18+   : media payload
 ```
-Wire-confirmed timestamps: video `off14 = 0x00013060,0x00013460,…` (+0x400/pkt); audio
-`0x00000050,0x00000150,…` (+0x100/pkt). The 32-bit wire timestamp is extended to a 64-bit keystream offset by
+Wire-confirmed keystream offsets: video `off14 = 0x00013060,0x00013460,…` (+0x400/pkt); audio
+`0x00000050,0x00000150,…` (+0x100/pkt). They step by the encrypted byte count and are not timestamps (§6.1).
+The 32-bit wire value is extended to a 64-bit keystream offset by
 the keystream-offset routine (`FUN_1012e3c0`) via a rollover counter (handles the 32-bit wrap). **Input** packets
 put the tag at **off 8** and the keystream offset at **off 4**.
 
@@ -428,8 +444,8 @@ put the tag at **off 8** and the keystream offset at **off 4**.
 GMAC over the **entire packet buffer** (header + payload, tag bytes = 0) as AAD — not just the media
 payload. Sender does the same, then writes the tag into the zeroed field. (See §5.5.)
 
-Example video packet: `02 00 004b |media-subhdr| |<4-byte tag>| 00013060=ts …`. The tag is
-session-keyed and is described rather than reproduced, per the redaction note above. The timestamp is
+Example video packet: `02 00 004b |media-subhdr| |<4-byte tag>| 00013060=keystream offset …`. The tag is
+session-keyed and is described rather than reproduced, per the redaction note above. The keystream offset is
 kept: it is the start of the generic `+0x400/pkt` sequence given above, identical on every session, and
 so is a protocol fact rather than a value tied to this one.
 
@@ -444,39 +460,41 @@ class-specific offsets (from `FUN_100ce1a0`, **[C]**):
 |---------|-------|-----------|---------------------|--------|
 | 2, 3 | A/V (video, audio) | 10 | 14 | **[C]** `FUN_100ce1a0` |
 | 1, 6 | input | 8 | 4 | **[C]** `FUN_100ce1a0` |
-| 0, 8 | control (protobuf, reliable) | 5 | 9 | **[V]** `cap47`, 2528 type-0 packets (2026-07-29) |
-| 5 | loss report | 7 | 11 | **[V]** `cap47`, 474 type-5 packets (2026-07-29) |
+| 0, 8 | control (protobuf, reliable) | 5 | 9 | **[V]** our own capture, 2528 type-0 packets (2026-07-29) |
+| 5 | loss report | 7 | 11 | **[V]** our own capture, 474 type-5 packets (2026-07-29) |
 | 4 | handshake | — | — | distinct handler, no GMAC |
 | 0xc | GenericData | 1 | 5 | [C] earlier RE |
 
 > **How the control and loss-report offsets were confirmed (2026-07-29).** Both rows above were `[X]`-only until
-> a structural analysis of `cap47` settled them without needing any key material. For control (type 0,
-> 2528 packets): bytes 5–8 are high-entropy (2516 distinct values, zero only on the 13 unauthenticated
+> a structural analysis of one of our own captures settled them without needing any key material. For
+> control (type 0, 2528 packets): bytes 5–8 are high-entropy (2516 distinct values, zero only on the 13 unauthenticated
 > handshake packets) while bytes 9–12 are **all exact multiples of 16** across 2508 distinct values — the
 > signature of a keystream offset that advances in whole cipher blocks. For loss reports (type 5, 474 packets) the
 > same test puts the tag at 7 and the keystream offset at 11. A random field and a block-aligned counter are not
 > mistakable for one another at that sample size.
 >
-> **Loss report layout is version-specific.** `cap47` carries a **15-byte** type-5 packet:
+> **Loss report layout is version-specific.** That capture carries a **15-byte** type-5 packet:
 > `[0]=0x05`, `[1..2]=0` (zero in all 474), `[3..4]` u16 BE received (2..351 per interval), `[5..6]` u16 BE
 > lost (**0 in every packet**, since that session had no loss), `[7..10]` GMAC, `[11..14]` keystream offset. Send cadence measured at min 201 ms /
 > median 216 ms / p90 219 ms → a **~200 ms** interval **[V]**.
-> **`lost` counts loss [W] (2026-11-16).** In the lossy `cap54` and `cap55` the same 15-byte packet carries
+> **`lost` counts loss [W] (2026-11-16).** In two lossy captures of ours the same 15-byte packet carries
 > a non-zero `[5..6]` in 29 of 311 and 18 of 142 reports, and nowhere else; it rises and falls with the gaps
 > in the console's A/V packet indices over the same interval (for example 406 against 183 gaps, 1 against 1),
 > while `[1..2]` stays zero. What it counts exactly (packets or units, before or after FEC recovery) is
 > **[X]**: its totals (946, 938) don't equal the index gaps the capture saw (1,521, 1,668).
-> Our earlier `session8` capture shows a **23-byte** variant of the same base type: `[1..2]` a sequence
+> An earlier capture of ours shows a **23-byte** variant of the same base type: `[1..2]` a sequence
 > number (+3 per packet), `[3..4]` a 16-bit **90 kHz timestamp** (≈19 440 ticks per 216 ms interval,
 > matching the media clock), `[5..8]` a monotonic cumulative counter, `[9..12]` a per-interval count,
 > `[15..18]` GMAC, `[19..22]` keystream offset. So packet size and field placement here are negotiated per
 > protocol version — do not treat 15 bytes as universal.
 
-**Reliability:** the reliable delivery + keystream offset live in the **reliable-transport (RT)** sublayer
-header over the reliable-UDP layer (RUDP) (keystream offset in the reliable-transport header). Reliable/control packets (type 0) begin
-with the 4-byte connection tag and may carry a **null tag** (allowed). The full the reliable-UDP layer (RUDP) reliability
-wire format (connection setup, seq/ack/SACK, retransmit, window/congestion) is a large sub-protocol — see
-§8 for its scope. The A/V/input/generic data paths above are unreliable and fully specified here.
+**Reliability:** reliable delivery is Takion's own DATA/SACK, carried in type-0 control packets (§8), and
+each class keeps its keystream offset in its own header, at the offsets tabulated above. Not a
+reliable-transport sublayer over the binary's RUDP module: an earlier revision placed both there, and the wire
+shows that module is not used on the v1 LAN path (§8.1). Reliable/control packets (type 0) begin
+with the 4-byte connection tag and may carry a **null tag** (allowed). What is left open in the reliable layer
+is timing and window tuning (§8.2). The A/V/input/generic data paths above are unreliable and fully specified
+here.
 
 ---
 
@@ -506,8 +524,8 @@ message ControlMessage {
 
 **`HEARTBEAT` runs console to client, and the client answers [W].** In the vendor client's sessions the
 console sends a bare `HEARTBEAT` on channel 1 and the client replies with one within about a millisecond;
-the client never starts one (cap48: 1,218 of 1,218 pairs console-first; likewise cap52 and cap56). The
-console's period was about 210–216 ms on the PS5 (cap48–cap52) and about 1.1 s on the PS4 (cap53–cap59).
+the client never starts one (1,218 of 1,218 pairs console-first in one capture; likewise in two others). The
+console's period was about 210–216 ms on the PS5 and about 1.1 s on the PS4.
 
 ### 4.1 Connection & key-exchange sequence  **[C]**
 
@@ -528,7 +546,7 @@ message SessionRequestPayload {                     // MessageType SESSION_REQUE
   required string sessionKey    = 2;
   required string launchSpecJson    = 3;     // the streaminfo JSON (see §4.3)
   required bytes  encryptedKey  = 4;     // handshakeKey delivery
-  optional bytes  ecdhPublicKey    = 5;     // client ECDH P-256 pubkey, 65-byte uncompressed
+  optional bytes  ecdhPublicKey    = 5;     // client ECDH pubkey, uncompressed; curve by version (§5.2)
   optional bytes  ecdhSignature       = 6;     // = HMAC-SHA256(handshakeKey, ecdhPublicKey)
 }
 message SessionReplyPayload {                     // MessageType SESSION_REPLY (server → client)
@@ -544,7 +562,8 @@ message SessionReplyPayload {                     // MessageType SESSION_REPLY (
 ### 4.3 Streaminfo config (`launchSpecJson`)  **[V]**
 
 `SessionRequestPayload.launchSpecJson` is a **JSON** document, transmitted **AES-128-OFB-encrypted with the control key
-`out1`** (verified: `streaminfo_reimpl.py`). The client builds it from a static template
+`out1`** (verified: `streaminfo_reimpl.py`), at **counter 0** (the console answers `SESSION_REQUEST` only if it
+decrypted this document, and it does on hardware at counter 0). The client builds it from a static template
 (`FUN_1021f670`) and inserts a fresh random **`handshakeKey`** (see §5.1). Decrypted sample:
 [`captures/streaminfo_config_decrypted.json`](captures/streaminfo_config_decrypted.json). Key fields:
 `sessionId`, `streamResolutions[{resolution{width,height},maxFps,score}]`, `network{bwKbpsSent, bwLoss,
@@ -555,6 +574,11 @@ vendor's own template also closes `requestGameSpecification` with `adaptiveStrea
 own memory dumps of the client; omitting it is harmless, verified on hardware 2026-08-12). The template's
 fixed values are copied as written, including their text form: `bwLoss` is `0.001` in our own copy of the
 client's template, and Ripcord sends that string.
+
+- The console ignores `yuvCoefficient`: on hardware the stream signalled BT.709 whatever was asked.
+- Resolution follows `network.bwKbpsSent` **[X]**: the console picks from the ladder at launch. At 5 Mbps it
+  chose 960×540 on H.264 and HEVC alike, at 30 to 40 Mbps 1920×1080. The ladder is 640 / 960 / 1280 / 1920
+  wide (scores 1 to 4), so there is no 1440p.
 
 > **Template corroborated first-party (2026-07-22):** the `appSpecification` section (`minFps`, `minBandwidth`,
 > `timeLimit`, `startTimeout`, `afkTimeout`) was read directly from our own client's launchSpec buffer in
@@ -594,9 +618,12 @@ Each side **verifies the peer's `ecdhSignature`** (`FUN_100cb620`, pubkey-verifi
 > `clientVersion = 17`.
 >
 > **`encryptedKey` is present and zero-length, not absent `[W]` (2026-09-26).** Read off our own PS4
-> captures: `22 00` in the stream SESSION_REQUEST (cap53 frame 10086) and in every keyless senkusha
-> SESSION_REQUEST (cap53 frames 10030, 14662, 42854; cap54 frame 3808). Ripcord's stream request sends four
+> captures: `22 00` in the stream SESSION_REQUEST and in every keyless senkusha
+> SESSION_REQUEST (four of them, across two captures). Ripcord's stream request sends four
 > zero bytes instead, which the console accepts on hardware; its senkusha request sends the vendor's form.
+>
+> **Open `[X]`:** what version 17 changes past the curve, and why 12 is absent from the offer. Versions 10, 11
+> and 13 to 16 have never been seen chosen.
 >
 > **Reduction resolved [V] (live-validated 2026-07-22):** there is **no reduction** — the **full 66-byte X**
 > is used directly as the SP800-108 HMAC key (§5.3). HMAC-SHA256 internally hashes any key longer than its
@@ -607,6 +634,10 @@ Each side **verifies the peer's `ecdhSignature`** (`FUN_100cb620`, pubkey-verifi
 shared_secret = ECDH(local_priv, peer_pub).X          # 32 bytes (P-256) or 66 bytes (P-521), used as-is
 ```
 (For a P-256 session the X coordinate is 32 bytes; for P-521 it is 66 bytes — both feed the KDF unchanged.)
+The curve below version 0xd is **[X]**: nothing there has been validated, and the engine refuses such a
+version outright and does not fall back to P-256 (`curve_for_version`,
+`engine/ripcord-proto/src/takion/negotiator.rs`; the curves and key lengths are in
+`engine/ripcord-proto/src/crypto/ecdh.rs`).
 
 ### 5.3 Base key/IV per direction (SP800-108 counter-mode KDF)  **[V]**
 For each channel direction `dir` (client→server = `2`, server→client = `3`):
@@ -622,7 +653,8 @@ aes_key = block[0:16]      base_iv = block[16:32]                  # AES-128
 > confirming byte-for-byte: with the full 66-byte P-521 X as the HMAC key and the dumped 16-byte
 > `handshakeKey`, `DeriveDirection` reproduces **both** the console's client→server (`dir 2`) and
 > server→client (`dir 3`) AES key + base IV exactly (`LiveStreamKeyVectorTests`). This closes the last
-> unvalidated step of the stream key agreement — §5.2/§5.3/§5.4 are now all [V] end to end.
+> unvalidated step of the stream key agreement — §5.2/§5.3/§5.4 are now all [V] end to end. The engine's
+> derivation is `derive_direction`, `engine/ripcord-proto/src/stream/key_schedule.rs`.
 
 ### 5.4 Per-packet key material
 
@@ -645,8 +677,8 @@ gmac_key = key0                              if window == 0
 the window below it, so the key changes one unit later than `keystream_offset // 45000` would put it. The two forms
 agree on every other position, so only a packet sitting exactly on a boundary tells them apart. Every such
 packet in our keyed captures verifies this way and fails the plain quotient: 78 console-to-client packets
-(video, audio, control) in one v1 session, 4 client-to-console in `cap48`, and in the v2 control plane's
-sessions 20 console-to-client and 6 client-to-console. Both control planes use the same rule.
+(video, audio, control) in one v1 session, 4 client-to-console in the §6.3 input capture, and in the v2
+control plane's sessions 20 console-to-client and 6 client-to-console. Both control planes use the same rule.
 
 A red-black-tree cache (the cipher object +0x88) memoizes `gmac_key` per window. `keystream_offset` is the packet's
 64-bit media position (the 32-bit wire value at offset 14 extended via the rollover counter, §3).
@@ -662,7 +694,7 @@ A red-black-tree cache (the cipher object +0x88) memoizes `gmac_key` per window.
 > key and stated the payload was "authenticated, not encrypted." That was an incomplete trace — the
 > `sha256_fold` value is the **GMAC key**, and there is a **separate AES-CTR encryption** of the payload
 > keyed by `aes_key` (§5.5a), which the original RE missed. The encryption path was subsequently located in
-> our own binary (`FUN_1012e070`/`FUN_1012df00`/`FUN_1012de40` + the crypt-thread keystream `FUN_1017e100`),
+> our own binary (`FUN_1012e070`/`FUN_1012df00`/`FUN_1012de40` + the crypt-thread keystream `FUN_1017e100`).
 > The model is self-consistent and reproduces live console traffic.
 
 ### 5.5 Per-packet crypto — encrypt‑then‑MAC
@@ -670,7 +702,10 @@ A red-black-tree cache (the cipher object +0x88) memoizes `gmac_key` per window.
 Each A/V data packet payload is **AES-128-CTR encrypted and then GMAC-authenticated**. Both operations key
 off the same `keystream_offset` (the offset-14 wire value, §3).
 
-**5.5a — Payload encryption (AES-128-CTR) [C]/[X].** The payload is XORed with an AES keystream. **The
+**5.5a — Payload encryption (AES-128-CTR) [V].** Validated against live traffic on 2026-07-22 (§5.4: real
+H.264 recovered from console video); what follows is the reading from our binary that it confirmed. The
+engine's nonces are `ctr_nonce` and `gmac_nonce`, `engine/ripcord-proto/src/stream/packet_crypto.rs`. The
+payload is XORed with an AES keystream. **The
 cipher counter is offset one block above the GMAC's** (the GMAC consumes keystream block 0, GCM-style):
 ```
 enc_pos       = keystream_offset + 0x10                                    # +BLOCK_SIZE, for protocol version ≥ 7 (v1)
@@ -694,7 +729,7 @@ the send path encrypts at `keystream_offset + BLOCK_SIZE` while MACing at
 **5.5b — Authentication (AES-128-GCM as GMAC) [C].**
 ```
 aad   = the entire packet with its 4-byte tag field (offset 10 for A/V) set to 0x00000000
-nonce = iv_add(base_iv, keystream_offset >> 4)                             # 16-byte GCM IV (same as 5.5a's counter)
+nonce = iv_add(base_iv, keystream_offset >> 4)                             # 16-byte GCM IV (one block below 5.5a's counter)
 tag16 = AES-128-GCM(gmac_key, nonce, aad, plaintext = "")         # AAD-only, gmac_key from §5.4
 tag4  = tag16[0:4]                                                # written into the zeroed tag field @off10
 ```
@@ -704,8 +739,8 @@ receiver re-zeroes, recomputes, and compares. **Ordering:** the tag is computed 
 
 **Per-class AAD rule — control zeroes keystream_offset as well as the tag [V].** The A/V rule above (zero the tag
 only) is not universal. For **control** (base type `0x00`, tag@5, keystream_offset@9) the AAD zeroes **both** the
-4-byte tag *and* the 4-byte keystream_offset field. Verified 2026-08-02 by recomputing the MAC offline over `cap3`
-with that session's dumped stream keys: of **727 authenticated type-0 packets** (364 client→server, 363
+4-byte tag *and* the 4-byte keystream_offset field. Verified 2026-08-02 by recomputing the MAC offline over one
+of our own captures with that session's dumped stream keys: of **727 authenticated type-0 packets** (364 client→server, 363
 server→client), zeroing tag+keystream_offset reproduces the on-wire tag **727/727**. Zeroing the tag alone matches
 only the 2 packets (one per direction) whose `keystream_offset` is 0, where the two rules are byte-identical and are
 therefore not evidence. A further 67 type-0 packets carry an all-zero tag — the pre-key INIT/COOKIE
@@ -741,19 +776,20 @@ authentication (5.5b) still runs — worth honoring on the sender.
   (`unit_index[31:21] | total_units-1[20:10] | parity_units[9:0]`); **audio packs byte-wide fields**
   (`unit_index[31:24] | total_units-1[23:16] | low 16 bits [X]`). The low 16 bits are not decoded, and nothing
   in them is used: unit size is derived from payload ÷ total_units.
-- **FEC** (§6.2): selected by `audioChannelSettings.fecMode`; packets type `0x12`.
+- **FEC** (§6.2): selected by `audioChannelSettings.fecMode`. There is no FEC packet type: a parity unit is a
+  video packet whose unit index is at or above the frame's source-unit count.
 - **bandwidth-probe**: a pre-stream bandwidth-probe phase with its own bind endpoint and message set
   ([`bandwidth_probe.proto`](bandwidth_probe.proto): `BandwidthCommand`, `MtuCommand`, `EchoCommand`, `ClientMtuCommand`).
 
 ### 6.2 FEC (forward error correction)  **[C]** structure / **[C]** matrix form / **[V]** field
 
 Decoder = **`FUN_100ab700`**. It is a **systematic (N, K) erasure code**
-applied per media frame: a frame is `K` source fragments plus `M` FEC fragments (`N = K + M`; type `0x12`
-packets carry the FEC fragments, `0x02`/`0x03` the source). The decoder (`FUN_10103da0`) reconstructs the
+applied per media frame: a frame is `K` source fragments plus `M` FEC fragments (`N = K + M`; the
+FEC fragments are the units whose index is `K` or above, carried in packets of the same type as the source). The decoder (`FUN_10103da0`) reconstructs the
 frame **iff `received_source + received_fec ≥ K`** (fields on the FEC group object: `K`/expected at `+0x08`,
 received-source at `+0x10`, received-FEC at `+0x14`, fragment size at `+0x18`); the erasure solve is
 `FUN_10103b30`, workspace built by `FUN_100ac480`. Per-frame accounting is logged as
-the per-frame expected/received correction-frame counts. Outcome enum: `OK, BAD_HEADER, PRE_DECODE_OK, PRE_DECODE_FAIL, CORRECT_FAIL`; on unrecoverable loss the pipeline error-conceals.
+the per-frame expected/received correction-frame counts. Five outcomes: success, bad header, pre-decode success, pre-decode failure, correction failure; on unrecoverable loss the pipeline error-conceals.
 
 **Algorithm = systematic Reed-Solomon erasure code over GF(2⁸)** (`FUN_10103b30` builds the present/missing
 fragment index lists; `FUN_101035e0` sizes the matrices — fragment length must be a multiple of 4;
@@ -794,8 +830,8 @@ behind it.
 **Coded unit length = the frame's longest source unit rounded up to a multiple of 4 [C][W]**, constant within
 a frame, and it is what FEC codes over. Two independent confirmations: `FUN_101035e0` rejects any fragment
 length with `(len & 3) != 0`, and the console lays its units out contiguously at `base + len * unit_index` —
-its per-unit stride *is* the coded length, with no other alignment anywhere. On the wire in `cap47` (5,961
-frames): parity length is constant within every frame, is never exceeded by any source unit, and
+its per-unit stride *is* the coded length, with no other alignment anywhere. On the wire in one of our own
+captures (5,961 frames): parity length is constant within every frame, is never exceeded by any source unit, and
 `parity_len − max(source_len)` is only ever 0..3. Parity units carry no size-extension, so a parity unit's
 payload length is the coded length directly. Superseding the earlier text here: this was written as "per-unit
 stride = the unit size rounded up to a multiple of **0x10** [X]", which conflated two different things — the
@@ -859,18 +895,20 @@ off 5..8     u32   bit-packed (dword, big-endian):
 off 9        u8    codec                                                                  [X]
 off 10..13   u32   4-byte GMAC tag (zeroed for the GMAC computation, §5.5)                 [C]
 off 14..17   u32   keystream offset (running byte counter; §5.4 — NOT a media timestamp)       [C]/[X]
-off 18..     …     media payload. Header base = 0x12 (18); +3 bytes for video, +3 for extended_header:  [X]
+off 18..     …     media payload. Header base = 0x12 (18); +3 bytes for video, +2 for audio,
+                   +3 for extended_header:                                                  [X]
                      if video           : {size_extension u16 BE, stream_variant = next byte >> 5}  (3 B)
+                     if audio           : two bytes, an unknown field and a haptics indicator      (2 B)
                      if extended_header : a further 3 bytes
                      then the (AES-CTR-encrypted, §5.5a) unit payload
 ```
 > **`stream_variant` [W]/[X]:** the top three bits of the byte after the size extension. In our own captures
-> it is the same for every source unit of a frame. It is 0 throughout cap49–cap59 except in `cap54`, where it
+> it is the same for every source unit of a frame. It is 0 throughout except in one lossy PS4 capture, where it
 > changes once, from 0 to 1 at frame 1538, and stays at 1. From that frame on the largest frame is 47 units
 > where before it was 124. So it marks which of the console's encoded stream variants a frame belongs to, and
 > the console switched to a smaller one partway through that session. The meaning of each value is `[X]`.
 >
-> **`codec` [W]:** in our own captures video carries 6 (cap49–cap52) or 3 (cap53–cap59), and audio always
+> **`codec` [W]:** in our own captures video carries 6 (the PS5 captures) or 3 (the PS4 captures), and audio always
 > carries 5, the Opus stream.
 > **Correction [C]/[X]:** our earlier trace labeled `off5..8` bits[9:0] as a *frame index* and `off3..4` as a
 > *channel/frame selector*. Re-reading our own parser `FUN_100fcb10` confirms **`off3..4` → the `frame_index`
@@ -889,16 +927,15 @@ packet, not a wall-clock timestamp. **Input** packets (type 1/6) instead
 carry the tag at off 8 and the keystream offset at off 4 (§3). This fully parses/emits A/V packets and drives
 per-frame reassembly.
 
-### 6.3 Controller input (up-direction)  **[V]** re-derived from our own capture `cap48` (2026-07-29)
+### 6.3 Controller input (up-direction)  **[V]** re-derived from our own capture (2026-07-29)
 
-> **Provenance note.** This section is **derived from our own instrumented session**:
-> `pin-regist/cap48.pcapng.gz` + the stream keys dumped by
-> `pin-regist/hook_feedback_state.js`, decrypted with `decrypt_feedback.py`. Every field position and
+> **Provenance note.** This section is derived from our own instrumented session: a capture of our own
+> vendor client, decrypted with the stream keys dumped from it. Every field position and
 > encoding below was recovered by correlating 10,165 state packets and 1,258 history packets against a
-> deliberately isolated input sequence (`input_capture_plan.md`). Every value is cited to that capture;
+> deliberately isolated input sequence. Every value is cited to that capture;
 > the few the capture could not settle are tagged `[I]` inline and must stay tagged.
 >
-> Decryption facts needed to reproduce this (both cost a debugging pass, both are load-bearing):
+> Two decryption facts are needed to reproduce this:
 > the input keystream offset is a **u32 at offset 4** and the payload starts at **offset 12**; and the CTR
 > counter is **little-endian**, so a standard CTR-mode cipher handed the nonce decodes only the first
 > 16-byte block correctly and produces noise thereafter — each block's counter must be incremented
@@ -918,7 +955,7 @@ off 0xc..  ...   AES-CTR-encrypted payload
 ```
 
 - **State** (type 6): a periodic analog snapshot, fixed **0x1c-byte** payload — 10,165/10,165 packets in
-  `cap48` were exactly 28 bytes, and `[0]` was `0xa0` in 100% of them. Byte-offset map, each entry
+  the capture were exactly 28 bytes, and `[0]` was `0xa0` in 100% of them. Byte-offset map, each entry
   established by its own evidence:
 
   ```
@@ -960,7 +997,7 @@ off 0xc..  ...   AES-CTR-encrypted payload
   > this to `1` without a capture of your own that says so.
 
 - **History** (type 1): button/trigger **transitions**, sent only on change; payload is a concatenation of
-  events with no count prefix. Two event forms are present in `cap48`, distinguishable by code:
+  events with no count prefix. Two event forms are present in the capture, distinguishable by code:
   - `[0x80][code][state]` — 3 bytes, `state` = `0xff` pressed / `0x00` released. Observed codes:
     `0x80`–`0x8b` (twelve). Directly visible as repeating `80 85 00 | 80 85 ff | 80 84 00 | …` triplets.
   - `[0x80][code]` — 2 bytes, no state byte; press/release is folded into the code as a **+0x20** bit
@@ -983,8 +1020,8 @@ off 0xc..  ...   AES-CTR-encrypted payload
 
   | Code | Button | Form | Evidence (first press) |
   |---|---|---|---|
-  | `0x80` | D-pad Up | 3-byte | `rp_input_v2`, timed — see note (1) |
-  | `0x81` | D-pad Down | 3-byte | `rp_input_v2`, timed — see note (1) |
+  | `0x80` | D-pad Up | 3-byte | a later capture, timed — see note (1) |
+  | `0x81` | D-pad Down | 3-byte | a later capture, timed — see note (1) |
   | `0x82` | D-pad Left | 3-byte | t=87.8 s |
   | `0x83` | D-pad Right | 3-byte | t=89.1 s |
   | `0x84` | L1 | 3-byte | t=91.4 s |
@@ -1000,34 +1037,34 @@ off 0xc..  ...   AES-CTR-encrypted payload
   | `0x8e` | PS | 2-byte | t=0.0 s (used to open the session) |
   | `0x8f` | L3 | 2-byte | t=114.5 s |
   | `0x90` | R3 | 2-byte | t=115.8 s |
-  | `0x91` | Touchpad click | 2-byte | `rp_input_labels`, timed — see note (2) |
+  | `0x91` | Touchpad click | 2-byte | a later capture, timed — see note (2) |
 
   The 3-byte/2-byte split falls exactly at `0x8b`/`0x8c`, which is what makes the form predictable from the
   code alone. **L2/R2 being analog is independently proven**: their state bytes take 57 and 52 distinct
   values across the session, whereas every other 3-byte code only ever carries `0x00` or `0xff` — so the
   third byte is a 0–255 level for those two and a boolean for the rest.
 
-  > **Notes.** (1) In `cap48`, D-pad **Up/Down** were both pressed during an earlier stretch of misbehaving
+  > **Notes.** (1) In the main capture, D-pad **Up/Down** were both pressed during an earlier stretch of misbehaving
   > input, so their first presses there can't order them. Two later captures of the vendor client, with a
-  > known press order, settle it [V]: in `rp_input_v2` (2026-10-19) the first `0x80` press comes 1.9 s
+  > known press order, settle it [V]: in the first (2026-10-19) the first `0x80` press comes 1.9 s
   > before the first `0x81` press, the scripted Up-then-Down step. (2) **Touchpad click** produced no code
-  > in `cap48`. `rp_input_labels` (2026-10-19) pressed L3, R3, PS and touchpad-click in that order, twice;
+  > in the main capture. The second (2026-10-19) pressed L3, R3, PS and touchpad-click in that order, twice;
   > the first presses come in as `0x8f`, `0x90`, `0x8e` and `0x91` at the script's ~6.6 s spacing, and the
   > repeat matches [V]. A separate base code `0x7f` (pressed `0x9f`) appears when the touchpad surface is
-  > touched, not clicked. Those captures are of v2 sessions; the codes `0x80`–`0x90` they share with `cap48`
-  > (v1) are identical. (3) The parser reaches 65% of history packets; the rest contain at least one further
+  > touched, not clicked. Those captures are of v2 sessions; the codes `0x80`–`0x90` they share with the main
+  > capture (v1) are identical. (3) The parser reaches 65% of history packets; the rest contain at least one further
   > subtype still to be decoded.
 
 Stick **Y is inverted** relative to the GameInput convention: the console wire expects stick-up = negative.
-This is now **[V]** from `cap48` independently of the earlier live-play observation — the scripted "full up"
+This is now **[V]** from the capture independently of the earlier live-play observation — the scripted "full up"
 excursion drove `[0x13]` to −32767. Remaining **[I]** items: the gyro/accel scale factors, the quaternion
-packing, the `[0x1b]=0xca` tail byte, and the per-button code assignment. Note this supersedes the earlier
+packing and the `[0x1b]=0xca` tail byte. Note this supersedes the earlier
 tentative "channel `0x0e`,
 66-byte" input-packet guess in `ps5-controller-input-packet.md` — that capture-labelled channel numbering
 proved unreliable (the working transport numbers types as in §3, e.g. the loss report is type 5, not the
 enum's `0x06`).
 
-**Send policy [W]** (`cap48`, timed from the same decrypted packets). State packets go out on a fixed
+**Send policy [W]** (timed from the same decrypted packets). State packets go out on a fixed
 **15 ms** period whether or not anything moved (median 15 ms over 10,165 packets, none closer). A history
 packet goes out at once on a transition and is then **repeated unchanged every 200 ms** (median over 1,258
 packets). History payloads never exceed **100 bytes**; a full one drops its oldest events. Whether the console
@@ -1041,7 +1078,7 @@ The pre-stream probe phase runs, in order: **control handshake → RTT echo ×10
 MTU-out (upstream)**. Observed **identically in two independent captures of our own**, which is what moves
 this from `[X]` to `[W]`:
 
-| stage | base type | size | direction | `session8-wireshark` | `cap47` |
+| stage | base type | size | direction | first capture | second capture |
 |---|---|---|---|---|---|
 | control handshake / STREAM_INFO | `0x00` | 18–65 B | both | frames 142–154 | — |
 | **RTT echo ×10** | `0x03` | **548 B** | client→console, echoed back | frames 155–175 | frames 955–977 |
@@ -1050,21 +1087,28 @@ this from `[X]` to `[W]`:
 
 Corroborating detail:
 
-- **The echo is a byte-for-byte reflection.** In `session8` all **10/10** echo replies are payload-identical
+- **The echo is a byte-for-byte reflection.** In the first capture all **10/10** echo replies are payload-identical
   to the ping that produced them — so RTT is the only thing the exchange measures, and a client can time it
   without parsing the body.
 - **The probe sizes are stable across sessions**: 548 B pings, a 1426 B downstream probe and a 1226 B
   upstream probe in *both* captures, on different dates and different ephemeral client ports.
-- **`cap47` shows a real loss/retry**, which is why the implementation's "majority of 10" rule matters: the
-  first ping (frame 955) went unanswered for ~200 ms, was retried at frame 958, and the remaining ten
+- **The second capture shows a real loss/retry**, which is why the implementation's "majority of 10" rule
+  matters: the first ping went unanswered for ~200 ms, was retried, and the remaining ten
   completed at ~5 ms intervals — 11 sent, 10 echoed. A probe that demanded all ten would have failed a
   perfectly healthy session.
 - Note the direction asymmetry: **MTU-in is type `0x02` and console-originated; MTU-out is type `0x03`** and
   reuses the echo mechanism. The two legs are not symmetric in either base type or origin.
+- **The MTU probe is filled with `0x47` from offset 27; the RTT ping's tail is zero.** Identical in both
+  captures. The suspected reason is that a zero fill compresses, so a compressing link could pass a size it
+  cannot deliver **[X]**.
+- **`mtuReq` counts the whole IP datagram**, 28 bytes of IPv4 and UDP header included: 1454 for the 1426 B
+  probe, 1254 for the 1226 B one.
+- Senkusha's version offer is `[9]` alone.
 
 **Scope of the claim:** this is the ordering the console and vendor client *do* follow in our sessions. It is
 not evidence that the order is mandatory, nor that a client may not reorder or skip legs —
-`HalyardSenkusha` deliberately treats probe failure as non-fatal, which is our design choice, not a
+`HalyardSenkusha` (the engine's echo packet is `engine/ripcord-proto/src/takion/senkusha.rs`) deliberately
+treats probe failure as non-fatal, which is our design choice, not a
 protocol requirement (§6). The `BANDWIDTH_COMMAND` leg is absent from every capture we hold and stays `[X]`.
 
 ---
@@ -1076,15 +1120,15 @@ Ready to build now (spec complete, test vectors green):
 - [x] Streaminfo build + `AES-128-OFB(out1)` encrypt/decrypt — `streaminfo_reimpl.py` + the JSON schema.
 - [x] control-plane protobuf messages — `stream_control.proto` (generate bindings with `protoc`).
 - [x] Stream key agreement + per-packet **AES-128-CTR payload encryption** + 4-byte GMAC —
-      `stream_crypto_reimpl.py`; generate a random 16-byte `handshakeKey`, do ECDH-P256, exchange
+      `stream_crypto_reimpl.py`; generate a random 16-byte `handshakeKey`, do ECDH on the negotiated version's curve (§5.2), exchange
       `ecdhPublicKey`+`ecdhSignature`, derive per-direction keys, AES-CTR the payload (key=`aes_key`), GMAC it.
 
 Ready to build (transport parse/emit; §3 + §6.1 are code-exact):
 - [x] stream-transport packet classes + A/V/input header offsets (type, seq, tag, keystream offset) — §3, §6.1.
-- [x] A/V data header bit layout (frame/unit/fragment indices, timestamp) — §6.1 (`FUN_100fcb10`).
+- [x] A/V data header bit layout (frame/unit/fragment indices, keystream offset) — §6.1 (`FUN_100fcb10`).
 
 - [x] **Takion-internal reliability — wire-validated [V]:** INIT/INIT_ACK/COOKIE/COOKIE_ACK handshake +
-      DATA/SACK (seq starts at the connection tag, +1/DATA) — §8 (`captures/rudp_control_setup.pcapng`).
+      DATA/SACK (seq starts at the connection tag, +1/DATA) — §8.
       **The secondary RUDP module is NOT the v1 transport** (§8.1) — do not implement it for LAN.
 
 - [x] FEC structure: systematic (N,K) per-frame erasure code; reconstruct iff received ≥ K — §6.2.
@@ -1102,10 +1146,11 @@ Remaining RE before a robust *lossy-link* receiver (no crypto/schema/wire-format
 - [x] A/V bit-packed field semantics — **resolved** (§6.1): `frame_index`, `unit_index`,
       `total_units`, `parity_units`, `codec` (DLL-confirmed in `FUN_100fcb10`; names [X]).
 - [x] **A/V confidentiality — CORRECTED:** media **is encrypted (AES-128-CTR, key=`aes_key`,
-      nonce=`base_iv+keystream_offset/16`)** and GMAC-authenticated — §5.5. (Prior "not encrypted" claim was an
+      nonce=`base_iv+keystream_offset/16+1`)** and GMAC-authenticated (nonce=`base_iv+keystream_offset/16`,
+      one block below) — §5.5. (Prior "not encrypted" claim was an
       incomplete trace; the CTR path was re-derived from our binary, `FUN_1012e070`/`FUN_1012df00`.)
 - [x] **Wire-validated the transport against a live LAN capture** — proved reliability is Takion-internal
-      (SCTP INIT/COOKIE/SACK), not the secondary RUDP module; §8, `captures/rudp_control_setup.pcapng`.
+      (SCTP INIT/COOKIE/SACK), not the secondary RUDP module; §8.
 
 ---
 
@@ -1115,7 +1160,7 @@ Remaining RE before a robust *lossy-link* receiver (no crypto/schema/wire-format
 is essentially SCTP carried over UDP** — the diagnostic strings referenced by `FUN_10129910`/`FUN_10129cc0`
 name the SCTP cookie-handshake chunks and their verification-tag mismatch case, and the wire chunk types are
 SCTP's exactly. This was
-settled by a live LAN capture (`captures/rudp_control_setup.pcapng`, client ↔ PS5 on the same subnet): the
+settled by a live LAN capture (client ↔ PS5 on the same subnet): the
 entire session — control, A/V, input, loss reports, FEC — runs over a **single Takion
 UDP socket** (the console-side port is negotiated via the streaminfo `port`; this session used **9297**, an
 earlier one 9296), multiplexed by the base-type byte (§3). **No secondary-RUDP packets appear on the wire** (zero
@@ -1138,8 +1183,8 @@ server → client : INIT_ACK    (chunk_type=0x02)  payload{ server tag, a_rwnd, 
 client → server : COOKIE_ECHO (chunk_type=0x0a)  echoes the 0x20-byte cookie
 server → client : COOKIE_ACK  (chunk_type=0x0b)  → ESTABLISHED
 ```
-The advertised window is `0x19000` from both sides **[W]**: every INIT and INIT_ACK in `rudp_control_setup`,
-`cap3` and `cap48` carries it, client and console alike.
+The advertised window is `0x19000` from both sides **[W]**: every INIT and INIT_ACK in three of our own
+captures carries it, client and console alike.
 
 Each side's `tag` is the SCTP **verification tag** (`vtag`) — a random 32-bit connection id the peer must echo
 in every subsequent packet's message-header tag field; it also seeds that direction's `initial_seq`.
@@ -1174,7 +1219,7 @@ with type `0x1f` (=31, `PROTOCOL_VERSION_REQUEST`) and filled from a static **su
 `PROTOCOL_VERSION_REQUEST` payload is `ProtocolVersionRequestPayload { repeated uint32 supportedVersions }` and
 the ack is `ProtocolVersionAckPayload { uint32 protocolVersion }` (§4.x). So the **two 16-byte tokens on the wire are NOT part
 of the message** — they belong to the reliable **TRP-channel transport framing** (`FUN_100ca4e0` opens a
-"trp-client" channel with the socket's local/peer identity, `+0x50`/`+0x44`, and sends the request over it).
+client channel on it with the socket's local/peer identity, `+0x50`/`+0x44`, and sends the request over it).
 Wire layout of the raw datagram: `type u32` + two 32-byte endpoint descriptors `{ 4-byte tag, 16-byte value,
 12-byte pad }` (local, remote) + a small per-direction trailer.
 
@@ -1240,8 +1285,8 @@ timestamp/SACK) are inferred from structure + the reliable-UDP transport semanti
 **Connection state machine** (the RUDP networker module; TCP-like): `IDLE → SYN_SENT → ESTABLISHED`
 (active open: send SYN=type 3, receive SYN-ACK, send ACK) with the passive path via `SYN_RCVD`, and
 teardown `ESTABLISHED → CLOSE_WAIT → CLOSED`. The client does the **active open**: send a type-3 SYN,
-reach `ESTABLISHED`, then exchange DATA (type 2). Errors surface as "state is not established" / "state
-is closed".
+reach `ESTABLISHED`, then exchange DATA (type 2). Errors are reported when the state is not
+established or is closed.
 
 **Send / reliability model** (`FUN_10232d70`, the Context send dispatcher, under a lock): three commands —
 (1) **queue a reliable segment**: insert into a **sorted-by-sequence retransmit list** (`qsort`/`bsearch`
@@ -1255,7 +1300,7 @@ The **wire format and handshake are now validated** (§8, `[V]`). What's left is
 Takion DATA/SACK loop, not wire format: RTO computation, retransmit timers, and send/receive window
 sizing (the advertised window is `a_rwnd = 0x19000`). For a **clean-LAN first picture** a minimal
 in-order + timeout-retransmit of DATA/SACK is sufficient; fuller fidelity only matters on lossy links.
-Loss reports are base-type-5 packets, sent — **about every 200 ms** (§3, `[V]`), `{received u16, lost u16}` counts (`lost` is wire-observed tracking loss, its exact unit `[X]`, §3).
+Loss reports are base-type-5 packets, sent **about every 200 ms** (§3, `[V]`), `{received u16, lost u16}` counts (`lost` is wire-observed tracking loss, its exact unit `[X]`, §3).
 Media-side remainder (FEC is fully settled as of 2026-08-02 — §6.2): the pre-stream **bandwidth/MTU
 probe** (§6) — a Takion sub-flow using the [`bandwidth_probe.proto`](bandwidth_probe.proto) message set.
 Its **sequence ordering is [W]** as of 2026-08-02, wire-observed identically in two of our own independent

@@ -5,25 +5,12 @@ using Microsoft.UI.Xaml.Input;
 namespace Ripcord_App.Input;
 
 /// <summary>
-/// Puts focus back when it goes missing, without waiting to be asked.
+/// Re-seeds focus whenever it goes missing, so something is always focused. It never moves focus that
+/// already exists.
 ///
 /// <para>
-/// <b>Why this is a standing watch rather than a fix at each site.</b> Focus disappears for reasons a page
-/// cannot enumerate: the focused element is collapsed by a step change, its container is recycled out of a
-/// list, a popup closes and restores nothing, the user clicks the empty space beside the content. So the
-/// invariant — <em>something is always focused</em> — is enforced in one place, and new surfaces inherit it.
-/// </para>
-///
-/// <para>
-/// <b>Why the re-check is deferred rather than done in the handler.</b> <c>LostFocus</c> fires on every
-/// ordinary move, and it fires <em>before</em> the new element reports focus — so at handler time nothing has
-/// focus even in the completely healthy case. Re-seeding there would fight every navigation the user makes.
-/// Enqueuing the question at low priority asks it after the move has settled.
-/// </para>
-///
-/// <para>
-/// <b>What it deliberately does not do:</b> move focus that already exists. It only ever acts on <em>nowhere
-/// useful</em>, so it can never take the caret off something the user is aiming at.
+/// The check is queued at low priority, not run in the handler: <c>LostFocus</c> fires on every ordinary move,
+/// before the new element reports focus.
 /// </para>
 /// </summary>
 public sealed class FocusWatchdog(DispatcherQueue dispatcher, Func<bool> needsSeed, Action seed) : IDisposable
@@ -55,8 +42,7 @@ public sealed class FocusWatchdog(DispatcherQueue dispatcher, Func<bool> needsSe
 
     private void OnLostFocus(object? sender, FocusManagerLostFocusEventArgs e)
     {
-        // One outstanding question at a time. A single navigation can raise this more than once, and each would
-        // otherwise queue its own identical check.
+        // One queued check at a time: a single navigation can raise this more than once.
         if (_checkQueued)
         {
             return;
@@ -68,9 +54,8 @@ public sealed class FocusWatchdog(DispatcherQueue dispatcher, Func<bool> needsSe
         {
             _checkQueued = false;
 
-            // Disposed while this was queued, which is how the window closing looks from here. The check reads
-            // the window's content, and on a closed window that is a native access violation rather than an
-            // exception, so the catch below cannot help: the only safe check is the one not made.
+            // Disposed while queued (the window closed). Reading a closed window's content is a native access
+            // violation, which the catch below cannot stop, so this check must come first.
             if (!_running)
             {
                 return;
@@ -85,8 +70,7 @@ public sealed class FocusWatchdog(DispatcherQueue dispatcher, Func<bool> needsSe
             }
             catch (Exception ex)
             {
-                // A focus check must never be able to take the process down. This catches what throws; a closed
-                // window faults instead, which is why the check above comes first.
+                // A focus check must never take the process down.
                 System.Diagnostics.Debug.WriteLine($"Focus watchdog error: {ex}");
             }
         });

@@ -1,5 +1,4 @@
-// Reading the console's eight-digit pairing code out of text a camera recognised (DESIGN.md, "Pairing": the
-// Continuity Camera stretch from docs/macos-plan.md).
+// Reading the console's eight-digit pairing code out of text a camera recognised (DESIGN.md, "Pairing").
 //
 // What is assumed about the screen is only what the app's own caption says: the console shows an 8-digit code.
 // How it groups the digits is not assumed, so a separator (a space, a hyphen, an en dash) may sit between any

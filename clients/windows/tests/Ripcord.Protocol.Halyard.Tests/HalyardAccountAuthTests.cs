@@ -8,14 +8,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The account sign-in mechanics: the authorize URL we send people to, the redirect we read the result out of,
+/// The account sign-in mechanics, with no network: the authorize URL, the redirect the code is read out of,
 /// the device id both carry, and what survives a restart.
-///
-/// <para>
-/// None of this talks to the network. What is being pinned is the part that is easy to leave out rather than the
-/// part that is hard: the authorize call carries the device identity the token exchange requires, and the code
-/// is read out of the redirect.
-/// </para>
 /// </summary>
 public class HalyardAccountAuthTests
 {
@@ -49,7 +43,7 @@ public class HalyardAccountAuthTests
     [Fact]
     public void Unconfigured_ReportsItselfAsUnusable()
     {
-        // The whole account tier is gated on this, so it is worth a test rather than an assumption.
+        // The whole account tier is gated on this.
         Assert.False(HalyardClientConfig.Unconfigured.IsConfigured);
         Assert.Equal(HalyardClientConfig.DefaultRedirectUri, HalyardClientConfig.Unconfigured.RedirectUri);
     }
@@ -59,13 +53,8 @@ public class HalyardAccountAuthTests
     [Fact]
     public void BundledCredential_IsEitherAbsentOrWellFormed_NeverHalfPopulated()
     {
-        // Shape, never value: asserting the literal credential would copy a secret into a second committed
-        // file for no benefit, and would have to be edited in two places on a rotation.
-        //
-        // Absent is a legitimate outcome and not a failure — it is what -p:BundleOAuthClient=false produces,
-        // and what a checkout without the captures folder produces. What must NEVER happen is half-populated: an
-        // id with no secret would sail past a null check and fail at the token endpoint with a 401 that says
-        // nothing about the real cause.
+        // Shape, never value. Absent is a legitimate outcome (-p:BundleOAuthClient=false). Half-populated is
+        // not: an id with no secret fails at the token endpoint with an unexplained 401.
         if (!HalyardBundledClient.IsBundled)
         {
             Assert.False(HalyardBundledClient.Credential.IsConfigured);
@@ -84,13 +73,11 @@ public class HalyardAccountAuthTests
     [SkippableFact]
     public void BundledCredential_CarriesNoUserOrConsoleMaterial()
     {
-        // The line NOTICE draws, enforced rather than promised — the same discipline
-        // BundledInteropConstantsTests applies to the v1 constants. This bundle authenticates an
-        // application; anything account-scoped belongs in the user's own encrypted account.json.
+        // The line NOTICE draws: this bundle authenticates an application. Anything account-scoped belongs in
+        // the user's own encrypted account.json.
         string? raw = HalyardBundledClientDiagnostics.ReadRawBundle();
 
-        // A visible skip, not a silent return: ci.yml treats a rising skip count as worth investigating,
-        // and a guard that quietly passes when its subject is absent is invisible to exactly that signal.
+        // A visible skip, not a silent return: CI watches the skip count.
         Skip.If(raw is null, "no bundled credential (built with -p:BundleOAuthClient=false)");
 
         foreach (string forbidden in (string[])
@@ -116,8 +103,7 @@ public class HalyardAccountAuthTests
     [Fact]
     public void AuthorizeUrl_CarriesTheDeviceIdentityTheTokenExchangeWillRequire()
     {
-        // Omitting these was the difference between a code the token endpoint accepts and one it rejects as
-        // having been issued to a different device.
+        // Without these the token endpoint rejects the code as issued to a different device.
         string duid = HalyardClientDeviceId.For(Device);
 
         string url = Auth().BuildAuthorizeUrl(duid);
@@ -158,8 +144,8 @@ public class HalyardAccountAuthTests
     [Fact]
     public void RedirectMatching_IgnoresExtraQueryParameters()
     {
-        // An equality test against the configured redirect never fires, because the real one arrives with
-        // parameters beyond `code`. This is the case that makes a naive implementation hang forever.
+        // The real redirect arrives with parameters beyond `code`, so an equality test against the configured
+        // redirect never fires.
         Assert.NotNull(Auth().TryReadAuthorizationCode(
             new Uri(HalyardClientConfig.DefaultRedirectUri + "?cid=x&code=abc&extra=1")));
     }
@@ -176,8 +162,7 @@ public class HalyardAccountAuthTests
     [InlineData(HalyardClientConfig.DefaultRedirectUri + "?code=")]      // present but empty
     public void NonCompletionUrls_AreNotMistakenForTheResult(string url)
     {
-        // The flow bounces through several intermediate URLs, and stopping on the wrong one means exchanging
-        // something that is not an authorization code.
+        // The flow bounces through intermediate URLs; none of them is the result.
         Assert.Null(Auth().TryReadAuthorizationCode(new Uri(url)));
     }
 
@@ -196,8 +181,7 @@ public class HalyardAccountAuthTests
     [Fact]
     public void ClientDeviceId_IsStableAcrossCalls()
     {
-        // A client that presented a different id each launch would accumulate device registrations against the
-        // account with nothing to explain why.
+        // The id is stable across launches.
         Assert.Equal(HalyardClientDeviceId.For(Device), HalyardClientDeviceId.For(Device));
     }
 
@@ -229,8 +213,7 @@ public class HalyardAccountAuthTests
     [Fact]
     public void TokenStore_DoesNotWriteTheTokenInTheClear()
     {
-        // The point of the protector. A plaintext refresh token on disk is a durable account credential any
-        // process running as the user can lift.
+        // The refresh token is never on disk in plaintext.
         using var dir = new TempDirectory();
         var store = new AccountTokenStore(dir.Paths, new Rot13Protector());
 
@@ -243,7 +226,7 @@ public class HalyardAccountAuthTests
     [Fact]
     public void TokenStore_WithoutEncryption_SavesNothingAndRemovesAnOlderFile()
     {
-        // Windows without DPAPI. The sign-in lives in memory for the run; a refresh token is never written in
+        // Windows without DPAPI: the sign-in lives in memory for the run. A refresh token is never written in
         // the clear, and one saved earlier must not outlive the session that replaced it.
         using var dir = new TempDirectory();
         new AccountTokenStore(dir.Paths, new PlaintextCredentialProtector())
@@ -260,7 +243,7 @@ public class HalyardAccountAuthTests
     [Fact]
     public void TokenStore_Clear_LeavesNothingBehind()
     {
-        // Sign-out. A "signed out" state with a usable token still on disk is a security bug.
+        // Sign-out leaves no usable token on disk.
         using var dir = new TempDirectory();
         var store = new AccountTokenStore(dir.Paths, new PlaintextCredentialProtector());
         store.Save(new StoredAccountSession("refresh-abc"));
@@ -274,7 +257,7 @@ public class HalyardAccountAuthTests
     [Fact]
     public void TokenStore_WithAnUndecryptableToken_ReadsAsSignedOutRatherThanThrowing()
     {
-        // A file written by a different user or on a different machine. That is "sign in again", not a crash.
+        // A file written by a different user or machine means "sign in again", not a crash.
         using var dir = new TempDirectory();
         new AccountTokenStore(dir.Paths, new PlaintextCredentialProtector())
             .Save(new StoredAccountSession("refresh-abc"));
@@ -321,7 +304,7 @@ public class HalyardAccountAuthTests
         }
     }
 
-    /// <summary>Not encryption — just enough transformation to prove the raw token is not what lands on disk.</summary>
+    /// <summary>Not encryption: enough transformation to prove the raw token is not what lands on disk.</summary>
     private sealed class Rot13Protector : ICredentialProtector
     {
         public bool IsRealProtection => true;

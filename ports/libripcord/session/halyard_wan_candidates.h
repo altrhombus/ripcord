@@ -2,19 +2,12 @@
  * libripcord - the candidates of an internet (account-route) connect: which ones we offer, and which of
  * the console's we talk to.
  *
- * THE SPLIT. The signaling itself - the OFFER/ACCEPT/RESULT POSTs, the push WebSocket that carries the
- * console's OFFER back - is HTTPS and JSON, and on the Mac it is Swift's (docs/macos-plan.md, "The
- * split"). What is here is the two DECISIONS inside it that every client has to make identically. Either
- * one wrong fails silently: our packets still leave, and the peer was never told where to send.
+ * The signaling itself (the OFFER/ACCEPT/RESULT POSTs and the push WebSocket) belongs to the front end.
+ * Here are the two decisions inside it that every client has to make identically. Either one wrong
+ * fails silently: our packets still leave, and the peer was never told where to send.
  *
- * Ported from clients/windows/src/Ripcord.Protocol.Halyard/Discovery/HalyardAccountPairing.cs (OurCandidates,
- * PreferredCandidate) and clients/windows/src/Ripcord.Presentation.Halyard/Sessions/HalyardAccountConsoleSession.cs
- * (CandidateEndpoint), with HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface.
- *
- * NO JSON, NO OS. A candidate arrives as plain data the cloud tier filled in from the console's OFFER, and
- * this host's interfaces arrive as a list the front end enumerated (getifaddrs on the Mac). Enumerating
- * interfaces and asking the routing table which address reaches the console are OS questions, not
- * protocol ones, and the core has no seam for either.
+ * No JSON, no OS: a candidate arrives as plain data, and this host's interfaces as a list the front end
+ * enumerated.
  */
 #ifndef HALYARD_WAN_CANDIDATES_H
 #define HALYARD_WAN_CANDIDATES_H
@@ -29,9 +22,8 @@
 #define HALYARD_WAN_CONTROL_PORT 9303u
 
 /*
- * One candidate, as signaling carries it. The type stays a string, as in HalyardSignalingCandidate: an
- * unknown kind must round-trip and be ignored rather than fail, since a console may add kinds we have not
- * seen. The address stays text, exactly as the OFFER carried it; nothing here trusts it to parse.
+ * One candidate, as signaling carries it. The type stays a string so an unknown kind is ignored, not a
+ * failure. The address stays text, as the OFFER carried it, and may not parse.
  */
 typedef struct {
     char type[HALYARD_WAN_TYPE_MAX];
@@ -46,13 +38,8 @@ typedef struct {
 } halyard_wan_interface;
 
 /*
- * STRICT dotted-quad IPv4: four decimal parts of 1-3 digits, each <= 255, and nothing else. Returns 1 and
- * fills `out` (network order), or 0.
- *
- * DELIBERATELY NARROWER than .NET's IPAddress.TryParse, which also takes "10" as 0.0.0.10, octal- and
- * hex-looking parts, and IPv6. A candidate address comes from the network by way of the cloud; the C side
- * reads only the one form a console has ever sent, and anything else is treated as .NET treats an address
- * that does not parse at all - skipped for the subnet test.
+ * Strict dotted-quad IPv4: four decimal parts of 1-3 digits, each <= 255, and nothing else. Returns 1
+ * and fills `out` (network order), or 0.
  */
 int halyard_wan_parse_ipv4(const char *text, uint8_t out[4]);
 
@@ -60,9 +47,8 @@ int halyard_wan_parse_ipv4(const char *text, uint8_t out[4]);
 size_t halyard_wan_format_ipv4(const uint8_t address[4], char *out, size_t out_size);
 
 /*
- * SharesSubnetWithLocalInterface: whether `address` sits on a network this host is attached to, asked of
- * each interface's own mask rather than guessed from private ranges - a private address on someone else's
- * network is exactly as unreachable as a public one. An interface with a zero mask never matches.
+ * Whether `address` sits on a network this host is attached to, tested against each interface's own
+ * mask. An interface with a zero mask never matches.
  */
 int halyard_wan_shares_subnet(const uint8_t address[4], const halyard_wan_interface *interfaces,
                               size_t interface_count);
@@ -70,39 +56,34 @@ int halyard_wan_shares_subnet(const uint8_t address[4], const halyard_wan_interf
 #define HALYARD_WAN_OUR_CANDIDATES_MAX 3
 
 /*
- * OurCandidates: what we offer, in the captured client's order -
+ * What we offer, in the captured client's order:
  *
- *   STUN    the reflexive mapping the NAT actually assigned (when one was gathered)
- *   STATIC  that public address with OUR port, a port-preserving guess - only when the mapped port
- *           differs, because otherwise it is byte-identical to the STUN one and says nothing new
+ *   STUN    the reflexive mapping the NAT assigned (when one was gathered)
+ *   STATIC  that public address with our port, a port-preserving guess; only when the mapped port
+ *           differs from ours
  *   LOCAL   our own address and port (when known)
  *
- * Either address may be NULL for "not known". With nothing known it offers nothing rather than something
- * wrong. Returns the count (0..3), or -1 for a NULL `out`, a capacity under
- * HALYARD_WAN_OUR_CANDIDATES_MAX, or an address too long for a candidate.
+ * Either address may be NULL for "not known". Returns the count (0..3), or -1 for a NULL `out`, a
+ * capacity under HALYARD_WAN_OUR_CANDIDATES_MAX, or an address too long for a candidate.
  *
- * THE PORTS MUST BE THOSE OF THE SOCKET THAT WILL CARRY THE TRAFFIC. A NAT maps per source port, so the
- * reflexive half has to come from rc_stun_gather on that same socket - and the control association and
- * the A/V leg are two sockets, two mappings, and two separate calls here.
+ * The ports must be those of the socket that will carry the traffic: the reflexive half has to come
+ * from rc_stun_gather on that same socket. The control association and the A/V leg are two sockets, so
+ * two calls here.
  */
 int halyard_wan_our_candidates(const char *local_address, uint16_t local_port, const char *reflexive_address,
                                uint16_t reflexive_port, halyard_wan_candidate *out, size_t out_capacity);
 
 /*
- * PreferredCandidate: which of the console's offered candidates to talk to, and to name back in our
- * ACCEPT. Returns its index, or -1 for an empty list.
+ * Which of the console's offered candidates to talk to, and to name back in our ACCEPT. Returns its
+ * index, or -1 for an empty list.
  *
- *   1. the first whose address parses and shares a subnet with one of our interfaces - on the same
- *      network the local address wins and traffic stays on the LAN;
- *   2. else the first whose address parses (the reflexive one, off-network);
+ *   1. the first whose address parses and shares a subnet with one of our interfaces;
+ *   2. else the first whose address parses;
  *   3. else the first whose address equals `console_host` verbatim (NULL skips this step);
- *   4. else the first candidate at all - an offer we cannot parse is still better answered than ignored.
+ *   4. else the first candidate.
  *
- * The transport and the ACCEPT must use the SAME rule, or we talk to one address while telling the
- * console we chose another. .NET has two copies of it (CandidateEndpoint for the transport); they agree
- * wherever the chosen address parses, and CandidateEndpoint falls back to console_host:9303 where
- * nothing does. So a caller whose chosen candidate does not parse with halyard_wan_parse_ipv4 should
- * reach the console at console_host on HALYARD_WAN_CONTROL_PORT, which is exactly that fallback.
+ * The transport and the ACCEPT must use this same choice. If the chosen candidate does not parse with
+ * halyard_wan_parse_ipv4, reach the console at console_host on HALYARD_WAN_CONTROL_PORT.
  */
 int halyard_wan_choose_candidate(const halyard_wan_candidate *candidates, size_t candidate_count,
                                  const halyard_wan_interface *interfaces, size_t interface_count,

@@ -14,42 +14,24 @@
 #include "rc_h264_params.h"
 
 /*
- * Sizes. Each access-unit slot holds one whole frame, with room for the largest this stream has
- * produced with margin. Every one is 128-byte aligned - see the header for what happens otherwise.
- */
-/*
- * SIXTEEN, because eight is a 30 fps number. At 60 fps the console delivers an access unit every 16 ms
- * and the decoder answers AUDONE on its own schedule; b180 at 720p60 hit the ceiling constantly - 489
- * submissions refused in thirty seconds against four units lost on the network - and every refusal is a
- * frame the decoder never sees.
+ * Sizes. Each access-unit slot holds one whole frame. Every buffer is 128-byte aligned: see the header.
+ *
+ * Sixteen slots: eight fills constantly at 60 fps, and every refused submission is a frame the decoder
+ * never sees.
  */
 #define RC_VDEC_AU_SLOTS 16
 
 /*
- * How long a submission may wait for the decoder's four-deep command queue - ONE FRAME at 60 fps.
- *
- * Giving up costs that frame AND breaks the reference chain, so everything after it is wrong until a
- * keyframe arrives, while waiting costs at most the frame. Dropping is only better if the decoder is
- * permanently behind, and it is not - b189 refused 11 submissions in 1,772 (with a 6 ms wait). The
- * refusals cluster on big transitions, where the frames are large and the decoder takes longest.
- *
- * Still bounded, because this hardware punishes an unbounded wait, and the rings in front of and behind
- * this absorb a frame's delay without dropping anything.
+ * How long a submission may wait for the decoder's four-deep command queue: one frame at 60 fps.
+ * Giving up costs the frame and breaks the reference chain until a keyframe. The wait stays bounded.
  */
 #define RC_VDEC_SUBMIT_WAIT_MS 16
-/* Matches RC_FRAME_SLOT_BYTES in rc_connect.c, and for the same reason - a 1080p keyframe does not fit
- * in 96 KB with any margin worth having. */
+/* Matches RC_FRAME_SLOT_BYTES in rc_connect.c: a 1080p keyframe does not fit in 96 KB. */
 #define RC_VDEC_AU_BYTES (256 * 1024)
 /*
- * SIZED FOR THE WIDEST FORMAT, WHICH IS RGB AND NOT YUV.
- *
- * Packed RGB is four bytes a pixel against YUV420's one and a half. b188 asked the decoder for ARGB32
- * with slots sized 1920*1088*3/2, so at 1280x720 vdecGetPicture wrote 3,686,400 bytes into a 3,133,440
- * byte slot: half a megabyte past the end of every picture, into the next slot and beyond. The console
- * locked up immediately and stayed locked.
- *
- * The guard in the callback tests the size of the format being requested for the same reason; a bound
- * that does not know which format it is bounding is not a bound.
+ * Sized for the widest format, which is packed RGB at four bytes a pixel, not YUV420's one and a half.
+ * A slot sized for YUV is overrun by every ARGB32 picture, and the console locks up. The guard in the
+ * callback tests the size of the format being requested for the same reason.
  */
 #define RC_VDEC_PICTURE_BYTES (1920 * 1088 * 4)
 #define RC_VDEC_MEM_ALIGN (1024u * 1024u)
@@ -57,40 +39,23 @@
 static uint8_t s_au[RC_VDEC_AU_SLOTS][RC_VDEC_AU_BYTES] __attribute__((aligned(128)));
 
 /*
- * FOUR PICTURES, NOT TWO, AND A RING RATHER THAN A SINGLE PUBLISHED SLOT.
- *
- * More than one, so the decoder can be filling one while the caller is still blitting another. With
- * two buffers and one "ready" index, a picture announced while the previous is still unconsumed
- * replaces it, and at 60 fps announcements arrive in bursts: b185 decoded 1,788 frames with zero errors
- * and delivered 960 of them.
- *
- * A ring lets the decoder run ahead a few pictures and lets the consumer take everything waiting. Four
- * costs 12.5 MB against two's 6.3.
+ * A ring of four pictures, so the decoder can fill one while the caller is still blitting another, and
+ * a burst of announcements at 60 fps does not replace pictures that have not been taken yet.
  */
 #define RC_VDEC_PICTURE_SLOTS 4
 
-/*
- * How many pictures the two content samplers look at. They exist to tell a picture from a black
- * rectangle, which is a question about whether the pipeline EVER works, not about this frame - see the
- * note at the callback's grid for what leaving them on every frame cost.
- */
+/* How many pictures the two content samplers look at. They must not run on every frame: see the
+ * callback's grid. */
 #define RC_VDEC_SAMPLE_PICTURES 8u
 static uint8_t s_picture_main[RC_VDEC_PICTURE_SLOTS][RC_VDEC_PICTURE_BYTES] __attribute__((aligned(128)));
 
 /*
- * WHERE THE DECODER PUTS ITS PICTURES, and it is not always main memory.
+ * Where the decoder puts its pictures: RSX local memory when that was asked for and obtained, so the
+ * RSX can scale in place, otherwise the static array above. The array is always allocated, so failing
+ * to get RSX memory does not mean failing to decode.
  *
- * When the RSX does the scaling it has to read the picture, and it can only read its own local memory.
- * Decoding into main memory means something must move 3.7 MB a frame across to it first - a pass that
- * cost 1,880 us of SPE time in b208, nearly all of it waiting for the MFC. Decoding straight into RSX
- * memory deletes the pass.
- *
- * s_picture points at whichever was obtained. The static array above is the fallback and is always
- * allocated, because failing to get RSX memory must not mean failing to decode.
- *
- * The Cell writes this memory quickly and reads it roughly two orders of magnitude more slowly, so
- * nothing on the PPE may sample the picture per frame - see RC_VDEC_SAMPLE_PICTURES, which is why the
- * two content grids stop after the first few.
+ * The Cell reads RSX memory roughly two orders of magnitude more slowly than it writes it, so nothing
+ * on the PPE may sample the picture per frame.
  */
 static uint8_t *s_picture[RC_VDEC_PICTURE_SLOTS];
 static uint32_t s_picture_offset[RC_VDEC_PICTURE_SLOTS];
@@ -113,18 +78,13 @@ static volatile int s_au_done;
 static volatile int s_seq_done;
 
 /*
- * SAMPLED WHERE THE DECODER WROTE IT, not where the consumer read it.
- *
- * b161 delivered 444 pictures whose luma was 0..0, with vdecGetPicture returning success every time and
- * the dimensions arriving correctly through the same handoff. That splits into two very different
- * faults - the decoder not writing this buffer, or the buffer not being visible to the reading thread -
- * and one sample taken here, immediately after the call, separates them. If this is non-zero and the
- * consumer still sees zeros, it is visibility; if this is zero too, the write never landed here.
+ * Luma sampled in the callback, where the decoder wrote it. Non-zero here with zeros at the consumer
+ * means the buffer is not visible to the reading thread; zero here means the write never landed.
  */
 static volatile unsigned s_cb_luma_max;
 static volatile unsigned s_cb_pictures;
 
-/* The first access unit submitted, and where pictures are written - both to be read rather than assumed. */
+/* The first access unit submitted, and where pictures are written. */
 static uint8_t s_first_au[8];
 static unsigned s_first_au_len;
 static unsigned s_picture_addr;
@@ -135,51 +95,25 @@ static unsigned s_mem_size;
 static int s_sps_profile = -1;
 static int s_sps_level = -1;
 static int s_sps_max_ref = -1;
-/* What the stream says about its own colour, taken from the first SPS - see rc_h264_params.h for why
- * this is worth knowing when the decoder takes no range input. -1 throughout means "not stated". */
+/* The stream's colour signalling, from the first SPS. -1 means not stated. */
 static int s_sps_full_range = -1;
 static int s_sps_matrix = -1;
 static unsigned s_level_clamped;
 static int s_clamp_safe;
 static volatile int s_chain_broken;
 
-/*
- * IS WHAT WE SUBMIT STILL AN ACCESS UNIT?
- *
- * At 8 Mbps this port decodes 873 of 875 frames perfectly; at 15 Mbps, with the same profile, the same
- * level and the same nine reference frames, every picture comes back black. The only thing that changes
- * is frame size - about 21 units a frame against about 90 - and the demuxer's assembly of a 96-unit
- * frame is byte-exact on the host.
- *
- * An access unit must begin with an Annex-B start code; counting the ones that do not separates "we
- * are feeding it rubbish" from "it is being fed correctly and still produces black".
- */
+/* Submitted units that do not begin with an Annex-B start code, and the largest unit submitted. */
 static unsigned s_au_bad_start;
 static unsigned s_au_largest;
 
-/*
- * WHAT IS INSIDE THE ACCESS UNITS.
- *
- * b172: every one of 893 units began with a start code, the largest was 112 KB against a 256 KB buffer,
- * the profile, level and reference count matched the stream that decodes perfectly at a lower bitrate,
- * and all 893 pictures came back black. So the remaining difference has to be in the structure of the
- * unit rather than its size.
- *
- * Slice count is the candidate counted first: a frame split into many slices is a different shape of
- * work from one split into few, and hardware decoders have limits there that software ones do not.
- */
+/* The most NAL units and the most coded slices seen in one access unit. See RC_VDEC_SLICES_WARN. */
 static unsigned s_au_max_nals;
 static unsigned s_au_max_slices;
-/* The MOST RECENT count as well as the highest. b176 could not show the console responding because the
- * maximum is sticky: the stream thinned from 15 Mbps to 2.4 and the reported slice count stayed at its
- * opening value forever. A high-water mark answers "was it ever bad"; this answers "is it bad now". */
+/* The most recent slice count as well: the maximum is sticky and cannot show the stream thinning. */
 static unsigned s_au_last_slices;
 
-/*
- * WHY A FRAME WAS LOST, counted apart. b180 reported 489 "errors" at 60 fps, which could equally have
- * been the ring refusing submissions, the decoder refusing them, or collection failing afterwards -
- * three faults with three different fixes and one counter between them.
- */
+/* Why a frame was lost, counted apart: the ring refusing a submission, the decoder refusing it, or
+ * collection failing afterwards. */
 static unsigned s_drop_ring_full;
 static unsigned s_drop_submit;
 static unsigned s_drop_collect;
@@ -204,29 +138,21 @@ static unsigned s_pic_overwritten;
 static uint32_t s_callback_opd[2] __attribute__((aligned(8)));
 
 /*
- * THE DECODER TOPS OUT AT LEVEL 4.2, AND WHETHER THAT MATTERS DEPENDS ON THE DECODED PICTURE BUFFER.
+ * The decoder tops out at level 4.2: vdecQueryAttr accepts exactly the level_idc values 10..42. A
+ * decoder opened below what a stream declares accepts every access unit, reports no error and produces
+ * uniformly black pictures.
  *
- * b145's sweep found vdecQueryAttr accepts exactly the level_idc values 10..42, so 4.2 is the highest
- * configuration cellVdec offers. A decoder opened below what a stream declares does not complain - it
- * accepts every access unit, reports no error, and produces uniformly black pictures, which is the
- * signature b163 found at 720p and b169 found again at 1080p.
- *
- * Lowering the declared level is sound ONLY when the content genuinely fits the lower one, and the
- * binding constraint is not the macroblock rate. 1080p30 is 244,800 macroblocks a second against 4.2's
- * ceiling of 522,240 and 8,160 a frame against 8,704, and it still decoded black (b170), because level
- * also bounds the DECODED PICTURE BUFFER and the console uses NINE reference frames.
- *
- * Nine frames is 32,400 macroblocks of DPB at 720p, inside level 4.0's 32,768, which is why the console
- * declares 4.0 there and why 720p works. At 1080p the same nine frames need 73,440 against 4.2's
- * 34,816, and this hardware cannot be configured to provide it.
+ * Lowering the declared level is sound only when the content fits the lower one, and the binding
+ * constraint is the decoded picture buffer, not the macroblock rate. The console uses nine reference
+ * frames: 32,400 macroblocks of DPB at 720p, inside level 4.0's 32,768, but 73,440 at 1080p against
+ * 4.2's 34,816.
  *
  * So the clamp fires only when the stream's own max_num_ref_frames fits the target level's DPB at the
- * stream's own resolution. At 1080p against this console it will not fire, which is the correct answer
- * rather than a missing feature.
+ * stream's own resolution. At 1080p against this console it will not fire.
  */
 #define RC_VDEC_MAX_LEVEL 42
 
-/* Reference frames level 4.2's DPB holds at a given frame size. Table A-1's MaxDpbMbs for 4.2. */
+/* Table A-1's MaxDpbMbs for level 4.2. */
 #define RC_VDEC_MAX_DPB_MBS 34816u
 
 static int clamp_is_safe(const rc_h264_sps *sps)
@@ -274,8 +200,8 @@ static void clamp_level(uint8_t *au, size_t length)
         if (nal.payload[2] <= RC_VDEC_MAX_LEVEL || !clamp_is_safe(&sps))
             continue;
 
-        /* payload is profile_idc, constraint flags, level_idc - the third byte. The cast is of a pointer
-         * into this file's own copy of the access unit. No coded data is touched. */
+        /* payload is profile_idc, constraint flags, level_idc: the third byte. The write goes into this
+         * file's own copy of the access unit. */
         level_byte = (uint8_t *)(uintptr_t)(nal.payload + 2);
         *level_byte = RC_VDEC_MAX_LEVEL;
         s_level_clamped++;
@@ -318,8 +244,8 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
             }
         }
 
-        /* The tail of the ring. If it has caught the head, the OLDEST waiting picture goes - the
-         * newest is the one closest to live - and it is counted rather than lost in silence. */
+        /* The tail of the ring. If it has caught the head, the oldest waiting picture is dropped and
+         * counted. */
         if (s_pic_tail - s_pic_head >= (unsigned)RC_VDEC_PICTURE_SLOTS) {
             s_pic_head++;
             s_pic_overwritten++;
@@ -327,8 +253,7 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
         slot = (int)(s_pic_tail % (unsigned)RC_VDEC_PICTURE_SLOTS);
 
         memset(&format, 0, sizeof(format));
-        /* Whichever sink is set decides the format; the decoder does the colour conversion when it can,
-         * which is the whole reason for the RGB path. */
+        /* Whichever sink is set decides the format. */
         format.format_type = (s_rgb_sink != NULL) ? VDEC_PICFMT_ARGB32 : VDEC_PICFMT_YUV420P;
         format.color_matrix = VDEC_COLOR_MATRIX_BT709;
         format.alpha = 0xff;
@@ -340,12 +265,8 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
         }
 
         /*
-         * ONLY FOR THE FIRST FEW PICTURES.
-         *
-         * This grid answers "did any content ever arrive" (b160 through b162), which is settled within
-         * a second of the first picture. Left running it is 4,096 PPE loads a frame at 60 fps, and with
-         * the picture in RSX local memory, where a Cell read is roughly two orders of magnitude slower
-         * than a write, that would cost the frame rate.
+         * Only for the first few pictures. Left running it is 4,096 PPE loads a frame, and with the
+         * picture in RSX local memory that would cost the frame rate.
          */
         if (s_cb_pictures < RC_VDEC_SAMPLE_PICTURES) {
             const uint8_t *py = s_picture[slot];
@@ -370,10 +291,9 @@ static u32 vdec_callback(u32 handle, u32 msgtype, u32 msgdata, u32 arg)
         s_pic_h[slot] = h;
 
         /*
-         * THE BARRIER IS THE POINT. This runs on the library's thread and the consumer runs on the
-         * decode thread; PowerPC is weakly ordered, so without it the consumer can observe the published
-         * index before the picture data it refers to. b160 blitted 431 pictures onto a black screen with
-         * every counter in the path reporting success, which is what that looks like.
+         * The barrier is required. This runs on the library's thread and the consumer on the decode
+         * thread; PowerPC is weakly ordered, so without it the consumer can observe the published index
+         * before the picture data it refers to, and blits black with every counter reporting success.
          */
         __lwsync();
         s_pic_tail++;        /* published last, and only after the data is visible */
@@ -411,10 +331,7 @@ int rc_decode_vdec_open(int width, int height)
     vdecConfig config;
     vdecClosure closure;
 
-    /*
-     * The size does not pick the level - see below - but it is checked, because a picture larger than
-     * the output buffers would be written past their end.
-     */
+    /* A picture larger than the output buffers would be written past their end. */
     if ((long)width * (long)height * 4 > RC_VDEC_PICTURE_BYTES)
         return 0;
 
@@ -458,16 +375,9 @@ int rc_decode_vdec_open(int width, int height)
     memset(&attr, 0, sizeof(attr));
     type.codec_type = VDEC_CODEC_TYPE_H264;
     /*
-     * THE HIGHEST LEVEL THE CONSOLE ACCEPTS, AND NOT ONE CHOSEN FROM THE RESOLUTION.
-     *
-     * H.264 levels constrain bitrate and frame rate as well as picture size, so a resolution cannot
-     * pick one. b163 opened the decoder at level 31 for a 1280x720 stream whose own SPS says 0x28,
-     * level 4.0: it accepted every access unit, reported no error at all, and produced 889 uniformly
-     * black pictures. (The offline capture really was level 31, which is why the probe worked.)
-     *
-     * 42 is the highest of the thirteen values b145's sweep found the console accepts, and a decoder
-     * opened high decodes anything below it. The cost is memory reserved up front - level 40 asked for
-     * 57 MB against level 31's 33 MB.
+     * The highest level the console accepts, not one chosen from the resolution. A decoder opened high
+     * decodes anything below it; one opened below the stream's level reports no error and produces
+     * black pictures. The cost is memory reserved up front.
      */
     type.profile_level = 42u;
 
@@ -479,10 +389,7 @@ int rc_decode_vdec_open(int width, int height)
     {
         int i;
 
-        /*
-         * The fallback is wired first and unconditionally, so every later failure has somewhere to land
-         * rather than a null pointer to find out about during a callback.
-         */
+        /* The fallback is wired first, so every later failure leaves valid pointers. */
         for (i = 0; i < RC_VDEC_PICTURE_SLOTS; i++) {
             s_picture[i] = s_picture_main[i];
             s_picture_offset[i] = 0u;
@@ -500,9 +407,8 @@ int rc_decode_vdec_open(int width, int height)
                     break;
                 got++;
             }
-            /* ALL OR NOTHING. Half the slots in RSX memory and half in main would mean the blit path
-             * has to ask per picture where this one came from, and the answer would be right until it
-             * was not. PSL1GHT's RSX heap has no free, so the partial allocation is simply left. */
+            /* All or nothing, so the blit path never has to ask where a picture came from. PSL1GHT's
+             * RSX heap has no free, so a partial allocation is left. */
             if (got == RC_VDEC_PICTURE_SLOTS) {
                 for (i = 0; i < RC_VDEC_PICTURE_SLOTS; i++) {
                     s_picture[i] = p[i];
@@ -524,24 +430,15 @@ int rc_decode_vdec_open(int width, int height)
     config.ppu_thread_stack_size = 256u * 1024u;
     config.spu_thread_prio = 200;
     /*
-     * THREE SPEs. One decodes about 41 frames a second and 60 are arriving: b183 measured 1,747
-     * submissions at 720p60, of which 1,373 came back BUSY - 907 rescued by waiting and 466 given up
-     * on - and 1,225 pictures came out. The decoder's command queue being four deep is why BUSY appears
-     * at all; being saturated is why waiting stops helping.
-     *
-     * Two decodes 720p60 well enough that only the largest frames refuse - twelve of 1,770 in b190,
-     * every one on a transition, and a refusal breaks the reference chain and shows as a block of
-     * wrong picture until a keyframe repairs it.
-     *
-     * The third comes from the colour converter, which can spare it because the decoder produces RGB
-     * and the converter only scales.
+     * Three SPEs. One decodes about 41 frames a second against 60 arriving. Two refuse the largest
+     * frames at 720p60, and a refusal breaks the reference chain until a keyframe. The third comes
+     * from the colour converter, which only scales when the decoder produces RGB.
      */
     config.num_spus = 3;
     s_num_spus = (int)config.num_spus;
 
     memset(&closure, 0, sizeof(closure));
-    /* A 32-bit {entry, toc} descriptor, not GCC's 64-bit one - see rc_vdec_probe.c for what the
-     * difference cost. */
+    /* A 32-bit {entry, toc} descriptor, not GCC's 64-bit one. See rc_vdec_probe.c. */
     closure.fn = (u32)__build_opd32(vdec_callback, s_callback_opd);
     closure.arg = 0;
 
@@ -636,11 +533,8 @@ int rc_decode_vdec_feed(const uint8_t *access_unit, size_t length, rc_decode_liv
     if (access_unit != NULL && length > 0u && length <= RC_VDEC_AU_BYTES) {
         int in_flight = s_au_submitted - s_au_done;
 
-        /*
-         * Dropped rather than waited on. The caller is the decode thread, and blocking it would stop it
-         * delivering the pictures whose completion is what frees a slot. A dropped access unit costs one
-         * frame and the next keyframe repairs it; a stalled thread costs the stream.
-         */
+        /* A full ring drops the unit and does not wait: the caller is the decode thread, and blocking
+         * it would stop the deliveries that free a slot. */
         if (in_flight < RC_VDEC_AU_SLOTS) {
             int slot = s_au_submitted % RC_VDEC_AU_SLOTS;
             vdecAU info;
@@ -661,8 +555,7 @@ int rc_decode_vdec_feed(const uint8_t *access_unit, size_t length, rc_decode_liv
                 rc_h264_annexb_init(&scan, s_au[slot], length);
                 while (rc_h264_annexb_next(&scan, &one)) {
                     /* Only for the first access unit, and only its first four NALs. The guard is on the
-                     * unit rather than on the packed value, which b173 got wrong: testing the value
-                     * meant the second NAL was never recorded once the first had made it non-zero. */
+                     * unit, not on the packed value. */
                     if (s_first_nal_seen == 0u && nals < 4u)
                         s_first_nal_types |= ((unsigned)one.type & 0xffu) << (8u * (3u - nals));
                     nals++;
@@ -697,17 +590,8 @@ int rc_decode_vdec_feed(const uint8_t *access_unit, size_t length, rc_decode_liv
             stats->frames_in++;
             t0 = rc_tick();
             {
-                /*
-                 * BUSY IS BACK-PRESSURE, NOT A FAILURE. Treating it as one cost 468 submissions refused
-                 * in thirty seconds at 60 fps (b182), with the ring never full and five units lost on
-                 * the network. The decoder's own command queue is four deep - b145 read cmd_depth from
-                 * vdecQueryAttr - so at 16 ms a frame it is routinely still working when the next one
-                 * arrives.
-                 *
-                 * Every drop is a frame the decoder never sees and a reference chain to repair, and a
-                 * few milliseconds of waiting costs nothing against a 16 ms frame. This thread's only
-                 * other job - handing over a finished picture - happens further down the same call.
-                 */
+                /* BUSY is back-pressure, not a failure: the decoder's command queue is four deep. Wait
+                 * briefly and retry. */
                 s32 rc = vdecDecodeAu(s_handle, VDEC_DECODER_MODE_NORMAL, &info);
                 int waited = 0;
 
@@ -730,12 +614,8 @@ int rc_decode_vdec_feed(const uint8_t *access_unit, size_t length, rc_decode_liv
             }
             stats->decode_ticks += rc_tick() - t0;
         } else {
-            /*
-             * The ring is full: the decoder has not finished with any slot. Dropped rather than waited
-             * on, because the caller is the decode thread and blocking it stops the very deliveries that
-             * free a slot - but a dropped access unit breaks the reference chain exactly as packet loss
-             * does, so the stream needs a keyframe to recover and nothing else here will ask for one.
-             */
+            /* The ring is full: the decoder has not finished with any slot. The drop breaks the
+             * reference chain as packet loss does, so the stream needs a keyframe. */
             s_drop_ring_full++;
             stats->errors++;
             s_chain_broken = 1;
@@ -743,12 +623,8 @@ int rc_decode_vdec_feed(const uint8_t *access_unit, size_t length, rc_decode_liv
     }
 
     /*
-     * EVERYTHING the decoder has finished, not just the newest, handed to the sink on this thread.
-     *
-     * b185 is why this is a loop. 1,788 frames decoded without a single error and 960 reached the
-     * screen: announcements arrive in bursts at 60 fps, and taking one per call left the rest to be
-     * overwritten. Draining costs a blit apiece - about 5 ms - which fits because the decoder only ever
-     * runs a few pictures ahead.
+     * Everything the decoder has finished, not just the newest, handed to the sink on this thread.
+     * Announcements arrive in bursts, and taking one per call leaves the rest to be overwritten.
      */
     while (s_pic_head != s_pic_tail) {
         unsigned slot = s_pic_head % (unsigned)RC_VDEC_PICTURE_SLOTS;
@@ -766,12 +642,8 @@ int rc_decode_vdec_feed(const uint8_t *access_unit, size_t length, rc_decode_liv
         u = y + (size_t)w * (size_t)h;
         v = u + (size_t)(w / 2) * (size_t)(h / 2);
 
-        /*
-         * Sampled before it is handed on, because b160 proved every counter in this pipeline can report
-         * success while the pixels are zeros. A grid down the middle tells a picture from a black
-         * rectangle - and, like the grid in the callback, it only has to do so once. See the note there
-         * for why reading the picture on the PPE is not free.
-         */
+        /* Sampled before it is handed on, to tell a picture from a black rectangle. First few pictures
+         * only, as in the callback. */
         if (stats->pictures_out < (int)RC_VDEC_SAMPLE_PICTURES) {
             int i;
 
@@ -812,10 +684,8 @@ void rc_decode_vdec_close(void)
         return;
 
     /*
-     * EndSequence completes on a callback rather than on return, and vdecClose before that callback
-     * arrives is what hung the console in b147. Bounded, and Close is skipped rather than risked if the
-     * decoder never says it finished - lv2 reclaims the process's resources at exit, and cleanup that
-     * cannot hang is worth more here than cleanup that is complete.
+     * EndSequence completes on a callback, and vdecClose before that callback arrives hangs the
+     * console. The wait is bounded, and Close is skipped if the decoder never says it finished.
      */
     s_seq_done = 0;
     (void)vdecEndSequence(s_handle);
@@ -837,10 +707,7 @@ void rc_decode_vdec_close(void)
     s_stats = NULL;
 }
 
-/*
- * Ask for the pictures to be decoded into RSX local memory. Must be called before open - the slots are
- * fixed there - and it is only a request: rc_decode_vdec_picture_in_vram says what happened.
- */
+/* Must be called before open. It is only a request: rc_decode_vdec_picture_in_vram says what happened. */
 void rc_decode_vdec_want_vram(int on)
 {
     s_want_vram = on;
@@ -851,10 +718,9 @@ int rc_decode_vdec_picture_in_vram(void)
     return s_picture_in_vram;
 }
 
-/*
- * The RSX offset of the picture currently being delivered - valid only inside a sink callback, which is
- * the only moment anything is. Zero when the pictures are in main memory.
- */
+/* The RSX offset of the picture being delivered. Valid only inside a sink callback; 0 when the pictures
+ * are in main memory. */
+
 uint32_t rc_decode_vdec_delivered_offset(void)
 {
     return s_delivered_offset;

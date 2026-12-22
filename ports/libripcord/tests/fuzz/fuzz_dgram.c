@@ -2,15 +2,12 @@
  * libripcord fuzzing - the account route's 9303 transport: the prelude, the chunk walk, HTTP completeness,
  * and the association fed a sequence of datagrams.
  *
- * On the internet path the core faces whatever can reach the socket's reflexive address, before anything
- * is authenticated. Each record is one datagram, fed to one association that lives for the whole input,
- * because the interesting states - a connection half open, a payload half accumulated, a sequence about to
- * wrap - only exist between datagrams. The association is driven through each role: it opens the prelude
- * itself, and opens a connection once it has one, so records can reach the chunk layer in every phase.
+ * Each record is one datagram, fed to one association that lives for the whole input, so the states
+ * between datagrams (a connection half open, a payload half accumulated, a sequence about to wrap) are
+ * reached. The association opens the prelude itself, and opens a connection once it has one.
  *
- * Its random source is a counter: the harness is about lengths and states, not unpredictability, and a
- * deterministic source keeps a crash reproducible. Outgoing datagrams are parsed back, so the builders are
- * checked against the parsers as a side effect.
+ * Its random source is a counter, which keeps a crash reproducible. Outgoing datagrams are parsed back,
+ * so the builders are checked against the parsers too.
  */
 #include "../../session/halyard_dgram.h"
 #include "fuzz_input.h"
@@ -89,11 +86,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     if (size > 0 && (data[0] & 1))
         halyard_dgram_assoc_open(&s_assoc);
 
-    /*
-     * Random bytes almost never form a valid 88-byte prelude, so most inputs would never leave the
-     * handshake. Half of them therefore start from an association the peer has already opened and echoed,
-     * and half of those from an open connection, which puts every record straight into the chunk layer.
-     */
+    /* Random bytes almost never form a valid 88-byte prelude. So half the inputs start from an
+     * association the peer has already opened and echoed, and half of those from an open connection. */
     if (size > 0 && (data[0] & 2)) {
         uint8_t wire[HALYARD_DGRAM_PRELUDE_LENGTH];
         uint8_t accept[12] = { 0 };

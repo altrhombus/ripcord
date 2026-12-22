@@ -24,8 +24,7 @@ import zipfile
 CAPTURE = pathlib.Path("docs/protocol/captures/session6-new-sign-in-with-remoteplay.saz")
 TARGET = pathlib.Path("clients/windows/src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json")
 
-# The authorization-code exchange. The refresh grant (raw/117_c.txt) carries the identical
-# credential, so either would do; this one is simply the first.
+# The authorization-code exchange. The refresh grant carries the identical credential.
 ENTRY = "raw/096_c.txt"
 
 
@@ -61,9 +60,8 @@ def main() -> int:
     document["clientSecret"] = client_secret
     TARGET.write_text(json.dumps(document, indent=2) + "\n", newline="\n")
 
-    # Shape only. Printing the credential would put it in a terminal scrollback and any shell
-    # history or CI log that captures stdout, for no benefit -- it is going into a file that is
-    # about to be committed anyway.
+    # Shape only: printing the credential would put it in terminal scrollback and any log that captures
+    # stdout.
     print(f"wrote {TARGET}")
     print(f"  clientId:     {len(client_id)} chars")
     print(f"  clientSecret: {len(client_secret)} chars")

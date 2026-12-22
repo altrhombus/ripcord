@@ -14,8 +14,7 @@ void rc_stack_probe_init(void)
     s_base = &here;
     s_size = 0UL;
 
-    /* lv2 reports the buffer, not the current pointer. A failure here is not fatal - the used figure
-     * is still meaningful on its own, and a zero size says plainly that this is unknown. */
+    /* lv2 reports the buffer, not the current pointer. On failure the size stays 0, meaning unknown. */
     if (sysThreadGetStackInformation(&info) == 0)
         s_size = (unsigned long)info.size;
 }
@@ -25,9 +24,8 @@ void rc_stack_probe(unsigned long *out_size, unsigned long *out_used, unsigned l
     char here;
     unsigned long used = 0UL;
 
-    /* The stack grows down on this hardware, so the base recorded near the top of the program is the
-     * higher address. Guarded rather than assumed: if the relationship ever inverts, a nonsense figure
-     * is worse than none. */
+    /* The stack grows down, so the base recorded at start-up is the higher address. If it is not,
+     * report 0 used. */
     if (s_base != NULL && s_base > &here)
         used = (unsigned long)(s_base - &here);
 

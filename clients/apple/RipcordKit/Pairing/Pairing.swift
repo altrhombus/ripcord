@@ -11,7 +11,7 @@ public enum PairingError: Error, Sendable, CustomStringConvertible {
     case invalidPIN
     case noRouteToConsole(errno: Int32)
     /// The console, or the way to it, refused. `sawSearchReply` separates "never reached it" from "it
-    /// answered and said no", which is the first question anyone debugging this asks.
+    /// answered and said no".
     case failed(status: String, httpStatus: Int, consoleReason: String, sawSearchReply: Bool)
     case couldNotSave(path: String)
     /// The account route's /sess/rgst, over the 9303 association.
@@ -26,6 +26,7 @@ public enum PairingError: Error, Sendable, CustomStringConvertible {
         case .noRouteToConsole(let e): "no route to the console (\(String(cString: strerror(e))))"
         case let .failed(status, http, reason, saw):
             "pairing failed: \(status); HTTP \(http)\(reason.isEmpty ? "" : ", console reason \(reason)"); the search probe was \(saw ? "answered" : "NOT answered")"
+                + (reason == "80108b09" ? "; check the PIN: the console refuses a wrong one this way" : "")
         case .couldNotSave(let path): "paired, but the record could not be saved to \(path)"
         case let .accountRegistrationFailed(status, http, reason):
             "account pairing failed: \(status); HTTP \(http)\(reason.isEmpty ? "" : ", console reason \(reason)")"
@@ -47,9 +48,9 @@ public enum Pairing {
 
         var random = EngineRandom.table
         var result = RipcordRegistResult()
-        // A PS5 is asked to pair as v2 (RP-Hmac), as the dotnet client asks: a PS5 answered the engine's RP-Hmac
-        // on 2026-12-16. The engine ignores it for a PS4. RipcordKit doesn't read the record's RP-SupportGcm yet,
-        // so its sessions open as v1 either way, which a PS5 paired as v2 accepted that day.
+        // A PS5 is asked to pair as v2 (RP-Hmac); the engine ignores it for a PS4. RipcordKit doesn't read
+        // the record's RP-SupportGcm yet, so its sessions open as v1 either way, which a PS5 paired as v2
+        // accepts.
         let status = address.withUnsafeBufferPointer { a in
             ripcord_regist_pin(a.baseAddress, family == .ps5, account, passcode, clientIP, 0, false, true, &random, &result)
         }
@@ -73,8 +74,8 @@ public enum Pairing {
     }
 
     /// An account id as the registration wants it: normalised to decimal when it reads as a 64-bit id, as
-    /// the PIN route insists; otherwise as given, which is what the .NET account route sends (the cloud tier
-    /// supplies it, not a person, so there is no typing mistake to catch).
+    /// the PIN route insists; otherwise as given, which is what the account route sends (the cloud tier
+    /// supplies it, not a person).
     static func normalisedAccountID(_ accountID: String) -> String {
         (try? normalise(accountID)) ?? accountID
     }

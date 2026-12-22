@@ -10,10 +10,8 @@ namespace Ripcord.Protocol.Halyard.Native;
 
 /// <summary>
 /// The LAN wake on the Rust engine: probe, and if the console rests, send the engine's WAKEUP and poll until
-/// it is up. The orchestration is the managed <see cref="HalyardWakeCoordinator"/>'s, unchanged, so the
-/// budget, the poll interval and the outcomes are the same as the managed <c>HalyardConsoleWakeCoordinator</c>'s;
-/// what the engine supplies is every byte on the wire. The pairing record still comes from the dotnet client's
-/// credential store.
+/// it is up. <see cref="HalyardWakeCoordinator"/> orchestrates (budget, poll interval, outcomes); the engine
+/// supplies every byte on the wire. The pairing record comes from the dotnet client's credential store.
 /// </summary>
 public sealed class NativeConsoleWakeCoordinator : IConsoleWakeCoordinator
 {

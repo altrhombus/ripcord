@@ -4,19 +4,9 @@ using Ripcord.Presentation.Sessions;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// Presents the D3D12 decode pipeline through the portable stats seam.
-///
-/// <para>
-/// The whole of the WinUI side of <see cref="IVideoPipelineStats"/>: one field mapping. The pipeline itself is
-/// created, bound to a swap chain and torn down by <c>SessionPage</c>; this only answers "what is it doing
-/// right now?" for the diagnostics readout.
-/// </para>
-///
-/// <para>
-/// The pipeline is handed over via <see cref="Attach"/> rather than the constructor because the view-model is
-/// built before the device exists, and outlives it: "no pipeline yet" and "no pipeline any more" are both
-/// ordinary states.
-/// </para>
+/// Presents the D3D12 decode pipeline through the portable stats seam, for the diagnostics readout.
+/// <c>SessionPage</c> owns the pipeline and hands it over through <see cref="Attach"/>; null means there is no
+/// pipeline yet, or no longer.
 /// </summary>
 public sealed class D3D12VideoPipelineStats : IVideoPipelineStats
 {
@@ -30,8 +20,7 @@ public sealed class D3D12VideoPipelineStats : IVideoPipelineStats
 
     public VideoPipelineSnapshot Read()
     {
-        // The local, not the field: teardown nulls it from another path, so reading the field twice would be a
-        // real race rather than merely a nullable warning.
+        // Copy to a local: teardown nulls the field from another path.
         if (_pipeline is not { } pipeline)
         {
             return default;

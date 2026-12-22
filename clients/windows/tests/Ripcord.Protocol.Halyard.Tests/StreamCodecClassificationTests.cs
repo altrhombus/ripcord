@@ -4,14 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Classifying the out-of-band parameter sets as H.264 or HEVC.
-///
-/// <para>
-/// This decides which NAL type means "IDR", which in turn decides whether the parameter sets get prepended to a
-/// keyframe at all. Getting it wrong is silent and total: an HEVC decoder handed slices with no VPS/SPS/PPS
-/// accepts every packet and returns MF_E_TRANSFORM_NEED_MORE_INPUT forever — full decode and present counters,
-/// black screen, no error anywhere. So the boundary cases are pinned here.
-/// </para>
+/// Classifying the out-of-band parameter sets as H.264 or HEVC. This decides which NAL type means "IDR", and so
+/// whether the parameter sets are prepended to a keyframe.
 /// </summary>
 public class StreamCodecClassificationTests
 {
@@ -53,9 +47,8 @@ public class StreamCodecClassificationTests
     [Fact]
     public void AnH264SliceByteThatLooksLikeAnHevcIrapIsNotMisclassified()
     {
-        // The reason classification is done on parameter sets rather than slices: 0x21 is an everyday H.264
-        // non-IDR slice, and reading it as HEVC gives type 16 (BLA_W_LP), an IRAP. A classifier that accepted
-        // slices would flip an H.264 stream to HEVC handling on the first ordinary frame.
+        // 0x21 is an ordinary H.264 non-IDR slice; read as HEVC it is type 16 (BLA_W_LP), an IRAP. Slices must
+        // not classify.
         Assert.False(HalyardStreamDemuxer.LooksLikeHevcParameterSets(Nal(0x21, 0x00)));
         Assert.False(HalyardStreamDemuxer.LooksLikeHevcParameterSets(Nal(0x41, 0x9A)));
         Assert.False(HalyardStreamDemuxer.LooksLikeHevcParameterSets(Nal(0x65, 0x88))); // H.264 IDR slice
@@ -64,8 +57,7 @@ public class StreamCodecClassificationTests
     [Fact]
     public void EmptyOrGarbageDefaultsToH264()
     {
-        // H.264 is the safe default: it is what the console sends unless it agrees to something else, and the
-        // previous behaviour was unconditionally H.264.
+        // H.264 is the default: it is what the console sends unless it agrees to something else.
         Assert.False(HalyardStreamDemuxer.LooksLikeHevcParameterSets([]));
         Assert.False(HalyardStreamDemuxer.LooksLikeHevcParameterSets([0xFF, 0xFF, 0xFF]));
         Assert.False(HalyardStreamDemuxer.LooksLikeHevcParameterSets([0x00, 0x00])); // truncated

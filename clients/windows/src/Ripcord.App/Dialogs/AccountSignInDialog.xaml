@@ -9,16 +9,14 @@
     x:Uid="AccountSignInDialog"
     mc:Ignorable="d">
 
-    <!--  Sized generously: this hosts someone else's sign-in page, including a QR code for the passkey flow,
-          and a cramped web view is the difference between a usable page and one the user scrolls sideways.  -->
+    <!--  Sized generously: this hosts someone else's sign-in page, including a QR code for the passkey flow.  -->
     <Grid Width="520" Height="560" RowSpacing="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!--  Worth stating plainly: the page below is Sony's, not ours, and nothing typed into it passes
-              through Ripcord. Users are right to be suspicious of an app-hosted password box.  -->
+        <!--  States plainly that the page below is Sony's and nothing typed into it passes through Ripcord.  -->
         <TextBlock
             Grid.Row="0"
             Style="{StaticResource CaptionTextBlockStyle}"

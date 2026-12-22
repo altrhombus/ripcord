@@ -9,9 +9,8 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 ///
 /// <para>
 /// The request body is <c>[0x1e0-byte context][encrypted field]</c>. The context is random except that the
-/// material is transmitted inside it in <em>wrapped</em> form (scattered to two fixed offsets), so the
-/// console unwraps it and derives the same IV — no cloud, works offline. The key is
-/// <see cref="HalyardRegistrationKdf.DeriveKey"/>; the field plaintext is
+/// material travels inside it in wrapped form, scattered to two fixed offsets, so the console can unwrap it
+/// and derive the same IV. The key is <see cref="HalyardRegistrationKdf.DeriveKey"/>; the field plaintext is
 /// <c>Client-Type: …\r\nNp-AccountId: …\r\n</c>; the response is the pairing record.
 /// </para>
 /// </summary>
@@ -20,7 +19,7 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
     /// <summary>The random request context length; the encrypted field begins here (0x1e0 = 480).</summary>
     public const int ContextLength = 0x1e0;
 
-    /// <summary>Both directions use counter 0 (from live captures).</summary>
+    /// <summary>Both directions use counter 0 (capture-confirmed).</summary>
     public const ulong FieldCounter = 0;
 
     private readonly HalyardRegistrationKdf _kdf;
@@ -34,7 +33,6 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
         _contextKey = contextKey.ToArray();
     }
 
-    /// <summary>A concrete cipher is always available (unlike the stubbed default).</summary>
     public bool IsAvailable => true;
 
     // ---- IHalyardRegistrationCipher ----
@@ -45,11 +43,10 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
         byte[] context = RandomNumberGenerator.GetBytes(ContextLength);
         byte[] material = RandomNumberGenerator.GetBytes(16);
 
-        // Carry the material in wrapped form so the console can recover it and derive the same IV.
         byte[] wrapped = _kdf.WrapMaterial(material, context);
         HalyardRegistrationKdf.ScatterWrapped(wrapped, context);
 
-        // Key + IV both read from the (now material-carrying) context; encrypt the field at the tail.
+        // The key is read from the context after the material is scattered into it.
         byte[] field = FieldCrypto(context, pin, material).EncryptField(FieldCounter, fieldPlaintext);
 
         byte[] body = new byte[ContextLength + field.Length];
@@ -72,9 +69,9 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
     }
 
     /// <summary>
-    /// Build the account ("web"/no-PIN) registration request. Identical to <see cref="BuildRequest"/> except
-    /// the transport key is <c>seed XOR registrationTable[selector]</c> (no passcode fold): the 16-byte
-    /// <paramref name="seed"/> is the console-delivered value recovered via
+    /// Builds the account ("web"/no-PIN) registration request. As <see cref="BuildRequest"/>, except that the
+    /// transport key is <c>seed XOR registrationTable[selector]</c> (no passcode fold) and the material uses
+    /// the account wrap. The 16-byte <paramref name="seed"/> comes from
     /// <see cref="HalyardAccountSeedDelivery"/>.
     /// </summary>
     public HalyardRegistrationExchange BuildAccountRequest(ReadOnlySpan<byte> seed, ReadOnlySpan<byte> fieldPlaintext)
@@ -83,8 +80,7 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
         byte[] context = RandomNumberGenerator.GetBytes(ContextLength);
         byte[] material = RandomNumberGenerator.GetBytes(16);
 
-        // The account route's wrap, not the PIN route's -- same table, different transform. See
-        // HalyardRegistrationKdf.WrapAccountMaterial for why they are not interchangeable.
+        // The account route's wrap, not the PIN route's: same table, different transform.
         byte[] wrapped = _kdf.WrapAccountMaterial(material, context);
         HalyardRegistrationKdf.ScatterWrapped(wrapped, context);
 
@@ -105,26 +101,20 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
 
     // ---- low-level helpers (used by tests / the console-side path) ----
 
-    /// <summary>Recover the material the sender transmitted, from the wrapped bytes in the request context.</summary>
+    /// <summary>Recovers the material from the wrapped bytes in a PIN-route request context.</summary>
     public byte[] RecoverMaterial(ReadOnlySpan<byte> context)
         => _kdf.UnwrapMaterial(HalyardRegistrationKdf.GatherWrapped(context), context);
 
-    /// <summary>
-    /// The account route's counterpart of <see cref="RecoverMaterial"/>. The two routes wrap the material
-    /// with the same table under different transforms, so a request must be read back with the one that
-    /// wrote it.
-    /// </summary>
+    /// <summary>The account route's counterpart of <see cref="RecoverMaterial"/>; the two wraps differ.</summary>
     public byte[] RecoverAccountMaterial(ReadOnlySpan<byte> context)
         => _kdf.UnwrapAccountMaterial(HalyardRegistrationKdf.GatherWrapped(context), context);
 
-    /// <summary>Decrypt a body given the context, passcode, and material explicitly (used by live-vector tests
-    /// and the console-side path, where the context, PIN, and recovered material are all known directly).</summary>
+    /// <summary>Decrypts a body given the context, passcode and material explicitly.</summary>
     public byte[] DecryptWith(ReadOnlySpan<byte> context, uint passcode, ReadOnlySpan<byte> material, ReadOnlySpan<byte> body)
         => FieldCrypto(context, passcode, material).DecryptField(FieldCounter, body);
 
-    /// <summary>The account-route counterpart of <see cref="DecryptWith"/>: decrypt a body with the
-    /// seed-XOR transport key (<c>seed XOR registrationTable[selector]</c>), the context, and material. Used
-    /// by the console-side path and by tests.</summary>
+    /// <summary>The account-route counterpart of <see cref="DecryptWith"/>: decrypts a body with the
+    /// transport key <c>seed XOR registrationTable[selector]</c>.</summary>
     public byte[] DecryptAccountField(ReadOnlySpan<byte> context, ReadOnlySpan<byte> seed, ReadOnlySpan<byte> material, ReadOnlySpan<byte> body)
         => AccountFieldCrypto(context, seed, material).DecryptField(FieldCounter, body);
 
@@ -132,7 +122,7 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
         => new(_kdf.DeriveKey(context, pin), material, _contextKey);
 
     // Account route: key' = seed XOR registrationTable[selector]. DeriveKey(context, 0) is the raw table
-    // entry (folding the zero passcode is a no-op), so XOR-ing the seed onto it yields the transport key.
+    // entry, since folding a zero passcode is a no-op.
     private HalyardControlFieldCrypto AccountFieldCrypto(ReadOnlySpan<byte> context, ReadOnlySpan<byte> seed, ReadOnlySpan<byte> material)
     {
         byte[] key = _kdf.DeriveKey(context, 0);
@@ -140,7 +130,7 @@ public sealed class HalyardRegistrationCipher : IHalyardRegistrationCipher
         return new HalyardControlFieldCrypto(key, material, _contextKey);
     }
 
-    // Dispatch to the account or PIN key path for an existing exchange.
+    // The account key path when the exchange carries a seed, the PIN path otherwise.
     private HalyardControlFieldCrypto AccountFieldCrypto(HalyardRegistrationExchange exchange)
         => exchange.Seed.Length == 16
             ? AccountFieldCrypto(exchange.Context, exchange.Seed, exchange.Material)

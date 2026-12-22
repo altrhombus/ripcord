@@ -43,23 +43,19 @@ public sealed record PasscodeKey(
 }
 
 /// <summary>
-/// The console's own passcode buttons, so the login passcode can be entered from the pad in the hand.
+/// The console's own passcode buttons, so the login passcode can be entered from the pad.
 ///
 /// <para>
-/// <b>The mapping is the console's, not ours.</b> The console's own passcode entry reads its buttons as digits,
-/// and someone who knows their passcode knows it as those presses: 1 to 4 are the d-pad left, up, right and down;
-/// 5 and 6 are R1 and R2; 7 and 8 are L1 and L2; 9 is triangle and 0 is square. Observed on the console itself,
-/// 2026-10-02. That leaves cross and circle free, which take the prompt's own two actions, as they do everywhere
-/// else in the app.
+/// The mapping is the console's, observed on the console itself: 1 to 4 are the d-pad left, up, right and down;
+/// 5 and 6 are R1 and R2; 7 and 8 are L1 and L2; 9 is triangle and 0 is square. Cross and circle take the
+/// prompt's own two actions.
 /// </para>
 ///
 /// <para>
-/// <b>Edges, and nothing already held.</b> Frames are absolute state, so a digit is a rising edge, never a held
-/// button. What was held when the prompt opened is the baseline, given to the constructor, rather than a press:
-/// the pad that opened the prompt may still have cross down, and reading that as Submit would close the prompt the
-/// moment it appeared. It is handed in rather than taken from the first frame read because a source may publish
-/// only on change, and then the first frame is itself a press. The triggers are analog, so they press past one
-/// threshold and release below a lower one, and a trigger resting near the line cannot type a run of digits.
+/// Frames are absolute state, so a digit is a rising edge, never a held button. What was held when the prompt
+/// opened is the baseline, given to the constructor: a source may publish only on change, so the first frame
+/// read cannot serve as one. The triggers are analog, so they press past one threshold and release below a
+/// lower one.
 /// </para>
 ///
 /// <para>

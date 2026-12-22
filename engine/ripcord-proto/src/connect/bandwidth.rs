@@ -1,14 +1,11 @@
-//! Adaptive bitrate and when to tell the console about it. Ported from `AdaptiveBandwidthController.cs`
-//! and `ConnectionQualityReporter.cs` (`Ripcord.Core.Sessions`); the C core has neither. Pure, with time
-//! passed in, so the policy is testable without a console.
+//! Adaptive bitrate and when to tell the console about it. Pure, with time passed in.
 //!
 //! The ladder decides what the session would like the console to encode at. On the wire that is only ever
 //! CONNECTION_QUALITY's target bitrate, whose unit is [X] (kbps, as the launch spec's `bwKbpsSent`; bps is as
-//! likely), which is why sending it is opt-in, as in .NET. The resolution and frame rate a rung names are not
+//! likely), which is why sending it is opt-in. The resolution and frame rate a rung names are not
 //! renegotiated mid-stream; they are reported for a host to show.
 
-/// One rung. Descending trades pixels for reliability; the frame rate drops only at the bottom, because
-/// judder is far more noticeable in play than a softer image.
+/// One rung. Descending trades pixels for reliability; the frame rate drops only at the bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rung {
     pub width: i32,
@@ -165,8 +162,7 @@ pub struct Report {
 
 /// Resend unchanged state at least this often.
 pub const REFRESH_US: u64 = 2_000_000;
-/// Floor between any two reports, so an oscillating ladder cannot burst control messages at the moment the
-/// uplink can least carry them.
+/// Floor between any two reports, so an oscillating ladder cannot burst control messages.
 pub const MIN_SPACING_US: u64 = 500_000;
 /// A relative change in target below this is ladder noise.
 pub const SIGNIFICANT_CHANGE: f64 = 0.05;

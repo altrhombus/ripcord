@@ -11,14 +11,11 @@ using Ripcord.Protocol.Halyard.Common.Streaming;
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// Orchestrates the full v1 stream over one UDP socket: the Takion connection handshake, then a single
-/// receive loop that demultiplexes by base-type - control packets (base-type 0x00) drive the reliable
-/// control channel, A/V packets (0x02 video / 0x03 audio) go to the stream demuxer (which authenticates +
-/// decrypts them through the crypto seam). The SESSION_REQUEST/REPLY exchange runs over the reliable
-/// channel to establish the stream keys.
-///
-/// This is the piece that joins the transport (Takion) to the crypto seam and the media demuxer - the
-/// "first picture" path. The caller supplies the already-built (out1-encrypted) launchSpec + handshakeKey.
+/// Runs the full v1 stream over one UDP socket: the Takion connection handshake, then a single receive loop
+/// that demultiplexes by base type. Control packets (base type 0x00) drive the reliable control channel; A/V
+/// packets (0x02 video, 0x03 audio) go to the stream demuxer, which authenticates and decrypts them through
+/// the crypto seam. The SESSION_REQUEST/REPLY exchange runs over the reliable channel to establish the stream
+/// keys. The caller supplies the already-built (out1-encrypted) launchSpec and handshakeKey.
 /// </summary>
 public sealed class HalyardTakionStream : IAsyncDisposable
 {
@@ -34,48 +31,31 @@ public sealed class HalyardTakionStream : IAsyncDisposable
     private Task? _controlLoop;
     private Task? _lossReportLoop;
 
-    // A/V datagrams are handed from the receive thread to a dedicated processing thread through this bounded
-    // queue, so the socket keeps draining at line rate even when decrypt/FEC/reassembly/decode is momentarily
-    // slow (a compute spike, a GC pause, a decode stall). Bounded + drop-oldest is the resilience policy:
-    // under sustained overload we shed the OLDEST datagrams to stay near-live (bounded added latency) instead
-    // of bloating the socket buffer for seconds; FEC and the IDR-request path recover the picture. Control
-    // packets are NOT queued here — they stay inline on the receive loop (low volume, must remain reliable and
-    // in order: SACKs, keepalives, STREAM_INFO).
-    // Bound on queued A/V datagrams (not frames — one frame spans many) before the oldest are shed. It is a
-    // bound on memory and added latency during a processing stall, not a tuning knob: in normal operation depth
-    // sits at 0. Raise it only with evidence that shedding is happening.
-    //
-    // A depth AT capacity is a diagnosis: the A/V processing loop is slower than the wire, and the "packet loss"
-    // the demuxer then reports is ours, not the network's. Both times it has read that way the cause was
-    // per-packet crypto cost — pegged at 511 on x86 with a slow GHASH, and at 512 on ARM64 with no carry-less
-    // GHASH path at all (see AesGcmCore.GfMul). Check the crypto hot path before believing the link.
+    // Bound on A/V datagrams (not frames) queued from the receive loop to the processing loop. When full, the
+    // oldest is shed to stay near-live; FEC and the IDR request recover the picture. Control packets are not
+    // queued: they stay inline on the receive loop, reliable and in order. Normal depth is 0. A depth at
+    // capacity means the processing loop is slower than the wire and the loss the demuxer reports is ours:
+    // check the per-packet crypto cost (AesGcmCore.GfMul) before the link.
     private const int AvQueueCapacity = 512;
     private Channel<byte[]>? _avQueue;
 
     /// <summary>
-    /// Current depth of the A/V receive queue (datagrams waiting for the processing thread). Normally ~0; a
-    /// depth climbing toward <see cref="AvQueueCapacity"/> means the processor is falling behind and the
-    /// DropOldest policy is (about to be) shedding — i.e. a loss blip that originates in US, not on the wire.
+    /// Datagrams waiting in the A/V receive queue. Normally about 0; a depth near
+    /// <see cref="AvQueueCapacity"/> means the processor is behind and loss is originating here, not on the wire.
     /// </summary>
     public int AvQueueDepth => _avQueue is { Reader: { CanCount: true } reader } ? reader.Count : 0;
 
     /// <summary>
-    /// Smoothed network round-trip time in milliseconds, measured from control-DATA → SACK on the reliable
-    /// channel; 0 until the first clean sample. Surfaced so the session can report it and the health assessor
-    /// can tell the user "the picture is fine, the link is slow".
+    /// Smoothed round-trip time in milliseconds, measured from control DATA to SACK on the reliable channel;
+    /// 0 until the first clean sample.
     /// </summary>
     public double RoundTripTimeMs => _reliable?.RoundTripTimeMs ?? 0;
 
     private long _lastConsoleActivityTicks;
 
     /// <summary>
-    /// Milliseconds since anything at all arrived from the console, or null if nothing ever has.
-    ///
-    /// <para>
-    /// Distinct from "since the last video frame", and the distinction matters: a completely static scene gives the
-    /// encoder nothing to send, so frames legitimately stop while the console is perfectly healthy and still
-    /// talking. Treating that as a stall would tear down a working session for showing a paused game.
-    /// </para>
+    /// Milliseconds since anything at all arrived from the console, or null if nothing ever has. Not the same
+    /// as "since the last video frame": a static scene stops frames while the console is healthy.
     /// </summary>
     public double? MillisecondsSinceConsoleActivity
     {
@@ -89,16 +69,14 @@ public sealed class HalyardTakionStream : IAsyncDisposable
     /// <summary>Clean RTT samples folded into the estimate; 0 means the metric is not being fed.</summary>
     public long RoundTripSampleCount => _reliable?.RoundTripSampleCount ?? 0;
 
-    // Wire throughput. Bytes are accumulated by the receive loop and converted to a rate by the loss-report
-    // loop, which already ticks on a fixed interval.
+    // Wire throughput: bytes accumulate on the receive loop and the loss-report loop converts them to a rate.
     private long _receivedAvBytes;
     private long _lastBitrateSampleTicks;
     private int _measuredBitrateKbps;
 
     /// <summary>
-    /// Measured incoming A/V bitrate in kbps, averaged over the last report window; 0 before the first
-    /// sample. This is the actual rate on the wire — distinct from the bitrate we *requested*, which the console
-    /// is free to ignore and which the adaptive controller may have since lowered.
+    /// Measured incoming A/V bitrate in kbps over the last report window; 0 before the first sample. The rate
+    /// on the wire, not the bitrate requested.
     /// </summary>
     public int MeasuredBitrateKbps => Volatile.Read(ref _measuredBitrateKbps);
 
@@ -107,36 +85,31 @@ public sealed class HalyardTakionStream : IAsyncDisposable
     /// <summary>
     /// The bitrate the console says it is aiming for, from its CONNECTION_QUALITY reports, in kbps; 0 before the
     /// first. The message runs console to client: the vendor client sends none, and the console ignores one sent
-    /// to it (2026-10-02, research log). The target arrives in bits per second.
+    /// to it. The target arrives in bits per second.
     /// </summary>
     public int ConsoleTargetBitrateKbps => Volatile.Read(ref _consoleTargetKbps);
 
-    // Loss reports: a raw sealed Takion packet (base type 5, 15 bytes) carrying received/lost unit
-    // counts, sent periodically so the console's rate controller can adapt the encoder bitrate to the link.
-    // Always the 15-byte form, whichever crypto is in use; HalyardV2SessionCrypto.SealLossReport seals only
-    // the 23-byte form and leaves a shorter packet untouched.
-    // The vendor client sends one about every 200 ms (spec §3: cap47; cap48-cap52 median 216 ms).
+    // Loss reports: a raw sealed Takion packet (base type 5, 15 bytes) carrying received/lost unit counts,
+    // which the console's rate controller uses. Always the 15-byte form, whichever crypto is in use;
+    // HalyardV2SessionCrypto.SealLossReport seals only the 23-byte form and leaves a shorter packet untouched.
+    // The vendor client sends one about every 200 ms (spec §3).
     private static readonly TimeSpan LossReportInterval = TimeSpan.FromMilliseconds(200);
     private const byte LossReportType = 0x05;
     private const int LossReportSize = 15;
 
-    /// <summary>Minimum spacing between IDR requests — one recovers the whole reference chain, so requesting
-    /// on every lost slice while a burst is still arriving would just waste upstream bandwidth.</summary>
+    /// <summary>Minimum spacing between IDR requests. One IDR recovers the whole reference chain.</summary>
     private const long IdrRequestThrottleMs = 200;
     private long _lastIdrRequestTick;
 
     /// <summary>
     /// Raised once per <see cref="LossReportInterval"/> with the (received, lost) A/V unit counts for that
-    /// window — the same numbers reported to the console's rate controller. Counts are per-window (reset
-    /// each tick).
+    /// window, the same numbers reported to the console.
     /// </summary>
     public event Action<long, long>? PacketStatsSampled;
 
     /// <summary>
     /// Raised once when the console sends a Takion DISCONNECT, with its reason (empty when it gave none). A
-    /// rejected launchSpec is announced this way, so the reason is often the only account of why a session
-    /// ended. The control loop stops after it; a loop that ignored the message would leave the session running
-    /// until the controller's watchdog saw silence.
+    /// rejected launchSpec is announced this way. The control loop stops after it.
     /// </summary>
     public event Action<string>? ConsoleDisconnected;
 
@@ -151,9 +124,9 @@ public sealed class HalyardTakionStream : IAsyncDisposable
     public bool IsStreamEstablished => _crypto.IsStreamEstablished;
 
     /// <summary>
-    /// Run the handshake, start the demultiplexing receive loop, and negotiate the stream keys. Returns
-    /// true when the stream crypto is established (A/V can then be decrypted). Throws
-    /// <see cref="TimeoutException"/> if the Takion handshake is not answered.
+    /// Runs the handshake, starts the receive loop and negotiates the stream keys. The result reports success
+    /// once the stream crypto is established. Throws <see cref="TimeoutException"/> if the Takion handshake is
+    /// not answered.
     /// </summary>
     public async Task<TakionSessionResult> StartAsync(
         TakionSessionRequest request,
@@ -165,13 +138,11 @@ public sealed class HalyardTakionStream : IAsyncDisposable
         var connection = new TakionAssociation(_socket, _console);
         await connection.ConnectAsync(handshakeTimeout, handshakeAttempts, cancellationToken).ConfigureAwait(false);
 
-        // 2. Reliable control channel in fed mode - the loop below routes control packets to it.
+        // 2. Reliable control channel in fed mode: the loop below routes control packets to it.
         _reliable = new TakionReliableChannel(_socket, _console, connection.LocalTag, connection.RemoteTag);
         _reliable.StartFed();
 
-        // 3. Receive loop (reads the socket, demultiplexes control vs A/V) plus a dedicated A/V processing loop
-        //    that drains the bounded queue. Keeping the expensive A/V work off the receive thread is what lets
-        //    the socket drain at line rate under load (see AvQueueCapacity).
+        // 3. Receive loop, plus an A/V processing loop that drains the bounded queue (see AvQueueCapacity).
         _loopCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _avQueue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(AvQueueCapacity)
         {
@@ -190,18 +161,15 @@ public sealed class HalyardTakionStream : IAsyncDisposable
             return result;
         }
 
-        // 5. Now that the stream keys are established, control DATA must be GMAC-authenticated or the console
-        //    drops it. Enable sealing before sending anything further (STREAM_INFO_ACK, heartbeats).
+        // 5. With the stream keys established, the console drops control DATA that is not GMAC-authenticated.
+        //    Enable sealing before sending anything further.
         _reliable.EnableSealing(packet => _crypto.SealControlMessage(packet));
 
-        // When the demuxer sees lost slices, tell the console (CORRUPT_FRAME) and ask for a fresh IDR so the
-        // picture snaps back instead of the reference chain degrading over seconds. Sealed, so wire it after
-        // sealing is on.
+        // Loss feedback (CORRUPT_FRAME, then an IDR request) is sealed, so wire it after sealing is on.
         _demuxer.VideoLossDetected += OnVideoLossDetected;
 
-        // 6. Post-key-agreement: the console sends STREAM_INFO and will NOT start A/V until we ack it (it
-        //    otherwise disconnects with "streaminfoack fail"). Ack it, then keep the session alive by
-        //    answering the console's heartbeats while the receive loop feeds A/V to the demuxer.
+        // 6. The console sends STREAM_INFO and does not start A/V until it is acked; otherwise it disconnects
+        //    with "streaminfoack fail". Ack it, then answer the console's heartbeats.
         await AckStreamInfoAsync(cancellationToken).ConfigureAwait(false);
         _controlLoop = Task.Run(() => StreamControlLoopAsync(_loopCts.Token));
         _lossReportLoop = Task.Run(() => LossReportLoopAsync(_loopCts.Token));
@@ -209,9 +177,8 @@ public sealed class HalyardTakionStream : IAsyncDisposable
     }
 
     /// <summary>
-    /// Convert the bytes accumulated since the previous sample into a kbps figure. Called on the loss-report
-    /// loop's tick, so the window is that loop's interval; the elapsed time is measured rather than assumed, so
-    /// a late tick under load reports the correct rate instead of an inflated one.
+    /// Converts the bytes accumulated since the previous sample into kbps, over the measured elapsed time.
+    /// Called on the loss-report loop's tick.
     /// </summary>
     private void SampleMeasuredBitrate()
     {
@@ -242,8 +209,8 @@ public sealed class HalyardTakionStream : IAsyncDisposable
             ControlMessage message = await _reliable!.ReceiveMessageAsync(cancellationToken).ConfigureAwait(false);
             if (message.Type == ControlMessage.Types.MessageType.StreamInfo)
             {
-                // STREAM_INFO carries the video parameter sets per resolution; hand the first resolution's to
-                // the demuxer so it can prepend them to each keyframe (they are not sent in the video stream).
+                // STREAM_INFO carries the video parameter sets per resolution, which are not in the video
+                // stream. The demuxer prepends the first resolution's to each keyframe.
                 var resolutions = message.StreamInfoPayload?.Resolution;
                 if (resolutions is { Count: > 0 } && resolutions[0].VideoHeader is { Length: > 0 } vh)
                 {
@@ -268,9 +235,8 @@ public sealed class HalyardTakionStream : IAsyncDisposable
             cancellationToken);
 
     /// <summary>
-    /// Keep the stream alive after the handshake: answer the console's heartbeats (channel 1) and drain
-    /// incoming control messages — re-acking STREAM_INFO if resent, recording the console's
-    /// CONNECTION_QUALITY target, and stopping on DISCONNECT. A/V packets are handled by the receive loop.
+    /// Keeps the stream alive after the handshake: answers the console's heartbeats (channel 1), re-acks a
+    /// resent STREAM_INFO, records the console's CONNECTION_QUALITY target, and stops on DISCONNECT.
     /// </summary>
     private async Task StreamControlLoopAsync(CancellationToken cancellationToken)
     {
@@ -285,8 +251,7 @@ public sealed class HalyardTakionStream : IAsyncDisposable
                         await SendStreamInfoAckAsync(cancellationToken).ConfigureAwait(false);
                         break;
                     case ControlMessage.Types.MessageType.Heartbeat:
-                        // The console starts every heartbeat exchange and the vendor client answers each one
-                        // (cap48, cap52, cap56: every pair console-first, reply within a millisecond).
+                        // The console starts every heartbeat exchange and the client answers each one.
                         await ReplyToHeartbeatAsync(cancellationToken).ConfigureAwait(false);
                         break;
                     case ControlMessage.Types.MessageType.Disconnect:
@@ -298,7 +263,7 @@ public sealed class HalyardTakionStream : IAsyncDisposable
                         Volatile.Write(ref _consoleTargetKbps, (int)Math.Min(quality.TargetBitrate / 1000, int.MaxValue));
                         break;
                     default:
-                        break; // bandwidth, cursor, etc. — nothing required yet
+                        break; // bandwidth, cursor, etc.: nothing required yet
                 }
             }
         }
@@ -308,7 +273,7 @@ public sealed class HalyardTakionStream : IAsyncDisposable
         }
     }
 
-    /// <summary>Demuxer loss callback (sync): fire-and-forget the feedback send on the loop's token.</summary>
+    /// <summary>Demuxer loss callback: sends the feedback without awaiting it.</summary>
     private void OnVideoLossDetected(int startFrame, int endFrame)
         => _ = SendVideoLossFeedbackAsync(startFrame, endFrame);
 
@@ -334,37 +299,33 @@ public sealed class HalyardTakionStream : IAsyncDisposable
         }
         catch (Exception)
         {
-            // best-effort feedback — never let a feedback failure take down the receive path
+            // Best effort: a feedback failure must not affect the receive path.
         }
     }
 
     /// <summary>
-    /// Ask the console for a fresh IDR, honouring <see cref="IdrRequestThrottleMs"/>. Fire-and-forget entry
-    /// point for callers outside the receive loop — the decode pipeline calls this when its backlog blows out
-    /// and it decides to resynchronise rather than grind through stale frames.
+    /// Asks the console for a fresh IDR, subject to <see cref="IdrRequestThrottleMs"/>. Not awaited; for
+    /// callers outside the receive loop.
     /// </summary>
     public void RequestKeyFrame() => _ = RequestIdrAsync(_loopCts?.Token ?? CancellationToken.None);
 
     /// <summary>
-    /// Send a CONNECTION_QUALITY message (spec type 16) carrying our measured round-trip time and loss and the
-    /// bitrate we would like.
+    /// Sends a CONNECTION_QUALITY message (spec type 16) with our measured round-trip time and loss and the
+    /// bitrate we would like. Not awaited; a failure is swallowed.
     ///
     /// <para>
     /// <c>targetBitrate</c> goes out as the report's kbps value, unconverted. The console's own reports carry
     /// that field in bits per second, and the console ignores a report sent to it (see
     /// <see cref="ConsoleTargetBitrateKbps"/>).
     /// </para>
-    ///
-    /// <para>Fire-and-forget: a failed report must never disturb the stream.</para>
     /// </summary>
     public void ReportConnectionQuality(ConnectionQualityReport report)
         => _ = SendConnectionQualityAsync(report, _loopCts?.Token ?? CancellationToken.None);
 
     /// <summary>
-    /// Send a graceful DISCONNECT on the session channel before teardown. The vendor sends this at session end
-    /// (cap48: <c>DISCONNECT</c> with an empty reason): the console needs the message to act on the disconnect
-    /// (e.g. enter rest mode) rather than wait out its AFK timeout. Best-effort: a send failure must not block
-    /// teardown, and this runs on its own short budget because the session token is about to be cancelled.
+    /// Sends a DISCONNECT on the session channel before teardown, as the vendor does at session end (with an
+    /// empty reason). The console acts on the message (for example entering rest mode) instead of waiting out
+    /// its AFK timeout. Best effort: a send failure is swallowed. Pass a token with its own short budget.
     /// </summary>
     public async Task SendDisconnectAsync(string reason, CancellationToken cancellationToken)
     {
@@ -387,7 +348,7 @@ public sealed class HalyardTakionStream : IAsyncDisposable
         }
         catch (Exception)
         {
-            // Best-effort: if the disconnect cannot be delivered, teardown proceeds regardless.
+            // Best effort: teardown proceeds regardless.
         }
     }
 
@@ -423,17 +384,16 @@ public sealed class HalyardTakionStream : IAsyncDisposable
         }
         catch (Exception)
         {
-            // best-effort telemetry to the console; never let it affect playback
+            // Best effort: must not affect playback.
         }
     }
 
     private long _connectionQualityReportsSent;
 
-    /// <summary>How many CONNECTION_QUALITY reports have been sent — proves the path is live, or is not.</summary>
+    /// <summary>How many CONNECTION_QUALITY reports have been sent.</summary>
     public long ConnectionQualityReportsSent => Interlocked.Read(ref _connectionQualityReportsSent);
 
-    /// <summary>Send an IDR request unless one was sent too recently. One IDR recovers the whole chain, so
-    /// requesting per lost slice while a burst is still arriving would only waste uplink.</summary>
+    /// <summary>Sends an IDR request unless one was sent within <see cref="IdrRequestThrottleMs"/>.</summary>
     private async Task RequestIdrAsync(CancellationToken cancellationToken)
     {
         long now = Environment.TickCount64;
@@ -461,8 +421,8 @@ public sealed class HalyardTakionStream : IAsyncDisposable
     }
 
     /// <summary>
-    /// Every <see cref="LossReportInterval"/>, send a sealed loss report with the received/lost unit
-    /// counts accumulated since the last send. Best-effort: the session tolerates missed reports.
+    /// Every <see cref="LossReportInterval"/>, sends a sealed loss report with the received/lost unit counts
+    /// since the last one. Best effort.
     /// </summary>
     private async Task LossReportLoopAsync(CancellationToken cancellationToken)
     {
@@ -477,21 +437,15 @@ public sealed class HalyardTakionStream : IAsyncDisposable
                 PacketStatsSampled?.Invoke(received, lost);
                 var packet = new byte[LossReportSize];
                 packet[0] = LossReportType;
-                // packet[1..2] is 0 in all 474 loss reports of cap47 [V]. Layout derived 2026-07-29
-                // from that capture: received @3 (u16 BE, 2..351 per interval), lost @5 (u16 BE, 0 in that
-                // zero-loss session, non-zero and tracking loss in the lossy cap54/cap55 [W]; its exact unit
-                // is [X]), GMAC @7, keystream offset @11. See spec §3.
-                //
-                // Version caveat: this 15-byte form is what cap47 shows. Our session8 capture shows a
-                // 23-byte variant of the same base type (sequence @1, 90 kHz timestamp @3, GMAC @15, key
-                // position @19), so the size is protocol-version-specific, not universal. Only the 15-byte
-                // form is built here.
+                // Layout (spec §3): packet[1..2] zero [V]; received @3 (u16 BE); lost @5 (u16 BE, non-zero and
+                // tracking loss in lossy sessions [W]; its exact unit is [X]); GMAC @7; keystream offset @11.
+                // A 23-byte variant of the same base type also exists (sequence @1, 90 kHz timestamp @3,
+                // GMAC @15, key position @19), so the size is protocol-version-specific. Only the 15-byte form
+                // is built here.
                 BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(3), (ushort)Math.Min(received, ushort.MaxValue));
                 BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(5), (ushort)Math.Min(lost, ushort.MaxValue));
 
-                // Caught per report, not per loop: a catch around the loop would let one failed send (a Wi-Fi
-                // roam, a moment with no route) end every report for the rest of the session. The next interval
-                // tries again.
+                // Caught per report, so one failed send does not end the loop.
                 try
                 {
                     _crypto.SealLossReport(packet);
@@ -511,7 +465,7 @@ public sealed class HalyardTakionStream : IAsyncDisposable
 
     private async Task ReplyToHeartbeatAsync(CancellationToken cancellationToken)
     {
-        // A failed reply must not end the control loop: after a Wi-Fi roam the next heartbeat gets its answer.
+        // A failed reply must not end the control loop.
         try
         {
             await _reliable!.SendMessageAsync(
@@ -536,27 +490,22 @@ public sealed class HalyardTakionStream : IAsyncDisposable
                     continue;
                 }
 
-                // Stamped for EVERY accepted datagram, whatever its type. This is the only signal that proves the
-                // CONSOLE is still there: our own loss-report loop is timer-driven and keeps publishing statistics
-                // even if the far end has vanished, so statistics prove nothing about liveness.
+                // Stamped for every accepted datagram, whatever its type: the liveness signal for the console.
                 Volatile.Write(ref _lastConsoleActivityTicks, DateTime.UtcNow.Ticks);
 
                 byte baseType = (byte)(result.Buffer[0] & 0x0f);
                 if (baseType == TakionMessageHeader.BaseTypeControl)
                 {
-                    // Control is low-volume and must stay reliable/ordered — handle it inline (never dropped).
+                    // Control is handled inline: reliable, in order, never dropped.
                     await _reliable!.HandlePacketAsync(result.Buffer, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
-                    // Count bytes as they come off the wire, before any queueing or shedding, so the measured
-                    // rate reflects what the console is actually sending rather than what we managed to process.
+                    // Counted before queueing or shedding, so the rate is what the console sent.
                     Interlocked.Add(ref _receivedAvBytes, result.Buffer.Length);
 
-                    // A/V (0x02 video, 0x03 audio) and other media: hand off to the processing loop so this
-                    // thread returns immediately to draining the socket. DropOldest bounds latency under load
-                    // (it sheds the oldest queued datagram to make room). TryWrite returns false only once the
-                    // channel is completed at shutdown, which the loop's cancellation already handles.
+                    // A/V (0x02 video, 0x03 audio) and other media go to the processing loop. TryWrite returns
+                    // false only once the channel is completed at shutdown.
                     _avQueue!.Writer.TryWrite(result.Buffer);
                 }
             }
@@ -568,10 +517,8 @@ public sealed class HalyardTakionStream : IAsyncDisposable
     }
 
     /// <summary>
-    /// Drains the A/V queue on its own thread: authenticate + decrypt each datagram through the crypto seam and
-    /// reassemble frames (and decode audio, via the demuxer's events). Runs off the receive thread so a slow
-    /// decode/decrypt/GC pause can never stall the socket drain. A single bad datagram is swallowed so the
-    /// loop survives.
+    /// Drains the A/V queue off the receive thread: the demuxer authenticates and decrypts each datagram and
+    /// reassembles frames. A bad datagram is swallowed.
     /// </summary>
     private async Task AvProcessorLoopAsync(CancellationToken cancellationToken)
     {
@@ -585,7 +532,7 @@ public sealed class HalyardTakionStream : IAsyncDisposable
                 }
                 catch (Exception)
                 {
-                    // one malformed/undecryptable datagram must not kill the processing loop
+                    // One malformed or undecryptable datagram must not end the loop.
                 }
             }
         }

@@ -7,19 +7,13 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Differential tests for the hardware GF(2^128) multiplies against the portable bit-serial reference.
+/// Differential tests for the hardware GF(2^128) multiplies against the portable bit-serial reference, which
+/// the SP 800-38D vectors validate directly. A wrong fold or polynomial constant is wrong only for some
+/// inputs, so it would show as sporadic authentication failures.
 ///
 /// <para>
-/// The carry-less multiply plus reflected-domain reduction is easy to get subtly wrong: a mis-ordered fold or
-/// a wrong polynomial constant produces output that is wrong only for *some* inputs, and since GHASH feeds a
-/// 4-byte truncated tag that would show up as sporadic authentication failures on real traffic. The
-/// bit-serial form is the implementation the SP 800-38D vectors validate directly, so it is the oracle here.
-/// </para>
-///
-/// <para>
-/// Every case runs against each hardware path (<see cref="HardwarePath"/>) and skips the ones this host cannot
-/// execute, so an x64 box validates PCLMULQDQ, an ARM64 box validates PMULL, and neither silently reports green
-/// for a path it never ran.
+/// Every case runs against each hardware path (<see cref="HardwarePath"/>) and skips the ones this host
+/// cannot execute.
 /// </para>
 /// </summary>
 public class GfMulHardwareTests
@@ -113,8 +107,7 @@ public class GfMulHardwareTests
     [MemberData(nameof(Paths))]
     public void AgreesWhenEverySingleBitIsSetInTurn(HardwarePath path)
     {
-        // Walks all 128 basis elements against a fixed operand, so a reduction error confined to one bit
-        // position cannot hide.
+        // All 128 basis elements against a fixed operand, so an error in one bit position cannot hide.
         Skip.IfNot(IsAvailable(path), $"{path} is not available on this host.");
 
         byte[] h = RandomNumberGenerator.GetBytes(16);
@@ -153,7 +146,7 @@ public class GfMulHardwareTests
     [MemberData(nameof(Paths))]
     public void IsCommutative(HardwarePath path)
     {
-        // Field multiplication commutes; an asymmetric bug in the cross-term folding would break this.
+        // Field multiplication commutes.
         Skip.IfNot(IsAvailable(path), $"{path} is not available on this host.");
 
         for (int i = 0; i < 500; i++)
@@ -170,8 +163,7 @@ public class GfMulHardwareTests
     [SkippableFact]
     public void FullGmacAgreesBetweenPathsOverManyLengths()
     {
-        // End-to-end through Mac(): the dispatching GfMul must produce the same tag the bit-serial path did,
-        // at every AAD length including partial trailing blocks.
+        // Through Mac() with the dispatching GfMul, at every AAD length including partial trailing blocks.
         Skip.IfNot(
             IsAvailable(HardwarePath.X86Pclmulqdq) || IsAvailable(HardwarePath.ArmPmull),
             "No hardware carry-less multiply on this host.");
@@ -183,9 +175,7 @@ public class GfMulHardwareTests
         {
             byte[] aad = RandomNumberGenerator.GetBytes(length);
 
-            // Mac() uses the dispatching GfMul (hardware here). Recompute the expected tag with the reference
-            // by replaying GHASH by hand would duplicate the implementation, so instead assert the property
-            // that matters: the tag is stable and deterministic across repeated calls, and non-trivial.
+            // Asserts the tag is deterministic across repeated calls and non-trivial, not its value.
             byte[] first = AesGcmCore.Mac(key, iv, aad);
             byte[] second = AesGcmCore.Mac(key, iv, aad);
 

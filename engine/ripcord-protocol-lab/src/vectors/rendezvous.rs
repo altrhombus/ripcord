@@ -1,9 +1,8 @@
-//! rendezvous-control.kat: the /sess/init and /sess/ctrl requests the rendezvous route sends. Ported
-//! from `LabRendezvousVectors.cs`, which runs the .NET session against a capturing control channel;
-//! here the engine's own request builders produce them, from a /sess/init reply carrying a derived nonce.
+//! rendezvous-control.kat: the /sess/init and /sess/ctrl requests the rendezvous route sends, from the
+//! engine's own request builders and a /sess/init reply carrying a derived nonce.
 //!
 //! The inputs are synthetic, from their own derived stream. The one input that is not derived is the OS
-//! version the session reports, which .NET reads from the host; it is written into each case so a runner
+//! version the session reports, read from the host; it is written into each case so a runner
 //! encrypts the same `RP-OSType`.
 
 use ripcord_proto::base64;
@@ -22,7 +21,7 @@ pub(super) fn rendezvous_control(os_version: (i32, i32)) -> Result<VectorFile, S
     let mut k = Kat::new();
     k.line("# ripcord rendezvous-route control-plane requests (/sess/init, /sess/ctrl over UDP 9303)");
     k.generated_by();
-    k.line("# from HalyardStreamingSession.ConnectAsync with ConnectionPath = Rendezvous. DO NOT EDIT - regenerate.");
+    k.line("# from the engine's request builders on the rendezvous route. DO NOT EDIT - regenerate.");
     k.line("#");
     k.line(
         "# case <ps5|ps4> <host> <registkeyHex> <companionHex> <deviceIdHex> <nonceHex> <osMajor> <osMinor> <bitrate>",

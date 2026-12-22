@@ -2,21 +2,11 @@
  * libripcord - what the session layers need from the UDP 9303 transport: the control session's byte pipe,
  * the account registration's exchange, and a "leg" (one socket, its STUN mapping and its association).
  *
- * halyard_dgram_channel.h is the transport and knows nothing above it. The code above it is written
- * against other contracts: the control session against a byte pipe (halyard_control_session.h,
- * halyard_control_pipe), and account pairing against "send this request, give me the whole reply"
- * (halyard_account_regist_flow.h, halyard_account_regist_exchange_fn). The adapters for those two are
- * this file's protocol content; the leg is the socket bookkeeping every rendezvous caller repeats.
+ * Adapts halyard_dgram_channel.h to the two contracts above it: halyard_control_pipe
+ * (halyard_control_session.h) and halyard_account_regist_exchange_fn (halyard_account_regist_flow.h).
  *
- * Ported from clients/windows/src/Ripcord.Protocol.Halyard/Transport/:
- *
- *   HalyardDatagramSessionControlChannel.cs   -> halyard_dgram_control_pipe
- *   HalyardDatagramRegistrationTransport.cs   -> halyard_dgram_regist_exchange (its ExchangeAsync), and
- *                                                halyard_rendezvous_leg (its PrepareAsync, plus the socket
- *                                                and STUN work HalyardAccountConsoleSession does beside it)
- *
- * NO ALLOCATION AND NO THREADS, like everything under it. Blocking calls are bounded by the channel's
- * stage deadline and can be ticked and aborted through halyard_dgram_options.
+ * No allocation and no threads. Blocking calls are bounded by the channel's stage deadline and can be
+ * ticked and aborted through halyard_dgram_options.
  */
 #ifndef HALYARD_DGRAM_SESSION_H
 #define HALYARD_DGRAM_SESSION_H
@@ -28,28 +18,21 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ==== the control session's byte pipe (HalyardDatagramSessionControlChannel) =========================== */
+/* ==== the control session's byte pipe ================================================================== */
 
 /*
  * One association, several connections. The console tears down each chunk connection once it has
- * answered, so every pipe open() is a FRESH CONNECTION over the existing prelude, not a fresh socket -
- * which is what the captured client does: rgst, init and ctrl as three connections over one association,
- * the last kept for the persistent binary frames.
+ * answered, so every pipe open() is a fresh connection over the existing prelude, not a fresh socket:
+ * rgst, init and ctrl are three connections, the last kept for the persistent binary frames.
  *
- *   open      establish (idempotent) then open_connection - ConnectAsync. `host`/`port` are ignored: the
- *             association is already addressed at the console, as .NET ignores its endpoint argument.
- *             Returns `handle` from init, or -1.
- *   send_all  send_bytes - SendBytesAsync. Not fragmented, as .NET does not: a payload over
- *             HALYARD_DGRAM_MAX_PAYLOAD fails, and the largest this pipe carries is the /sess/ctrl request.
- *   recv      NON-BLOCKING: one halyard_dgram_channel_poll, which also answers the console's prelude probes
- *             and acknowledges data, then whatever payload has accumulated. -2 once the peer has closed
- *             the connection AND everything it sent before closing has been read.
- *   close     polite: close_connection (DisposeAsync's goodbye). Not polite (/sess/init, which the console
- *             closes itself): nothing, as .NET sends nothing.
- *
- * WHERE C DIFFERS. .NET's ReceiveBytesAsync forgets a Close that arrived in the same pump as data, and its
- * next read then waits out the stage deadline before reporting failure. This latches the Close and reports
- * it once the data before it has been consumed, which ends a closed session at once instead of 30 s later.
+ *   open      establish (idempotent) then open_connection. `host`/`port` are ignored: the association
+ *             is already addressed at the console. Returns `handle` from init, or -1.
+ *   send_all  send_bytes. Not fragmented: a payload over HALYARD_DGRAM_MAX_PAYLOAD fails.
+ *   recv      non-blocking: one halyard_dgram_channel_poll, then whatever payload has accumulated. -2
+ *             once the peer has closed the connection and everything it sent before closing has been
+ *             read.
+ *   close     polite: close_connection. Not polite (/sess/init, which the console closes itself):
+ *             nothing.
  */
 typedef struct {
     halyard_control_pipe pipe;          /* hand &pipe to halyard_control_open_options.pipe */
@@ -67,25 +50,23 @@ typedef struct {
 void halyard_dgram_control_pipe_init(halyard_dgram_control_pipe *p, halyard_dgram_channel *channel, int handle);
 
 /*
- * .NET's HostHeader(): the address right-aligned in three columns, then the port - "Host: 192.  0.  2.104:9303",
- * shown with a documentation address - the "%3d.%3d.%3d.%3d" form every captured vendor request writes.
- * A LAN console accepts the plain form; the account route refused /sess/init on a request that differed
- * from the capture in this and one other place, so the datagram route sends the byte-faithful one. A host
- * that is not a dotted quad is written as is. Returns the length, or 0 if it does not fit.
+ * The Host header value for the datagram route: the address right-aligned in three columns
+ * ("%3d.%3d.%3d.%3d"), then the port, e.g. "Host: 192.  0.  2.104:9303". This is the form the vendor
+ * client's requests carry; a LAN console also accepts the plain form. A host that is not a dotted quad
+ * is written as is. Returns the length, or 0 if it does not fit.
  */
 size_t halyard_dgram_host_header(const char *host, unsigned port, char *out, size_t out_size);
 
-/* ==== the account registration's transport (HalyardDatagramRegistrationTransport.ExchangeAsync) ========= */
+/* ==== the account registration's transport ============================================================= */
 
 /*
  * A halyard_account_regist_exchange_fn over the 9303 association: `user` is a halyard_dgram_channel *.
- * Establishes (idempotent), opens a fresh connection, sends the request and returns the complete HTTP
- * reply, judged by halyard_dgram_http_complete - halyard_dgram_channel_exchange, exactly.
+ * It runs halyard_dgram_channel_exchange.
  *
  *     halyard_account_regist_run(&params, halyard_dgram_regist_exchange, &leg.channel, &result);
  *
- * The connection is left for the console to close, as .NET leaves it: the same association then serves
- * /sess/init and /sess/ctrl on connections of their own.
+ * The connection is left for the console to close; the same association then serves /sess/init and
+ * /sess/ctrl on connections of their own.
  */
 int halyard_dgram_regist_exchange(void *user, const uint8_t *request, size_t request_length, uint8_t *response,
                                   size_t response_size, size_t *out_response_length);
@@ -93,17 +74,17 @@ int halyard_dgram_regist_exchange(void *user, const uint8_t *request, size_t req
 /* ==== a rendezvous leg: one socket, its reflexive mapping, its association ============================== */
 
 /*
- * THE SOCKET COMES FIRST, AND STAYS. A NAT maps per source port, so the port a signaling OFFER advertises,
- * the socket STUN is asked from and the socket that then carries the traffic must all be one socket. An
- * internet session has two legs - the control association and the A/V connection - and so two of these.
+ * One socket per leg, for its whole life. A NAT maps per source port, so the port a signaling OFFER
+ * advertises, the socket STUN is asked from and the socket that then carries the traffic must all be
+ * one socket. An internet session has two legs: the control association and the A/V connection.
  *
- * The order a caller runs, taken from HalyardAccountConsoleSession.ConnectAsync and HalyardAccountPairing:
+ * The order a caller runs:
  *
  *   halyard_rendezvous_leg_open     bind; `local_port` is what our OFFER advertises
  *   halyard_rendezvous_leg_gather   optional: STUN on this socket, for the OFFER's STUN/STATIC candidates
  *   ... the cloud tier sends our OFFER ...
  *   halyard_rendezvous_leg_attach   the console's chosen candidate and both hashed ids
- *   halyard_dgram_channel_begin     our Init - after our OFFER and before our ACCEPT (control leg)
+ *   halyard_dgram_channel_begin     our Init, after our OFFER and before our ACCEPT (control leg)
  *   ... the cloud tier sends our ACCEPT ...
  *   halyard_dgram_channel_*         establish, exchange, or hand the channel to a pipe
  *   halyard_rendezvous_leg_close
@@ -128,10 +109,10 @@ int halyard_rendezvous_leg_open(halyard_rendezvous_leg *leg, const uint8_t bind_
                                 int rcvbuf_bytes);
 
 /*
- * rc_stun_discover_mapping on the leg's socket: `servers` in order until two answer, so the NAT's
- * behaviour is classified too. With no servers it does nothing and returns NO_ANSWER - an OFFER with only
- * the LOCAL candidate, which is what .NET offers when discovery fails. Blocks for at most
- * server_count * attempts * per_attempt_timeout_ms; 0 takes RC_STUN_DEFAULT_ATTEMPTS / _TIMEOUT_MS.
+ * rc_stun_discover_mapping on the leg's socket: `servers` in order until two answer, which also
+ * classifies the NAT. With no servers it does nothing and returns NO_ANSWER; the OFFER then carries
+ * only the LOCAL candidate. Blocks for at most server_count * attempts * per_attempt_timeout_ms; 0
+ * takes RC_STUN_DEFAULT_ATTEMPTS / _TIMEOUT_MS.
  */
 rc_stun_gather_status halyard_rendezvous_leg_gather(halyard_rendezvous_leg *leg, const struct sockaddr_in *servers,
                                                     size_t server_count, unsigned attempts,
@@ -148,7 +129,7 @@ halyard_dgram_channel_status halyard_rendezvous_leg_attach(halyard_rendezvous_le
                                                            const uint8_t peer_id[HALYARD_DGRAM_HASHED_ID_LENGTH],
                                                            const halyard_dgram_options *options);
 
-/* Closes the socket. Safe on a leg that never opened; says goodbye to nobody (see the pipe's close). */
+/* Closes the socket. Safe on a leg that never opened. Sends no Close (see the pipe's close). */
 void halyard_rendezvous_leg_close(halyard_rendezvous_leg *leg);
 
 #endif /* HALYARD_DGRAM_SESSION_H */

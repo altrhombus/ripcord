@@ -1,17 +1,10 @@
 /*
- * A STAND-IN FOR PSL1GHT'S <lv2/system.h>, FOR HOST BUILDS ONLY. Not a copy of it: the real header is
- * Sony-facing SDK code that is not ours to reproduce, and nothing here is transcribed from it. What is
- * reproduced is the interface rc_random_ps3.c consumes - one function name, its parameter and return
- * types, and the one constant that shapes the chunking loop - which is the same class of thing as the
- * BSD socket names the core already assumes, and is what makes a host build of that file possible at all.
+ * A stand-in for PSL1GHT's <lv2/system.h>, for host builds only. Not a copy of it: it declares only the
+ * interface rc_random_ps3.c consumes, one function and one constant. tests/random_test.c defines
+ * sysGetRandomNumber itself. A real PS3 build does not have this directory on the include path; see
+ * tests/Makefile.
  *
- * tests/random_test.c defines sysGetRandomNumber itself and drives it through the failure modes a
- * console cannot be asked to produce on demand. On a real PS3 build this directory is not on the
- * include path and the genuine header is used; see tests/Makefile.
- *
- * The values below must match the SDK's. RANDOM_NUMBER_MAX_SIZE is 4096 there. If that ever changes,
- * this file is wrong in a way only a console would notice, which is why the test also asserts the
- * chunking behaviour rather than the constant.
+ * The values below must match the SDK's. RANDOM_NUMBER_MAX_SIZE is 4096 there.
  */
 #ifndef RC_TEST_STUB_LV2_SYSTEM_H
 #define RC_TEST_STUB_LV2_SYSTEM_H

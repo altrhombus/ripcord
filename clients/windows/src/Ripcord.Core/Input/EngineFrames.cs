@@ -1,26 +1,11 @@
 namespace Ripcord.Core.Input;
 
 /// <summary>
-/// The latest frame from each input engine (GameInput, the DualSense HID reader, the keyboard), and their merge.
-///
-/// <para>
-/// <b>It forgets an engine.</b> <see cref="Forget"/> drops a disconnected engine's last frame, so a pad pulled
-/// mid-press does not keep OR-ing that press into every merged frame. The merge does not depend on an engine
-/// sending a neutral frame on disconnect.
-/// </para>
-///
-/// <para>
-/// <b>And it knows which engine is in use.</b> <see cref="Active"/> is the engine that last showed a deliberate
-/// press, so with two pads attached the prompts can name the one in hand rather than the one that connected
-/// last. One pad can reach two engines (GameInput enumerates a DualSense that raw HID also reads), so a
-/// press another engine already holds goes to whichever of them comes first in the composite's precedence,
-/// not to whichever report landed second.
-/// </para>
-///
-/// <para>
-/// Not thread-safe: the composite calls it under its own gate. Portable, and so tested, which the composite
-/// itself can't be: it lives in the Windows-only input assembly.
-/// </para>
+/// The latest frame from each input engine (GameInput, the raw-HID reader, the keyboard), and their merge.
+/// <see cref="Forget"/> drops a disconnected engine's last frame, so a pad pulled mid-press does not stay
+/// pressed. <see cref="Active"/> is the engine that last showed a deliberate press. One pad can reach two
+/// engines; a press another engine already holds goes to whichever comes first in the precedence. Not
+/// thread-safe: the caller serialises access.
 /// </summary>
 public sealed class EngineFrames
 {
@@ -38,7 +23,7 @@ public sealed class EngineFrames
 
     /// <summary>
     /// The engine that last showed a deliberate press (<see cref="IsDeliberate"/>), or null before any has. Kept
-    /// when that engine is forgotten: a pad that goes to sleep should not relabel what is on screen.
+    /// when that engine is forgotten.
     /// </summary>
     public string? Active { get; private set; }
 
@@ -92,9 +77,8 @@ public sealed class EngineFrames
 
     /// <summary>
     /// Whether going from <paramref name="previous"/> to <paramref name="current"/> is someone using the pad: a
-    /// button newly down, or a stick or trigger newly past <see cref="DeliberateTravel"/>. Not any change, because
-    /// a pad at rest still reports: sticks drift and a DualSense streams its motion sensors, and either would
-    /// claim the pad was in use while it sat on the table.
+    /// button newly down, or a stick or trigger newly past <see cref="DeliberateTravel"/>. Not any change: a pad
+    /// at rest still reports stick drift and motion data.
     /// </summary>
     public static bool IsDeliberate(ControllerStateFrame? previous, ControllerStateFrame current)
     {

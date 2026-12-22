@@ -6,26 +6,18 @@ namespace Ripcord.Diagnostics;
 
 /// <summary>
 /// Replaces the values in a line of output that identify a network, a device or an account with the
-/// placeholders <c>docs/README.md</c> lists, so what a harness prints is already safe to paste into a record.
+/// placeholders <c>docs/README.md</c> lists.
 ///
 /// <para>
-/// <b>Why at the source.</b> A hardware run is written up from what the harness printed, and a record copied
-/// from raw output carries whatever the output carried: a console's name, its address, its id. Redacting as
-/// the line is written means the safe form is the only one there is to copy, and the raw one is a deliberate
-/// request (the harness's <c>--show-identifiers</c>).
+/// By shape it recognises: IPv4 addresses, dotted or in the Host header's padded columns, except the
+/// loopback, unspecified, broadcast, multicast, documentation and synthetic-LAN ones; 19-digit numbers, an
+/// account id's shape; and hex of 12 or more digits with a letter or a separator in it, which is every MAC,
+/// host id, device id and key. By value: the names and addresses it has been taught, and any extra patterns
+/// its owner adds. An untaught value of ordinary shape, such as a console renamed to a plain word, passes, so
+/// teach it every name the harness meets.
 /// </para>
 ///
-/// <para>
-/// <b>What it recognises.</b> By shape: IPv4 addresses, dotted or in the Host header's padded columns, except
-/// the loopback, unspecified, broadcast, multicast, documentation and synthetic-LAN ones, which identify
-/// nothing; 19-digit numbers, an account id's shape; and hex of 12 or more digits with a letter or a
-/// separator in it, which is every MAC, host id, device id and key. By value: the names and addresses it has
-/// been taught, and any extra patterns its owner adds. A value it has not been taught and whose shape is
-/// ordinary, such as a console renamed to a plain word it has never seen, passes. That is why the harness
-/// teaches it every name it meets.
-/// </para>
-///
-/// <para>Thread-safe: harness output arrives from session threads as well as the main one.</para>
+/// <para>Thread-safe.</para>
 /// </summary>
 public sealed class IdentifierRedactor
 {
@@ -163,7 +155,7 @@ public sealed class IdentifierRedactor
 /// <summary>
 /// A <see cref="TextWriter"/> that passes each complete line through an <see cref="IdentifierRedactor"/>
 /// before the inner writer sees it. Installed over <see cref="Console.Out"/> and <see cref="Console.Error"/>,
-/// it covers every line a harness and the libraries under it print, without touching the call sites.
+/// it covers every line a harness and the libraries under it print.
 /// </summary>
 public sealed class RedactingTextWriter(TextWriter inner, IdentifierRedactor redactor) : TextWriter
 {

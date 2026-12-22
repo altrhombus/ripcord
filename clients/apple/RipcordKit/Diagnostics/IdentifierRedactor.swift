@@ -1,6 +1,6 @@
 // Replaces the values in a line of output that identify a network, a device or an account with the
 // placeholders docs/README.md lists, so what a harness prints is already safe to paste into a record. The
-// Swift counterpart of Ripcord.Diagnostics.IdentifierRedactor, with the same rules; the rationale is there.
+// rules are the dotnet client's Ripcord.Diagnostics.IdentifierRedactor's.
 //
 // By shape: IPv4 addresses, dotted or in the Host header's padded columns, except the loopback, unspecified,
 // broadcast, multicast, documentation and synthetic-LAN ones; 19-digit numbers; and hex of 12 or more digits

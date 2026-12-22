@@ -5,9 +5,8 @@ using Ripcord.Presentation.Consoles;
 namespace Ripcord.Presentation.Pairing;
 
 /// <summary>
-/// The stored record for a console that has just paired, one way for every surface that pairs: the add flow,
-/// and a suggestion's Add on the console list. Two copies would drift in what they remember about a console,
-/// and each field here is something a later feature reads.
+/// Builds the stored record for a console that has just paired, for every surface that pairs: the add flow,
+/// and a suggestion's Add on the console list.
 /// </summary>
 public static class NewPairing
 {
@@ -25,8 +24,8 @@ public static class NewPairing
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(family);
 
-        // The console's own host-id is a better identity than its current address, which a DHCP lease can move
-        // out from under us. Falls back to the address for a console typed in by hand.
+        // The host-id is the identity; the address is a DHCP lease. Falls back to the address for a console
+        // typed in by hand.
         string? hostId = found?.Id;
 
         return new PairedConsole(

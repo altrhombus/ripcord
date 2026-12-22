@@ -10,50 +10,35 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// Cross-checks every long hex literal in the committed tree against the raw bytes of the captures-folder
 /// captures. A literal that appears verbatim in captured traffic was lifted from the wire, whatever the
-/// comment above it says.
+/// comment above it says. <see cref="PublishedTreeSweepTests"/> checks that a hex run is declared; this
+/// checks that the declaration is true.
 ///
-/// <para><b>Why this exists.</b> <see cref="PublishedTreeSweepTests"/> asks whether a hex run is
-/// <em>declared</em>: allowlisted, pinned, or carrying a comment that says where it came from. Nothing in it
-/// can ask whether the declaration is <em>true</em>. A fixture labelled as synthetic can still be the payload
-/// of a real control frame. The console encrypts such a frame, so against the plaintext
-/// <c>docs/protocol/ps5-session-transport.md</c> publishes for it, the committed bytes would give up that
-/// many bytes of session keystream. A declared hex run is where the reader stops, so provenance is checked
-/// here against the only thing that can refute it.</para>
+/// <para>Sixteen bytes and up, with no entropy heuristic: every literal that legitimately appears in a
+/// capture is named in <see cref="Allowed"/> with the reason publishing it gives nothing away, and
+/// <see cref="EveryAllowedEntry_IsReallyInACapture"/> stops those entries going inert.</para>
 ///
-/// <para><b>The bound.</b> Sixteen bytes and up, and no entropy or "looks-random" heuristic: a threshold
-/// that separates cipher material from framing is a knob whose setting is an argument. Instead every literal
-/// that legitimately appears in a capture is named in <see cref="Allowed"/> with the sentence explaining why
-/// publishing it gives nothing away, and <see cref="EveryAllowedEntry_IsReallyInACapture"/> stops those
-/// entries going inert.</para>
-///
-/// <para>Skips when the captures folder is absent, like <see cref="LiveControlVectorTests"/>, so CI stays green
-/// and this runs on the machine where fixtures actually get invented.</para>
+/// <para>Skips when the captures folder is absent.</para>
 /// </summary>
 public class CaptureProvenanceTests
 {
     /// <summary>
-    /// Below this, a match is a coincidence rather than evidence: a capture contains every short byte
-    /// sequence by construction. At sixteen bytes a chance collision in a corpus this size sits around
-    /// 1 in 10^30, so a hit means the bytes were copied. Shorter runs stay the sweep's problem, where a
-    /// low bound is the right trade because it reads prose and not traffic.
+    /// Below this a match is a coincidence: a capture contains every short byte sequence. At sixteen bytes
+    /// a hit means the bytes were copied. Shorter runs are the sweep's to check.
     /// </summary>
     private const int MinimumBytes = 16;
 
     /// <summary>
-    /// Literals that are in the captures and are allowed to be. Every entry carries the reason it discloses
-    /// nothing — that sentence is the guard, not the list. Nothing is exempt here for being *declared*: an
-    /// entry earns its place by being a value whose publication gives nothing away, never by having a
-    /// comment above it. That distinction is the entire subject of this file.
+    /// Literals that are in the captures and are allowed to be. Each entry carries the reason it discloses
+    /// nothing. An entry earns its place by being a value whose publication gives nothing away, never by
+    /// being declared in a comment.
     /// </summary>
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.OrdinalIgnoreCase)
     {
         // --- Takion's plaintext framing -----------------------------------------------------------------
-        // Honestly labelled as captured in TakionTests / TakionDataChunkTests / TakionReliabilityTests, and
-        // that label is accurate. These are structural handshake and DATA packets: chunk headers, an
-        // ephemeral per-session association tag that dies with the connection, and protobuf bodies carrying
-        // a protocol version and a bandwidth probe. No key material, nothing account- or console-derived,
-        // and the layout is part of the wire format docs/protocol/ documents deliberately. Publishing them is the
-        // same act as publishing a sample TCP handshake.
+        // Labelled as captured in TakionTests / TakionDataChunkTests / TakionReliabilityTests, accurately.
+        // Structural handshake and DATA packets: chunk headers, an ephemeral per-session association tag,
+        // and protobuf bodies carrying a protocol version and a bandwidth probe. No key material, nothing
+        // account- or console-derived, and the layout is documented in docs/protocol/.
         ["000000000000000000000000000100001400004823000190000064006400004823"] =
             "Takion INIT, client -> console; carries an ephemeral association tag and nothing else",
         ["0000b18ccf000000000000000000010014000048230015000000081ffa01020809"] =
@@ -68,8 +53,7 @@ public class CaptureProvenanceTests
             "Takion SACK, console -> client",
 
         // --- Filler -------------------------------------------------------------------------------------
-        // Captures are full of zero runs and all-ones words because padding, cleared buffers and counter
-        // blocks look like that. These carry no information in either direction.
+        // Zero runs and all-ones words: padding, cleared buffers and counter blocks. They carry no information.
         ["00000000000000000000000000000000"] = "sixteen zero bytes - an all-zero AES block",
         ["00000000000000000000000100000000"] = "a single set bit - GCM counter block",
         ["000000000000000000000000ffffffff"] = "counter-block wrap boundary",
@@ -79,8 +63,7 @@ public class CaptureProvenanceTests
             + "uninitialised memory with, which is why a heap dump has it",
 
         // --- Published test vectors ---------------------------------------------------------------------
-        // Counting sequences from NIST SP 800-38 / RFC test suites, printed in public standards. They turn
-        // up in captured traffic because sequence numbers and payload filler count too.
+        // Counting sequences from NIST SP 800-38 / RFC test suites. Sequence numbers and filler count too.
         ["000102030405060708090a0b0c0d0e0f"] = "NIST/RFC counting vector, published in the standard",
         ["101112131415161718191a1b1c1d1e1f"] = "NIST/RFC counting vector, published in the standard",
         ["202122232425262728292a2b2c2d2e2f"] = "NIST/RFC counting vector, published in the standard",
@@ -89,14 +72,12 @@ public class CaptureProvenanceTests
         ["0102030405060708090a0b0c0d0e0f10"] = "the bytes 1..16 - a counting IV in PacketCryptoHotPathTests",
     };
 
-    /// <summary>Files holding raw wire or memory bytes. Text in the captures folder is this project's own
-    /// analysis of its own captures and legitimately quotes values; what must never be copied out is the
-    /// traffic itself.</summary>
+    /// <summary>Files holding raw wire or memory bytes. Text in the captures folder is our own analysis and
+    /// may quote values; the traffic itself must never be copied out.</summary>
     private static readonly string[] CaptureExtensions = [".pcapng", ".pcap", ".bin"];
 
-    /// <summary>Source shapes worth reading for a hex literal. Deliberately not
-    /// <c>PublishedTreeSweepTests.TextExtensions</c>: this asks a narrower question of a much larger
-    /// corpus, and an image or a project file holding a 16-byte hex string is not a thing that happens.</summary>
+    /// <summary>Source shapes worth reading for a hex literal. Narrower than
+    /// <c>PublishedTreeSweepTests.TextExtensions</c> on purpose.</summary>
     private static readonly string[] TextExtensions =
         [".cs", ".c", ".h", ".cpp", ".hpp", ".md", ".json", ".py", ".txt", ".xml", ".yml", ".yaml", ".proto"];
 
@@ -133,9 +114,7 @@ public class CaptureProvenanceTests
     }
 
     /// <summary>
-    /// An allowlist entry that matches nothing is a line of prose pretending to be a control, so the
-    /// entries are checked rather than trusted — the same reason the sweep carries
-    /// <c>EveryAllowlistEntry_SuppressesSomethingReal</c>.
+    /// An allowlist entry that matches nothing is not a control, so each entry must match a capture.
     /// </summary>
     [SkippableFact]
     public void EveryAllowedEntry_IsReallyInACapture()
@@ -155,8 +134,7 @@ public class CaptureProvenanceTests
     }
 
     /// <summary>Every hex literal of <see cref="MinimumBytes"/> or more in a committed text file, mapped to
-    /// the files holding it. Committed, not on-disk: build trees vendor third-party sources full of curve
-    /// constants, and none of that is this project's to answer for.</summary>
+    /// the files holding it. Committed, not on-disk: build trees hold third-party sources.</summary>
     private static Dictionary<string, List<string>> CommittedLiterals(string root)
     {
         string? listing = RunGit(root, "ls-files");
@@ -221,13 +199,9 @@ public class CaptureProvenanceTests
                 FileName = "git",
                 Arguments = arguments,
                 WorkingDirectory = root,
-                // UTF-8 explicitly. Without this .NET decodes a redirected child's stdout with the
-                // console's ANSI code page on Windows, and git emits UTF-8 - so every non-ASCII byte in a
-                // commit message arrives mangled. Commit messages here carry em-dashes and ellipses, and the
-                // truncated-fragment detector keys on the ellipsis, so on Windows the message corpus would
-                // be swept as mojibake: a message quoting a digest in truncated form passes there and fails
-                // on Linux and macOS, for the same commit, on the same history. A guard whose reach depends
-                // on the host's code page is not a guard.
+                // UTF-8 explicitly: without it .NET decodes git's output with the ANSI code page on Windows,
+                // and the truncated-fragment detector, which keys on the ellipsis, would pass there and fail
+                // on Linux and macOS for the same commit.
                 StandardOutputEncoding = System.Text.Encoding.UTF8,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

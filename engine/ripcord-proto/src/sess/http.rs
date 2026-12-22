@@ -1,5 +1,4 @@
-//! The HTTP/1.1 subset the /sess endpoints speak. Ported from `ports/libripcord/session/halyard_sess_request.c`
-//! (`SessProtocol.cs`'s `SessRequest` and `SessResponse` on the .NET side).
+//! The HTTP/1.1 subset the /sess endpoints speak.
 
 /// A GET or POST with headers in the order given. `serialize` ends every request with `Content-Length`,
 /// written once: a duplicate is a request-smuggling shape the console refuses with a 403.
@@ -106,7 +105,7 @@ impl<'a> Response<'a> {
             return None;
         }
         let status = std::str::from_utf8(&digits).ok()?.parse::<u32>().ok()?.min(u32::from(u16::MAX)) as u16;
-        // The first Content-Length's leading digits, as the C parser reads it; absent means none.
+        // The first Content-Length's leading digits; absent means none.
         let content_length = header_lines(head)
             .find(|(name, _)| name.eq_ignore_ascii_case(b"Content-Length"))
             .map_or(0usize, |(_, v)| {
@@ -122,8 +121,7 @@ impl<'a> Response<'a> {
         Some(Self { status, head, body: &data[body_start..consumed], consumed })
     }
 
-    /// A header by name (case-insensitive), trimmed. A repeated header gives its last value, as .NET's
-    /// dictionary does.
+    /// A header by name (case-insensitive), trimmed. A repeated header gives its last value.
     pub fn header(&self, name: &str) -> Option<&'a [u8]> {
         header_lines(self.head)
             .filter(|(n, _)| n.eq_ignore_ascii_case(name.as_bytes()))

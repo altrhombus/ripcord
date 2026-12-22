@@ -3,16 +3,15 @@ using System.Text.Json;
 namespace Ripcord.Cloud.Halyard;
 
 /// <summary>
-/// Parses the console's <c>customData1</c> push notification — the frame that carries the account
+/// Parses the console's <c>customData1</c> push notification, the frame that carries the account
 /// ("web"/no-PIN) registration seed.
 ///
 /// <para>
 /// After the client sends the connect command (with its ephemeral <c>data1</c>/<c>data2</c>), the console
-/// field-encrypts the registration seed with them and publishes the ciphertext as <c>customData1</c> — a
-/// <b>double-base64</b> value — on the account's push channel, in a
-/// <c>psn:sessionManager:sys:rps:customData1:updated</c> notification. This pulls that value out; the
-/// protocol layer (its <c>HalyardAccountSeedDelivery</c>) decodes and decrypts it to the seed, because this
-/// REST/signaling layer holds no crypto. Every other push frame is not one of these and parses to null.
+/// field-encrypts the registration seed with them and publishes the ciphertext as <c>customData1</c>, a
+/// double-base64 value, on the account's push channel, in a
+/// <c>psn:sessionManager:sys:rps:customData1:updated</c> notification. This pulls that value out; the protocol
+/// layer decodes and decrypts it, because this layer holds no crypto. Every other push frame parses to null.
 /// </para>
 /// </summary>
 public static class HalyardCustomDataNotification
@@ -26,8 +25,8 @@ public static class HalyardCustomDataNotification
     /// <summary>The platform tag a PS5 console joins under. A required on-wire value.</summary>
     private const string ConsolePlatform = "PROSPERO";
 
-    // A previous-generation console's member tag. Seen in the session service's member list in cap65; that the
-    // push channel's join names it the same way is [X], since no capture holds that frame for one.
+    // A previous-generation console's member tag, seen in the session service's member list. That the push
+    // channel's join names it the same way is [X], since no capture holds that frame for one.
     private const string LegacyConsolePlatform = HalyardEndpoints.LegacyPlatformTag;
 
     /// <summary>
@@ -65,14 +64,10 @@ public static class HalyardCustomDataNotification
     }
 
     /// <summary>
-    /// Whether this frame says the <b>console</b> has joined the session.
-    ///
-    /// <para>
-    /// Worth surfacing on its own because it is the earliest moment a client can usefully act. A
-    /// <c>sessionMessage</c> may only be sent to a member, so an OFFER before this 404s; and the console begins
-    /// opening its own control association shortly afterwards. The frame names the joining platform —
-    /// our own join arrives here too, tagged <c>REMOTE_PLAY</c>, and must not be mistaken for the console's.
-    /// </para>
+    /// Whether this frame says the console has joined the session. A <c>sessionMessage</c> may only be sent to a
+    /// member, so an OFFER before this 404s; and the console begins opening its own control association shortly
+    /// afterwards. The frame names the joining platform: our own join arrives here too, tagged
+    /// <c>REMOTE_PLAY</c>, and must not be mistaken for the console's.
     /// </summary>
     public static bool IsConsoleJoined(string pushFrame)
     {

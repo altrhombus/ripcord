@@ -11,8 +11,7 @@ public enum ControllerTransport
 
 /// <summary>
 /// A controller appearing or disappearing. <paramref name="Source"/> names the engine that saw it, filled in by
-/// <see cref="CompositeControllerSource"/> — with several engines running at once, "which pad" is only half the
-/// answer, since the same physical device can be visible to more than one.
+/// <see cref="CompositeControllerSource"/>; the same physical device can be visible to more than one engine.
 /// </summary>
 public sealed record ControllerConnectionEvent(
     string ControllerId,
@@ -51,9 +50,7 @@ public enum AdaptiveTriggerEffect
 public interface IControllerSource
 {
     /// <summary>
-    /// Which engine is driving input, for diagnostics. Two sources with different capabilities can serve the same
-    /// physical pad, so "a DualSense works" and "GameInput works" are different results — and without this the
-    /// overlay could not tell them apart, which makes a hardware test inconclusive.
+    /// Which engine is driving input, for diagnostics.
     /// </summary>
     string SourceName { get; }
 

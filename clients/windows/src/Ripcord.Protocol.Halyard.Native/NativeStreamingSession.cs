@@ -16,31 +16,31 @@ using Ripcord.Protocol.Halyard.Session;
 namespace Ripcord.Protocol.Halyard.Native;
 
 /// <summary>
-/// Phase 4's seam 3: a LAN streaming session on the Rust engine (<c>ripcord_client_*</c>), in place of the managed
-/// <see cref="HalyardStreamingSession"/>. Control plane, senkusha, Takion, the stream crypto and the demuxer all run
-/// in the engine; <c>SessionController</c>, bandwidth policy, media and input stay in .NET.
+/// A streaming session on the Rust engine (<c>ripcord_client_*</c>). Control plane, senkusha, Takion, the stream
+/// crypto and the demuxer all run in the engine; <c>SessionController</c>, bandwidth policy, media and input stay
+/// in .NET.
 ///
 /// <para>
-/// <b>One thread per session, as the ABI asks.</b> A dedicated thread calls <c>connect</c>, which blocks through the
-/// whole bring-up, and then <c>pump</c> until the session ends; every callback runs on it. Everything else reaches
+/// Threading: one thread per session, as the ABI asks. It calls <c>connect</c>, which blocks through the whole
+/// bring-up, and then <c>pump</c> until the session ends; every callback runs on it. Everything else reaches
 /// that thread through atomics: the latest pad state (<see cref="NativeInputSink"/>), a commands word
 /// (<see cref="Interlocked"/>), and the passcode, asked for on the thread pool and polled. Nothing takes a lock.
 /// </para>
 ///
 /// <para>
-/// <b>Two routes.</b> The LAN route (seam 3) reaches the console at its address. The account route (seam 4,
-/// <see cref="ForAccount"/>) reaches it through the cloud rendezvous: the session thread binds the control leg,
-/// hands a <see cref="NativeRendezvousLink"/> to the cloud half (signaling, in .NET), runs the association and
+/// Two routes. The LAN route reaches the console at its address. The account route (<see cref="ForAccount"/>)
+/// reaches it through the cloud rendezvous: the session thread binds the control leg, hands a
+/// <see cref="NativeRendezvousLink"/> to the cloud half (signaling, in .NET), runs the association and
 /// registration jobs it posts, and then connects over that association, asking the cloud half for the A/V leg
 /// when the engine wants it (<c>poll_media</c>). The cloud session stays joined until the stream ends.
 /// </para>
 ///
 /// <para>
-/// <b>The v2 control plane</b> is opt-in, as on the managed session: with <c>RIPCORD_V2_HANDSHAKE</c> set, a LAN
-/// session to a PS5 asks the engine for it (<c>control_v2</c>), and the engine runs it when the pairing selects it
-/// (a rolled token, or the console's <c>RP-SupportGcm</c> at pairing). Once such a session is accepted (the stream
-/// is up), the token it rolled to is saved as the pairing's <see cref="HalyardPairingRecord.RolledToken"/> for the
-/// next. It has never streamed (docs/protocol/ps5-v2-control-plane.md).
+/// The v2 control plane is opt-in: with <c>RIPCORD_V2_HANDSHAKE</c> set, a LAN session to a PS5 asks the engine
+/// for it (<c>control_v2</c>), and the engine runs it when the pairing selects it (a rolled token, or the
+/// console's <c>RP-SupportGcm</c> at pairing). Once such a session is accepted (the stream is up), the token it
+/// rolled to is saved as the pairing's <see cref="HalyardPairingRecord.RolledToken"/> for the next. It has
+/// never streamed (docs/protocol/ps5-v2-control-plane.md).
 /// </para>
 /// </summary>
 public sealed class NativeStreamingSession : IStreamingSession
@@ -60,6 +60,10 @@ public sealed class NativeStreamingSession : IStreamingSession
 
     /// <summary>Whether to ask the engine for the v2 control plane: <c>RIPCORD_V2_HANDSHAKE</c>, or a test's choice.</summary>
     private readonly bool _v2OptIn;
+
+    /// <summary>The v2 control plane's opt-in: <c>RIPCORD_V2_HANDSHAKE</c>, any non-empty value.</summary>
+    private static bool V2HandshakeOptIn =>
+        Environment.GetEnvironmentVariable("RIPCORD_V2_HANDSHAKE") is { Length: > 0 };
     private readonly Func<bool, CancellationToken, Task<string?>>? _loginPin;
     private readonly Action<string>? _trace;
     private readonly LoopbackPorts? _loopback;
@@ -105,8 +109,8 @@ public sealed class NativeStreamingSession : IStreamingSession
     /// <summary>The candidate the rendezvous aimed the control leg at, once it has.</summary>
     private IPEndPoint? _reached;
 
-    /// <param name="consoleId">Keys the credential store, as for the managed session.</param>
-    /// <param name="credentials">Where the pairing record is: the same store the managed session reads.</param>
+    /// <param name="consoleId">Keys the credential store.</param>
+    /// <param name="credentials">Where the pairing record is.</param>
     /// <param name="loginPin">Asked for the console's login passcode; the bool says a previous one was refused.</param>
     /// <param name="trace">Given the engine's log lines (info and up) when the pairing trace is on.</param>
     public NativeStreamingSession(
@@ -120,8 +124,8 @@ public sealed class NativeStreamingSession : IStreamingSession
     }
 
     /// <summary>
-    /// A session over the account route (seam 4). <paramref name="drive"/> is the cloud half: given the link once
-    /// the control leg is bound, it runs the rendezvous and either lets the session proceed or abandons it. It is
+    /// A session over the account route. <paramref name="drive"/> is the cloud half: given the link once the
+    /// control leg is bound, it runs the rendezvous and either lets the session proceed or abandons it. It is
     /// cancelled when the session is.
     /// </summary>
     /// <param name="address">The console's stored address, which the engine's requests name; it need not route.</param>
@@ -163,7 +167,7 @@ public sealed class NativeStreamingSession : IStreamingSession
         _loginPin = loginPin;
         _trace = trace;
         _loopback = loopback;
-        _v2OptIn = controlV2 ?? HalyardSessionFactory.V2HandshakeOptIn;
+        _v2OptIn = controlV2 ?? V2HandshakeOptIn;
     }
 
     /// <summary>The loopback console's ports, in place of 9295-9297, and no arm broadcast.</summary>
@@ -183,8 +187,8 @@ public sealed class NativeStreamingSession : IStreamingSession
         HalyardConsolePlatform Platform = HalyardConsolePlatform.Ps5);
 
     /// <summary>
-    /// How long the cloud half may take to let the session proceed. Generous: a console was measured taking about
-    /// twenty seconds to send its ACCEPT, and a rest-mode wake comes first.
+    /// How long the cloud half may take to let the session proceed. Generous: a console can take about twenty
+    /// seconds to send its ACCEPT, and a rest-mode wake comes first.
     /// </summary>
     internal static readonly TimeSpan DriveBudget = TimeSpan.FromSeconds(90);
 
@@ -230,10 +234,9 @@ public sealed class NativeStreamingSession : IStreamingSession
         HalyardPairingRecord? pairing = await LoadPairingAsync(cancellationToken).ConfigureAwait(false);
         bool usable = pairing is { Companion.Length: 16, RegistrationKey.Length: > 0 };
 
-        // **The account route pairs as it connects.** Every session on it registers on its own association
-        // anyway (/sess/rgst before /sess/init), so with no usable pairing stored this session keeps what that
-        // registration returns, connects on it, and saves it: one rendezvous, as the captured client does,
-        // rather than a pairing session and then a second one the console ignores (journal 2026-12-17).
+        // The account route pairs as it connects. Every session on it registers on its own association anyway
+        // (/sess/rgst before /sess/init), so with no usable pairing stored this session keeps what that
+        // registration returns, connects on it, and saves it.
         if (!usable && _account is not null)
         {
             Trace(pairing is null
@@ -429,9 +432,9 @@ public sealed class NativeStreamingSession : IStreamingSession
                 Trace($"engine: connect ended at {result.stage}, {result.end_reason}");
                 _handshake!.TrySetResult(new SessionHandshakeResult(false, reason, kind)
                 {
-                    // Refused before the control session opened: /sess/init's 401/403, the managed session's
-                    // meaning. A refusal later (the stream's SESSION_REPLY) is not a pairing the console is still
-                    // taking in, and retrying it only meets a busy console.
+                    // Refused before the control session opened: /sess/init's 401/403. A refusal later (the
+                    // stream's SESSION_REPLY) is not a pairing the console is still taking in, and retrying it
+                    // only meets a busy console.
                     RefusedByConsole = result.end_reason == RipcordClientEnd.Refused
                                        && result.stage == RipcordClientStage.Idle,
                 });
@@ -983,12 +986,10 @@ public sealed class NativeStreamingSession : IStreamingSession
 
         new ReadOnlySpan<byte>(data, n).CopyTo(s._frame);
 
-        // Stamped when its first packet arrived, as the managed demuxer stamps a frame, so the overlay's end-to-end
-        // figure means the same on both engines: the engine says how long ago that was.
+        // Stamped when its first packet arrived: the engine says how long ago that was.
         long stamp = DateTime.UtcNow.Ticks - ageUs * (TimeSpan.TicksPerMillisecond / 1000);
 
-        // One buffer, reused: the frame is valid only during this call, the contract the managed demuxer keeps, and
-        // its consumer copies what it keeps.
+        // One buffer, reused: the frame is valid only during this call, and its consumer copies what it keeps.
         s._video.OnNext(new EncodedVideoFrame(new ReadOnlyMemory<byte>(s._frame, 0, n), stamp, keyframe));
     }
 
@@ -1049,8 +1050,8 @@ public sealed class NativeStreamingSession : IStreamingSession
     }
 
     /// <summary>
-    /// One statistics window (200 ms). The engine's packet counts run from the stream's start, so the window's loss
-    /// is the difference from the last; the bandwidth controller and the overlay see the same figures managed gives.
+    /// One statistics window (200 ms). The engine's packet counts run from the stream's start, so the window's
+    /// loss is the difference from the last.
     /// </summary>
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe void OnStats(void* user, RipcordClientStats* stats)
@@ -1088,9 +1089,9 @@ internal enum ClientCommand
 }
 
 /// <summary>
-/// The native session's <see cref="IBandwidthController"/>: the .NET adaptive controller, as managed uses, plus a hand-off
-/// of the power and thermal state to the engine, whose own ladder it caps. <see cref="ReportThermalPowerState"/> runs on
-/// whatever thread the power monitor raises on; the session thread takes the newest state between pump calls.
+/// The native session's <see cref="IBandwidthController"/>: the .NET adaptive controller, plus a hand-off of the
+/// power and thermal state to the engine, whose own ladder it caps. <see cref="ReportThermalPowerState"/> runs
+/// on whatever thread the power monitor raises on; the session thread takes the newest state between pump calls.
 /// </summary>
 internal sealed class EngineBandwidthController(AdaptiveBandwidthController inner) : IBandwidthController
 {

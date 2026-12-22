@@ -1,16 +1,8 @@
 /*
  * ripcord - what the client is doing, and what went wrong, in a form any front end can render.
  *
- * WHY THIS EXISTS. Without it a dropped stream, a refused pairing, a wrong PIN and a console that never
- * answered all present the same way on a television - a black screen - with the reason only in a log
- * file.
- *
- * SHAPED AFTER Ripcord.Presentation, which keeps the same rule: no front end's types cross into here.
- * There is no colour, no font, no widget and no console API in this file - a phase and three strings,
- * which each front end renders however it can.
- *
- * `headline` says what is happening, `detail` says why, and `hint` says what the person in front of it
- * can DO. A failure should carry a useful hint.
+ * A phase and three strings, with no front end's types: `headline` says what is happening, `detail`
+ * says why, and `hint` says what the person in front of it can do. A failure should carry a useful hint.
  */
 #ifndef RC_SESSION_STATE_H
 #define RC_SESSION_STATE_H
@@ -38,10 +30,7 @@ typedef struct {
     char     detail[RC_SESSION_DETAIL_MAX];
     char     hint[RC_SESSION_HINT_MAX];
 
-    /*
-     * When the phase last changed, so a front end can tell a slow step from a stuck one without
-     * keeping its own clock. A step that has not moved in thirty seconds is worth saying so about.
-     */
+    /* When the phase last changed, so a front end can tell a slow step from a stuck one. */
     uint64_t changed_ms;
 
     /* Bumped on every change, so a renderer can redraw only when there is something new. */
@@ -51,19 +40,18 @@ typedef struct {
 void rc_session_state_reset(rc_session_state *state);
 
 /*
- * Sets the phase and its three strings. `detail` and `hint` may be NULL, which clears them - a phase
- * that is simply progressing does not need to explain itself.
+ * Sets the phase and its three strings. `detail` and `hint` may be NULL, which clears them.
  *
- * Writing the same phase and strings again is NOT a change: the revision only moves when something a
- * viewer could notice moved. That is what lets a caller set the state unconditionally in a loop.
+ * Writing the same phase and strings again is not a change and does not move the revision, so a caller
+ * may set the state unconditionally in a loop.
  */
 void rc_session_set(rc_session_state *state, rc_phase phase,
                     const char *headline, const char *detail, const char *hint);
 
-/* Convenience for the common "still going, nothing to explain" case. */
+/* rc_session_set with no detail and no hint. */
 void rc_session_progress(rc_session_state *state, rc_phase phase, const char *headline);
 
-/* A failure, which always takes a hint - see the note at the top on why that argument is not optional. */
+/* Sets RC_PHASE_FAILED. A failure should always carry a hint. */
 void rc_session_fail(rc_session_state *state, const char *headline, const char *detail,
                      const char *hint);
 

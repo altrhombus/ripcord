@@ -1,26 +1,17 @@
 namespace Ripcord.Core.Accounts;
 
 /// <summary>
-/// What survives between runs after the user has signed in to their account.
-///
-/// <para>
-/// <b>The refresh token is the whole credential.</b> Access tokens last about an hour and are never
-/// persisted: every extra copy of a bearer token on disk is a liability.
-/// </para>
-///
-/// <para>
-/// <see cref="AccountId"/> and <see cref="DisplayName"/> are a cache, not authority: they let a surface say
-/// who is signed in, and pairing pre-fill the account id, without a network round trip and on an offline
-/// start. Anything that matters is re-read from the account service once a token has been refreshed.
-/// </para>
+/// What survives between runs after the user has signed in to their account. The refresh token is the whole
+/// credential; access tokens are never persisted. <see cref="AccountId"/> and <see cref="DisplayName"/> are a
+/// cache for display and pairing pre-fill, not authority.
 /// </summary>
 /// <param name="RefreshToken">The long-lived credential. Encrypted at rest by the store, never logged.</param>
 /// <param name="AccountId">
 /// The signed-in account's identifier, cached from the last successful account lookup. Null until one has
-/// succeeded — a token can be perfectly valid before we have ever asked who it belongs to.
+/// succeeded.
 /// </param>
-/// <param name="DisplayName">The account's user-visible name, cached for the same reason.</param>
-/// <param name="SavedAt">When this record was written, for diagnostics and for staleness decisions.</param>
+/// <param name="DisplayName">The account's user-visible name, cached likewise.</param>
+/// <param name="SavedAt">When this record was written.</param>
 public sealed record StoredAccountSession(
     string RefreshToken,
     string? AccountId = null,
@@ -28,13 +19,8 @@ public sealed record StoredAccountSession(
     DateTimeOffset SavedAt = default);
 
 /// <summary>
-/// Local persistence for the signed-in account.
-///
-/// <para>
-/// Platform-neutral by construction, and deliberately so: <c>Ripcord.Core</c> knows nothing about PlayStation,
-/// and nothing here does either. "An account, a refresh token, a cached identity" is the shape of every OAuth
-/// sign-in, so the backend that fills it in stays above this layer.
-/// </para>
+/// Local persistence for the signed-in account. Platform-neutral: the backend that fills it in stays above
+/// this layer.
 /// </summary>
 public interface IAccountTokenStore
 {
@@ -44,15 +30,12 @@ public interface IAccountTokenStore
     /// <summary>Write the session, replacing any existing one.</summary>
     void Save(StoredAccountSession session);
 
-    /// <summary>
-    /// Forget the stored session. This is sign-out, and it must leave nothing behind: a "signed out" state that
-    /// still has a usable refresh token on disk is the kind of thing that gets reported as a security bug.
-    /// </summary>
+    /// <summary>Forget the stored session (sign-out). Must leave no usable refresh token on disk.</summary>
     void Clear();
 
-    /// <summary>How the refresh token is protected at rest, so a settings surface can report it honestly.</summary>
+    /// <summary>How the refresh token is protected at rest, for a settings surface to report.</summary>
     string ProtectionDescription { get; }
 
-    /// <summary>True when the stored token is actually encrypted on this platform.</summary>
+    /// <summary>True when the stored token is encrypted on this platform.</summary>
     bool TokenEncrypted { get; }
 }

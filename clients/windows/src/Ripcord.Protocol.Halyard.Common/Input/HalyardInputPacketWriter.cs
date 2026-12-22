@@ -10,25 +10,20 @@ namespace Ripcord.Protocol.Halyard.Common.Input;
 /// header <c>[type][seq u16 BE][0][keystreamOffset u32][gmac u32]</c> followed by an AES-CTR-encrypted payload:
 ///
 /// <list type="bullet">
-///   <item><description><b>Input state</b> (type 6): an analog snapshot every 15 ms — sticks, and (when
+///   <item><description><b>Input state</b> (type 6): an analog snapshot every 15 ms: sticks, and (when
 ///   present) motion/orientation. Fixed 0x1c-byte payload.</description></item>
-///   <item><description><b>Input events</b> (type 1): button/trigger <em>transitions</em> as a list of
-///   short events, sent at once on a transition and repeated every 200 ms while unchanged. Recent events stay
-///   in later history packets so a dropped packet doesn't strand a press/release (the channel is
-///   unreliable).</description></item>
+///   <item><description><b>Input events</b> (type 1): button/trigger transitions as a list of short events,
+///   sent at once on a transition and repeated every 200 ms while unchanged. Recent events stay in later
+///   history packets, since the channel is unreliable.</description></item>
 /// </list>
 ///
 /// <para>
-/// <b>Provenance.</b> Written against spec §6.3, which was derived from our own instrumented capture
-/// (<c>cap48</c>: 10,165 state packets and 1,258 history packets decrypted with the session's own stream keys,
-/// correlated against a deliberately isolated input sequence). Field positions, encodings and button codes
-/// below are each cited to that capture. The few values the capture could *not* settle are marked as
-/// unconfirmed — leave them marked, and derive them rather than filling them in from anywhere else.
+/// Field positions, encodings and button codes follow spec §6.3 and are capture-derived. Values the capture
+/// could not settle are marked unconfirmed; leave them marked.
 /// </para>
 ///
 /// All up-direction packets draw their keystream offset from one shared counter inside the crypto seam
-/// (<see cref="IHalyardSessionCrypto.SealInputPacket"/>), so input, control and loss reports never
-/// reuse a nonce.
+/// (<see cref="IHalyardSessionCrypto.SealInputPacket"/>).
 /// </summary>
 public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
 {
@@ -36,51 +31,42 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
     private const byte TypeInputState = 0x06;
 
     /// <summary>
-    /// Header before the payload: [type][seq u16 BE][0][keystreamOffset u32][gmac u32]. Verified by decrypting
-    /// cap48: the input keystream offset reads as a u32 at offset 4 and the payload begins at offset 12. This is
-    /// the v1 header, and the only one this writer builds.
+    /// Header before the payload: [type][seq u16 BE][0][keystreamOffset u32][gmac u32]. The keystream offset is
+    /// a u32 at offset 4 and the payload begins at offset 12 (capture-verified). This is the v1 header, the
+    /// only one this writer builds.
     /// </summary>
     private const int HeaderLength = 0xc;
 
-    /// <summary>
-    /// The input-state payload is a fixed 0x1c bytes — 10,165 of 10,165 state packets in cap48 were
-    /// exactly this length.
-    /// </summary>
+    /// <summary>The input-state payload is a fixed 0x1c bytes.</summary>
     private const int StatePayloadLength = 0x1c;
 
-    /// <summary>Lead byte of every state payload; 0xa0 in 100% of captured state packets.</summary>
+    /// <summary>Lead byte of every state payload; 0xa0 in every captured state packet.</summary>
     private const byte StateLeadByte = 0xa0;
 
     /// <summary>
     /// Observed value of the state payload's final byte (0xca in 98% of captured packets; 0x00 in the rest).
-    /// Its meaning is unknown. Our own hardware sends 0xca here — if you find a source claiming 1, ours
-    /// disagrees with it, so don't "fix" this to 1 without a capture that says otherwise.
+    /// Its meaning is unknown. Do not change it without a capture that says otherwise.
     /// </summary>
     private const byte StateTailByte = 0xca;
 
     /// <summary>
-    /// Resting value of the motion fields: the three gyro axes sit at exactly this in a capture of a
-    /// stationary pad, i.e. it is the "no rotation" encoding. Also used for accelerometer axes when no
-    /// motion data is available, so an absent sensor sends a self-consistent neutral reading.
+    /// Resting value of the motion fields: the gyro axes of a stationary pad. Also sent for the accelerometer
+    /// axes when no motion data is available.
     /// </summary>
     private const ushort SensorRest = 0x7fff;
 
-    /// <summary>
-    /// State packets go out on a fixed period, changed or not: in cap48 the vendor client sent all 10,165 of
-    /// them 15 ms apart (median 15 ms, none closer).
-    /// </summary>
+    /// <summary>State packets go out every 15 ms, changed or not, as the vendor client sends them.</summary>
     private const long StateIntervalTicks = 15 * TimeSpan.TicksPerMillisecond;
 
     /// <summary>
-    /// An unchanged history packet is sent again on this period: in cap48 the vendor client repeated an
-    /// unchanged history packet every 200 ms (median of 1,258 history packets), and sent a new one at once
-    /// on a transition.
+    /// An unchanged history packet is repeated every 200 ms, as the vendor client does; a transition sends a
+    /// new one at once.
     /// </summary>
     private const long HistoryRepeatTicks = 200 * TimeSpan.TicksPerMillisecond;
 
     /// <summary>
-    /// History keeps the newest events that fit in this many payload bytes. No history payload in cap48 is
-    /// longer, and full ones drop their oldest events. Re-sends are idempotent: events carry absolute state.
+    /// History keeps the newest events that fit in this many payload bytes, the longest history payload
+    /// observed; the oldest events drop. Re-sends are idempotent: events carry absolute state.
     /// </summary>
     private const int HistoryPayloadLimit = 100;
 
@@ -97,23 +83,20 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
     private long _lastStateTicks;
     private long _lastHistoryTicks;
 
-    // Recent history events, newest-first (index 0 = most recent). cap48 confirms newest-first ordering:
-    // consecutive history packets are cumulative, with each new event PREPENDED (an older packet is a strict
-    // suffix of the next).
+    // Recent history events, newest first, as on the wire: each new event is prepended.
     private readonly List<byte[]> _history = [];
 
     /// <summary>
-    /// Build the input packets for a controller frame: a state packet on the first frame and then once per
+    /// Builds the input packets for a controller frame: a state packet on the first frame and then once per
     /// state interval, and a history packet when any button/trigger transitioned or the repeat period elapsed.
-    /// Returns 0–2 packets, each sealed and ready to send on the stream socket.
+    /// Returns 0–2 sealed packets.
     /// </summary>
     public IReadOnlyList<byte[]> BuildPackets(in ControllerStateFrame frame)
     {
         var packets = new List<byte[]>(2);
 
-        // The neutral frame uses stick-up = +1 (GameInput convention); the console's wire expects stick-up
-        // negative, so the Y axes are inverted here at the wire boundary (X is unchanged). Confirmed in
-        // cap48: the scripted "full up" excursion drove the left-Y field to -32767.
+        // The neutral frame has stick-up = +1; the wire has stick-up negative, so the Y axes are inverted
+        // here (capture-confirmed). X is unchanged.
         short leftX = ToAxis(frame.LeftStickX);
         short leftY = ToAxis(-frame.LeftStickY);
         short rightX = ToAxis(frame.RightStickX);
@@ -121,7 +104,7 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
         byte leftTrigger = ToU8(frame.LeftTrigger);
         byte rightTrigger = ToU8(frame.RightTrigger);
 
-        // History: emit an event for every button/trigger transition since the previous frame.
+        // One history event per button/trigger transition since the previous frame.
         bool transitioned = false;
         if (_havePrev)
         {
@@ -172,9 +155,8 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
     }
 
     /// <summary>
-    /// The 0x1c-byte state payload. Offsets are exactly as mapped in spec §6.3 from cap48:
-    /// <c>[0x00]</c> lead, <c>[0x01..0x0c]</c> six u16 LE motion fields (three gyro then three accelerometer,
-    /// the split established by their resting medians), <c>[0x0d..0x10]</c> packed orientation,
+    /// The 0x1c-byte state payload (spec §6.3): <c>[0x00]</c> lead, <c>[0x01..0x0c]</c> six u16 LE motion
+    /// fields (three gyro then three accelerometer), <c>[0x0d..0x10]</c> packed orientation,
     /// <c>[0x11..0x18]</c> four s16 BE stick axes, <c>[0x19]</c>/<c>[0x1a]</c> zero, <c>[0x1b]</c> tail.
     /// </summary>
     private byte[] BuildStatePacket(in ControllerStateFrame frame, short leftX, short leftY, short rightX, short rightY)
@@ -197,7 +179,7 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
         BinaryPrimitives.WriteInt16BigEndian(p[0x13..], leftY);
         BinaryPrimitives.WriteInt16BigEndian(p[0x15..], rightX);
         BinaryPrimitives.WriteInt16BigEndian(p[0x17..], rightY);
-        // [0x19] and [0x1a] stay zero — constant in 100% of captured packets.
+        // [0x19] and [0x1a] stay zero, as in every captured packet.
         p[0x1b] = StateTailByte;
 
         _crypto.SealInputPacket(packet, HeaderLength);
@@ -238,7 +220,7 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
 
     private void PushHistory(byte[] evt) => _history.Insert(0, evt);
 
-    // ---- history event encoders (spec §6.3, forms observed directly in cap48) ----
+    // ---- history event encoders (spec §6.3, capture-observed forms) ----
 
     private const byte L2Code = 0x86;
     private const byte R2Code = 0x87;
@@ -261,54 +243,47 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
     }
 
     /// <summary>
-    /// L2/R2 carry a 0–255 level in the third byte rather than a boolean. Proven independently from cap48:
-    /// codes 0x86/0x87 take 57 and 52 distinct state values across the session, where every other 3-byte
-    /// code only ever carries 0x00 or 0xff.
+    /// L2/R2 carry a 0–255 level in the third byte, where every other 3-byte code carries 0x00 or 0xff
+    /// (capture-confirmed).
     /// </summary>
     private static byte[] BuildAnalogEvent(byte code, byte state) => [0x80, code, state];
 
     /// <summary>
-    /// Neutral button → input-events code, per the spec §6.3 table derived from cap48. Codes 0x80–0x8b
-    /// use the 3-byte form (trailing 0xff/0x00 state byte); 0x8c–0x90 use the 2-byte form with the press bit
-    /// folded into the code. cap48 shows 0x80–0x90 and nothing else; the touchpad click's 0x91 comes from
-    /// rp_input_labels.
+    /// Neutral button → input-events code (spec §6.3, capture-derived). Codes 0x80–0x8b use the 3-byte form
+    /// (trailing 0xff/0x00 state byte); 0x8c and above use the 2-byte form with the press bit folded into the
+    /// code.
     /// </summary>
     private static readonly (ControllerButtons Flag, byte Code, bool StateInCode)[] ButtonMap =
     [
-        (ControllerButtons.South, 0x88, false),         // cross         — first press t=77.1s
-        (ControllerButtons.East, 0x89, false),          // circle        — t=78.9s
-        (ControllerButtons.West, 0x8a, false),          // square        — t=80.9s
-        (ControllerButtons.North, 0x8b, false),         // triangle      — t=82.4s
-        // D-pad up/down can't be ordered from cap48 (both pressed during a stretch of misbehaving input);
-        // rp_input_v2's timed presses settle them (spec §6.3, note 1).
+        (ControllerButtons.South, 0x88, false),         // cross
+        (ControllerButtons.East, 0x89, false),          // circle
+        (ControllerButtons.West, 0x8a, false),          // square
+        (ControllerButtons.North, 0x8b, false),         // triangle
+        // D-pad up/down: spec §6.3, note 1.
         (ControllerButtons.DPadUp, 0x80, false),
         (ControllerButtons.DPadDown, 0x81, false),
-        (ControllerButtons.DPadLeft, 0x82, false),      // t=87.8s
-        (ControllerButtons.DPadRight, 0x83, false),     // t=89.1s
-        (ControllerButtons.LeftShoulder, 0x84, false),  // L1            — t=91.4s
-        (ControllerButtons.RightShoulder, 0x85, false), // R1            — t=92.5s
-        (ControllerButtons.LeftStick, 0x8f, true),      // L3            — t=114.5s
-        (ControllerButtons.RightStick, 0x90, true),     // R3            — t=115.8s
-        (ControllerButtons.Start, 0x8c, true),          // options       — t=119.6s
-        (ControllerButtons.Select, 0x8d, true),         // share/create  — t=124.0s
-        (ControllerButtons.Guide, 0x8e, true),          // PS            — t=0.0s (opened the session)
-        // cap48's touchpad step produced no code; rp_input_labels' timed L3, R3, PS, touchpad-click sequence
-        // shows the click as 0x91, twice (spec §6.3, note 2).
+        (ControllerButtons.DPadLeft, 0x82, false),
+        (ControllerButtons.DPadRight, 0x83, false),
+        (ControllerButtons.LeftShoulder, 0x84, false),  // L1
+        (ControllerButtons.RightShoulder, 0x85, false), // R1
+        (ControllerButtons.LeftStick, 0x8f, true),      // L3
+        (ControllerButtons.RightStick, 0x90, true),     // R3
+        (ControllerButtons.Start, 0x8c, true),          // options
+        (ControllerButtons.Select, 0x8d, true),         // share/create
+        (ControllerButtons.Guide, 0x8e, true),          // PS
+        // Touchpad click: spec §6.3, note 2.
         (ControllerButtons.TouchpadClick, 0x91, true),
     ];
 
     // ---- analog encoders ----
 
     /// <summary>
-    /// Write one motion axis. A null reading (the frame carries no gyro/accel sample) sends the
-    /// resting encoding observed on real hardware.
+    /// Writes one motion axis. A null reading sends the resting encoding.
     ///
     /// <para>
-    /// <b>The full-scale range is <c>[X]</c>.</b> Our capture establishes where these fields live, that
-    /// they are u16 LE, and where they rest — but not what physical rate/acceleration the endpoints
-    /// correspond to, because deriving that needs a capture with known applied motion. A non-null
-    /// reading is treated as an already-normalised [-1,1] fraction of full scale, so real sensor data sent
-    /// through here without a derived scale goes out at an unknown magnitude.
+    /// <b>The full-scale range is <c>[X]</c>.</b> The capture gives the field positions, their u16 LE encoding
+    /// and their resting value, but not the physical scale. A non-null reading is treated as a [-1,1] fraction
+    /// of full scale, so real sensor data goes out at an unknown magnitude.
     /// </para>
     /// </summary>
     private static void WriteSensor(Span<byte> dest, float? normalized)
@@ -323,24 +298,15 @@ public sealed class HalyardInputPacketWriter(IHalyardSessionCrypto crypto)
     }
 
     /// <summary>
-    /// Orientation sent when we have no attitude to report.
-    ///
-    /// <para>
-    /// The field is a packed quaternion ~30 bits wide (cap48's maximum observed value has bit 29 set and bit
-    /// 30 clear), but the exact packing is <b>not derived</b>. The captured pad was in motion throughout, so
-    /// no resting/identity value can be read off it either — 5,025 distinct values, none dominant.
-    /// </para>
-    /// <para>
-    /// Zero is therefore sent deliberately, in every state packet, whatever the frame's gyro/accel. Streaming
-    /// does not depend on the packing; reporting a real attitude would.
-    /// </para>
+    /// The orientation sent in every state packet. The field is a packed quaternion about 30 bits wide; its
+    /// packing and its resting value are not derived, so zero is sent.
     /// </summary>
     private const uint RestingOrientation = 0u;
 
-    /// <summary>Map a [-1,1] stick axis to the signed 16-bit range the console expects (±32767 observed).</summary>
+    /// <summary>Maps a [-1,1] stick axis to the signed 16-bit wire range (±32767 observed).</summary>
     private static short ToAxis(float axis)
         => (short)Math.Clamp((int)MathF.Round(Math.Clamp(axis, -1f, 1f) * 32767f), short.MinValue, short.MaxValue);
 
-    /// <summary>Map a [0,1] trigger to 0..255.</summary>
+    /// <summary>Maps a [0,1] trigger to 0..255.</summary>
     private static byte ToU8(float value) => (byte)Math.Clamp((int)MathF.Round(Math.Clamp(value, 0f, 1f) * 255f), 0, 255);
 }

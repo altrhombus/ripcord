@@ -5,27 +5,20 @@ using Ripcord.Protocol.Halyard.Common.Control;
 namespace Ripcord.Protocol.Halyard.Transport;
 
 /// <summary>
-/// The session control plane over the account route's UDP 9303 transport, rather than LAN TCP 9295.
+/// The session control plane over the account route's UDP 9303 transport. A console reached through the
+/// account ("web"/no-PIN) route answers <c>/sess/init</c> and <c>/sess/ctrl</c> on the same 9303 association
+/// that carried <c>/sess/rgst</c>, and refuses the PIN route's TCP 9295 with a generic 403.
 ///
 /// <para>
-/// <b>Why this exists.</b> A console reached through the account ("web"/no-PIN) route answers
-/// <c>/sess/init</c> and <c>/sess/ctrl</c> on the same 9303 association that carried <c>/sess/rgst</c>, and
-/// refuses the PIN route's TCP 9295 with a generic 403. So the whole control plane has to ride the datagram
-/// transport, and the session must not care which it got.
+/// The same shape as <see cref="HalyardTcpControlChannel"/>: a byte pipe plus the two <c>TryParse</c> loops.
+/// HTTP and control-frame framing live in <see cref="SessResponse"/> and <see cref="HalyardCtrlMessage"/>.
 /// </para>
 ///
 /// <para>
-/// <b>Shape.</b> Deliberately the same as <see cref="HalyardTcpControlChannel"/>: a byte pipe plus the two
-/// <c>TryParse</c> loops. Everything that knows about HTTP or control-frame framing lives in
-/// <see cref="SessResponse"/> and <see cref="HalyardCtrlMessage"/>; the only difference here is what fills
-/// the buffer.
-/// </para>
-///
-/// <para>
-/// <b>One association, several connections.</b> The console tears down each chunk connection once it has
-/// answered, so <see cref="ConnectAsync"/> opens a fresh one over the existing prelude instead of a fresh
-/// socket — which is exactly what the captured client does, running <c>rgst</c>, <c>init</c> and <c>ctrl</c>
-/// as three connections over one association, then keeping the last for the persistent binary frames.
+/// One association, several connections. The console tears down each chunk connection once it has answered,
+/// so <see cref="ConnectAsync"/> opens a new one over the existing prelude: <c>rgst</c>, <c>init</c> and
+/// <c>ctrl</c> are three connections over one association, and the last stays open for the persistent binary
+/// frames.
 /// </para>
 /// </summary>
 public sealed class HalyardDatagramSessionControlChannel : IHalyardControlChannel
@@ -37,8 +30,7 @@ public sealed class HalyardDatagramSessionControlChannel : IHalyardControlChanne
     private bool _connected;
 
     /// <param name="channel">
-    /// The association to run on. Usually one already established by the pairing or rendezvous flow — the
-    /// prelude is expensive to build and is the thing this transport is for reusing.
+    /// The association to run on, usually one already established by the pairing or rendezvous flow.
     /// </param>
     /// <param name="ownsChannel">
     /// Whether disposing this disposes <paramref name="channel"/>. False when the caller established the
@@ -52,15 +44,8 @@ public sealed class HalyardDatagramSessionControlChannel : IHalyardControlChanne
     }
 
     /// <summary>
-    /// Open a chunk connection for the next request.
-    ///
-    /// <para>
-    /// <paramref name="endpoint"/> is ignored: the association is already addressed at the console this
-    /// channel was built for, and re-pointing it mid-session is not something the transport can express. The
-    /// parameter stays because <see cref="IHalyardControlChannel"/> is shared with the TCP channel, where
-    /// reconnecting to a named endpoint is exactly what happens between <c>/sess/init</c> and
-    /// <c>/sess/ctrl</c>.
-    /// </para>
+    /// Open a chunk connection for the next request. <paramref name="endpoint"/> is ignored: the association
+    /// is already addressed at the console this channel was built for.
     /// </summary>
     public async Task ConnectAsync(IPEndPoint endpoint, CancellationToken cancellationToken)
     {
@@ -100,8 +85,8 @@ public sealed class HalyardDatagramSessionControlChannel : IHalyardControlChanne
     {
         EnsureConnected();
 
-        // The heartbeat replies run on their own task while the session reads, so two senders can otherwise
-        // interleave a frame. Same reason the TCP channel takes this lock.
+        // The heartbeat replies run on their own task while the session reads; the lock keeps two senders from
+        // interleaving a frame.
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -158,9 +143,8 @@ public sealed class HalyardDatagramSessionControlChannel : IHalyardControlChanne
 
     public async ValueTask DisposeAsync()
     {
-        // Tell the console the session is over. On TCP that is what closing the socket does; on datagrams
-        // nothing says it implicitly, and a console left believing a session is live refuses to join any
-        // further cloud session until it is rebooted.
+        // Tell the console the session is over; on datagrams nothing says it implicitly. A console left
+        // believing a session is live refuses to join any further cloud session until it is rebooted.
         if (_connected)
         {
             using var goodbye = new CancellationTokenSource(TimeSpan.FromSeconds(2));

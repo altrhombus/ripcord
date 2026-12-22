@@ -6,20 +6,15 @@ namespace Ripcord.Core.Security;
 /// <summary>
 /// Windows DPAPI (<c>CryptProtectData</c>/<c>CryptUnprotectData</c>) at <c>CRYPTPROTECT_LOCAL_MACHINE</c>-free
 /// current-user scope: the ciphertext can only be decrypted by this user on this machine, with no key for the
-/// app to store or leak.
-///
-/// <para>
-/// Called through P/Invoke rather than <c>System.Security.Cryptography.ProtectedData</c> so that
-/// <c>Ripcord.Core</c> stays dependency-free and target-framework-neutral (<c>net10.0</c>, not
-/// <c>net10.0-windows</c>) — the same property that lets the whole core build and test on Linux.
-/// </para>
+/// app to store or leak. Called through P/Invoke so that <c>Ripcord.Core</c> stays dependency-free and
+/// target-framework-neutral (<c>net10.0</c>, not <c>net10.0-windows</c>).
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed partial class DpapiCredentialProtector : ICredentialProtector
 {
     /// <summary>
-    /// Ties the ciphertext to this application. DPAPI mixes it into the key, so a blob protected by Ripcord
-    /// cannot be handed to another process on the same account and decrypted by accident.
+    /// Ties the ciphertext to this application. DPAPI mixes it into the key, so another process on the same
+    /// account cannot decrypt a Ripcord blob by accident.
     /// </summary>
     private static readonly byte[] Entropy = "Ripcord.ConsolePairing.v1"u8.ToArray();
 
@@ -32,7 +27,7 @@ public sealed partial class DpapiCredentialProtector : ICredentialProtector
     {
         try
         {
-            // A round trip is the only honest probe — the export existing does not prove the service works.
+            // A round trip is the only real probe: the export existing does not prove the service works.
             var probe = new DpapiCredentialProtector();
             byte[] sealed_ = probe.Protect("probe"u8);
             return probe.Unprotect(sealed_) is { Length: 5 };

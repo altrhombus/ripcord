@@ -5,9 +5,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The stream-exit gesture. This is the only way off a stream on a handheld with no keyboard, so the properties
-/// that matter are: it must fire reliably when intended, must not fire on ordinary gameplay input, and must not
-/// repeat while still held.
+/// The stream-exit gesture, the only way off a stream on a handheld with no keyboard. It fires when intended,
+/// never on ordinary gameplay input, and does not repeat while held.
 /// </summary>
 public class ExitGestureDetectorTests
 {
@@ -37,7 +36,7 @@ public class ExitGestureDetectorTests
         d.Update(Frame(ExitCombo), T0);
         d.Update(Frame(ControllerButtons.None), T0 + TimeSpan.FromMilliseconds(200));
 
-        // Re-pressing starts the hold over rather than resuming it.
+        // Re-pressing starts the hold over.
         Assert.False(d.Update(Frame(ExitCombo), T0 + TimeSpan.FromMilliseconds(210)));
         Assert.False(d.Update(Frame(ExitCombo), T0 + TimeSpan.FromMilliseconds(400)));
     }
@@ -45,7 +44,7 @@ public class ExitGestureDetectorTests
     [Fact]
     public void FiresOnlyOnceWhileStillHeld()
     {
-        // Otherwise the exit would re-trigger every frame on the way out and could dismiss whatever comes next.
+        // It fires once per hold, not every frame.
         var d = new ExitGestureDetector(ExitGesture.StartSelectShoulders);
         d.Update(Frame(ExitCombo), T0);
 
@@ -88,7 +87,7 @@ public class ExitGestureDetectorTests
     [Fact]
     public void ExtraButtonsAlongsideTheCombo_StillFire()
     {
-        // The player may well be holding something else; the combo is a subset test, not an exact match.
+        // The combo is a subset test, not an exact match.
         var d = new ExitGestureDetector(ExitGesture.StartSelectShoulders);
         ControllerButtons withExtras = ExitCombo | ControllerButtons.South | ControllerButtons.DPadUp;
 

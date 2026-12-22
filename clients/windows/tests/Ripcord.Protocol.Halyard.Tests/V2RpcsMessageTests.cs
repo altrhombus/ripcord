@@ -7,8 +7,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// The RPCS inner-message layer: the <c>be64 seq | be32 payload_len | be16 cmd | be16 flags | payload</c> format
 /// (<see cref="HalyardRpcsMessage"/>), the confirmed command payloads (<see cref="HalyardRpcsCommands"/>), and the
 /// message-level <see cref="HalyardRpcsChannel.SealMessage"/>/<see cref="HalyardRpcsChannel.OpenMessage"/> that
-/// bind the inner <c>seq</c> to the frame's GCM counter. Format + command numbers + payloads are confirmed from
-/// session 004's own decrypt; the GCM is stubbed here (KAT'd elsewhere).
+/// bind the inner <c>seq</c> to the frame's GCM counter. Format, command numbers and payloads are confirmed from
+/// our own capture's decrypt; the GCM is stubbed here.
 /// </summary>
 public class V2RpcsMessageTests
 {
@@ -24,8 +24,8 @@ public class V2RpcsMessageTests
     }
 
     /// <summary>
-    /// The probe report as session 004 sent it (out seq 1, cmd 0x000d): the exact inner plaintext. A golden vector
-    /// pinning both the inner format and the probe payload against our own capture.
+    /// The probe report's exact inner plaintext (out seq 1, cmd 0x000d), as our own capture carried it. Pins
+    /// both the inner format and the probe payload.
     /// </summary>
     [Fact]
     public void ProbeReport_Seq1_MatchesTheCapturedInnerBytes()

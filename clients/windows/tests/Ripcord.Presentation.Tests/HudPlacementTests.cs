@@ -3,10 +3,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// Where the instrument panel goes. Real display sizes throughout, because the whole point of the rule is
-/// that it holds on hardware nobody developing it is sitting in front of.
-/// </summary>
+/// <summary>Where the instrument panel goes, on real display sizes.</summary>
 public class HudPlacementTests
 {
     private static HudLayout For(double w, double h, double vw = 1920, double vh = 1080)
@@ -15,7 +12,7 @@ public class HudPlacementTests
     [Fact]
     public void FullscreenSixteenByNineHasNoDeadSpaceSoItOverlays()
     {
-        // The only case that covers picture, and it covers it because there is genuinely nowhere else.
+        // The only case that covers picture: there is nowhere else.
         Assert.Equal(DiagnosticsPlacement.Overlay, For(1920, 1080).Placement);
         Assert.Equal(DiagnosticsPlacement.Overlay, For(2560, 1440).Placement);
         Assert.Equal(DiagnosticsPlacement.Overlay, For(3840, 2160).Placement);
@@ -57,8 +54,7 @@ public class HudPlacementTests
     [Fact]
     public void AHandheldsThinLetterboxIsNotEnoughAndItOverlays()
     {
-        // A 16:9 picture in a 16:10 window: 1280x720 shown, so 40px of bar at each end. Forty pixels of
-        // instruments would be neither readable nor free, so the honest answer is to overlay.
+        // A 16:9 picture in a 16:10 window: 1280x720 shown, so 40px of bar at each end, too thin for instruments.
         HudLayout layout = For(1280, 800);
 
         Assert.Equal(DiagnosticsPlacement.Overlay, layout.Placement);
@@ -68,8 +64,7 @@ public class HudPlacementTests
     [Fact]
     public void ASlightlyWideWindowIsNotAnUltrawide()
     {
-        // Just under the rail minimum: the panel would have to wrap its own labels, at which point
-        // overlaying is better because at least it is legible.
+        // Just under the rail minimum, where the panel would have to wrap its own labels.
         HudLayout layout = For(1920 + (2 * 290), 1080);
 
         Assert.Equal(DiagnosticsPlacement.Overlay, layout.Placement);
@@ -84,9 +79,7 @@ public class HudPlacementTests
     [InlineData(800, 2000)]
     public void AWindowIsPillarboxedOrLetterboxedButNeverBoth(double width, double height)
     {
-        // The picture is scaled uniformly, so the tighter axis fills the viewport exactly and the other gets
-        // all the slack. This is why the order the two are tested in is not a preference: there is never a
-        // tie to break, and a future reader "fixing" one would be fixing nothing.
+        // The picture is scaled uniformly, so the tighter axis fills the viewport and the other gets all the slack.
         HudLayout layout = For(width, height);
 
         Assert.True(
@@ -97,9 +90,8 @@ public class HudPlacementTests
     [Fact]
     public void APictureThatIsNotSixteenByNineIsHandledOnItsOwnAspect()
     {
-        // The rule is about the letterbox the picture actually leaves, not about an assumed 16:9 source.
-        // A 4:3 picture on a 1080p display leaves 240 per side - wide, but under the rail minimum, so it
-        // still overlays.
+        // The rule follows the picture's own aspect. A 4:3 picture on a 1080p display leaves 240 per side, under
+        // the rail minimum, so it still overlays.
         Assert.Equal(DiagnosticsPlacement.Overlay, HudPlacement.For(1920, 1080, 1440, 1080).Placement);
         Assert.Equal(240, HudPlacement.For(1920, 1080, 1440, 1080).PillarWidth, precision: 6);
 
@@ -113,8 +105,7 @@ public class HudPlacementTests
     [Fact]
     public void NoFrameYetMeansNoLetterboxToReasonAbout()
     {
-        // Guessing at a placement before the first frame would move the panel the moment the picture
-        // disagreed, which is worse than starting where it will stay.
+        // No placement is guessed before the first frame.
         Assert.Equal(DiagnosticsPlacement.Overlay, HudPlacement.For(3440, 1440, 0, 0).Placement);
         Assert.Equal(DiagnosticsPlacement.Overlay, HudPlacement.For(3440, 1440, 1920, 0).Placement);
     }

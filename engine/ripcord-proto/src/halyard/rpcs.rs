@@ -1,5 +1,4 @@
-//! RPCS, the v2 control connection after `/sess/ctrl` (`docs/protocol/ps5-v2-control-plane.md` §9). Ported
-//! from `HalyardRpcsChannel.cs`, `HalyardRpcsMessage.cs` and `HalyardRpcsCommands.cs`.
+//! RPCS, the v2 control connection after `/sess/ctrl` (`docs/protocol/ps5-v2-control-plane.md` §9).
 //!
 //! ```text
 //! frame = "RPCS" || be32(len(inner) + 16) || ciphertext || tag16          AAD: the 8-byte header
@@ -136,7 +135,7 @@ pub struct Channel {
     send_counter: u64,
     receive_counter: u64,
     inbound: Vec<u8>,
-    /// Frames that arrived whole but did not authenticate or decode, dropped as .NET drops them.
+    /// Frames that arrived whole but did not authenticate or decode, and were dropped.
     pub dropped: u64,
 }
 

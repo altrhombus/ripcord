@@ -9,35 +9,27 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Native;
 
 /// <summary>
-/// PIN pairing on the Rust engine (seam 2, docs/engine-plan.md, Phase 4): <c>ripcord_regist_pin</c> arms the
-/// console with its search probe, sends the encrypted <c>/sess/rgst</c> over TCP 9295 and opens the reply.
-/// What only the host knows goes in: the console's address, this PC's address toward it, the account id as
-/// decimal, the PIN and the OS's random. The pairing UI and the credential store stay the dotnet client's: the
-/// record comes back serialized as the managed <c>HalyardConsoleRegistrar</c>'s does, so the store, the wake
-/// and every session read it unchanged.
+/// PIN pairing on the Rust engine: <c>ripcord_regist_pin</c> arms the console with its search probe, sends the
+/// encrypted <c>/sess/rgst</c> over TCP 9295 and opens the reply. The host supplies the console's address, this
+/// PC's address toward it, the account id as decimal, the PIN and the OS's random. The record comes back
+/// serialized for the dotnet client's credential store, which the wake and every session read.
 ///
 /// <para>
-/// <b>v1 or v2.</b> The managed registrar sends the v2 <c>RP-Hmac</c> on every PS5 PIN pairing, and so does this
-/// one by default (<see cref="PairPs5AsV2ByDefault"/>): a PS5 answered the engine's <c>RP-Hmac</c> with
-/// <c>RP-SupportGcm</c> on 2026-12-16. Asked for v1, a PS5 pairs as v1 and its <c>SupportsGcm</c> is false. A
-/// pairing that records <c>SupportsGcm</c> still streams as v1 in the dotnet client today, because its session
-/// opens v2 only behind <c>RIPCORD_V2_HANDSHAKE</c>; the same console streamed over such a pairing that day.
+/// v1 or v2: a PS5 PIN pairing sends the v2 <c>RP-Hmac</c> by default (<see cref="PairPs5AsV2ByDefault"/>). Asked
+/// for v1, a PS5 pairs as v1 and its <c>SupportsGcm</c> is false. A pairing that records <c>SupportsGcm</c> still
+/// streams as v1 in the dotnet client, whose session opens v2 only behind <c>RIPCORD_V2_HANDSHAKE</c>.
 /// </para>
 ///
 /// <para>
-/// <b>Threading.</b> The engine call blocks, about two seconds arming the console and then the exchange, so it
-/// runs on its own thread and takes no handle: nothing here needs the dispatcher, and two pairings at once are
-/// two independent calls. Cancellation can't stop the call once it has started. The returned task ends at
-/// once, and the call's record, when one arrives, is wiped unseen.
+/// Threading: the engine call blocks, about two seconds arming the console and then the exchange, so it runs on
+/// its own thread and takes no handle. Two pairings at once are two independent calls. Cancellation can't stop
+/// the call once it has started: the returned task ends at once, and the call's record, when one arrives, is
+/// wiped unseen.
 /// </para>
 /// </summary>
 public sealed class NativeConsoleRegistrar : IConsoleRegistrar
 {
-    /// <summary>
-    /// Whether a PS5 PIN pairing asks for v2 when the caller doesn't say. True since 2026-12-16, when a PS5
-    /// answered the engine's <c>RP-Hmac</c> with <c>RP-SupportGcm</c> (seam 2's hardware checklist, step 3), as
-    /// the managed registrar always asks.
-    /// </summary>
+    /// <summary>Whether a PS5 PIN pairing asks for v2 when the caller doesn't say.</summary>
     public const bool PairPs5AsV2ByDefault = true;
 
     /// <summary>The PIN route's TCP port, and its arm probe's UDP port.</summary>
@@ -71,7 +63,7 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
         }
 
         // The engine's registration tables are generated from the bundle at build time; there is no other
-        // source to fall back on, as the managed resolver's captures-folder override is.
+        // source to fall back on.
         return NativeMethods.ripcord_interop_constants_bundled()
             ? new RegistrarAvailability(true, "the Rust engine's bundled interop constants")
             : new RegistrarAvailability(
@@ -178,8 +170,8 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
     }
 
     /// <summary>
-    /// A failed registration in the managed registrar's words where the cause is the same, so
-    /// <c>FailureCopy.ForPairing</c> gives the person the same sentence whichever engine paired.
+    /// A failed registration in words. <c>FailureCopy.ForPairing</c> turns them into the sentence the person
+    /// sees.
     /// </summary>
     internal static unsafe string Describe(ref RipcordRegistResult r)
     {
@@ -193,7 +185,7 @@ public sealed class NativeConsoleRegistrar : IConsoleRegistrar
                     ? $"Registration was rejected by the console (HTTP {r.http_status})."
                     : $"Registration was rejected by the console (HTTP {r.http_status}, RP-Application-Reason {reason}).",
                 RegistStatus.BadRecord or RegistStatus.Malformed =>
-                    "Registration response did not contain a valid pairing record (a wrong PIN reads this way).",
+                    "Registration response did not contain a valid pairing record.",
                 RegistStatus.Connect => $"Could not reach the console for registration: TCP {RegistrationPort} was refused or unreachable, and {probe}.",
                 RegistStatus.Send => $"Could not reach the console for registration: the connection dropped while sending, and {probe}.",
                 RegistStatus.NoReply => $"Could not reach the console for registration: it accepted the connection and never answered, and {probe}.",

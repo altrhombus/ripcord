@@ -5,8 +5,7 @@ using Ripcord.Protocol.Halyard.Common.Input;
 namespace Ripcord.Protocol.Halyard.Session;
 
 /// <summary>
-/// Serializes neutral controller frames to input packets and sends them on the stream port. The
-/// send action is wired by the session to the live stream socket + console endpoint.
+/// Serializes neutral controller frames to input packets and sends them through the session's send action.
 /// </summary>
 public sealed class HalyardSessionInputSink(HalyardInputPacketWriter writer, Action<byte[]> send) : ISessionInputSink
 {

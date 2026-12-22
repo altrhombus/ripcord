@@ -15,14 +15,13 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Native.Tests;
 
 /// <summary>
-/// <see cref="HalyardAppServices.Create"/> builds seams 1 to 4 on the Rust engine, whatever the environment says:
-/// there is no second engine to choose. Builds the real graph over a throwaway data folder; nothing in it touches
-/// the network at construction.
+/// <see cref="HalyardAppServices.Create"/> builds seams 1 to 4 on the Rust engine, whatever the environment
+/// says. Builds the real graph over a throwaway data folder; nothing in it touches the network at construction.
 /// </summary>
 public sealed class CompositionRootTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "ripcord-composition-" + Guid.NewGuid().ToString("N"));
-    // The variable that once chose the managed engine. Nothing reads it now, and the tests hold that.
+    // Retired: it chose the managed engine. Nothing reads it, and the tests hold that.
     private const string RetiredVariable = "RIPCORD_ENGINE";
 
     private readonly string? _previous = Environment.GetEnvironmentVariable(RetiredVariable);

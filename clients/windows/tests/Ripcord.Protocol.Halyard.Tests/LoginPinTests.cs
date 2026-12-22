@@ -5,9 +5,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The console login-passcode encoding and framing, pinned to cap50 (2026-08-03). The end-to-end encryption
-/// is validated against a real captured payload in <see cref="LiveStreamPacketVectorTests"/>-style fixtures
-/// when present; here we pin the parts that need no keys — the plaintext shape, the counter, and the frame.
+/// The console login-passcode encoding and framing: the parts that need no keys, which are the plaintext
+/// shape, the counter, and the frame.
 /// </summary>
 public class LoginPinTests
 {
@@ -15,8 +14,7 @@ public class LoginPinTests
     public void PinPlaintext_IsTheAsciiDigits()
     {
         // The digits go out as their ASCII bytes and nothing else; the field cipher is a stream mode, so a
-        // 4-digit passcode also ciphertexts to 4 bytes. The passcode here is synthetic — the captured one is
-        // a real account credential and stays in the captures folder.
+        // 4-digit passcode gives 4 bytes of ciphertext. The passcode here is synthetic.
         byte[] plaintext = HalyardSessCtrlFields.BuildLoginPinPlaintext("1234");
         Assert.Equal(new byte[] { 0x31, 0x32, 0x33, 0x34 }, plaintext);
         Assert.Equal("1234", Encoding.ASCII.GetString(plaintext));
@@ -34,8 +32,8 @@ public class LoginPinTests
     [Fact]
     public void LoginPinCounter_ContinuesPastTheCtrlFields()
     {
-        // The five /sess/ctrl fields are counters 0..4; the passcode, on the same connection, is 5. cap50's
-        // payload only decrypts to the typed digits at counter 5, so this value is load-bearing, not cosmetic.
+        // The five /sess/ctrl fields are counters 0..4; the passcode, on the same connection, is 5. A
+        // captured payload decrypts to the typed digits only at counter 5.
         Assert.Equal(5ul, HalyardSessCtrlFields.CounterLoginPin);
         Assert.Equal(4ul, HalyardSessCtrlFields.CounterStreamingType);
     }
@@ -44,8 +42,7 @@ public class LoginPinTests
     public void LoginSubmitFrame_RoundTrips()
     {
         // A 0x8004 frame wrapping a 4-byte ciphertext, as sent on the binary control channel. The framing
-        // treats the payload as opaque, so a synthetic ciphertext pins it exactly as well as the captured one
-        // (which is a real passcode under a real session key, and so stays in the captures folder).
+        // treats the payload as opaque, so the ciphertext here is synthetic.
         byte[] ciphertext = { 0xde, 0xad, 0xbe, 0xef };
         var message = new HalyardCtrlMessage(HalyardCtrlMessage.TypeLoginSubmit, ciphertext);
         byte[] wire = message.Serialize();

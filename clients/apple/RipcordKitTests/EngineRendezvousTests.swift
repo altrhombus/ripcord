@@ -6,7 +6,7 @@
 // test-support, which answers the account route's /sess/rgst under a seed), and ConsoleSession's rendezvous
 // route through prepare, begin, registration and connect, as far as a console with no A/V leg lets it go.
 //
-// NOTHING LEAVES LOOPBACK. Every socket binds 127.0.0.1, every peer is 127.0.0.1, no STUN server is named,
+// Nothing leaves loopback. Every socket binds 127.0.0.1, every peer is 127.0.0.1, no STUN server is named,
 // and the cloud is FakeSignaling and FakeWebSocket. Every id, key and account number is synthetic.
 
 import CRipcordEngine
@@ -64,7 +64,7 @@ func sealedCustomData1(seed: [UInt8], data1: [UInt8], data2: [UInt8], isPS5: Boo
     return String(decoding: text.prefix(while: { $0 != 0 }), as: UTF8.self)
 }
 
-private let accountID = "1234567890123456"   // synthetic, the C suites' own
+private let accountID = "1234567890123456"   // synthetic
 
 private func registrationKey(_ console: PairedConsole) -> [UInt8] { console.registrationKey }
 

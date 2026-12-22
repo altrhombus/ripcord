@@ -16,24 +16,12 @@ namespace Ripcord_App.Input;
 
 /// <summary>
 /// Drives focus from navigation intents: where focus goes, what activating does, what the right stick
-/// scrolls, and what North opens.
+/// scrolls, and what North opens. It works on a visual tree, not a window, so it can be pointed at a dialog.
 ///
 /// <para>
-/// It is about a visual tree, not a window: it takes the root as a parameter and can therefore be pointed
-/// at a dialog without changing.
-/// </para>
-///
-/// <para>
-/// <b>Why WinUI's own engine and not a hand-rolled one.</b> WinUI 3 desktop gives the full XY-focus engine —
-/// <c>FindNextElement</c>, strategies, overrides — but <em>no gamepad input source at all</em>: with no
-/// CoreWindow, gamepad virtual keys never arrive in <c>KeyDown</c>. So reading the pad has to be ours, while
-/// deciding which element is next must not be. Both the pad and the keyboard call the same engine with the
-/// same options, so a pad Down and a keyboard Down land on the same element.
-/// </para>
-///
-/// <para>
-/// <b>And never by synthesizing key events.</b> A pad→arrow bridge would also inject arrows into the console
-/// stream and into text boxes.
+/// WinUI 3 desktop delivers no gamepad keys to <c>KeyDown</c>, so the pad is read elsewhere and both pad and
+/// keyboard call WinUI's XY-focus engine with the same options. Never synthesize key events: they would
+/// reach the console stream and text boxes.
 /// </para>
 /// </summary>
 public sealed class FocusPilot(
@@ -57,30 +45,22 @@ public sealed class FocusPilot(
             return;
         }
 
-        // Left/Right on a range control adjusts it rather than leaving it, which is what the arrow keys
-        // already do — so a pad needs no separate "engagement" mode with its own visual state and its own way
-        // to get stuck. Up/Down still moves focus, so the control is never a trap.
+        // Left/Right on a range control adjusts it, as the arrow keys do. Up/Down still moves focus.
         if ((direction == NavDirection.Left || direction == NavDirection.Right)
             && TryAdjustRange(searchRoot.XamlRoot, increase: direction == NavDirection.Right))
         {
             return;
         }
 
-        // The simple TryMoveFocus(direction) overload throws COMException 0x8000FFFF in a WinUI Desktop app (as
-        // opposed to UWP, where a single implicit CoreWindow root makes it valid) — a desktop app can host
-        // multiple windows, so FindNextElementOptions.SearchRoot must say which visual tree to search.
+        // TryMoveFocus(direction) without a SearchRoot throws COMException 0x8000FFFF in a WinUI desktop app.
         var options = new FindNextElementOptions { SearchRoot = searchRoot };
 
-        // WinUI's own search first; ours only when it finds nothing. On hardware (2026-10-01) the engine stopped
-        // offering "Add another console" as a candidate below the console card once focus had arrived on the card
-        // from the title bar: every strategy and hint returned nothing while the link sat enabled, focusable and
-        // directly underneath. Why the engine drops it is [X]. The fallback looks only in a straight line, so
-        // pressing against the end of a row still leaves focus where it is.
+        // WinUI's search first, ours only when it finds nothing. The engine can return nothing for an enabled,
+        // focusable control directly in line; why it drops it is [X]. The fallback looks only in a straight
+        // line, so pressing against the end of a row leaves focus where it is.
         //
-        // A container is not an answer either. Under RectilinearDistance (Add a console, Settings) the
-        // ScrollViewer that encloses the page is at distance zero from everything in it, and the engine returns
-        // it: focus goes into the scroller, which draws no focus visual, so Up from "Search again" puts the caret
-        // nowhere visible and the discovered console above it cannot be reached with a pad.
+        // A container is rejected too: under RectilinearDistance the engine returns the enclosing ScrollViewer,
+        // which draws no focus visual.
         UIElement? engine = FocusManager.FindNextElement(winrtDirection, options) as UIElement;
 
         if (engine is not null && !IsStop(engine, FocusManager.GetFocusedElement(searchRoot.XamlRoot)))
@@ -88,16 +68,9 @@ public sealed class FocusPilot(
             engine = null;
         }
 
-        // Up and Down go one row at a time. The engine ranks by alignment, so from a control at one end of a row
-        // it passes over a nearer row whose controls sit at the other end: on About, Down from "Protocol spec"
-        // skips "Copy details" and "Open"; on Settings, Up from Configure skips every row above the
-        // controller test (which has nothing to press) and leaves the page for the gear. The engine's answer
-        // stands when it is in the nearest row.
-        //
-        // And the page before the title bar. A row scrolled out of sight above is farther away than the gear,
-        // so by distance Up from Configure, with the rows above it scrolled under the title bar, goes to the
-        // gear. While the page has a row in that direction, focus stays in the page and the page scrolls to it;
-        // the title bar is for when there is none.
+        // Up and Down go one row at a time. The engine ranks by alignment and can pass over a nearer row whose
+        // controls sit at the other end; its answer stands only when it is in the nearest row. While the page
+        // has a row in that direction, focus stays in the page, even when that row is scrolled out of sight.
         if (direction is NavDirection.Up or NavDirection.Down
             && NearestRowCandidate(searchRoot, direction) is { } row
             && (engine is null
@@ -107,8 +80,7 @@ public sealed class FocusPilot(
             engine = row.Control;
         }
 
-        // Left and Right stay in the row while the row has something that way. On Welcome, the engine's Right from
-        // "Skip setup" is the gear, up in the title bar, past "Get started" beside it.
+        // Left and Right stay in the row while the row has something that way.
         if (direction is NavDirection.Left or NavDirection.Right
             && StraightLineCandidate(searchRoot, direction) is { } inRow
             && (engine is null || !SharesRow(searchRoot, engine)))
@@ -118,22 +90,19 @@ public sealed class FocusPilot(
 
         if ((engine ??StraightLineCandidate(searchRoot, direction)) is UIElement candidate)
         {
-            // FocusState.Keyboard, never Programmatic: a Programmatic focus change does not draw the focus
-            // visual, so directional navigation would move an invisible caret.
+            // FocusState.Keyboard, never Programmatic: Programmatic draws no focus visual.
             candidate.Focus(FocusState.Keyboard);
 
-            // Windows' own focus sound, which it plays only for its own keyboard navigation, never for a move
-            // made in code. Silent unless a pad is in use; see MainWindow.UseNavigationSounds.
+            // Windows plays its focus sound only for its own navigation. Silent unless a pad is in use; see
+            // MainWindow.UseNavigationSounds.
             ElementSoundPlayer.Play(ElementSoundKind.Focus);
 
-            // A candidate below the fold is useless if the list does not scroll to it.
             candidate.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = AppMotion.Enabled });
             RevealPageEdge(candidate);
             return;
         }
 
-        // Nothing in that direction. Usually that is correct and focus should stay put — pressing against the
-        // end of a row should not teleport the caret somewhere else. With nothing focused at all, seed.
+        // Nothing in that direction: focus stays put. With nothing focused at all, seed.
         object? focused = FocusManager.GetFocusedElement(searchRoot.XamlRoot);
 
         if (focused is null)
@@ -142,9 +111,6 @@ public sealed class FocusPilot(
             return;
         }
 
-        // No special case for range controls here: a Slider releases focus vertically. The settings page's
-        // sliders and toggles do not overlap across, so the default XY rule cannot see one from the other;
-        // that is handled with an XY focus strategy on the page.
         if (FocusManager.GetFocusedElement(searchRoot.XamlRoot) is null)
         {
             seedFocus();
@@ -152,9 +118,8 @@ public sealed class FocusPilot(
     }
 
     /// <summary>
-    /// The nearest focusable control in a straight line from the focused element, for when the engine's own
-    /// search finds nothing: wholly beyond it in <paramref name="direction"/>, and overlapping it across that axis.
-    /// Null when there is none, which is the usual and correct answer at the edge of a page.
+    /// The nearest focusable control in a straight line from the focused element: wholly beyond it in
+    /// <paramref name="direction"/> and overlapping it across that axis. Null when there is none.
     /// </summary>
     private static UIElement? StraightLineCandidate(UIElement searchRoot, NavDirection direction)
     {
@@ -207,16 +172,12 @@ public sealed class FocusPilot(
             && BoundsIn(candidate, searchRoot) is { } to
             && Overlaps(from.Top, from.Bottom, to.Top, to.Bottom);
 
-    /// <summary>
-    /// How far apart two controls can sit vertically and still be one row: a button beside a text field is a few
-    /// pixels lower than it, and a link row's icons sit a little off its text.
-    /// </summary>
+    /// <summary>How far apart two controls can sit vertically and still be one row.</summary>
     private const double RowTolerance = 12;
 
     /// <summary>
     /// The closest control wholly above or below the focused one, by vertical gap; within a row, the one nearest
-    /// across. Unlike <see cref="StraightLineCandidate"/> it does not need the two to overlap, because a page's
-    /// rows do not line up: a link at the left and a button at the right are still one press apart.
+    /// across. Unlike <see cref="StraightLineCandidate"/> it does not need the two to overlap.
     /// </summary>
     private static (Control Control, double Gap, bool InPage)? NearestRowCandidate(
         UIElement searchRoot, NavDirection direction)
@@ -291,7 +252,7 @@ public sealed class FocusPilot(
 
     /// <summary>
     /// How far <paramref name="to"/> lies beyond <paramref name="from"/> going up or down, or null when it is not
-    /// beyond it. A few pixels of overlap still count, since stacked controls' bounds often touch.
+    /// beyond it. Two pixels of overlap still count.
     /// </summary>
     private static double? Gap(Rect from, Rect to, NavDirection direction) => direction switch
     {
@@ -301,20 +262,17 @@ public sealed class FocusPilot(
     };
 
     /// <summary>
-    /// Whether <paramref name="candidate"/> is somewhere a person can see they are: a tab-stop control that is
-    /// not a container and does not enclose the element focus is leaving. The same reading as
-    /// <see cref="NeedsFocusSeed"/>, from the other side.
+    /// Whether <paramref name="candidate"/> is a visible stop: a tab-stop control that is not a container and
+    /// does not enclose the element focus is leaving.
     /// </summary>
     private static bool IsStop(UIElement candidate, object? focused)
         => candidate is Control control && IsVisibleStop(control)
             && !(focused is DependencyObject from && IsWithin(from, candidate));
 
     /// <summary>
-    /// A control that draws focus when it has it. A ScrollViewer takes focus whenever it can scroll, and a plain
-    /// <see cref="ItemsControl"/> is a tab stop by default; neither draws a focus visual, and both sit exactly
-    /// where their contents are, so a distance-ranked search prefers them to the items inside. The trace that
-    /// found it (2026-10-08): Up from "Search again" went to <c>ItemsControl#DiscoveredList</c>, not to the
-    /// console in it. A <see cref="Selector"/> (ListView, ComboBox) is a real stop and stays one.
+    /// A control that draws focus when it has it. A ScrollViewer and a plain <see cref="ItemsControl"/> take
+    /// focus but draw no focus visual, and a distance-ranked search prefers them to the items inside, so both
+    /// are excluded. A <see cref="Selector"/> (ListView, ComboBox) is a real stop.
     /// </summary>
     private static bool IsVisibleStop(Control control)
         => control is { IsEnabled: true, IsTabStop: true }
@@ -380,8 +338,7 @@ public sealed class FocusPilot(
     }
 
     /// <summary>
-    /// Nudge the focused range control (a Slider) one step. Returns false when focus is not on one, so the
-    /// caller falls through to ordinary directional movement.
+    /// Nudges the focused range control (a Slider) one step. Returns false when focus is not on one.
     /// </summary>
     private static bool TryAdjustRange(XamlRoot? xamlRoot, bool increase)
     {
@@ -398,7 +355,7 @@ public sealed class FocusPilot(
             return false;
         }
 
-        // SmallChange is the Slider's StepFrequency, so a pad step matches an arrow-key step exactly.
+        // SmallChange is the Slider's StepFrequency, so a pad step matches an arrow-key step.
         double step = range.SmallChange > 0 ? range.SmallChange : 1;
         double target = Math.Clamp(range.Value + (increase ? step : -step), range.Minimum, range.Maximum);
 
@@ -413,15 +370,8 @@ public sealed class FocusPilot(
 
     /// <summary>
     /// The visual tree directional focus should search: the topmost open popup if there is one, otherwise the
-    /// window content.
-    ///
-    /// <para>
-    /// A <see cref="ContentDialog"/>, a <c>MenuFlyout</c> and a <c>ComboBox</c> dropdown all render in the
-    /// XamlRoot's popup root, which is <b>not</b> a descendant of <c>Window.Content</c> — so a search root of
-    /// the window content excludes them entirely and focus cannot move inside them.
-    /// <see cref="FocusManager.GetFocusedElement(XamlRoot)"/>, which activation uses, is XamlRoot-wide and so
-    /// is not affected.
-    /// </para>
+    /// window content. A <see cref="ContentDialog"/>, a <c>MenuFlyout</c> and a <c>ComboBox</c> dropdown render
+    /// in the XamlRoot's popup root, which is not a descendant of <c>Window.Content</c>.
     /// </summary>
     public FrameworkElement? DirectionalRoot()
     {
@@ -441,9 +391,8 @@ public sealed class FocusPilot(
             return content;
         }
 
-        // "Topmost is last" is not a documented guarantee, so prefer the popup that actually holds focus —
-        // which is also what keeps a soft keyboard opened over a dialog working — and only fall back to
-        // scanning from the end.
+        // "Topmost is last" is not documented, so prefer the popup that holds focus (which also keeps a soft
+        // keyboard over a dialog working), then scan from the end.
         if (FocusManager.GetFocusedElement(xamlRoot) is DependencyObject focused)
         {
             for (int i = popups.Count - 1; i >= 0; i--)
@@ -483,7 +432,6 @@ public sealed class FocusPilot(
 
     public void ActivateFocusedElement()
     {
-        // The pilot owns no window; the root comes from the same callback everything else uses.
         XamlRoot? xamlRoot = contentRoot()?.XamlRoot;
         if (xamlRoot is null)
         {
@@ -495,10 +443,7 @@ public sealed class FocusPilot(
             return;
         }
 
-        // A text field first, because it is the one control where activation cannot mean "press it". A TextBox
-        // exposes no Invoke pattern, so without this the accept button does nothing on a text field —
-        // and four of them stand between a user and a paired console. Handled by the host, which owns the
-        // keyboard overlay; the pilot only knows that something answered.
+        // A text field first: a TextBox exposes no Invoke pattern. The host owns the keyboard overlay.
         if (focused is Control control && IsTextEntry(control) && openTextEntry?.Invoke(control) == true)
         {
             return;
@@ -507,8 +452,8 @@ public sealed class FocusPilot(
         var peer = FrameworkElementAutomationPeer.FromElement(focused)
             ?? FrameworkElementAutomationPeer.CreatePeerForElement(focused);
 
-        // An activation through the automation peer is silent, unlike a press on the control itself. One press, one
-        // sound: a dialog it opens is silent itself (ModalHost).
+        // Activation through the automation peer is silent, so play the sound here. A dialog it opens is
+        // silent itself (ModalHost).
         ElementSoundPlayer.Play(ElementSoundKind.Invoke);
 
         if (peer?.GetPattern(PatternInterface.Invoke) is IInvokeProvider invokeProvider)
@@ -519,8 +464,7 @@ public sealed class FocusPilot(
         {
             selectionProvider.Select();
 
-            // A choice that carries a command runs it, as a click on it would: setup's picture choices are "choose
-            // and go on", and selecting through the peer raises no Click.
+            // Selecting through the peer raises no Click, so run the choice's command as a click would.
             if (focused is ButtonBase { Command: { } command } button && command.CanExecute(button.CommandParameter))
             {
                 command.Execute(button.CommandParameter);
@@ -530,9 +474,8 @@ public sealed class FocusPilot(
         {
             toggleProvider.Toggle();
         }
-        // A ComboBox exposes ExpandCollapse and no Invoke, so without this the accept button does nothing at
-        // all on the ComboBoxes in Settings — the page would be reachable by pad but not operable by it. Once
-        // the dropdown is open it becomes the topmost popup, so DirectionalRoot() lets focus move inside it.
+        // A ComboBox exposes ExpandCollapse and no Invoke. Once open, its dropdown is the topmost popup, so
+        // DirectionalRoot() lets focus move inside it.
         else if (peer?.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider expandProvider)
         {
             if (expandProvider.ExpandCollapseState == ExpandCollapseState.Expanded)
@@ -547,14 +490,8 @@ public sealed class FocusPilot(
     }
 
     /// <summary>
-    /// Scroll the nearest scrollable ancestor of whatever has focus, at a rate the stick sets.
-    ///
-    /// <para>
-    /// The one genuinely new interaction rather than a re-expression of something the keyboard already does,
-    /// and the one that makes a long page navigable with a pad: without it, reaching the bottom of Settings
-    /// means walking focus through every control on the way down. Deliberately does NOT move focus — it moves
-    /// the viewport, exactly as a mouse wheel does, so reading ahead does not disturb where you are.
-    /// </para>
+    /// Scrolls the nearest scrollable ancestor of the focused element at a rate the stick sets. It moves the
+    /// viewport, as a mouse wheel does, and does not move focus.
     /// </summary>
     /// <param name="deflection">-1..1, positive meaning up, already past the deadzone.</param>
     public void Scroll(float deflection)
@@ -570,9 +507,7 @@ public sealed class FocusPilot(
             return;
         }
 
-        // Rate, not steps: the stick is analog and the hardware is offering a speed. Squared so a small
-        // deflection nudges precisely and a full push travels — linear felt simultaneously twitchy near the
-        // centre and slow at the edge.
+        // A rate, squared so a small deflection nudges and a full push travels.
         double rate = deflection * Math.Abs(deflection) * MaxScrollPixelsPerFrame;
 
         // Negated: positive deflection is up, and vertical offset grows downward.
@@ -580,9 +515,7 @@ public sealed class FocusPilot(
     }
 
     /// <summary>
-    /// Open the focused element's context menu. A pad has no right-click and no menu key, so without this the
-    /// secondary actions on a console card — rename, details, remove — are reachable only by aiming a pointer
-    /// at a 32-pixel overflow button.
+    /// Opens the focused element's context menu, the pad's stand-in for right-click and the menu key.
     /// </summary>
     public void OpenContextMenu()
     {
@@ -592,20 +525,16 @@ public sealed class FocusPilot(
             return;
         }
 
-        // The nearest ancestor carrying a ContextFlyout — the same object right-click and the menu key open,
-        // so there is one menu with one definition rather than a pad-shaped second path to keep in agreement.
-        // WinUI exposes no way to raise ContextRequested programmatically, which is why this reaches for the
-        // flyout itself rather than trying to replay the event.
+        // The nearest ancestor carrying a ContextFlyout, the same menu right-click opens. WinUI cannot raise
+        // ContextRequested programmatically, so the flyout is shown directly.
         for (DependencyObject? node = focused; node is not null; node = VisualTreeHelper.GetParent(node))
         {
             if (node is FrameworkElement { ContextFlyout: { } flyout } anchor)
             {
                 anchor.StartBringIntoView();
 
-                // Seed focus onto the first item once the menu is up. Without this the menu opens with nothing
-                // selected and the first Down is spent relative to the CARD underneath — which is outside the
-                // popup and above it, so the search lands on the menu's SECOND item and the first press reads
-                // as having been eaten.
+                // Seed focus onto the first item once the menu is up. Otherwise the first Down is measured from
+                // the card underneath and lands on the second item.
                 void SeedFirstItem(object? sender, object args)
                 {
                     flyout.Opened -= SeedFirstItem;
@@ -631,20 +560,12 @@ public sealed class FocusPilot(
         }
     }
 
-    /// <summary>
-    /// How far a full stick push scrolls per frame. Tuned against the ~60 Hz poll: enough to cross a settings
-    /// page in about a second, slow enough to stop on a row.
-    /// </summary>
+    /// <summary>How far a full stick push scrolls per frame, at the ~60 Hz poll.</summary>
     private const double MaxScrollPixelsPerFrame = 26;
 
     /// <summary>
-    /// When focus reaches the first or last control a page can focus, scroll the page all the way to that end.
-    ///
-    /// <para>
-    /// Bringing a control into view scrolls only as far as the control, so whatever sits above the first one or
-    /// below the last one — a page title, a hero, a table of facts with nothing to press — would be out of reach
-    /// with a pad: on About there would be no way back to the top of the page.
-    /// </para>
+    /// When focus reaches the first or last row a page can focus, scrolls the page all the way to that end, so
+    /// content with nothing to press above or below it stays reachable with a pad.
     /// </summary>
     private static void RevealPageEdge(UIElement focused)
     {
@@ -655,8 +576,7 @@ public sealed class FocusPilot(
 
         bool animate = AppMotion.Enabled;
 
-        // The first or last ROW, not only the first or last control: About's top row is three links, and arriving
-        // on the rightmost one from below is still arriving at the top.
+        // The first or last row, not only the first or last control.
         if (InSameRow(focused, FocusManager.FindFirstFocusableElement(content) as UIElement, scroller))
         {
             scroller.ChangeView(null, 0, null, disableAnimation: !animate);
@@ -673,7 +593,7 @@ public sealed class FocusPilot(
                 || (BoundsIn(focused, root) is { } a && BoundsIn(edge, root) is { } b
                     && Math.Abs(a.Top - b.Top) <= RowTolerance));
 
-    /// <summary>The closest ancestor that can actually scroll, so nested lists behave the way the eye expects.</summary>
+    /// <summary>The closest ancestor that can scroll vertically.</summary>
     private static ScrollViewer? NearestScrollViewer(DependencyObject from)
     {
         for (DependencyObject? node = from; node is not null; node = VisualTreeHelper.GetParent(node))
@@ -688,14 +608,8 @@ public sealed class FocusPilot(
     }
 
     /// <summary>
-    /// Close the topmost open popup, if there is one.
-    ///
-    /// <para>
-    /// Back has to mean "close this" before it means "leave this page". A pad has no Escape, so with a context
-    /// menu open and Back wired straight to frame navigation, there would be no pressable dismissal — the menu
-    /// would stay up and Back would appear dead. Returns true when it handled the press, so the caller knows
-    /// not to navigate.
-    /// </para>
+    /// Closes the topmost open popup, if there is one. Returns true when it handled the press, so the caller
+    /// does not navigate back.
     /// </summary>
     public bool TryDismissPopup()
     {
@@ -706,7 +620,7 @@ public sealed class FocusPilot(
 
         IReadOnlyList<Popup> popups = NavigablePopups(xamlRoot);
 
-        // The topmost popup only. One press dismisses one layer, which is what Back means everywhere else.
+        // The topmost popup only: one press dismisses one layer.
         if (popups.Count == 0)
         {
             return false;
@@ -714,11 +628,8 @@ public sealed class FocusPilot(
 
         Popup top = popups[^1];
 
-        // A dialog is closed through the dialog, never by shutting the popup it lives in. Shutting the popup
-        // removes the prompt but not the dialog: ShowAsync never completes, the smoke layer stays over the
-        // window, and the Modal scope ModalHost pushed is never popped - so the shell, which keeps its hands
-        // off while a modal owns focus, ignores every press after it and the app is left dark and unresponsive.
-        // Hide() is what Esc does: ShowAsync returns None, the same answer as the close button.
+        // Close a dialog with Hide(), never by shutting its popup: ShowAsync would never complete, the smoke
+        // layer would stay up and ModalHost's Modal scope would never pop, leaving the app unresponsive.
         ElementSoundPlayer.Play(ElementSoundKind.Hide);
 
         if (FindDialog(top.Child) is { } dialog)
@@ -732,8 +643,7 @@ public sealed class FocusPilot(
     }
 
     /// <summary>
-    /// The <see cref="ContentDialog"/> a popup hosts, if it hosts one. The dialog is normally the popup's own
-    /// child; the short descent covers a wrapper in between without searching a whole page's tree.
+    /// The <see cref="ContentDialog"/> a popup hosts, if any, searched to a shallow depth.
     /// </summary>
     private static ContentDialog? FindDialog(DependencyObject? root, int depth = 3)
     {
@@ -760,30 +670,14 @@ public sealed class FocusPilot(
     }
 
     /// <summary>
-    /// A control where typing is the point. Named types rather than "exposes a writable Value pattern",
-    /// because a ComboBox exposes one too and opening a keyboard over a list of fixed choices would be wrong.
+    /// A control for typing. Named types, because a ComboBox also exposes a writable Value pattern.
     /// </summary>
     private static bool IsTextEntry(Control control)
         => control is TextBox or PasswordBox or RichEditBox;
 
     /// <summary>
-    /// The open popups that are actually places a user can be — the ones holding something focusable.
-    ///
-    /// <para>
-    /// A TOOLTIP is a popup. So is the dimmed smoke layer behind a ContentDialog. Neither contains anything
-    /// focusable, and both are frequently the topmost popup on the XamlRoot. With a tooltip as the search
-    /// root, directional focus finds nothing and does nothing, so hovering the mouse over a button with a
-    /// tooltip would kill controller navigation until the tooltip faded.
-    /// </para>
-    ///
-    /// <para>
-    /// The same list drives dismissal: unfiltered, Back would close the smoke layer rather than the dialog.
-    /// </para>
-    ///
-    /// <para>
-    /// "Holds something focusable" rather than a type check on ToolTip: it is the property actually being
-    /// relied on, and it needs no list of popup types to keep current.
-    /// </para>
+    /// The open popups that hold something focusable. A tooltip and a ContentDialog's smoke layer are popups
+    /// too, often the topmost, and must not become the search root or the thing Back closes.
     /// </summary>
     private static IReadOnlyList<Popup> NavigablePopups(XamlRoot xamlRoot)
     {
@@ -803,14 +697,8 @@ public sealed class FocusPilot(
 
 
     /// <summary>
-    /// Whether focus is somewhere a pad can actually navigate from.
-    ///
-    /// <para>
-    /// Null is the obvious case, but not the only one. Clicking empty space in the window leaves focus on a
-    /// CONTAINER — a ScrollViewer, a panel, the page itself — and a container that encloses every candidate has
-    /// nothing above, below or beside it, so directional search finds nothing in any direction. To a user that
-    /// is indistinguishable from the pad being dead.
-    /// </para>
+    /// Whether focus is nowhere a pad can navigate from: nothing focused, or a container (a ScrollViewer, a
+    /// panel, the page), from which directional search finds nothing.
     /// </summary>
     public bool NeedsFocusSeed()
     {

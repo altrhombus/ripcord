@@ -4,15 +4,13 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Validates the stream key derivation against a real console's dumped key material (the P-521 ECDH shared
-/// X, the handshakeKey, and the per-direction send/recv Crypt objects). These live in the gitignored captures
-/// folder, so the test loads them if present and <see cref="Skip.IfNot"/> otherwise - CI stays green, no
-/// secrets committed. When present it proves <see cref="HalyardStreamKeySchedule.DeriveDirection"/> is [V]
-/// against hardware (the full stream key agreement, end to end).
+/// Validates the stream key derivation against a console session's dumped key material: the P-521 ECDH
+/// shared X, the handshakeKey, and the per-direction send/recv Crypt objects. When present it proves
+/// <see cref="HalyardStreamKeySchedule.DeriveDirection"/> is [V] against hardware.
 ///
-/// Captures-folder inputs (any subfolder of docs/protocol/captures): <c>secret66.bin</c> (66-byte ECDH X),
+/// Inputs are gitignored, in any subfolder of docs/protocol/captures: <c>secret66.bin</c> (66-byte ECDH X),
 /// <c>hkstruct.bin</c> (16-byte handshakeKey), <c>sendcrypt.bin</c>/<c>recvcrypt.bin</c> (0x60 Crypt objects,
-/// AES key @0x30 / base IV @0x40).
+/// AES key @0x30 / base IV @0x40). Skips when absent.
 /// </summary>
 public class LiveStreamKeyVectorTests
 {
@@ -38,10 +36,8 @@ public class LiveStreamKeyVectorTests
 
     private static string? LocateDumpDir()
     {
-        // Explicit override first: RIPCORD_KEYDUMP_DIR may point either straight at the directory holding the
-        // dumps or at their parent (captures/ holds one subfolder per capture session). It is validated by
-        // CONTENT, not just existence: an env var aimed one level off names a directory with no material in
-        // it, and accepting that would hard-fail the test with FileNotFoundException instead of skipping.
+        // Explicit override first: RIPCORD_KEYDUMP_DIR may point at the directory holding the dumps or at
+        // its parent. It is validated by content, so a directory with no material skips instead of failing.
         string? env = Environment.GetEnvironmentVariable("RIPCORD_KEYDUMP_DIR");
         if (!string.IsNullOrEmpty(env) && Directory.Exists(env))
         {
@@ -73,7 +69,7 @@ public class LiveStreamKeyVectorTests
         return null;
     }
 
-    /// <summary>All four dumps present — the only definition of "this directory is usable" worth having.</summary>
+    /// <summary>All four dumps are present.</summary>
     private static bool HasDumpMaterial(string dir) =>
         File.Exists(Path.Combine(dir, "secret66.bin")) &&
         File.Exists(Path.Combine(dir, "hkstruct.bin")) &&

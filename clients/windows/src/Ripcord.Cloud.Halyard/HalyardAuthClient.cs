@@ -7,9 +7,8 @@ using System.Web;
 namespace Ripcord.Cloud.Halyard;
 
 /// <summary>
-/// OAuth2 client for account sign-in: the initial authorization-code exchange (after the user signs
-/// in via the account web flow / passkey) and the refresh-token grant used on subsequent runs.
-/// Structure from docs/protocol/ps5-cloud-session-api.md. The client credential comes from
+/// OAuth2 client for account sign-in: the authorization-code exchange after the account web flow, and the
+/// refresh-token grant on later runs (docs/protocol/ps5-cloud-session-api.md). The client credential comes from
 /// <see cref="HalyardClientConfig"/>: an override if one is set, otherwise the bundled one (NOTICE).
 /// </summary>
 public sealed class HalyardAuthClient(HttpClient http, HalyardClientConfig config)
@@ -18,17 +17,10 @@ public sealed class HalyardAuthClient(HttpClient http, HalyardClientConfig confi
     private readonly HalyardClientConfig _config = config;
 
     /// <summary>
-    /// The URL to open in the account web flow. The user authenticates there (passkey/QR), and the
-    /// browser is redirected to <see cref="HalyardClientConfig.RedirectUri"/> with a <c>code</c>
-    /// query parameter, which the caller passes to <see cref="ExchangeCodeAsync"/>.
-    ///
-    /// <para>
-    /// <b>No <c>state</c> parameter</b>, deliberately. The observed flow sends none, and an unrecognised
-    /// parameter risks rejection. What <c>state</c> would defend against — an unsolicited code arriving from
-    /// somewhere else — does not arise here: the flow runs in a web view this process created for this one
-    /// sign-in, and the caller matches the redirect against <see cref="HalyardClientConfig.RedirectUri"/>
-    /// before reading anything out of it.
-    /// </para>
+    /// The URL to open in the account web flow. The user authenticates there (passkey/QR), and the browser is
+    /// redirected to <see cref="HalyardClientConfig.RedirectUri"/> with a <c>code</c> query parameter, which the
+    /// caller passes to <see cref="ExchangeCodeAsync"/>. No <c>state</c> parameter is sent: the observed flow
+    /// sends none, and the caller matches the redirect against the configured one before reading it.
     /// </summary>
     /// <param name="clientDeviceId">This machine's id, from <see cref="HalyardClientDeviceId"/>.</param>
     public string BuildAuthorizeUrl(string clientDeviceId)
@@ -42,14 +34,12 @@ public sealed class HalyardAuthClient(HttpClient http, HalyardClientConfig confi
         q["redirect_uri"] = _config.RedirectUri;
         q["scope"] = _config.ScopeString;
 
-        // The authorize call carries the same device identity the token exchange does. Omitting these is the
-        // difference between a code the token endpoint accepts and one it rejects as issued to another device.
+        // The authorize call carries the same device identity the token exchange does; without it the token
+        // endpoint rejects the code as issued to another device.
         q["device_type"] = HalyardClientConfig.DeviceType;
         q["duid"] = clientDeviceId;
 
-        // Sign-in page chrome. These do not affect what the code is worth, but they select the compact
-        // remote-play styling rather than the full account portal, which in a small web view is the difference
-        // between a usable page and one the user has to scroll sideways.
+        // Sign-in page chrome: selects the compact remote-play styling. Does not affect the code.
         q["smcid"] = "remoteplay";
         q["ui"] = "pr";
         q["prompt"] = "always";
@@ -59,14 +49,9 @@ public sealed class HalyardAuthClient(HttpClient http, HalyardClientConfig confi
     }
 
     /// <summary>
-    /// Pull the authorization code out of a redirect the web view has landed on, or null when this is not the
-    /// redirect we are waiting for.
-    ///
-    /// <para>
-    /// The match is on scheme, host and path only. The account flow bounces through several intermediate URLs
-    /// before it arrives, and the final one carries query parameters beyond <c>code</c> — so an equality test
-    /// against the configured redirect never fires, and a substring test fires on the wrong page.
-    /// </para>
+    /// The authorization code from a redirect the web view has landed on, or null when this is not the redirect
+    /// we are waiting for. Matched on scheme, host and path only: the flow passes through intermediate URLs, and
+    /// the final one carries query parameters beyond <c>code</c>.
     /// </summary>
     public string? TryReadAuthorizationCode(Uri redirected)
     {
@@ -120,8 +105,7 @@ public sealed class HalyardAuthClient(HttpClient http, HalyardClientConfig confi
 
     private async Task<HalyardTokens> RequestTokenAsync(Dictionary<string, string> form, CancellationToken cancellationToken)
     {
-        // Checked here rather than at each call site: every path into the token endpoint goes through this
-        // method, and an unconfigured build failing with a clear sentence beats a 401 the user cannot act on.
+        // Checked here because every path into the token endpoint goes through this method.
         if (!_config.IsConfigured)
         {
             throw new HalyardCloudException(
@@ -144,8 +128,8 @@ public sealed class HalyardAuthClient(HttpClient http, HalyardClientConfig confi
             throw new HalyardCloudException($"Token request failed ({(int)response.StatusCode}).", body, (int)response.StatusCode);
         }
 
-        // A body that isn't JSON at all (a proxy's error page, a truncated reply) is the same failure as an empty
-        // one, and reports as one: a raw JsonException would escape every caller's fallback.
+        // A body that isn't JSON (a proxy's error page, a truncated reply) is reported as the same failure as an
+        // empty one, not as a raw JsonException.
         HalyardTokenResponse? parsed;
         try
         {
@@ -179,9 +163,8 @@ public sealed class HalyardCloudException(string message, string? responseBody =
     /// <summary>
     /// The server refused the refresh token itself: 400 with <c>invalid_grant</c>, which is how OAuth (RFC 6749,
     /// 5.2) answers a token that is expired, revoked or already spent. Nothing broader: a 401 from a token endpoint
-    /// is the application's credential being refused, not the user's token, and another 400 is a malformed request.
-    /// Neither says the stored sign-in is dead, and a stored sign-in must survive anything that doesn't. That PSN
-    /// answers a spent token exactly this way is <c>[X]</c>, never captured.
+    /// is the application's credential being refused, and another 400 is a malformed request; neither says the
+    /// stored sign-in is dead. That PSN answers a spent token exactly this way is <c>[X]</c>, never captured.
     /// </summary>
     public bool IsCredentialRejected
         => StatusCode == 400 && ResponseBody is { } body && body.Contains("invalid_grant", StringComparison.Ordinal);

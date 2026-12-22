@@ -1,5 +1,4 @@
-//! The account-route registration seed, recovered from what the console publishes. Ported from
-//! `ports/libripcord/halyard/halyard_account_seed.c`; the provenance is in `HalyardAccountSeedDelivery.cs`.
+//! The account-route registration seed, recovered from what the console publishes.
 //!
 //! The client sends two ephemeral 16-byte values in the cloud `commands` call, data1 (the field-cipher
 //! key) and data2 (the material). The console field-encrypts its seed under them, counter 0, and
@@ -16,9 +15,9 @@ pub const SEED_LENGTH: usize = 16;
 /// bound because the input is console-supplied.
 pub const MAX_CIPHERTEXT: usize = 64;
 
-/// The field cipher the console seals its seed under. data1 is the key and data2 the material, as .NET
-/// has them; swapped, they yield noise nothing downstream can tell from a wrong seed. Public for the
-/// vector generator, which seals ciphertexts longer than [`seal`]'s 16 bytes, as the console does.
+/// The field cipher the console seals its seed under. data1 is the key and data2 the material; swapped,
+/// they yield noise nothing downstream can tell from a wrong seed. Public for the vector generator, which
+/// seals ciphertexts longer than [`seal`]'s 16 bytes, as the console does.
 pub fn seed_field(is_ps5: bool, data1: &[u8; 16], data2: &[u8; 16]) -> Option<ControlField> {
     Some(ControlField { key: *data1, material: *data2, context_key: seed_context_key(is_ps5)? })
 }
@@ -40,8 +39,7 @@ pub fn recover(
     data2: &[u8; 16],
     ciphertext: &[u8],
 ) -> Option<[u8; SEED_LENGTH]> {
-    // CFB's first 16 bytes depend on nothing after them, so decrypting only those gives the same seed
-    // .NET gets by decrypting everything and truncating.
+    // CFB's first 16 bytes depend on nothing after them, so only those are decrypted.
     let mut seed: [u8; SEED_LENGTH] = ciphertext.get(..SEED_LENGTH)?.try_into().ok()?;
     seed_field(is_ps5, data1, data2)?.decrypt(FIELD_COUNTER, &mut seed);
     Some(seed)

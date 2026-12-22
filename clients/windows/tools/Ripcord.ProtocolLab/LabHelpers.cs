@@ -10,7 +10,7 @@ namespace Ripcord.ProtocolLab;
 internal sealed class Observer<T>(Action<T> onNext, Action? onCompleted = null) : IObserver<T>
 {
     public void OnNext(T value) => onNext(value);
-    // An error ends the sequence as surely as completion does, so a caller waiting for the end is released.
+    // An error ends the sequence too, so a caller waiting for the end is released.
     public void OnError(Exception error)
     {
         Console.Error.WriteLine($"observer error: {error.Message}");
@@ -28,9 +28,7 @@ internal sealed class NullCredentialStore : IConsoleCredentialStore
 }
 
 /// <summary>
-/// Stand-in decode pipeline for the lab: counts/prints frames instead of decoding. Stands in for the
-/// real Media Foundation + D3D12 pipeline so the session-to-decode wiring seam can be exercised end to
-/// end from a console program.
+/// Stand-in decode pipeline for the lab: counts and prints frames instead of decoding.
 /// </summary>
 internal sealed class CountingDecodePipeline : IVideoDecodePipeline
 {
@@ -38,7 +36,7 @@ internal sealed class CountingDecodePipeline : IVideoDecodePipeline
     public int AudioCount { get; private set; }
     public UpscaleMode UpscaleMode { get; set; }
 
-    /// <summary>Never raised: this stand-in never falls behind, so it never needs to resynchronise.</summary>
+    /// <summary>Never raised: this stand-in never falls behind.</summary>
     public event Action? KeyFrameRequested
     {
         add { }

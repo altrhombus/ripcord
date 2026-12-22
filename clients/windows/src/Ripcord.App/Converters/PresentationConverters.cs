@@ -9,18 +9,8 @@ namespace Ripcord_App.Converters;
 
 /// <summary>
 /// The WinUI translation layer for the portable presentation tokens: role → brush, tone → brush, bool →
-/// Visibility, glyph → which icon.
-///
-/// <para>
-/// The portable layer holds no UI types: what a state <em>means</em> is decided there, where a test can reach
-/// it, and what it <em>looks like</em> is decided here.
-/// </para>
-///
-/// <para>
-/// Every brush here is resolved by <c>ThemeResource</c> key rather than as a literal, and resolved defensively:
-/// a missing key returns a transparent brush rather than throwing, because a card is far better rendered with
-/// one wrong colour than not rendered at all.
-/// </para>
+/// Visibility, glyph → which icon. Brushes are resolved by <c>ThemeResource</c> key; a missing key returns a
+/// transparent brush instead of throwing.
 /// </summary>
 internal static class ThemeBrush
 {
@@ -30,15 +20,9 @@ internal static class ThemeBrush
             : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
     /// <summary>
-    /// A numeric token, for the properties XAML cannot bind one to.
-    ///
-    /// <para>
-    /// <c>RowDefinition.Height</c> is the case this exists for: the token is an <c>x:Double</c> and the
-    /// property is a <c>GridLength</c>, and XAML does not convert between them. It does not fail at build
-    /// either — it throws when the page is loaded, which for a stream page means when somebody starts a
-    /// stream. The fallback is here for the same reason: a missing token should cost a layout that is
-    /// slightly wrong, not a session that will not open.
-    /// </para>
+    /// A numeric token, for the properties XAML cannot bind one to. <c>RowDefinition.Height</c> is the case: the
+    /// token is an <c>x:Double</c>, the property is a <c>GridLength</c>, and XAML does not convert between them.
+    /// It throws when the page loads, not at build. A missing token returns <paramref name="fallback"/>.
     /// </summary>
     public static double LookupDouble(string key, double fallback)
         => Application.Current.Resources.TryGetValue(key, out object? value) && value is double number
@@ -56,7 +40,7 @@ public sealed partial class AccentRoleToBrushConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
-/// <summary>Vendor accent as a bare colour, for gradient stops — which take colours, not brushes.</summary>
+/// <summary>Vendor accent as a bare colour, for gradient stops.</summary>
 public sealed partial class AccentRoleToColorConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, string language)
@@ -67,12 +51,7 @@ public sealed partial class AccentRoleToColorConverter : IValueConverter
 }
 
 /// <summary>
-/// A status tone as a brush, using the system fill colours rather than literals.
-///
-/// <para>
-/// These specific keys matter: they are the high-contrast-aware system tokens. Literals such as LimeGreen or
-/// Orange are wrong in light theme and invisible in high contrast.
-/// </para>
+/// A status tone as a brush. The keys are the high-contrast-aware system tokens; do not use colour literals.
 /// </summary>
 public sealed partial class StatusToneToBrushConverter : IValueConverter
 {
@@ -100,10 +79,7 @@ public sealed partial class BoolToVisibilityConverter : IValueConverter
         => value is Visibility.Visible;
 }
 
-/// <summary>
-/// true → Collapsed. A separate converter rather than a parameter on the one above, because an inverted binding
-/// written as a string parameter is easy to typo and fails silently by showing the wrong element.
-/// </summary>
+/// <summary>true → Collapsed.</summary>
 public sealed partial class InverseBoolToVisibilityConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, string language)
@@ -130,9 +106,7 @@ public sealed partial class ActionGlyphIsConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
-/// <summary>
-/// Inverts a bool, for the bindings whose natural reading is the negative of the state's.
-/// </summary>
+/// <summary>Inverts a bool.</summary>
 public sealed partial class NotConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, string language) => value is not true;
@@ -141,8 +115,7 @@ public sealed partial class NotConverter : IValueConverter
 }
 
 /// <summary>
-/// Shown as full opacity, hidden as none, for something that fades rather than switches: an element's
-/// <c>OpacityTransition</c> animates Opacity, and a Visibility change cannot be animated at all.
+/// Full opacity when true, none when false, for an element that fades through its <c>OpacityTransition</c>.
 /// </summary>
 public sealed partial class ShownOpacityConverter : IValueConverter
 {
@@ -153,10 +126,8 @@ public sealed partial class ShownOpacityConverter : IValueConverter
         => throw new NotSupportedException();
 }
 /// <summary>
-/// Dims the primary action for a console that did not answer. Dimmed rather than removed or disabled: the card
-/// should still say what it is for, an unreachable console usually just needs switching on, and a probe's
-/// silence is not grounds for taking the action away — one lost datagram reads exactly like a console that is
-/// off.
+/// Dims the primary action for a console that did not answer. Dimmed, not removed or disabled: one lost
+/// datagram reads exactly like a console that is off.
 /// </summary>
 public sealed partial class ReachableOpacityConverter : IValueConverter
 {
@@ -168,10 +139,9 @@ public sealed partial class ReachableOpacityConverter : IValueConverter
 }
 
 /// <summary>
-/// A card's <see cref="CardGeometry"/> as the values its template needs. The arithmetic is CardMetrics'; this only
-/// turns its numbers into thicknesses and its type steps into the platform's own styles. The
-/// <c>ConverterParameter</c> names which value is wanted: <c>Wedge</c>, <c>Margin</c>, <c>NameStyle</c>,
-/// <c>StatusStyle</c>, <c>MarkHeight</c>, <c>MarkWidth</c>, <c>ActionLabelWidth</c>.
+/// A card's <see cref="CardGeometry"/> as the values its template needs. The <c>ConverterParameter</c> names
+/// which value is wanted: <c>Wedge</c>, <c>Margin</c>, <c>NameStyle</c>, <c>StatusStyle</c>,
+/// <c>MarkHeight</c>, <c>MarkWidth</c>, <c>ActionLabelWidth</c>.
 /// </summary>
 public sealed partial class CardGeometryConverter : IValueConverter
 {
@@ -206,18 +176,8 @@ public sealed partial class CardGeometryConverter : IValueConverter
 }
 
 /// <summary>
-/// The card's density, turned into the visibilities that vary with it.
-///
-/// <para>
-/// One converter with a <c>ConverterParameter</c> rather than one per answer, because these are answers to one
-/// question. The parameter names which answer is wanted: <c>ActionLabel</c>, <c>OneLine</c>, <c>Stacked</c>.
-/// </para>
-///
-/// <para>
-/// With <see cref="CardGeometryConverter"/>, this is what lets the hero and the grid card be one template whose
-/// parts vary. Separate markup for the two drifts apart; three <c>DataTemplate</c>s chosen by a selector would
-/// drift the same way.
-/// </para>
+/// The card's density as the visibilities that vary with it. The <c>ConverterParameter</c> names which answer
+/// is wanted: <c>ActionLabel</c>, <c>OneLine</c>, <c>Stacked</c>.
 /// </summary>
 public sealed partial class CardDensityConverter : IValueConverter
 {
@@ -225,16 +185,13 @@ public sealed partial class CardDensityConverter : IValueConverter
     {
         CardDensity density = value is CardDensity d ? d : CardDensity.Grid;
 
-        // Sizes, insets and type steps are CardGeometryConverter's: the hero follows the window, so a density
-        // alone does not say how big a card is. Here is what the density decides.
+        // Sizes, insets and type steps are CardGeometryConverter's.
         return (parameter as string) switch
         {
-            // "Wake & play" versus "Play" is worth saying where there is room for it. On a dense card the
-            // status line already carries the state and the wedge already says it launches.
+            // The action's name ("Wake & play" or "Play") shows only at hero density.
             "ActionLabel" => density == CardDensity.Hero ? Visibility.Visible : Visibility.Collapsed,
 
-            // At hero density the status and the last-played caption share a line; below it they stack, because
-            // the dense card's text column cannot hold both without clipping one.
+            // At hero density the status and the last-played caption share a line; below it they stack.
             "OneLine" => density == CardDensity.Hero ? Visibility.Visible : Visibility.Collapsed,
             "Stacked" => density == CardDensity.Hero ? Visibility.Collapsed : Visibility.Visible,
 

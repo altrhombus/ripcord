@@ -38,13 +38,11 @@
     <CharacterSet>Unicode</CharacterSet>
     <UseOfMfc>false</UseOfMfc>
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
-    <!-- Own output folder: without this, every DynamicLibrary project in the solution defaults
-         to the same $(SolutionDir)$(Platform)\$(Configuration)\ folder, and since CppWinRT's
-         merged winmd is named after the shared "Ripcord" namespace root in every native project,
-         they would silently overwrite each other's merged metadata. -->
+    <!-- Own output folder: by default every DynamicLibrary project shares one output folder, and
+         CppWinRT's merged winmd is named after the shared "Ripcord" namespace root in every native
+         project, so they would overwrite each other's merged metadata. -->
     <OutDir>$(RipcordRepoRoot)$(Platform)\$(Configuration)\$(ProjectName)\</OutDir>
-    <!-- See Ripcord.Media.Interop.vcxproj for why this is needed: registration-free WinRT
-         activation from an unpackaged .NET consumer requires opting in explicitly. -->
+    <!-- Registration-free WinRT activation from an unpackaged .NET consumer must be opted into. -->
     <WindowsDesktopCompatible>true</WindowsDesktopCompatible>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)'=='Debug'" Label="Configuration">
@@ -72,38 +70,21 @@
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
       <WarningLevel>Level4</WarningLevel>
-      <!--
-        Code analysis is on for every build of this project. It is affordable here (a handful of
-        translation units) and the codebase currently comes back clean, so the signal-to-noise is the
-        best it will ever be - turning it on later, against a backlog of findings, is how static
-        analysis ends up permanently disabled.
-
-        Know what it does NOT cover. It was enabled after a dangling-else bug shipped in three
-        commits, and it would not have caught that one: binding an else to the wrong if is valid C++
-        and MSVC has no misleading-indentation check. It catches a different and still worthwhile
-        class - uninitialised reads, null dereferences, buffer arithmetic, annotation mismatches.
-      -->
+      <!-- Code analysis is on for every build of this project. -->
       <EnableMicrosoftCodeAnalysis>true</EnableMicrosoftCodeAnalysis>
       <!--
-        The Windows 11 SDK also ships its own (older, unnamespaced) um\GameInput.h, which can
-        shadow the NuGet package's versioned header depending on include-path evaluation order.
-        The package's top-level native\include\GameInput.h is the v3 header (there is no v3
-        subfolder - only v0/v1/v2 are broken out; v3 lives at the include root). Pin it explicitly
-        so <GameInput.h> always resolves to GameInput::v3, not the SDK's copy.
+        The Windows 11 SDK ships its own older um\GameInput.h, which can shadow the package's. The
+        package's native\include\GameInput.h is the v3 header (v3 lives at the include root). Pin it so
+        <GameInput.h> always resolves to GameInput::v3.
       -->
       <AdditionalIncludeDirectories>$(NuGetPackageRoot)microsoft.gameinput\$(RipcordGameInputVersion)\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <!--
-        The package's build\native\targets\Microsoft.GameInput.targets (note the extra "targets"
-        subfolder) doesn't match NuGet's native auto-import convention of build\native\<id>.targets,
-        so it never gets imported automatically. Link GameInput.lib explicitly instead of relying
-        on it.
-
-        The package ships native\lib\x64 and native\lib\arm64 (lowercase, hence ToLowerInvariant on
-        the "ARM64" platform name) and nothing else — which is the underlying reason x86 is not a target
-        anywhere in this repo. Ripcord.App used to list it in <Platforms> regardless; that was removed.
+        The package's targets file does not match NuGet's native auto-import convention, so it is never
+        imported: link GameInput.lib explicitly. The package ships native\lib\x64 and native\lib\arm64
+        only, lowercase, hence ToLowerInvariant.
       -->
       <AdditionalLibraryDirectories>$(NuGetPackageRoot)microsoft.gameinput\$(RipcordGameInputVersion)\native\lib\$(Platform.ToLowerInvariant());%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <AdditionalDependencies>GameInput.lib;%(AdditionalDependencies)</AdditionalDependencies>
@@ -111,12 +92,10 @@
     </Link>
   </ItemDefinitionGroup>
   <!--
-    The hybrid CRT, for Release: the VC++ runtime linked in statically, the Universal CRT taken from Windows.
-    The release zip is self-contained for .NET and the Windows App SDK, and neither supplies vcruntime140.dll
-    or msvcp140.dll; linked dynamically (the default, /MD), this DLL would fail to load on a machine that has
-    never had the Visual C++ redistributable, and video or input with it (the second 2026-10-01 review). The
-    UCRT ships with every Windows 10 and 11, so it stays dynamic: ignore the static libucrt, link its import
-    library. Debug keeps /MDd; it only runs where Visual Studio is installed.
+    The hybrid CRT, for Release: the VC++ runtime linked in statically, the Universal CRT taken from
+    Windows. The release zip does not supply vcruntime140.dll or msvcp140.dll, so with the default /MD
+    this DLL would fail to load on a machine without the Visual C++ redistributable. The UCRT ships with
+    Windows, so it stays dynamic: ignore the static libucrt, link its import library. Debug keeps /MDd.
   -->
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
     <ClCompile>
@@ -159,13 +138,10 @@
   <!--
     module.g.cpp (C++/WinRT-generated) defines WINRT_GetActivationFactory / WINRT_CanUnloadNow, which
     dllmain.cpp bridges to the exported DllGetActivationFactory / DllCanUnloadNow. cppwinrt.exe generates
-    it *during* the build, so it must NOT be a static <ClCompile> gated on Exists(...): that condition is
-    evaluated at project-load time, before generation, so on any clean build the file is absent, silently
-    dropped, and never compiled -> LNK2019 on both WINRT_* symbols (and a second build "fixes" it only
-    because the file now exists from the first attempt). Instead add it in a target that DependsOn the
-    projection generation (guaranteeing the file exists) and runs before the compile via the same
-    FixupCLCompileOptions hook CppWinRT itself uses for generated ClCompile items. It inherits the PCH
-    "Use" default from the ItemDefinitionGroup, matching its own #include "pch.h".
+    it during the build, so it must not be a static <ClCompile> gated on Exists(...): that is evaluated
+    at project-load time, and a clean build then fails with LNK2019 on both WINRT_* symbols. This target
+    DependsOn the projection generation and runs before the compile through FixupCLCompileOptions, the
+    hook CppWinRT uses for its own generated ClCompile items. It inherits the PCH "Use" default.
   -->
   <Target Name="AddCppWinRTComponentModule"
           DependsOnTargets="CppWinRTMakeProjections"
@@ -175,12 +151,8 @@
     </ItemGroup>
   </Target>
   <!--
-    Say which component is missing, rather than letting the SDK say the wrong thing.
-
-    Without the C++ ARM64 build tools installed, MSBuild has no Platforms\ARM64 directory for the
-    toolset, Windows SDK resolution falls back to TargetPlatformVersion 7.0, and CppWinRT reports
-    "The Windows SDK version 10.0.17134.0 (or later) was not found" - which sends you looking for a
-    Windows SDK that is in fact installed and complete. The SDK is not the problem; the platform is.
+    Names the missing component. Without the C++ ARM64 build tools installed, CppWinRT otherwise reports
+    "The Windows SDK version 10.0.17134.0 (or later) was not found", though the SDK is installed.
   -->
   <Target Name="RipcordVerifyArm64Toolset" BeforeTargets="CppWinRTVerifyKitVersion;PrepareForBuild"
           Condition="'$(Platform)' == 'ARM64'">

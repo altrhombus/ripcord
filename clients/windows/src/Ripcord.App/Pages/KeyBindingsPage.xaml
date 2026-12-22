@@ -1,16 +1,8 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    Keyboard controls, as a page.
-
-    Not a ContentDialog, because rebinding-by-capture fights that host. A dialog reserves two keys: Escape
-    closes it, and Enter presses the default button. Enter is a DEFAULT binding here (Start), and in a dialog
-    a stray Enter while capture is not armed presses whatever the default button is, which next to a "Reset to
-    defaults" silently wipes every binding the user has set.
-
-    A page reserves nothing of its own. Enter is captured like any other key, Back leaves in the ordinary way,
-    and there is no button that a mis-timed press can turn into a reset. Escape, F3 and F11 cannot be bound,
-    but that is the app keeping them for the stream, not the container. Changes save as they are made, like
-    the rest of Settings — a page has no OK to press.
+    Keyboard controls, as a page and not a ContentDialog: a dialog reserves Escape and Enter, and Enter is a
+    default binding here (Start). Escape, F3 and F11 cannot be bound: the app keeps them for the stream.
+    Changes save as they are made.
 -->
 <Page
     x:Class="Ripcord_App.Pages.KeyBindingsPage"
@@ -43,7 +35,7 @@
     </Page.Resources>
 
     <ScrollViewer Padding="24,16,24,24">
-        <!--  A full-width child, with the column centred inside it. Handed the column directly, the scroller lays it out at its natural width and centres THAT, so a page whose rows are narrower than the column would sit right of the others (this page, 40 px off Settings).  -->
+        <!--  A full-width child with the column centred inside it: handed the column directly, the scroller centres it at its natural width.  -->
         <Grid>
             <StackPanel MaxWidth="{StaticResource RipcordPageColumnWidth}" Spacing="16">
                 <StackPanel Spacing="4">
@@ -68,17 +60,12 @@
                     TextWrapping="Wrap" />
 
                 <!--
-                    Grouped, in the row cards Settings uses, so the page matches the one it opens from and is not
-                    one flat list of every binding. The groups are built in code from one list of rows, so a
-                    rebind updates a row in place and focus stays on its Change button.
+                    Grouped, in the row cards Settings uses. The groups are built in code from one list of rows,
+                    so a rebind updates a row in place and focus stays on its Change button.
                 -->
                 <StackPanel x:Name="BindingGroups" Spacing="24" />
 
-                <!--
-                    Last, and not a default anything. Reset is the one destructive action here, so it sits at the
-                    end of the list where reaching it is deliberate rather than at the top where a mis-aimed press
-                    finds it first.
-                -->
+                <!--  Reset is the one destructive action here, so it sits last and is not a default button.  -->
                 <Button
                     x:Name="ResetButton"
                     Click="Reset_Click"

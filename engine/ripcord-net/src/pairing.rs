@@ -1,8 +1,7 @@
 //! Registration over the network: the PIN route on TCP 9295 (the account route rides a rendezvous
-//! client's control leg, [`crate::Client::rendezvous_register`]). Ported from
-//! `ports/libripcord/session/halyard_regist_flow.c`: arm the console's listener, send the request, and read
-//! until the console closes, since the request says `Connection: close` and there is no length to trust
-//! on the way back.
+//! client's control leg, [`crate::Client::rendezvous_register`]). Arm the console's listener, send the
+//! request, and read until the console closes, since the request says `Connection: close` and there is no
+//! length to trust on the way back.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
@@ -13,7 +12,7 @@ use ripcord_proto::discovery;
 use ripcord_proto::halyard::registration::CONTEXT_LENGTH;
 use ripcord_proto::sess::regist::{self, Exchange, PairingRecord, RegistError};
 
-/// The arm probe's reply window, then the settle before the console is spoken to (C's figures).
+/// The arm probe's reply window, then the settle before the console is spoken to.
 const ARM_REPLY_WINDOW: Duration = Duration::from_millis(2000);
 const ARM_SETTLE: Duration = Duration::from_millis(200);
 const TCP_CONNECT: Duration = Duration::from_secs(4);
@@ -33,11 +32,11 @@ pub struct PinParams {
     pub client_ip: String,
     /// 9295; only a test changes it.
     pub port: u16,
-    /// Also broadcast the arm probe, as both references do. Off in a loopback test.
+    /// Also broadcast the arm probe. Off in a loopback test.
     pub arm_broadcast: bool,
     /// Pair as v2 (PS5 only): send the PIN registration's `RP-Hmac` under the bundled `registAuthKey`,
-    /// and record whether the console answers `RP-SupportGcm`. Off by default; the .NET client sends it on
-    /// every PS5 PIN pairing, and whether the engine should too waits on a console confirming it [X].
+    /// and record whether the console answers `RP-SupportGcm`. Off by default; whether the engine should
+    /// send it on every PS5 PIN pairing waits on a console confirming it [X].
     pub v2: bool,
 }
 
@@ -75,14 +74,14 @@ pub struct PinOutcome {
     pub result: Result<PairingRecord, PinError>,
 }
 
-/// Opens the console's TCP listener, which it does not hold open continuously. Best-effort: sending the
-/// probe is what arms it, so a lost reply is not fatal.
+/// Sends the arm probe before the TCP connect. Best-effort: a missing reply is not fatal. `[X]` Whether a
+/// registration POST without it is refused, with `80108bff`, has not been isolated on hardware.
 ///
-/// Sent from `port` (9295), as the vendor does. The console answers the vendor's probes, but on 2026-12-16
-/// it answered none of ours, from 9295 or elsewhere, so what earns a reply is `[X]`; an awake console
-/// accepted the connect without one (`docs/protocol/ps5-local-discovery.md`, "The arm probe's source port
-/// and timing"). An ephemeral port when that one is taken, and for a loopback test (`broadcast` off), whose
-/// scripted console holds the port number itself.
+/// Sent from `port` (9295), as the vendor does. The console answers the vendor's probes but has answered
+/// none of ours, from 9295 or elsewhere, so what earns a reply is `[X]`; an awake console accepted the
+/// connect without one (`docs/protocol/ps5-local-discovery.md`, "The arm probe's source port and timing").
+/// An ephemeral port when that one is taken, and for a loopback test (`broadcast` off), whose scripted
+/// console holds the port number itself.
 pub(crate) fn arm(console: [u8; 4], port: u16, is_ps5: bool, broadcast: bool) -> bool {
     let from = if broadcast { port } else { 0 };
     let Ok(s) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, from))
@@ -129,7 +128,7 @@ pub fn register_pin_checked(params: &PinParams, random: &mut dyn FnMut(&mut [u8]
         material.fill(0);
         return PinOutcome { saw_arm_reply: false, result: Err(PinError::NoRandom) };
     }
-    // v2 needs the bundled key; without it (an inert build) the pairing is a v1 one, as .NET does.
+    // v2 needs the bundled key; without it (an inert build) the pairing is a v1 one.
     let hmac = (params.v2 && params.is_ps5)
         .then(|| {
             ripcord_proto::halyard::v2::registration_auth_key()

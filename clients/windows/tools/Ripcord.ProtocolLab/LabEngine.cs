@@ -4,14 +4,9 @@ namespace Ripcord.ProtocolLab;
 
 /// <summary>
 /// <c>--engine native|managed</c>: which protocol engine a command runs on. Native, the Rust engine, is the
-/// default wherever a command has it: those are the seam implementations the app runs. Managed is the retiring
-/// .NET engine (docs/engine-plan.md, "Retiring the managed engine"), kept here for comparison runs until it is
-/// deleted, and only when asked for.
-///
-/// <para>
-/// The lab never falls back. A machine where the engine does not load is an error, and so is asking for native
-/// on a command that has none, so a comparison can't quietly compare managed with itself.
-/// </para>
+/// default wherever a command has it. Managed is the retiring .NET engine (docs/engine-plan.md, "Retiring the
+/// managed engine"), for comparison runs, and only when asked for. The lab never falls back: an engine that
+/// does not load is an error, and so is asking for native on a command that has none.
 /// </summary>
 internal static class LabEngine
 {

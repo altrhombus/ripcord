@@ -6,9 +6,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
 /// No control key, no session. /sess/init's RP-Nonce and the pairing's companion are the control key's
-/// inputs; without either, the session stops with a reason rather than carrying on to an unauthenticated
-/// /sess/ctrl and sending the launchSpec, handshakeKey and all, in the clear. The C core and the Rust engine
-/// stop there too.
+/// inputs; without either, the session stops with a reason and never sends an unauthenticated /sess/ctrl
+/// with the launchSpec and handshakeKey in the clear.
 /// </summary>
 public class ControlKeyMaterialTests
 {

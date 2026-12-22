@@ -1,11 +1,8 @@
 //! The Halyard protocol as pure state machines.
 //!
 //! **Sans-IO**: nothing in this crate owns a socket, reads a clock or starts a thread. A host hands it
-//! bytes and the current time, and gets back bytes to send, frames and events. See
-//! `docs/engine-plan.md` for why that shape was chosen on its own merits.
+//! bytes and the current time, and gets back bytes to send, frames and events (`docs/engine-plan.md`).
 //!
-//! Ported from `libripcord` (this project's own C core), which is itself a port of the .NET reference
-//! in `clients/windows/src/Ripcord.Protocol.Halyard*`. The .NET side stays the reference for derivations, and
 //! `protocol-lab vectors` generates the known-answer files `ripcord-kat` checks this crate against.
 #![forbid(unsafe_code)]
 

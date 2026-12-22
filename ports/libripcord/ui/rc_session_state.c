@@ -43,11 +43,8 @@ void rc_session_set(rc_session_state *state, rc_phase phase,
     copy_into(new_detail, sizeof(new_detail), detail);
     copy_into(new_hint, sizeof(new_hint), hint);
 
-    /*
-     * NOTHING CHANGED IS NOT A CHANGE. Callers set this from inside loops - a connect step that runs
-     * every tick sets "connecting" every tick - and a revision that moved anyway would make every
-     * renderer redraw continuously to show the same words.
-     */
+    /* Nothing changed is not a change: callers set this every tick, and a revision that moved anyway
+     * would make every renderer redraw continuously. */
     if (state->phase == phase
         && strcmp(state->headline, new_headline) == 0
         && strcmp(state->detail, new_detail) == 0
@@ -61,15 +58,8 @@ void rc_session_set(rc_session_state *state, rc_phase phase,
     state->changed_ms = rc_time_ms();
     state->revision++;
 
-    /*
-     * SAID IN THE LOG AS WELL AS ON THE SCREEN, and that is not optional.
-     *
-     * A step can fail before it reaches any logging of its own, and the card drawn for it can be
-     * replaced within a second by the next one. Drawing alone then leaves no record (b302: a failed
-     * pairing attempt explained itself to a television nobody was recording, and the log held nothing).
-     *
-     * A screen is where the person is; a log is where the evidence is. Both, always.
-     */
+    /* Logged as well as shown: a step can fail before it reaches any logging of its own, and its card can
+     * be replaced within a second. */
     rc_log("ui:    %s - %s%s%s%s%s\n", rc_phase_name(state->phase), state->headline,
            state->detail[0] != '\0' ? " (" : "", state->detail,
            state->detail[0] != '\0' ? ")" : "",

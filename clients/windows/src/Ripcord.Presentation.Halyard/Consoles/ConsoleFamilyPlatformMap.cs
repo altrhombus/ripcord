@@ -4,21 +4,14 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Presentation.Halyard.Consoles;
 
 /// <summary>
-/// Translates between a console family and the Halyard platform enum.
-///
-/// <para>
-/// Lives here rather than on <see cref="ConsoleFamily"/> because that type is deliberately free of protocol
-/// references — it is the boundary between product names and codenames, and a <c>HalyardConsolePlatform</c>
-/// property on it would erode the boundary by convenience. It also lives here rather than inline at each call
-/// site: a two-line ternary written out once per caller is how one copy gets a different default.
-/// </para>
+/// Translates between a console family and the Halyard platform enum. Kept off <see cref="ConsoleFamily"/>,
+/// which is free of protocol references.
 /// </summary>
 public static class ConsoleFamilyPlatformMap
 {
     /// <summary>
     /// The Halyard platform for <paramref name="family"/>. Anything that is not PS4 resolves to PS5, matching
-    /// <see cref="ConsoleFamily.ForPlatformName"/>'s rule that an unknown value means PS5 — which is what every
-    /// record written before families existed is.
+    /// <see cref="ConsoleFamily.ForPlatformName"/>'s rule that an unknown value means PS5.
     /// </summary>
     public static HalyardConsolePlatform ToHalyardPlatform(this ConsoleFamily family)
     {

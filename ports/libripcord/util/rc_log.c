@@ -7,14 +7,8 @@
 
 static FILE *s_log = NULL;
 
-/*
- * Rotate `path` to `path.prev` if it has grown past RC_LOG_MAX_BYTES. Returns nothing and reports
- * nothing: a log that cannot be rotated is not a reason to fail a run, and the next line written will
- * make it obvious anyway.
- *
- * Size is measured by seeking rather than by stat(), because this has to work on every platform the
- * ports run on and fopen/fseek/ftell is the part of the C library all of them agree about.
- */
+/* Rotate `path` to `path.prev` if it has grown past RC_LOG_MAX_BYTES. Failure is ignored. Size is
+ * measured by seeking, which every platform's C library supports. */
 static void rotate_if_large(const char *path)
 {
     char previous[512];
@@ -42,10 +36,7 @@ static void rotate_if_large(const char *path)
     /* remove() first because rename() onto an existing file is not portable. Both are allowed to fail. */
     (void)remove(previous);
     if (rename(path, previous) != 0) {
-        /*
-         * Rotation failed - truncate instead. Losing the history is worse than keeping it, but a log
-         * that grows without bound on a console partition is worse than both.
-         */
+        /* Rotation failed: truncate instead, so the log cannot grow without bound. */
         FILE *truncated = fopen(path, "w");
         if (truncated != NULL)
             (void)fclose(truncated);
@@ -72,15 +63,9 @@ void rc_log_open(const char *argv0, const char *filename)
 }
 
 /*
- * The format buffer and the scrollback ring.
- *
- * THE FORMAT BUFFER IS STATIC, NOT A LOCAL. rc_log is called from deep inside the connect flow -
- * including immediately before the stack-hungry P-521 SESSION_REPLY verification - and the 3DS main
- * thread gets 32 KB for everything. A 512-byte `char line[512]` on rc_log's stack frame made SESSION_REPLY
- * fail on every attempt.
- *
- * Static is safe because logging is single-threaded. If a second thread ever logs, this needs a lock,
- * not a local.
+ * The format buffer and the scrollback ring. The format buffer is static, not a local: rc_log is called
+ * from deep inside the connect flow, and a 512-byte local overflowed the 3DS main thread's 32 KB stack.
+ * Static is safe because logging is single-threaded; a second logging thread needs a lock, not a local.
  */
 static char s_format[256];
 static char s_ring[RC_LOG_RING_LINES][RC_LOG_RING_COLUMNS];
@@ -142,9 +127,8 @@ void *rc_log_sink_user(void)
 }
 
 /*
- * Feeds formatted text to the sink a line at a time. ESC '[' ... final-letter sequences are dropped:
- * the core colours FAIL and NOTE for a console screen, and a host's logger would show them as noise.
- * A line longer than the buffer is delivered truncated, which is the ring's rule too.
+ * Feeds formatted text to the sink a line at a time. ESC '[' ... final-letter sequences are dropped, so
+ * a host's logger does not see the core's colour codes. A line longer than the buffer is truncated.
  */
 static void sink_append(const char *text)
 {

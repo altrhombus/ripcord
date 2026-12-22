@@ -21,10 +21,8 @@ public static class AsyncObservable
             _ = Task.Run(async () =>
             {
                 // Exactly one terminal signal, and none after the subscription is disposed. Only our own
-                // cancellation, meaning a dispose, is silent. A producer that cancels itself (an internal timeout,
-                // say) raises an OperationCanceledException that is not ours, and it reaches OnError: ending it
-                // silently would leave an observer waiting for an end that never comes. A producer that returns
-                // normally after a dispose is not told OnCompleted.
+                // cancellation (a dispose) is silent: a producer that cancels itself reaches OnError, so an
+                // observer is not left waiting.
                 try
                 {
                     await producer(observer, token).ConfigureAwait(false);

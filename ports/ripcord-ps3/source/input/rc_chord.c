@@ -1,9 +1,4 @@
-/*
- * ripcord-ps3 - the two-button chord state machine. See rc_chord.h for what it is and why it is separate.
- *
- * Kept out of rc_pad_read so it can be driven from a host test. Nothing here touches PSL1GHT: a mask
- * in, a mask out, the clock passed as an argument.
- */
+/* ripcord-ps3 - the two-button chord state machine. See rc_chord.h. Nothing here touches PSL1GHT. */
 #include "rc_chord.h"
 
 uint32_t rc_chord_apply(rc_chord *c, uint32_t chord_mask, uint32_t buttons, uint64_t now)
@@ -23,10 +18,8 @@ uint32_t rc_chord_apply(rc_chord *c, uint32_t chord_mask, uint32_t buttons, uint
         c->replay = 0u;             /* a chord forming cancels its first button's replay */
     } else if (c->latched) {
         /*
-         * A CHORD THAT FIRED SWALLOWS BOTH BUTTONS UNTIL BOTH ARE LET GO. Without this latch, releasing
-         * one thumb a moment before the other leaves the remaining button looking like a fresh lone
-         * press - which re-arms the hold-back, and the release then replays it, leaving a stray press
-         * behind every use of the chord.
+         * A chord that fired swallows both buttons until both are let go. Without the latch, the
+         * button released second reads as a fresh lone press and is replayed as a stray tap.
          */
         c->held = 0;
         suppress = held;
@@ -46,10 +39,7 @@ uint32_t rc_chord_apply(rc_chord *c, uint32_t chord_mask, uint32_t buttons, uint
             else
                 c->pending = 0;          /* the window passed; it travels from here on */
         } else {
-            /*
-             * LET GO INSIDE THE WINDOW, WITH NO PARTNER. It was a tap, and withholding it was right up
-             * to this instant and wrong from it - so replay what was withheld, briefly.
-             */
+            /* Let go inside the window with no partner: it was a tap, so replay what was withheld. */
             if (c->pending && now - c->pending_since < RC_CHORD_WINDOW_MS) {
                 c->replay = c->withheld;
                 c->replay_until = now + RC_CHORD_REPLAY_MS;

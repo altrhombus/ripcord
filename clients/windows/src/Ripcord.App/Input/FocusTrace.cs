@@ -11,25 +11,12 @@ using Ripcord.Core.Platform;
 namespace Ripcord_App.Input;
 
 /// <summary>
-/// Writes down every focus move while it is switched on, so the question "what moved focus?" can be answered
-/// with a log rather than a hypothesis.
+/// Logs every focus move, with the Ripcord stack frames behind it, to <c>focus-trace.log</c> in the state
+/// directory. Off unless <c>RIPCORD_TRACE_FOCUS=1</c>: it takes a stack trace per focus event.
 ///
 /// <para>
-/// The shell has six paths that seed focus, plus a platform that moves it on its own, and a symptom seen by
-/// hand cannot say whose call stack it came from. The stack can: a move our code made has Ripcord frames in
-/// it, and a move the platform made does not.
-/// </para>
-///
-/// <para>
-/// <b>Off unless asked for.</b> Set <c>RIPCORD_TRACE_FOCUS=1</c>. It takes a stack trace per focus event,
-/// which is far too expensive to leave on, and a log of where the caret goes is not something to write to
-/// disk on somebody's machine without being told to.
-/// </para>
-///
-/// <para>
-/// <b>It logs element identity and nothing else</b> — type and <c>x:Name</c>. Never <c>Text</c>, never a
-/// <c>WebView2</c> source: this is switched on for a sign-in surface, so the one thing it must never do is
-/// write down what is being typed into it.
+/// It logs element type and <c>x:Name</c> only. Never log <c>Text</c> or a <c>WebView2</c> source: it runs
+/// over the sign-in surface.
 /// </para>
 /// </summary>
 public sealed class FocusTrace : IDisposable
@@ -56,10 +43,7 @@ public sealed class FocusTrace : IDisposable
     public static bool Enabled
         => Environment.GetEnvironmentVariable("RIPCORD_TRACE_FOCUS") is "1" or "true" or "TRUE";
 
-    /// <summary>
-    /// Start tracing, or return null when tracing is off — so a caller is one nullable field and a
-    /// <c>?.Dispose()</c> rather than an <c>if</c> at both ends.
-    /// </summary>
+    /// <summary>Starts tracing. Returns null when tracing is off or the log cannot be opened.</summary>
     public static FocusTrace? StartIfEnabled(string label)
     {
         if (!Enabled)
@@ -74,7 +58,7 @@ public sealed class FocusTrace : IDisposable
         }
         catch (Exception ex)
         {
-            // A diagnostic that can break the surface it is diagnosing is worse than no diagnostic.
+            // The trace must never break the surface it diagnoses.
             Debug.WriteLine($"[Ripcord] focus trace could not start: {ex}");
             return null;
         }
@@ -98,9 +82,8 @@ public sealed class FocusTrace : IDisposable
     }
 
     /// <summary>
-    /// <c>type#name</c>, or what can be had of it. Deliberately not the element's content — see the class
-    /// note. A null element is written as <c>none</c>, which for a <c>WebView2</c> click is the whole point:
-    /// XAML focus genuinely goes nowhere, because the thing with focus is a native child window.
+    /// <c>type#name</c>, never the element's content. A null element is <c>none</c>, which is what a click
+    /// into a <c>WebView2</c> reports: focus is in a native child window.
     /// </summary>
     private static string Describe(object? element)
     {
@@ -117,16 +100,8 @@ public sealed class FocusTrace : IDisposable
     }
 
     /// <summary>
-    /// The frames that answer the question. Ripcord frames are kept in full, because one of them is the
-    /// culprit whenever the culprit is ours; the rest are counted rather than listed, since WinUI dispatch
-    /// frames say only "the platform".
-    ///
-    /// <para>
-    /// <b>The entry point does not count as blame.</b> Every frame in the process sits under
-    /// <c>Program.Main</c>, so counting it would make even a pure platform-dispatched mouse click read as ours.
-    /// A move arriving from the message loop has nothing of ours between it and <c>Main</c>, and that is the
-    /// signature to look for.
-    /// </para>
+    /// The Ripcord frames on the stack, listed, and a count of the rest. The entry point is excluded, so a
+    /// move the platform made reads as <c>PLATFORM ONLY</c>.
     /// </summary>
     private static string Blame()
     {
@@ -150,8 +125,7 @@ public sealed class FocusTrace : IDisposable
                 continue;
             }
 
-            // The process entry point and the generated application bootstrap are under everything, so they
-            // say nothing about who moved focus.
+            // The entry point and the application bootstrap are under every stack.
             if (method!.Name is "Main" or "InvokeMain" or "OnLaunched")
             {
                 continue;
@@ -187,7 +161,7 @@ public sealed class FocusTrace : IDisposable
         }
         catch (Exception)
         {
-            // Same rule as the crash log: diagnostics never take the app down.
+            // Diagnostics never take the app down.
         }
     }
 }

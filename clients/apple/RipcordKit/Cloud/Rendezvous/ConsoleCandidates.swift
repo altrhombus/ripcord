@@ -1,12 +1,9 @@
 // Which of the console's offered candidates to talk to, decided once for everything that needs to know.
 //
 // The same choice has to reach two places: the transport that opens the 9303 association
-// (ConsolePath.control) and the ACCEPT that names the candidate back to the console. Decided separately,
-// the two agree while a candidate parses and part company when none does: an ACCEPT that names an
-// unparseable candidate while the transport falls back to the known host on 9303 talks to one address and
-// tells the console it chose another. This is the dotnet client's HalyardConsoleCandidates, and the C core
-// and the Rust engine make the choice the same way: one choice, and the fallback applied by the caller to
-// both.
+// (ConsolePath.control) and the ACCEPT that names the candidate back to the console. When no candidate
+// parses, the caller applies the known-host fallback to both, so the ACCEPT never names one address while
+// the transport talks to another.
 
 import Foundation
 
