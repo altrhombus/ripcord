@@ -161,7 +161,7 @@ static int run_wrap(char *rest)
           "account unwrap returns the material", __LINE__);
 
     /*
-     * The two transforms must DISAGREE. .NET asserts the same, so they cannot be quietly unified later:
+     * The two transforms must DISAGREE, so they cannot be quietly unified later:
      * unifying them is exactly the bug that cost the account route its last week.
      */
     check(halyard_registration_wrap_material(is_ps5, material, context, ctx_len, pin_wrap)

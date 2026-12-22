@@ -150,12 +150,12 @@ int halyard_registration_gather(const uint8_t *context, size_t context_length, u
 /* ---- The account ("web"/no-PIN) route - see the header for why it is a sibling, not a flag ---- */
 
 /*
- * The account route's additive constant, for both families. Ported from HalyardRegistrationKdf.
- * AccountWrapBias, which is where the provenance lives. It sits beside the PIN route's biases above for
- * the same reason they do: it is part of the transform, like the scatter offsets, and not one of the
- * bundled tables.
+ * The account route's wrap, as the engine defines it (engine/ripcord-proto/src/halyard/registration.rs,
+ * where the provenance lives). Both families scramble the material arithmetic-first and XOR the table
+ * last; they differ in the constant and its sign. A PS5 adds 0x2b. A PS4 subtracts 0x29, the PIN route's
+ * PS4 constant, which is what the console's inverse adds back.
  */
-#define ACCOUNT_WRAP_BIAS 0x2b
+#define PS5_ACCOUNT_WRAP_BIAS 0x2b
 
 int halyard_registration_wrap_account_material(int is_ps5, const uint8_t material[16],
                                                const uint8_t *context, size_t context_length,
@@ -170,8 +170,9 @@ int halyard_registration_wrap_account_material(int is_ps5, const uint8_t materia
 
     table += (size_t)(context[MATERIAL_SELECTOR_OFFSET] >> 3) * HALYARD_REGISTRATION_KEY_LENGTH;
     for (i = 0; i < HALYARD_REGISTRATION_KEY_LENGTH; i++) {
-        /* Truncated to a byte BEFORE the XOR, as .NET's (byte)(material[i] - i + 0x2b) is. */
-        uint8_t shifted = (uint8_t)(material[i] - i + ACCOUNT_WRAP_BIAS);
+        /* Truncated to a byte BEFORE the XOR. */
+        uint8_t shifted = is_ps5 ? (uint8_t)(material[i] - i + PS5_ACCOUNT_WRAP_BIAS)
+                                 : (uint8_t)(material[i] - i - PS4_WRAP_BIAS);
 
         out_wrapped[i] = (uint8_t)(shifted ^ table[i]);
     }
@@ -190,8 +191,12 @@ int halyard_registration_unwrap_account_material(int is_ps5, const uint8_t wrapp
         return 0;
 
     table += (size_t)(context[MATERIAL_SELECTOR_OFFSET] >> 3) * HALYARD_REGISTRATION_KEY_LENGTH;
-    for (i = 0; i < HALYARD_REGISTRATION_KEY_LENGTH; i++)
-        out_material[i] = (uint8_t)((wrapped[i] ^ table[i]) - ACCOUNT_WRAP_BIAS + i);
+    for (i = 0; i < HALYARD_REGISTRATION_KEY_LENGTH; i++) {
+        uint8_t unxored = (uint8_t)(wrapped[i] ^ table[i]);
+
+        out_material[i] = is_ps5 ? (uint8_t)(unxored - PS5_ACCOUNT_WRAP_BIAS + i)
+                                 : (uint8_t)(unxored + PS4_WRAP_BIAS + i);
+    }
     return 1;
 }
 
