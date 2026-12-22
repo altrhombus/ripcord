@@ -1,14 +1,13 @@
 /*
  * libripcord - the 9303 transport's two framings: the 88-byte prelude and the chunk layer.
  *
- * See halyard_dgram.h. Ported from HalyardControlPrelude.cs and HalyardControlChunk.cs; pure, so the
- * fuzzer reaches it with nothing else linked.
+ * See halyard_dgram.h. Pure, so the fuzzer reaches it with nothing else linked.
  */
 #include "halyard_dgram.h"
 
 #include <string.h>
 
-/* Prelude offsets (HalyardControlPrelude's private constants). Every byte not listed is zero. */
+/* Prelude offsets. Every byte not listed is zero. */
 #define PRELUDE_SENDER_ID_OFFSET 4
 #define PRELUDE_PEER_ID_OFFSET 36
 #define PRELUDE_TAG_PAIR_OFFSET 68
@@ -206,15 +205,15 @@ int halyard_dgram_chunk_next(const uint8_t *data, size_t length, size_t *offset,
 
 /* ---- HTTP completeness ---- */
 
-/* .NET's string.Trim() over ASCII text: the characters Char.IsWhiteSpace accepts below 0x80. */
+/* The whitespace a header value is trimmed of: space and 0x09 to 0x0D. */
 static int is_trim_space(uint8_t c)
 {
     return c == ' ' || (c >= 0x09 && c <= 0x0D);
 }
 
 /*
- * int.TryParse with NumberStyles.Integer over an already-trimmed span: an optional sign, then one or
- * more ASCII digits, within Int32. Returns 1 and sets *out, or 0.
+ * Parses an already-trimmed span as an Int32: an optional sign, then one or more ASCII digits. Returns 1
+ * and sets *out, or 0.
  */
 static int parse_int32(const uint8_t *p, size_t n, int64_t *out)
 {
@@ -280,7 +279,7 @@ int halyard_dgram_http_complete(const uint8_t *message, size_t length)
 
     body_length = length - (header_end + 4);
 
-    /* Split the header block on CRLF, as .NET's text[..headerEnd].Split("\r\n") does. */
+    /* Split the header block on CRLF. */
     while (line_start <= header_end) {
         size_t line_end = line_start;
         size_t colon;

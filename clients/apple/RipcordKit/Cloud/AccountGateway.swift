@@ -1,20 +1,17 @@
 // The sign-in lifecycle: begin (the URL a web view opens), complete (the redirect it lands on, exchanged,
 // the account identified, the refresh token kept), restore (the kept token traded for a live session on a
-// later launch), and sign out. Ported from HalyardAccountGateway.cs.
+// later launch), and sign out.
 //
-// An actor where .NET's is a dispatcher-confined class. The one piece of .NET's that takes a lock (one
-// restore however many callers arrive together) is the actor's own job here.
+// An actor, so one restore runs however many callers arrive together.
 
 import Foundation
 
 public actor AccountGateway {
     public nonisolated let config: ClientConfig
-    /// The `duid` this gateway signs in with. The signaling `localHashedId` must derive from the same one;
-    /// a client announcing an id unrelated to the device it authenticated as would be two peers to the
-    /// console. Empty when the build has no credential.
+    /// The `duid` this gateway signs in with. The signaling `localHashedId` must derive from the same one.
+    /// Empty when the build has no credential.
     public nonisolated let clientDeviceID: String
-    /// The authenticated REST surface. Meaningful once signed in; before that its calls throw `.notSignedIn`,
-    /// which is correct: asking for the console list unsigned is a bug at the call site.
+    /// The authenticated REST surface. Before sign-in its calls throw `.notSignedIn`.
     public nonisolated let cloud: CloudClient
 
     private let auth: AuthClient
@@ -24,8 +21,7 @@ public actor AccountGateway {
     private var restoring: Task<CloudAccount?, any Error>?
 
     /// - Parameter deviceID: this Mac's 16 bytes (`DeviceIdentity.stable()`). Resolved into a duid now, so a
-    ///   machine that cannot supply one fails here with a sentence about the machine rather than midway
-    ///   through a sign-in the user has started.
+    ///   machine that cannot supply one fails here.
     public init(session: URLSession = .ripcordCloud, config: ClientConfig, store: any AccountTokenStore,
                 deviceID: [UInt8]) throws(CloudError) {
         self.config = config
@@ -64,11 +60,8 @@ public actor AccountGateway {
     public func accessToken() async throws(CloudError) -> String { try await tokens.accessToken() }
 
     /// Makes sure the session is loaded, restoring it from the stored token if not, and says whether there is
-    /// one. Safe to call repeatedly; the restore happens at most once at a time.
-    ///
-    /// The .NET reason for it stands: nothing restored the session except the settings page, so a user who
-    /// launched and connected straight away was told to sign in while holding a perfectly good token.
-    /// Restoring lazily keeps launch free of a round trip a LAN connect never needs.
+    /// one. Safe to call repeatedly; the restore happens at most once at a time. Lazy, so launch makes no
+    /// round trip.
     public func ensureSignedIn() async -> Bool {
         if signedIn != nil { return true }
         guard canSignIn, hasStoredSession else { return false }
@@ -139,8 +132,8 @@ public actor AccountGateway {
         let account = CloudAccount(accountID: info.accountID, onlineID: info.onlineID, region: info.region)
         signedIn = account
 
-        // The refresh token the provider holds NOW, not the one we started with: a refresh grant returns a
-        // new one, and keeping the spent one signs an install out about an hour later for no visible reason.
+        // The refresh token the provider holds now, not the one we started with: a refresh grant returns a
+        // new one, and keeping the spent one signs an install out about an hour later.
         let latest = await tokens.current ?? tokensUsed
         try store.save(StoredAccountSession(refreshToken: latest.refreshToken, accountID: account.accountID,
                                             displayName: account.onlineID))

@@ -16,8 +16,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
 {
     namespace
     {
-        /// A representative streaming resolution to probe with. Capability is resolution-dependent, so a
-        /// bare "does the interface exist" check can report success on hardware that cannot do 1080p.
+        /// A representative streaming resolution to probe with: capability is resolution-dependent.
         constexpr uint32_t kProbeWidth = 1920;
         constexpr uint32_t kProbeHeight = 1080;
 
@@ -41,7 +40,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 return false;
             }
 
-            // The honest question: can this adapter decode *this* profile at *this* size, in NV12?
+            // Can this adapter decode this profile at this size, in NV12?
             D3D12_VIDEO_DECODE_CONFIGURATION config{};
             config.DecodeProfile = D3D12_VIDEO_DECODE_PROFILE_H264;
             config.BitstreamEncryption = D3D12_BITSTREAM_ENCRYPTION_TYPE_NONE;
@@ -65,8 +64,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
             return (support.SupportFlags & D3D12_VIDEO_DECODE_SUPPORT_FLAG_SUPPORTED) != 0;
         }
 
-        /// True for the Microsoft Basic Render Driver (WARP): enumerated like a real adapter but useless for
-        /// hardware decode, and picking it would silently land us on software.
+        /// True for the Microsoft Basic Render Driver (WARP), which enumerates like a real adapter but cannot
+        /// hardware-decode.
         bool IsSoftwareAdapter(const DXGI_ADAPTER_DESC1& desc)
         {
             return (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
@@ -96,17 +95,13 @@ namespace winrt::Ripcord::Media::Interop::implementation
         return device && DeviceSupportsH264Decode(device.Get(), width, height);
     }
 
-    /// Whether a synchronous decoder MFT is registered for this codec.
-    ///
-    /// Counts registrations rather than activating one, so this is cheap enough to call from a settings page.
-    /// SYNCMFT only, matching what the decode loop can actually drive — see CreateDecoderForCodec in
-    /// VideoRenderer.cpp. HEVC availability is genuinely variable (GPU support plus the HEVC Video Extension),
-    /// which is why the UI needs to ask instead of discovering it when a session fails to start.
+    /// Whether a synchronous decoder MFT is registered for this codec. Counts registrations without
+    /// activating one. SYNCMFT only, matching what the decode loop can drive (CreateDecoderForCodec in
+    /// VideoRenderer.cpp).
     bool VideoCapabilities::IsCodecDecodeAvailable(VideoCodecKind codec)
     {
-        // MFTEnumEx needs the MF platform up, and this is a static that a settings page can call before any
-        // session exists. MFStartup/MFShutdown are reference counted, so this neither disturbs a renderer that
-        // already started the platform nor leaks it if none has.
+        // MFTEnumEx needs the MF platform up. MFStartup/MFShutdown are reference counted, so this neither
+        // disturbs a renderer that already started the platform nor leaks it.
         const bool started = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE));
 
         const RipcordCodecSupport::SubtypePair pair = RipcordCodecSupport::SubtypesFor(codec);
@@ -152,10 +147,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         return found;
     }
 
-    // Deliberately "is this display ready to show HDR right now" rather than "does the panel support HDR".
-    // DXGI reports DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 only while Windows' "Use HDR" is on for the
-    // display, so a capable panel with the toggle off correctly answers false - which is what a readiness
-    // check should say, because that is a thing the user can go and fix.
+    // "Ready to show HDR right now", not "the panel supports HDR": DXGI reports
+    // DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 only while Windows' "Use HDR" is on for the display.
     bool VideoCapabilities::IsHdrDisplayAvailable(uint64_t windowHandle)
     {
         ComPtr<IDXGIFactory1> factory;
@@ -223,11 +216,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
         }
 
         // Auto starts with the GPU that scans out the window's display. The passes below ask only "drives a
-        // display", which is not "drives this display": the two differ on a laptop with an external monitor on
-        // the discrete GPU's port. The iGPU drives the internal panel, so by those passes alone it wins, and every
-        // frame for the external monitor goes through a cross-adapter copy, which can't carry HDR
-        // (VideoRenderer::ProbeDisplayHdr). A desktop with one GPU, or a laptop on its own panel, gets the same
-        // adapter either way.
+        // display", which is not "drives this display". Presenting from another adapter costs a cross-adapter
+        // copy per frame, which can't carry HDR (VideoRenderer::ProbeDisplayHdr).
         if (selection == Ripcord::Media::Interop::GpuSelection::Auto && window)
         {
             const RipcordDisplay::PresentingDisplay display = RipcordDisplay::DescribeDisplayForWindow(factory, window);
@@ -247,8 +237,7 @@ namespace winrt::Ripcord::Media::Interop::implementation
             }
         }
 
-        // Pinned by LUID: honour it exactly, and fall back to the default only if it is gone (eGPU unplugged,
-        // driver replaced) rather than silently substituting a different GPU the user did not choose.
+        // Pinned by LUID: honour it exactly, and fall back to the default only if it is gone.
         if (selection == Ripcord::Media::Interop::GpuSelection::Specific)
         {
             ComPtr<IDXGIAdapter1> adapter;
@@ -271,9 +260,8 @@ namespace winrt::Ripcord::Media::Interop::implementation
                 ? DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE
                 : DXGI_GPU_PREFERENCE_MINIMUM_POWER;
 
-        // Two passes for Auto. First insist the adapter also drives a display, so we present on the adapter
-        // the panel is attached to and avoid a per-frame cross-adapter copy. Then relax that, because a
-        // desktop with a headless-but-only GPU must still work.
+        // Two passes for Auto: first require that the adapter also drives a display, then relax that so a
+        // headless only-GPU still works.
         const bool requireDisplayFirst = selection == Ripcord::Media::Interop::GpuSelection::Auto;
 
         for (int pass = 0; pass < (requireDisplayFirst ? 2 : 1); pass++)

@@ -4,26 +4,24 @@ namespace Ripcord.Input.Common;
 
 /// <summary>
 /// Parses a DualSense input report into a neutral <see cref="ControllerStateFrame"/>. Pure and
-/// platform-neutral so it is unit-testable off-device; the Windows-only HID transport in Ripcord.Input feeds
-/// it raw report bytes. Field offsets were reversed from live USB and Bluetooth captures (differential
-/// analysis) and cross-checked against the public DualSense/DS4 layouts.
+/// platform-neutral; the HID transport in Ripcord.Input feeds it raw report bytes. Field offsets come from
+/// live USB and Bluetooth captures, cross-checked against the public DualSense/DS4 layouts.
 ///
 /// <para>Three report formats occur:</para>
 /// <list type="bullet">
-///   <item><description><b>USB full</b> — report id <c>0x01</c>, 64 bytes: field block right after the id,
-///   with sticks, triggers, buttons, IMU and touchpad.</description></item>
-///   <item><description><b>Bluetooth full</b> — report id <c>0x31</c>: one extra lead byte before the same
-///   full field block, plus a trailing CRC. Only sent after the controller is "activated" (a feature-report
-///   <c>0x05</c> read).</description></item>
-///   <item><description><b>Compatibility</b> — report id <c>0x01</c> in the DS4-style compact layout Windows
-///   delivers over Bluetooth by default (and any short <c>0x01</c>): sticks + buttons + triggers only, no
-///   touchpad position or motion. Distinguished from USB full by length (USB full is exactly 64 bytes).</description></item>
+///   <item><description>USB full: report id <c>0x01</c>, 64 bytes: field block right after the id, with
+///   sticks, triggers, buttons, IMU and touchpad.</description></item>
+///   <item><description>Bluetooth full: report id <c>0x31</c>: one extra lead byte before the same full field
+///   block, plus a trailing CRC. Only sent after the controller is "activated" (a feature-report <c>0x05</c>
+///   read).</description></item>
+///   <item><description>Compatibility: report id <c>0x01</c> in the DS4-style compact layout Windows delivers
+///   over Bluetooth by default (and any short <c>0x01</c>): sticks, buttons and triggers only, no touchpad
+///   position or motion. Distinguished from USB full by length (USB full is exactly 64 bytes).</description></item>
 /// </list>
 ///
-/// <para>Stick Y is inverted so the neutral frame uses stick-up = +1 (the shared convention across every
-/// controller source); the protocol layer re-inverts for the console wire. Motion (gyro/accel) is present in
-/// the full reports but is not mapped (it is uncalibrated), so <see cref="ControllerStateFrame.Gyro"/>/
-/// <see cref="ControllerStateFrame.Accel"/> are null.</para>
+/// <para>Stick Y is inverted so the neutral frame uses stick-up = +1; the protocol layer re-inverts for the
+/// console wire. Motion (gyro/accel) is present in the full reports but uncalibrated and not mapped, so
+/// <see cref="ControllerStateFrame.Gyro"/>/<see cref="ControllerStateFrame.Accel"/> are null.</para>
 /// </summary>
 public static class DualSenseReportParser
 {
@@ -74,8 +72,7 @@ public static class DualSenseReportParser
     private const float TouchMaxY = 1079f;
 
     /// <summary>
-    /// Auto-detect the report format (USB full / Bluetooth full / compatibility) and parse it. This is the
-    /// entry point the HID transport uses; it doesn't need to know which mode the controller is in.
+    /// Auto-detect the report format (USB full / Bluetooth full / compatibility) and parse it.
     /// </summary>
     public static bool TryParse(ReadOnlySpan<byte> report, long timestampTicks, out ControllerStateFrame frame)
     {
@@ -112,7 +109,7 @@ public static class DualSenseReportParser
         return false;
     }
 
-    /// <summary>Parse a USB full report (id 0x01, 64 bytes). Kept for explicit callers/tests.</summary>
+    /// <summary>Parse a USB full report (id 0x01, 64 bytes).</summary>
     public static bool TryParseUsb(ReadOnlySpan<byte> report, long timestampTicks, out ControllerStateFrame frame)
     {
         frame = default;
@@ -138,7 +135,7 @@ public static class DualSenseReportParser
         return true;
     }
 
-    /// <summary>Parse a compatibility (DS4-style compact) report body — sticks/buttons/triggers, no touchpad/IMU.</summary>
+    /// <summary>Parse a compatibility (DS4-style compact) report body: sticks/buttons/triggers, no touchpad/IMU.</summary>
     public static bool TryParseCompact(ReadOnlySpan<byte> report, long timestampTicks, out ControllerStateFrame frame)
     {
         frame = default;

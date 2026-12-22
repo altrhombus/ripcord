@@ -10,24 +10,9 @@ using Ripcord.Core.Input;
 namespace Ripcord_App.Controls;
 
 /// <summary>
-/// The row of button prompts along the bottom of the window.
-///
-/// <para>
-/// <b>It knows nothing about pages.</b> It draws whatever the top input scope declares, so a new surface gets
-/// correct prompts by declaring them where it already declares its focus root. The bar subscribes to the
-/// scope stack and to the input mode, and has no other inputs.
-/// </para>
-///
-/// <para>
-/// <b>Visible in Controller mode, mostly absent otherwise</b>, which is the whole reason the mode tracker has
-/// hysteresis. On a pad the prompts are the only way to discover what the buttons do. With a mouse or a finger
-/// every action already corresponds to a visible control. A keyboard sits between: it shows only the prompts
-/// carrying a key label — Enter and Escape do not need announcing.
-/// </para>
-///
-/// <para>
-/// Never a focus target: it describes what the buttons do and cannot be activated.
-/// </para>
+/// The row of button prompts along the bottom of the window. It draws whatever the top input scope declares
+/// and knows nothing about pages. Shown in Controller mode; in Keyboard mode only the prompts carrying a key
+/// label, and only with a pad attached; hidden for pointer and touch. Never a focus target.
 /// </summary>
 public sealed class InputHintBar : ContentControl
 {
@@ -51,14 +36,13 @@ public sealed class InputHintBar : ContentControl
         Padding = new Thickness(16, 8, 16, 8);
         Visibility = Visibility.Collapsed;
 
-        // Announced as one line rather than as a dozen separate labels a screen reader would read on the way
-        // past. The text is rebuilt with the prompts.
+        // Raw view, so a screen reader does not walk the bar itself.
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
 
         Content = _prompts;
     }
 
-    /// <summary>The prompts to draw. Comes from the top scope; the bar never composes its own.</summary>
+    /// <summary>Sets the prompts to draw, from the top scope. Null clears them.</summary>
     public void Show(IReadOnlyList<InputPrompt>? prompts)
     {
         _current = prompts ?? [];
@@ -80,7 +64,7 @@ public sealed class InputHintBar : ContentControl
         Rebuild();
     }
 
-    /// <summary>How the person is driving, which decides whether the bar is worth any space at all.</summary>
+    /// <summary>Sets the input mode, which decides whether the bar shows.</summary>
     public void SetMode(InputMode mode)
     {
         if (_mode == mode)
@@ -93,19 +77,8 @@ public sealed class InputHintBar : ContentControl
     }
 
     /// <summary>
-    /// Whether a pad is attached at all, which decides whether a keyboard user is shown anything.
-    ///
-    /// <para>
-    /// In Keyboard mode the bar offers the one prompt a keyboard user might not know — the Menu key for a
-    /// context menu — and the input mode follows whichever device was touched last, so with no pad attached,
-    /// alternating between keyboard and mouse made the bar flicker.
-    /// </para>
-    ///
-    /// <para>
-    /// With a pad attached the prompt is worth keeping in Keyboard mode: that is somebody who has both and
-    /// may be about to pick one up. Controller mode is unaffected either way — a pad in hand is a pad
-    /// attached.
-    /// </para>
+    /// Sets whether a pad is attached. Keyboard mode shows its prompts only with one attached; otherwise the
+    /// bar would flicker as the user alternates between keyboard and mouse.
     /// </summary>
     public void SetPadAttached(bool attached)
     {
@@ -119,8 +92,7 @@ public sealed class InputHintBar : ContentControl
     }
 
     /// <summary>
-    /// Which pad is in hand, so the badges say what is written on it. See <see cref="ButtonLabels"/> for why
-    /// this changes words and never glyphs.
+    /// Sets which pad family the badges are worded for. See <see cref="ButtonLabels"/>.
     /// </summary>
     public void SetPadFamily(PadFamily family)
     {
@@ -152,12 +124,11 @@ public sealed class InputHintBar : ContentControl
             case InputMode.Controller:
                 return ButtonLabels.WithAcceptVerb(_current, _acceptVerb);
 
-            // Only what a keyboard user would not already know, and only when a pad exists to make the
-            // question live. A prompt earns its place by having a key label at all — see InputPrompt.KeyLabel.
+            // Only prompts with a key label (InputPrompt.KeyLabel), and only with a pad attached.
             case InputMode.Keyboard:
                 return _padAttached ? Where(_current, p => p.KeyLabel is not null) : [];
 
-            // Touch and pointer: every action has a visible control, so a bar restating them is noise.
+            // Touch and pointer: every action has a visible control.
             default:
                 return [];
         }
@@ -175,13 +146,7 @@ public sealed class InputHintBar : ContentControl
     }
 
     /// <summary>
-    /// One prompt: our own badge with text in it, then the verb.
-    ///
-    /// <para>
-    /// The verb is not optional and there is deliberately no way to render a badge without it — a lone badge is
-    /// illegible at couch distance, meaningless to anyone who has not memorised the pad, and silent to a screen
-    /// reader. See <see cref="ButtonLabels"/> for the other reason.
-    /// </para>
+    /// One prompt: a text badge, then the verb. A badge is never drawn without its verb.
     /// </summary>
     private FrameworkElement BuildPrompt(InputPrompt prompt)
     {
@@ -189,8 +154,7 @@ public sealed class InputHintBar : ContentControl
             ? key
             : ButtonLabels.BadgeText(prompt.Button, _family);
 
-        // Styles, not brushes looked up here: a brush found in code belongs to the theme it was found in and never
-        // changes, so the bar stayed dark-themed after a switch to light. The styles' ThemeResource setters follow.
+        // Styles, not brushes looked up in code: a brush found in code never follows a theme switch.
         var badge = new Border
         {
             Style = Resource<Style>("RipcordHintBadgeStyle"),

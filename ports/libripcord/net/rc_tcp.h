@@ -1,11 +1,9 @@
 /*
  * libripcord - a minimal TCP client.
  *
- * Plain BSD sockets, nothing PlayStation-specific - the control channel needs a plain-TCP connection to
- * a console's port 9295 (docs/protocol/ps5-local-discovery.md). Bringing the platform's network stack up
- * is the port's job and happens before any call here. The connect deadline and rc_tcp_send_all()'s
- * retry-with-timeout read the clock and sleep through the platform seam (rc_time_ms, rc_sleep_ms) - the
- * price of tolerating a non-blocking socket without a caller-supplied event loop.
+ * Plain BSD sockets, for the control channel's connection to a console's port 9295
+ * (docs/protocol/ps5-local-discovery.md). The port brings the platform's network stack up before any
+ * call here. Deadlines read the clock and sleep through the platform seam (rc_time_ms, rc_sleep_ms).
  */
 #ifndef RC_TCP_H
 #define RC_TCP_H
@@ -13,23 +11,12 @@
 #include <stddef.h>
 #include <sys/types.h>
 
-/* Opens a TCP connection to host:port and returns it as a BLOCKING socket - callers that want a
- * non-blocking socket for what follows set it themselves afterward with rc_socket_set_nonblocking.
- * Returns the socket descriptor, or -1 on failure (including resolution failure - `host` must be a
- * dotted-quad IPv4 address; the core never needs DNS here, since consoles are only ever addressed by an
- * IP a discovery/pairing step already resolved).
- *
- * BOUNDED BY RC_TCP_CONNECT_TIMEOUT_MS. A plain blocking connect() to a console that does not accept on
- * the port waits for the platform's own TCP timeout - on the PS3 indefinitely, which is the b31 lockup.
- * This is the non-blocking-connect-plus-select shape the PS3 port's pre-flight (ports/ripcord-ps3
- * rc_connect.c tcp_port_accepts) proved on hardware. Equivalent to rc_tcp_connect_timeout(host, port,
- * RC_TCP_CONNECT_TIMEOUT_MS). */
+/* Opens a TCP connection to host:port and returns it as a blocking socket, or -1 on failure. `host`
+ * must be a dotted-quad IPv4 address; there is no name resolution. Bounded: equivalent to
+ * rc_tcp_connect_timeout(host, port, RC_TCP_CONNECT_TIMEOUT_MS). */
 int rc_tcp_connect(const char *host, unsigned short port);
 
-/*
- * The default deadline, the PS3 pre-flight's own figure: a LAN console that is going to accept does so
- * in milliseconds, and one that has not in four seconds is not listening.
- */
+/* The default connect deadline, in milliseconds. */
 #ifndef RC_TCP_CONNECT_TIMEOUT_MS
 #define RC_TCP_CONNECT_TIMEOUT_MS 4000u
 #endif
@@ -37,37 +24,24 @@ int rc_tcp_connect(const char *host, unsigned short port);
 /*
  * As rc_tcp_connect, with an explicit deadline in milliseconds (0 takes RC_TCP_CONNECT_TIMEOUT_MS).
  *
- * The connect is issued on a non-blocking socket and its completion awaited with select(), then SO_ERROR
- * says whether it succeeded; the socket is switched back to blocking before it is returned, so the
- * caller gets the blocking socket rc_tcp_connect promises. select() rather than poll() because select is
- * what the PS3 pre-flight ran on hardware, and poll has no caller in the core. [X] select() has not been
- * run on the 3DS or the Vita; both SDKs declare it.
+ * The connect runs on a non-blocking socket and is awaited with select(); the socket is switched back
+ * to blocking before it is returned. [X] select() has not been run on the 3DS or the Vita; both SDKs
+ * declare it.
  */
 int rc_tcp_connect_timeout(const char *host, unsigned short port, unsigned timeout_ms);
 
-/* Sends the entire buffer, looping over short writes and retrying on EAGAIN/EWOULDBLOCK (a non-blocking
- * socket's send buffer can be momentarily full even for a small request) up to a 5-second bound. Returns
- * 0 on success, -1 on error, a closed connection, or exceeding that bound. */
+/* Sends the entire buffer, looping over short writes and retrying on EAGAIN/EWOULDBLOCK up to a
+ * 5-second bound. Returns 0 on success, -1 on error, a closed connection, or exceeding that bound. */
 int rc_tcp_send_all(int sock, const void *data, size_t length);
 
 /* Reads up to buf_size bytes. Returns the number of bytes read (0 means the peer closed the
- * connection), or -1 on error. Blocks according to the socket's own receive-timeout setting, if any -
- * this module does not impose one itself. */
+ * connection), or -1 on error. Blocks according to the socket's own receive-timeout setting, if any. */
 ssize_t rc_tcp_recv(int sock, void *buf, size_t buf_size);
 
 /*
- * PUT A SOCKET INTO NON-BLOCKING MODE, PORTABLY.
- *
- * On Linux and the 3DS, fcntl(fd, F_SETFL, O_NONBLOCK) works. On the PS3 it does not: lv2 sockets are
- * not newlib file descriptors, so fcntl returns without complaint and leaves the socket BLOCKING.
- * PSL1GHT exposes SO_NBIO (0x1100) for the job instead.
- *
- * A socket left blocking makes every poll loop in halyard_control_session.c hang: recv() never returns,
- * so the deadline guarding it is never evaluated. On a PS3 that is a locked console needing a power
- * cycle.
- *
- * SO_NBIO is only defined by PSL1GHT's headers, so the 3DS, the Vita and the host suite keep the fcntl
- * path.
+ * Puts a socket into non-blocking mode, portably: fcntl(O_NONBLOCK) where it works, SO_NBIO on the PS3,
+ * where fcntl reports success and leaves the socket blocking. Always use this instead of fcntl: a socket
+ * left blocking hangs every poll loop in the core.
  *
  * Returns 1 on success, 0 if neither mechanism was available or accepted.
  */

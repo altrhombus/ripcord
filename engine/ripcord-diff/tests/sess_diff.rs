@@ -33,7 +33,7 @@ fn discovery_replies() {
             names.swap(i, rng.below(i as u64 + 1) as usize);
         }
         for name in names.iter().take(rng.below(6) as usize + 1) {
-            // Under C's smallest field buffer (15 characters): its truncation is a limit .NET does not have.
+            // Under C's smallest field buffer (15 characters), past which C truncates.
             let value: String =
                 (0..rng.below(14)).map(|_| pick(&mut rng, &["a", "B", "0", " ", "-", "9"])).collect();
             let name = if rng.below(4) == 0 { name.to_uppercase() } else { name.to_string() };

@@ -26,9 +26,8 @@ static float s_scratch[RC_AUDIO_FRAME_SAMPLES * 6 * RC_AUDIO_CHANNELS];
 
 /*
  * PSL1GHT declares audioPortConfig.readIndex as "index of currently read block", while the syscall it
- * wraps returns an ADDRESS holding that index. Which one arrives is settled by looking at it rather than
- * by picking: a block index is less than numBlocks (8, 16 or 32), and an address is not. Recorded in the
- * stats so the answer is in the log rather than in this comment.
+ * wraps returns an address holding that index. They are told apart at run time: a block index is less
+ * than numBlocks (8, 16 or 32), and an address is not. The answer is recorded in the stats.
  */
 static unsigned current_read_block(void)
 {
@@ -114,8 +113,7 @@ void rc_audio_submit(const uint8_t *frame, size_t length)
 
     for (i = 0; i < samples; i++) {
         if (s_fill == RC_AUDIO_RING_SAMPLES) {
-            /* Dropped rather than blocked. Audio that cannot be played on time is not worth stalling the
-             * receive loop for - and the loop is what empties the ring. */
+            /* Dropped, not blocked: the receive loop is what empties the ring and must not stall. */
             s_stats.ring_overflows++;
             break;
         }
@@ -127,13 +125,10 @@ void rc_audio_submit(const uint8_t *frame, size_t length)
     if (s_fill > s_stats.worst_ring)
         s_stats.worst_ring = s_fill;
 
-    /*
-     * A backlog is latency, so it is discarded rather than played late. See RC_AUDIO_TARGET_SAMPLES for
-     * why this is a trim and not a rate loop, and why the count matters more than the event.
-     */
+    /* A backlog is latency, so it is discarded, not played late. See RC_AUDIO_TARGET_SAMPLES. */
     if (s_fill > RC_AUDIO_TARGET_SAMPLES) {
-        /* Down to half the ceiling, so a runaway is actually corrected rather than clipped every frame
-         * at the threshold - which is what made b179 stutter. */
+        /* Down to half the ceiling, so a runaway is corrected once and not clipped every frame at the
+         * threshold, which stutters. */
         unsigned drop = s_fill - (RC_AUDIO_TARGET_SAMPLES / 2u);
 
         s_head = (s_head + drop) % RC_AUDIO_RING_SAMPLES;
@@ -163,8 +158,7 @@ void rc_audio_service(void)
         float *block;
         unsigned i;
 
-        /* RC_AUDIO_BLOCKS_AHEAD and no further: the hardware ring is latency too. The header says why
-         * the lead is six blocks. */
+        /* RC_AUDIO_BLOCKS_AHEAD and no further: the hardware ring is latency too. */
         if (ahead >= RC_AUDIO_BLOCKS_AHEAD)
             break;
 
@@ -184,8 +178,7 @@ void rc_audio_service(void)
                 s_fill--;
             }
         } else {
-            /* Nothing to play yet. Silence keeps the ring moving rather than repeating the last block,
-             * and it is counted because it is the one fault a listener can hear. */
+            /* Nothing to play yet. Silence keeps the ring moving, and it is counted. */
             memset(block, 0, AUDIO_BLOCK_SAMPLES * RC_AUDIO_CHANNELS * sizeof(float));
             s_stats.silence_written++;
         }

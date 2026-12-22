@@ -6,11 +6,8 @@ namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
 /// Drives the Takion connection handshake over a UDP socket: sends INIT, waits for INIT_ACK, sends
-/// COOKIE_ECHO, and reaches ESTABLISHED on COOKIE_ACK (spec §8). Each phase retransmits its packet on a
-/// per-attempt timeout - the minimal reliability the handshake needs; the full DATA/SACK reliable-delivery
-/// loop for control messages is <see cref="TakionReliableChannel"/>, built on top of an established connection.
-///
-/// The caller owns the <see cref="UdpChannel"/>; this type only sends to / filters on the console endpoint.
+/// COOKIE_ECHO, and reaches ESTABLISHED on COOKIE_ACK (spec §8). Each phase retransmits on a per-attempt
+/// timeout. The caller owns the <see cref="UdpChannel"/>.
 /// </summary>
 public sealed class TakionAssociation
 {
@@ -29,7 +26,7 @@ public sealed class TakionAssociation
     public bool IsEstablished => _handshake.State == TakionHandshake.HandshakeState.Established;
 
     /// <summary>
-    /// Perform the active-open handshake. Throws <see cref="TimeoutException"/> if a phase is not answered
+    /// Performs the active-open handshake. Throws <see cref="TimeoutException"/> if a phase is not answered
     /// within <paramref name="maxAttempts"/> retransmits of <paramref name="perAttemptTimeout"/>.
     /// </summary>
     public async Task ConnectAsync(
@@ -67,8 +64,8 @@ public sealed class TakionAssociation
     }
 
     /// <summary>
-    /// Send <paramref name="outgoing"/>, then read datagrams from the console until <paramref name="onResponse"/>
-    /// returns true. On a per-attempt timeout, retransmit (up to <paramref name="maxAttempts"/> sends).
+    /// Sends <paramref name="outgoing"/>, then reads datagrams from the console until <paramref name="onResponse"/>
+    /// returns true. Retransmits on a per-attempt timeout, up to <paramref name="maxAttempts"/> sends.
     /// </summary>
     private async Task<bool> ExchangeAsync(
         byte[] outgoing,

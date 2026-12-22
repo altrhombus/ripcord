@@ -2,19 +2,14 @@
  * libripcord - video FEC self-test: GF(2^8) field laws + systematic Cauchy Reed-Solomon round-trips.
  *
  * Ground truth: GaloisField256_MatchesConsoleInverseTable below is the vendor client's own GF(2^8)
- * division table, dumped from its live field object 2026-08-02 (breakpoint at 0x101036db in the
- * coding-matrix builder FUN_101035e0). Row a=1 of that table is 1/b, the inverse table transcribed here
- * as head/tail bytes - see FecTests.cs (the .NET reference's own copy of this same vector) and spec
- * sec6.2 for the RVAs and the "unique across all 16 primitive degree-8 polynomials" argument for why this
- * is a meaningful check rather than a tautology.
+ * inverse table (row a=1, 1/b, of the division table its coding-matrix builder FUN_101035e0 uses),
+ * transcribed as head/tail bytes. See spec sec6.2 for why this pins the field.
  *
- * Everything else here is self-consistency, exactly as the .NET reference's own FecTests.cs documents for
- * its equivalent cases: it proves the core's decoder inverts the core's encoder, over the field and
- * matrix form that are independently pinned to the console (field by the vector above, matrix form [C] by
- * decompilation - see fec_reed_solomon.h). No capture in the captures folder pairs A/V traffic with usable
- * stream keys, so there is no console-produced parity unit available to compare against directly.
+ * Everything else is self-consistency: the core's decoder inverts the core's encoder, over a field
+ * pinned by the vector above and a matrix form that is [C] by decompilation (see fec_reed_solomon.h).
+ * There is no console-produced parity unit to compare against.
  *
- * THIS BUILDS FOR THE HOST, NOT A CONSOLE - see tests/Makefile.
+ * Builds for the host, not a console. See tests/Makefile.
  */
 #include "../stream/fec_galois.h"
 #include "../stream/fec_reed_solomon.h"
@@ -81,8 +76,8 @@ static void test_galois_matches_console_inverse_table(void)
             "inverse(%d) != console tail byte 0x%02x", (int)(248 + i), tail[i]);
     }
 
-    /* Division by zero is undefined in this field - the console stores a 0xff sentinel where this core
-     * reports failure instead; nothing in fec_reed_solomon.c ever indexes it (see that header). */
+    /* Division by zero is undefined in this field. The console stores a 0xff sentinel; this core
+     * reports failure. */
     CHECK(!fec_galois_inverse(0, &inv), "inverse(0) should fail, not silently succeed");
 }
 
@@ -102,9 +97,8 @@ static void test_cauchy_matrix_matches_reference_construction(void)
     }
 }
 
-/* Fills `count` bytes at `out` with a deterministic pseudo-random sequence - reproducible across runs
- * without depending on libc's rand() implementation details, matching the spirit (not the exact PRNG) of
- * the .NET reference's RandomNumberGenerator.Fill / `new Random(seed)` fixtures. */
+/* Fills `count` bytes at `out` with a deterministic pseudo-random sequence, independent of libc's
+ * rand(). */
 static void fill_pseudo_random(uint8_t *out, size_t count, uint32_t seed)
 {
     size_t i;
@@ -187,7 +181,7 @@ static void test_reed_solomon_losing_a_parity_unit_still_recovers_source(void)
     run_loss_case("k4m2 source and parity lost", 4, 2, 64, lost, 2, 2001);
 }
 
-/* A real cap47 coded length: a multiple of 4, not of 16 (spec sec6.2). */
+/* A real coded length: a multiple of 4, not of 16 (spec sec6.2). */
 static void test_reed_solomon_recovers_at_a_real_coded_length(void)
 {
     static const int lost[] = { 0, 5 };

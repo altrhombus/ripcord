@@ -1,8 +1,9 @@
 # PS5 Remote Play — session transport (RUDP framing)
 
-Status: draft, based on one capture session (see provenance log). Covers the **reconnect to an
-already-registered console** flow only — first-time registration/pairing was not captured yet
-(see `ps5-v2-control-plane.md` for why, and what's still needed).
+Status: draft. The opening sections and the `RPCS` section rest on one capture session (see provenance log),
+a **reconnect to an already-registered console**. Registration was captured later: the account route's
+`/sess/rgst` cycle is under "The account-route control transport" below, and the PIN route is in
+`ps5-v2-control-plane.md` §1.
 
 Source: own packet capture of network traffic on the author's own LAN between a real PS5 console
 and a connected client, at IP/port level only. Capture and this document written 2026-07-10. See
@@ -40,12 +41,11 @@ WebRTC signaling channel, and this direct LAN link), see `ps5-network-architectu
 Every UDP payload in this flow begins with a short header before any HTTP or `RPCS` content. Two
 header shapes were observed:
 
-**Bootstrap sub-phase** (first 4 packets of the exchange only): 4-byte little-endian value (6, then
-7, then 6, then 7 again in the observed exchange - looks like a small packet-type/step counter,
-not a full sequence number) followed by an apparent 16-byte value and a 20-byte value. The client's
-first packet's 20-byte value reappears at the start of the console's response payload (right after
-the response's own 4-byte type field) - a cookie/nonce the console echoes back, standard practice
-for anti-spoofing before committing more state to a new UDP peer.
+**Bootstrap sub-phase**: superseded by "Phase 1" below, which has the layout: five to seven 88-byte
+datagrams, each a 4-byte little-endian type (6 or 7), then two 20-byte values each followed by 12 zero bytes,
+then the trailing fields. Not "4 packets, a 16-byte value and a 20-byte value", the capture-only reading first
+written here. Not a cookie the console echoes back, either: the 20-byte values are the two sides'
+`localHashedId` values from signaling, each known to the other in advance.
 
 **Main sub-phase** (all subsequent packets), revised in a later multi-capture pass (see
 `ps5-wan-relay.md` for the evidence):
@@ -54,8 +54,8 @@ for anti-spoofing before committing more state to a new UDP peer.
 |---|---|---|---|
 | 0 | 1 byte | Flags | Constant `0xC0` in every packet checked across every capture. |
 | 1 | 1 byte | Payload length | Exactly equals the length of the rest of the UDP payload (wire length minus the 42-byte Ethernet/IPv4/UDP prefix), in every packet checked. |
-| 2 | 4 bytes | Fixed magic constant | `24 4F 24 4F` in every capture checked so far - **not a per-session connection ID**. An earlier draft of this document called this "almost certainly a randomly generated per-session connection ID, comparable in purpose to a QUIC connection ID" - that was wrong. The identical value was found at this offset across four independently-established sessions (different client devices, different networks, different times), which a genuinely random per-session ID would not produce. It reads as a fixed protocol/session-type magic instead. |
-| 6 | 4 bytes | Unknown, varies per packet | Sequence/ack-like field - still not fully decoded. Now the leading candidate for whatever *does* identify a session/ordering at this layer, since the field once assumed to be a connection ID isn't one. |
+| 2 | 4 bytes | Fixed magic constant | `24 4F 24 4F` in every capture checked so far. Not a per-session connection ID, as an earlier draft had it: the identical value was found at this offset across four independently-established sessions (different client devices, different networks, different times), which a random per-session ID would not produce. It reads as a fixed protocol/session-type magic instead. |
+| 6 | 4 bytes | Unknown, varies per packet | Sequence/ack-like field, still not fully decoded. The leading candidate for whatever identifies a session/ordering at this layer, since the field once assumed to be a connection ID isn't one. |
 | 10+ | rest | Payload | Either an HTTP/1.1 request/response line (see `ps5-v2-control-plane.md`), the 4-byte ASCII magic `RPCS` marking a binary control frame (below), or a short frame with no visible payload beyond the header (22 or 30 bytes observed) - very likely a pure ACK for the RUDP layer, interleaved between the larger frames in both directions throughout the exchange. |
 
 Every application-level frame (HTTP request/response or `RPCS` frame) was observed to be followed
@@ -67,17 +67,15 @@ of this same framing, and it is wrong in three ways now that the vendor's own pa
 constant `0xC0` at offset 0 is a 2-bit word count (3) beside the high bits of an 11-bit length, not a flags
 byte; the length is that 11-bit field spanning both bytes, not a byte of its own; and `24 4F 24 4F` is a pair
 of 16-bit **port** words (9295, the control port) whose presence is what a word count of 3 *means* — not a
-fixed 4-byte magic. It is kept here because the reasoning that killed the "per-session connection ID" reading
-is still sound and worth preserving.
+fixed 4-byte magic. It is kept for the reasoning that ruled out the "per-session connection ID" reading.
 
 ## The account-route control transport (UDP 9303) — derived 2026-09-03 **[C]**
 
-> **Provenance.** Derived by parsing this project's own `cap64.pcapng` (the authors' own client, own
-> console, own account) with a purpose-written pcapng reader.
+> **Provenance.** Derived from our own capture (the authors' own client, own console, own account).
 > See `docs/protocol-research-log.md`. The account route's `/sess/rgst`, `/sess/init` and `/sess/ctrl` all
 > run over this transport; a PIN-route console uses plain TCP 9295 for the same HTTP shapes instead.
 >
-> **cap64 is a WAN pair.** The client sat on a phone hotspot with the console off that network, so
+> **The capture is a WAN pair.** The client sat on a phone hotspot with the console off that network, so
 > every exchange below went to the console's reflexive address on 9303. The LAN candidate was probed and
 > never answered. **[X] Whether a same-LAN client may skip straight to the chunk layer is untested** — the
 > faithful implementation performs the prelude either way.
@@ -94,14 +92,13 @@ little-endian for the leading type):
 | 24 | 12 | Zero |
 | 36 | 20 | **Peer's `localHashedId`** — known in advance from the peer's OFFER |
 | 56 | 12 | Zero |
-| 68 | 4 | Two BE16 fields, `(a, b)`. The opener sends `(0x0001, X)`; the answering side replies with them **swapped**, and keeps that form for the rest of the association. This is how to tell which side opened: in a same-LAN vendor capture the client sent `0001dee0` and the console answered `dee00001`, i.e. the console *responded* |
-| 72 | 4 | **A counter, not a LAN/WAN discriminator** `[C]`. Zero in the console's `Init`; in a client's it is a small value that grows over the client's lifetime — surveyed across every 9303 capture we hold it takes `0x00`, `0x03`, `0x17`, `0x19`, `0x1c`, `0x1e`, `0x145`, `0x146`, rising within each capture series. An earlier reading here had it as `0x19` for WAN and `0x40` for same-LAN; that is wrong (the same-LAN no-PIN capture sends `0x145`) and **`0x40` appears in no capture at all**, so Ripcord's chosen value was invented. It travels with the field below: an echo mirrors the pair `(this, token)` from the `Init` it answers |
-| 76 | 4 | **A microsecond timestamp, near-certainly:** a live console's value rose by ~500,190 between `Init`s sent half a second apart, every time. So the exchange is a periodic RTT probe rather than a one-shot handshake — the peer probes for as long as the association lives (every 0.5s while opening, every 10s once established) and **each probe must be echoed**. A client that echoes once and goes quiet is dropped after about ten seconds. Formerly read as a **connection token.** In an `Init` it is the *sender's own* (the two sides announce different values); in the client's type-7 it is the *console's*, returned verbatim. A mutual verification-tag exchange rather than a one-way cookie — an earlier draft of this table had it as "zero in the client INIT, set by the console", which the captured bytes falsify |
+| 68 | 4 | Two BE16 fields, `(a, b)`: the **tag pair**. The opener sends `(0x0001, X)`; the answering side replies with them **swapped**, and keeps that form for the rest of the association. This is how to tell which side opened: in a same-LAN vendor capture the client sent `0001dee0` and the console answered `dee00001`, i.e. the console *responded* |
+| 72 | 4 | **A counter, not a LAN/WAN discriminator** `[C]`. Zero in the console's `Init`; in a client's it is a small value that grows over the client's lifetime: across every 9303 capture we hold it takes `0x00`, `0x03`, `0x17`, `0x19`, `0x1c`, `0x1e`, `0x145`, `0x146`, rising within each capture series. Not `0x19` for WAN and `0x40` for same-LAN, an earlier reading here: the same-LAN no-PIN capture sends `0x145`, and `0x40` appears in no capture at all. It travels with the field below: an echo mirrors the pair `(this, the offset-76 value)` from the `Init` it answers |
+| 76 | 4 | **The sender's own value in an `Init`, returned verbatim by the peer's echo.** In an `Init` it is the *sender's own* (the two sides announce different values); in the client's type-7 it is the *console's*. The console's is a microsecond timestamp, near-certainly: a live console's value rose by ~500,190 between `Init`s sent half a second apart, every time. So the exchange is a periodic RTT probe rather than a one-shot handshake: the peer probes for as long as the association lives (every 0.5s while opening, every 10s once established) and **each probe must be echoed**. A client that echoes once and goes quiet is dropped after about ten seconds. Not a **connection token** in a mutual verification-tag exchange, the earlier name here, though the echo rule from that reading stands. Not "zero in the client INIT, set by the console" either, an earlier draft, which the captured bytes falsify. What a client should put in its own `Init` is `[X]`: the engine sends a fixed random value |
 | 80 | 8 | **The sender's obfuscated view of the peer's own address and port** `[C]`. Zero in an `Init`; in a `CookieEcho`, `peerIPv4 XOR tagPair` (4 bytes) then `peerPort XOR tagPair >> 16` (2 bytes) then two zero bytes — the tag pair being the one in that same datagram. STUN's `XOR-MAPPED-ADDRESS` trick with the tag pair standing in for the magic cookie, and it does the same job: each side tells the other which address it is actually reached on. Confirmed on all six bytes against every echo in every capture we hold, both directions, LAN and WAN. Carried here as "6 further bytes, **[X]** unexplained" until 2026-09-04, and sent as zeroes |
 
 **This is the join between the cloud signaling and the direct transport [C].** The 20-byte blobs are the
-`localHashedId` values from the two OFFERs — which is why the earlier reading called them "two ~20-byte
-high-entropy blobs of unknown origin". A client therefore cannot open this transport without having
+`localHashedId` values from the two OFFERs. A client therefore cannot open this transport without having
 completed the candidate exchange; the console's `localHashedId` arrives only in its OFFER.
 
 ### Phase 2 — the chunk layer
@@ -136,13 +133,12 @@ then reads `count - 1` further words and dispatches on `count - 1`:
   (`ctx+0x206` and `ctx+0x22a`) of the connection it selects.
 - **count 1**: no port words; the receiver matches on the peer address record alone.
 
-Two earlier readings in this document are wrong and are superseded. The `0x244F` pair is **not fixed
-structure** — it is what a count of 3 means, and a peer may legitimately send either shorter shape, which a
-parser assuming an 8-byte prefix puts the type and flags two bytes out of place. And the length is **11 bits,
-not 14**: a chunk with anything set in bits 13..11 would be read as thousands of bytes long by a 14-bit
-parser, which then abandons the datagram. The 11-bit field also caps a chunk at **2047 bytes total**, so a
-sender with more to say must fragment; the 744-byte `rgst` POST fits comfortably, but this is a real limit to
-respect rather than discover.
+Two earlier readings in this document are superseded. The `0x244F` pair is not fixed structure: it is what a
+count of 3 means, and a peer may legitimately send either shorter shape, for which a parser assuming an
+8-byte prefix puts the type and flags two bytes out of place. And the length is 11 bits, not 14: a chunk with
+anything set in bits 13..11 would be read as thousands of bytes long by a 14-bit parser, which then abandons
+the datagram. The 11-bit field also caps a chunk at 2047 bytes total, so a sender with more to say must
+fragment; the 744-byte `rgst` POST fits.
 
 `0xC0…`/`0xC1…` are just the high bits of that length, not distinct message types — a datagram of 286 bytes
 begins `C1 1E` (0x11E = 286). Concatenation is real and must be handled: the `rgst` POST arrives as a
@@ -153,8 +149,8 @@ begins `C1 1E` (0x11E = 286). Concatenation is real and must be handled: the `rg
 Read from the vendor library: its header codec guards with a **mask** (`(type & 0x24) == 0x24`) and its
 connection engine branches on a single cookie-present bit. The bits, so far as they are evidenced:
 `0x02` carries data · `0x20` carries an acknowledgement · `0x04` carries the extra 16-bit field · `0x80` is
-connection control · `0x10` carries a cookie. So `0x24` means *ack **and** extra* — which is precisely why
-only that combination has a trailing field — and `0x80`/`0x90`/`0xD0` are hello / hello-with-cookie /
+connection control · `0x10` carries a cookie. So `0x24` means *ack **and** extra*, which is why
+only that combination has a trailing field, and `0x80`/`0x90`/`0xD0` are hello / hello-with-cookie /
 cookie-offer. The table below therefore lists **observed combinations**, not an enumeration.
 
 #### The responder role exists, and how it works `[C]`
@@ -174,10 +170,9 @@ implementation: a cookie is opaque to the peer, so issuing 24 bytes of anything 
 does not later validate them*; and a faithful implementation must recompute rather than remember, because
 that is what the vendor does.
 
-**Correction to an earlier reading in this document.** The blocker was recorded as "the console will not open
-a chunk connection to a responder". The console **never opens a chunk connection in any capture** — the
-client always does, being the side with a request to send, and the console only answers. There was no such
-behaviour to explain.
+**Correction to an earlier reading in this document.** Not "the console will not open a chunk connection to a
+responder": the console never opens a chunk connection in any capture. The client always does, being the side
+with a request to send, and the console only answers.
 
 #### Chunk types
 
@@ -204,23 +199,27 @@ peer's next expected value.
 
 It is not account-route-specific. A leftover assert path in the vendor control library places this code in
 a reliable-UDP component with its own networker, this header codec, **a chunk aggregator** (chunk
-concatenation — the behaviour we had inferred from a single 756-byte datagram splitting into a 12-byte ack and a
-744-byte data chunk) and a socket layer. So this is the vendor's **reliable-UDP library**, multiplexing
+concatenation, as in the 756-byte datagram above that splits into a 12-byte ack and a 744-byte data chunk)
+and a socket layer. So this is the vendor's **reliable-UDP library**, multiplexing
 logical streams by the port pair: Takion's A/V on one, the 9295 control stream on another. That is the
 structural reason `rgst`/`init`/`ctrl` are byte-identical over 9303 and TCP 9295 — same stream, different
-wrapper — and the reason the `0x24` acknowledgement and the `0xD0` cookie are **librudp control messages**
-rather than anything the account route invented, which is why no account-route capture explains them.
+wrapper — and the reason the `0x24` acknowledgement and the `0xD0` cookie are
+**control messages of that library** rather than anything the account route invented, which is why no
+account-route capture explains them.
 
 
 #### Who opens it, and why it matters `[C]`
 
-The opener of the *association* is the side that goes on to open *connections* on it. Every capture we hold has
-the client winning that race — including `cap91`–`cap94`, which are **same-LAN** pairings — and in each the
-console answers the client's hello with a cookie. Ripcord's live runs land the other way round: the console
-begins probing the instant our signaling `ACCEPT` reaches it, and our own `Init` sent moments earlier is
-ignored because the console has not yet received our `OFFER` over the push channel. We therefore end up the
-responder, and the console then never opens a chunk connection at all. **[X] What a responder is supposed to do
-about that is not in any capture we hold**, since no recorded client has ever been in that position.
+Every capture we hold has the client winning the prelude race, including four same-LAN pairings, and in each
+the console answers the client's hello with a cookie. Ripcord's live runs landed the other way round: the
+console begins probing the instant our signaling `ACCEPT` reaches it, and our own `Init` sent moments earlier
+is ignored because the console has not yet received our `OFFER` over the push channel. We therefore end up the
+prelude's responder. That turned out not to matter: the client opens the chunk connection in either prelude
+role (the correction under "The responder role exists" above), and the engine completes the prelude in
+whichever role the console leaves it and then opens the connection itself. Not "the opener of the association
+is the side that goes on to open connections on it, so a responder waits on a console that never opens one",
+this section's reading before the sequence bug under "SOLVED" below was found; what a responder should do was
+held `[X]` here until then.
 
 The client's first hello frequently goes unanswered and its second, about a second later, is the one the
 console replies to — so a single attempt proves nothing.
@@ -236,7 +235,7 @@ console replies to — so a single attempt proves nothing.
     console 0xC0  close
 
 **Each HTTP request opens its own chunk-layer connection** and is torn down after the response — the
-requests carry `Connection: close`, and cap64 shows the full `0x80…0xC0` cycle three times over, once each
+requests carry `Connection: close`, and the capture shows the full `0x80…0xC0` cycle three times over, once each
 for `rgst`, `init` and `ctrl`, with a fresh connection tag and fresh initial sequence numbers each time.
 So **registration needs exactly one cycle** and never touches the `0x24` ack chunks, whose trailing field is
 the one part of this layer still unexplained.
@@ -244,7 +243,7 @@ the one part of this layer still unexplained.
 #### What rides inside a `0x02` chunk
 
 Either HTTP/1.1 request/response text, or — once `ctrl` has completed — the **same binary control frames
-the PIN route carries over TCP 9295**: `[u32 payload_len][u16 type][u16 flags][payload]`. cap64 shows
+the PIN route carries over TCP 9295**: `[u32 payload_len][u16 type][u16 flags][payload]`. The capture shows
 `0x8004` (the encrypted login passcode), `0x0033` (session ready) and the `0x00FE` heartbeats inside these
 chunks, byte-identical in shape to the TCP path. The control-frame codec is therefore transport-independent
 and needs no second implementation.
@@ -270,9 +269,13 @@ low-entropy plaintext:
 | `0x0017` | ← | 3 | `02 00 04 02 24 00 55 12 34` | a counted list — see below |
 | `0x0016` | ← | 4 | `01 FF` | one 16-bit value — see below |
 
-This closes the "high entropy, no plaintext structure visible" note further down this file, which was
-written before the cipher was available: the frames are not opaque, they were merely undecrypted. Anything
-still marked `[X]` above is unknown *content*, not unknown encoding.
+This closes the earlier reading of these 8-byte-header frames as opaque, written before the cipher was
+available: they were undecrypted, not opaque. It does not bear on the "high entropy, no plaintext structure
+visible" note in the `RPCS` section further down, as this paragraph first claimed: that note describes the v2
+control plane's frame, which is sealed differently (`ps5-v2-control-plane.md` §9). Anything still marked `[X]`
+above is unknown *content*, not unknown encoding.
+
+A `0x0003` frame (4 bytes) arrived after a rest-mode ack (`0x8050`); its meaning is `[X]`.
 
 #### Frame shapes from the client's own receive dispatcher (2026-09-05)
 
@@ -286,8 +289,8 @@ length it demands, which is a decode even where the meaning is not:
 | `0x0017` | `count * 4 + 1` | a **count byte**, then `count` entries of two big-endian `uint16` | raises internal event `0x27` with the count |
 | `0x0041` | exactly 8 | eight bytes, copied verbatim and not interpreted here | raises internal event `0x21` |
 
-A frame whose length does not match is dropped silently, which is worth knowing: these are not
-variable-length payloads to be parsed loosely.
+A frame whose length does not match is dropped silently: these are not variable-length payloads to be parsed
+loosely.
 
 `0x0017`'s live payload decodes exactly: `02 | 0004 0224 | 0055 1234` is count 2 followed by the pairs
 (4, 548) and (85, 4660). **[X]** what the pairs mean — 548 is the size of the bandwidth probe's datagrams,
@@ -295,38 +298,31 @@ which may be nothing. `0x0016`'s byte order is **not** determinable from one sam
 is big-endian, but this field is loaded natively where its neighbours are assembled byte by byte, and `01 FF`
 is unremarkable read either way.
 
-So these three move from "unknown contents" to "known shape, unknown meaning" — which is the difference
-between a field you can parse and one you can only stare at. Nothing depends on any of them.
+So these three move from "unknown contents" to "known shape, unknown meaning". Nothing depends on any of them.
 
 #### `0x0005` is a status byte, and the old note about it was an artefact `[C]` (2026-09-05)
 
 `00` means the passcode was accepted, `01` means it was wrong. Established by controlled experiment against
-one console — one variable changed, two outcomes — and not by inference: the right passcode drew `00`, a
-deliberately wrong one drew `01`, repeatedly. Values other than these two have not been seen.
+one console, one variable changed: the right passcode drew `00`, a deliberately wrong one drew `01`,
+repeatedly. Values other than these two have not been seen.
 
-This is worth recording as a **methodological correction**, not just a fact. The byte had been written down
-as "opaque and different every time (cap51)", and it *is* different every time — as **ciphertext**. A stream
-cipher at a fresh counter produces different bytes for the same plaintext by construction, so what was
-recorded as a property of the frame was really a property of not being able to decrypt it. It then sat as
-settled knowledge, discouraging exactly the check that would have overturned it. When the control channel
-became readable the claim was never revisited, because nothing marked it as depending on that.
+Not "opaque and different every time", the earlier note: the byte differs every time only as ciphertext,
+because a stream cipher at a fresh counter produces different bytes for the same plaintext.
 
-The practical consequence was a client that could not tell a wrong passcode from a right one: both looked
-like "no session-ready before the timeout". And on the rendezvous route session-ready is **slow** — the
-console answers the login in ~0.2 s and then **renegotiates the connection**, running a second candidate
-exchange over the cloud before declaring the session ready at ~**5.0 s** (measured). Against a six-second
-timeout that is a race, which is why a correct passcode was sometimes reported as rejected.
+A client that does not read this byte cannot tell a wrong passcode from a right one: both look like "no
+session-ready before the timeout". And on the rendezvous route session-ready is slow: the console answers the
+login in ~0.2 s and then renegotiates the connection, running a second candidate exchange over the cloud
+before declaring the session ready at ~5.0 s (measured). Against a six-second timeout that is a race, which
+is why a correct passcode was sometimes reported as rejected.
 
-**Recorded as a correction:** this was briefly written up here as "the console accepts the passcode and then
-abandons the session", inferred from runs that timed out inside that five-second window. It does not abandon
-anything — it is slow, not indifferent. One earlier run did sit for twenty-five seconds with nothing, on a
-console locked by idling rather than woken from standby; that remains `[X]` and unexplained rather than
-tidied away.
+**Recorded as a correction:** not "the console accepts the passcode and then abandons the session", written
+up here briefly from runs that timed out inside that five-second window. It is slow; it abandons nothing. One
+earlier run did sit for twenty-five seconds with nothing, on a console locked by idling rather than woken
+from standby; that remains `[X]` and unexplained.
 
 #### The client's frame senders, from first-party static RE (2026-09-05)
 
-From our own installed client's control DLL, analysed independently — vendor symbol names are
-deliberately not used; everything is cited by RVA.
+From our own installed client's control DLL, analysed independently. Everything is cited by RVA.
 
 `FUN_1020a0a0(type, payload, length)` is **the** client→console control-frame sender: it encrypts `payload`
 with the §2.1 field cipher (it is one of only seven callers of the field-encrypt `FUN_101f8cc0`) and emits
@@ -344,14 +340,15 @@ whole vocabulary and each frame's payload length:
 | `0x505` | 16 | `0x50a` | 12 | `0x902` | 12 |
 | `0x910`/`0x911` | 4 | `0x8004` | 4 | `0x8064` | 8 |
 
-The table is **not** taken on trust: five of its entries are independently confirmed by our own captures —
-`0x50`/0 (rest mode), `0x8004`/4 (login passcode), `0x36`/4, `0x910`/4, `0x0e`/24 — all matching the lengths
-observed on the wire. Two of those (`0x50`, `0x8004`) were already implemented from capture alone, so they
-are a check on the RE rather than a product of it.
+Five of its entries are independently confirmed by our own captures: `0x50`/0 (rest mode), `0x8004`/4 (login
+passcode), `0x36`/4, `0x910`/4, `0x0e`/24, all matching the lengths observed on the wire. Two of those
+(`0x50`, `0x8004`) were already implemented from capture alone, so they are a check on the RE rather than a
+product of it.
 
 `0x0d` and `0x0e` are emitted as `0x50d`/`0x50f` instead when `FUN_101dec40` returns non-zero, which happens
-for four values of an internal mode word. Both captured console families send the low forms, so `0x0d` is
-what we want.
+for four values of an internal mode word. The captures of both console families carry the low forms (the frame
+type and length sit in the clear in the 8-byte header; only the payload is encrypted), so `0x0d` is what we
+want.
 
 #### `0x000d`'s structure — solved; its field meanings are not (2026-09-05)
 
@@ -371,30 +368,29 @@ What the four are is **`[X]`**, and is not guessed at here. What the binary does
   three as mask bits 1, 2 and 4 alongside.
 - **`+0x10` is a time in milliseconds.** Case 4 writes it as `value / 1000` where case 8 writes the same
   quantity raw, which is a µs→ms conversion and nothing else.
-- The client's probe module reports its results in exactly two log lines — `Senkusha Results - rtt:%d` and
-  `Senkusha Results - mtu:%d, bw:%d, loss:%f` — so the probe yields **exactly four quantities: rtt, mtu, bw
-  and loss**, which is the number of slots. That is as close to a naming as static analysis has got.
+- The client's probe module reports its results in exactly two log lines, one carrying rtt as an integer and
+  one carrying mtu and bw as integers and loss as a float, so the probe yields **exactly four quantities:
+  rtt, mtu, bw and loss**, which is the number of slots.
 
-**Where that leaves it (2026-09-05).** `+0x10` is **rtt**, derived and solid: it is the slot one path writes
-as `value / 1000` where another writes the same quantity raw, and rtt is the only time among the four. The
-remaining three — `+4`, `+8`, `+0xc` — are **mtu, bw and loss in an order that is still `[X]`**. Two further
-constraints, for whoever picks this up:
+**Where that leaves it (2026-09-05).** `+0x10` is **rtt**, derived: it is the millisecond slot above, and rtt
+is the only time among the four. The remaining three (`+4`, `+8`, `+0xc`) are **mtu, bw and loss in an order
+that is still `[X]`**. Three further constraints, for whoever picks this up:
 
 - `+8` is written **only** by dispatcher case 7, and is the one slot the combined case-4 event does not
   carry. The other three arrive together there.
 - `+0xc` is written **together with** `+0x10` (rtt) by case 8, so whatever it is, it is measured by the same
   test as the round trip rather than by the mtu or bandwidth tests.
-- `loss` is a float in the logs and a `uint32` on the wire, so it is scaled somehow — which is itself a hint
+- `loss` is a float in the logs and a `uint32` on the wire, so it is scaled somehow, which is itself a hint
   as to which slot it is, since a scaled loss and a raw mtu look nothing alike in a capture.
 
-So the honest state is three unknowns reduced to a three-way ordering among named quantities.
+So the state is three unknowns reduced to a three-way ordering among named quantities.
 
 **And the ordering does not appear to matter `[V]` (2026-09-05).** Three live sessions, identical in every
 other respect, varying only the payload:
 
 | Slots sent | Video | Bytes |
 |---|---|---|
-| `[10000, 1454, 0, 0]` (our real measurements) | 594 frames | 1098 KiB |
+| `[10000, 1454, 0, 0]` (our own figures, in a guessed slot order) | 594 frames | 1098 KiB |
 | `[500, 500, 500, 500]` | 594 frames | 1061 KiB |
 | `[0, 0, 0, 0]` | 595 frames | 1125 KiB |
 
@@ -402,27 +398,31 @@ Indistinguishable — the spread is scene variation on a looping attract screen.
 frame and does not read it**, at least not in any way that reaches the stream: an implausible 500 kbps and a
 flatly impossible zero both produced the same 60 fps at the same bitrate as the truth did.
 
-Two things follow. First, the ordering is not blocking anything, and should stop being carried as though it
-were. Second, **keep sending real values anyway** — "not observably read today" is not "never read", and a
-console that begins using them, or an operator reading its own telemetry, is better served by the truth than
-by whatever we happened to put in slot 0. The cost of being right here is nil.
+So the ordering blocks nothing. **Keep sending real values anyway**: "not observably read today" is not
+"never read", and a console that begins using them, or an operator reading its own telemetry, is better
+served by the truth.
 
 Settling the ordering properly would need the event producers traced back through the pump (`FUN_101f0560`
 is the dispatcher's only caller; events arrive on a queue as category `0x1a`, subtypes 4/6/7/8) or dynamic
-analysis. That is now a curiosity rather than a dependency.
+analysis. Nothing depends on it.
 
 #### First live attempt at `0x000d` — negative, and what it does and does not tell us (2026-09-05)
+
+**Historical: the frame never reached the console.** The sequence bug under "SOLVED" below dropped it along
+with every other payload after the first, so this run tested nothing about `0x000d`. The section is kept for
+the counter reasoning in its last paragraph.
 
 Sent on the rendezvous route at client counter 5 with slots `[10000, 1454, 0, 0]`. The console **did not
 answer**: no `0x0010`, no stream-ready, and the `SESSION_REPLY` was keyless as before.
 
-That result is weak evidence and must not be over-read. The slot values were a guess, two of them were zero,
-and one of those (`+0x10`, the millisecond time) is zero *legitimately* on a LAN, where the probe's round
-trip rounds to under a millisecond. A console that validates its inputs would reject that, and a console
-that ignores contents entirely would have answered anyway — so the run rules out neither the structure nor
-the counter. What it does establish is that sending the frame is not sufficient on its own.
+That result was read as weak evidence at the time. The slot order was a guess, two of the values were zero,
+and one of those (`+0x10`, the millisecond time) is zero *legitimately* on a LAN, where the probe's round trip
+rounds to under a millisecond. A console that validates its inputs would reject that, and a console that
+ignores contents entirely would have answered anyway, so the run rules out neither the structure nor the
+counter. Not "sending the frame is not sufficient on its own", the conclusion first drawn here: once the frame
+lands, the route completes.
 
-The client counter of 5 is, separately, **not** a guess and is now confirmed twice over: the login passcode
+The client counter of 5 is, separately, not a guess and is confirmed twice over: the login passcode
 is a client control frame, and the same code path at counter 5 was accepted by a real console on the LAN
 route in this session (`0x0004` prompt → our submit → `0x0005` = `00` → session id → stream). Each direction
 continues from its own encrypted `/sess/ctrl` fields — the client's five spend 0–4, the console's single
@@ -445,12 +445,11 @@ That single fault produced two symptoms that both looked route-specific and neit
 With the sequence advancing, the rendezvous route completes: probe report → `0x0034` stream-ready → the
 console serves the session, and the stream loop runs.
 
-**Method note, worth keeping.** Three theories fitted the evidence — wrong counter, wrong key, route-specific
-key schedule — and all three were wrong. What settled it was picking a question they could not all survive:
-*is our encryption wrong, or is the console not reading us at all?* `0x0910` answers it, being the one client
-frame with a guaranteed reply (`0x8910`). The console echoed it on LAN and ignored it on the rendezvous
-route, localising the fault to the transport rather than the cipher; the capture then showed every one of our
-data chunks carrying the same sequence number.
+**Method note, worth keeping.** Three theories fitted the evidence (wrong counter, wrong key, route-specific
+key schedule) and all three were wrong. `0x0910` separates "our encryption is wrong" from "the console is not
+reading us at all", being the one client frame with a guaranteed reply (`0x8910`). The console echoed it on
+LAN and ignored it on the rendezvous route, localising the fault to the transport rather than the cipher; the
+capture then showed every one of our data chunks carrying the same sequence number.
 
 #### Superseded — written before the above was found (2026-09-05)
 
@@ -458,15 +457,21 @@ Against one locked console, back to back: the **LAN** route accepted the passcod
 **account** route's identical submit drew no response at all — no login result, no session id, just the next
 heartbeat. Counters 0, 1, 5 and 6 were each tried; all four were ignored in the same way, so this is not the
 counter. Since the console's *own* frames on that same association decrypt correctly with our control key
-(the session-id oracle above), the control key is not wrong either. Unexplained.
+(the session-id oracle above), the control key is not wrong either. Unexplained when written; the sequence bug
+above is the explanation.
 
-**Still `[X]`: the client→console `0x000d`.** 16 bytes, sent a second or two after the bandwidth probe
-finishes, on both routes; the console answers `0x0010` (8 bytes). Its plaintext cannot be recovered from the
-captures we hold — those are the vendor client's sessions, whose control key is its own — and our client
-does not send one, so there is nothing of ours to decrypt. It is the last frame standing between the
-rendezvous route and a served session: see `ROADMAP.md`.
+**No longer open: the client→console `0x000d`.** 16 bytes, sent a second or two after the bandwidth probe
+finishes, on both routes; the console answers `0x0010` (8 bytes). Its type and length are visible in the
+captures we hold and its plaintext is not: those are the vendor client's sessions, whose control key is its
+own. When this was written our client did not send one, and it was the last frame standing between the
+rendezvous route and a served session. It now does (structure above) and the route completes ("SOLVED"
+above); the slot order is what stays `[X]`.
 
 ## `RPCS` binary control frame format
+
+> **Scope:** this is the frame of the v2 control plane, which the captured client was speaking;
+> [`ps5-v2-control-plane.md`](ps5-v2-control-plane.md) §9 has its full layout. The v1 control plane's frame
+> carries no `RPCS` magic: it is the 8-byte header under "What rides inside a `0x02` chunk" above.
 
 Observed structure, present in every `RPCS`-prefixed packet in the capture:
 
@@ -497,11 +502,6 @@ as tentative until corroborated by a second capture.
 
 ## What's still needed
 
-- What actually identifies a session/peer at this layer, now that the field once assumed to be a
-  connection ID is known to be a fixed constant (see the revised header table above) - the
-  remaining undecoded 4-byte field at offset 6 is the leading candidate.
-- A PIN-based/local "Link Device" pairing capture - see `ps5-v2-control-plane.md` for why
-  this, not general "first-time registration," is the remaining pairing gap.
 - A capture of the PS4 equivalent flow, once available, to identify what differs from PS5.
 - Whether the plain-TCP control-channel transport (`ps5-local-discovery.md`) is used under any
   conditions beyond "console has no internet and was found via local SRCH broadcast."

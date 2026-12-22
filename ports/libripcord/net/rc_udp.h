@@ -1,10 +1,6 @@
 /*
- * A UDP socket opened the way every port needs it opened.
- *
- * Shared so no port opens its own: fcntl(F_SETFL, O_NONBLOCK) is correct on the 3DS and returns -1 on
- * the PS3, whose sockets are lv2 descriptors rather than newlib file descriptors, and a blocking socket
- * inside Takion's poll loops is a hang. Non-blocking mode goes through rc_socket_set_nonblocking
- * (rc_tcp.h).
+ * A UDP socket opened the way every port needs it opened: non-blocking, through
+ * rc_socket_set_nonblocking (rc_tcp.h). Ports use this instead of opening their own.
  */
 #ifndef RC_UDP_H
 #define RC_UDP_H
@@ -14,38 +10,29 @@
 
 /*
  * Opens a non-blocking UDP socket and fills `out_peer` with the address of `host`:`port`. Returns the
- * socket, or -1 - and -1 covers "could not create it" and "could not make it non-blocking" alike, because
- * a blocking socket is not a usable result here and returning one would be worse than failing.
+ * socket, or -1 if it could not be created or could not be made non-blocking.
  *
  * `rcvbuf_bytes` asks for a receive buffer; 0 leaves the platform default. A keyframe arrives as a burst
- * of back-to-back datagrams - ~24 KB across roughly twenty of them at 960x540 - and if the socket's
- * buffer is smaller than the burst, the stack drops the tail before any draining can reach it.
+ * of back-to-back datagrams, and a buffer smaller than the burst drops its tail.
  *
  * The host must be a dotted quad; no name resolution happens here.
  */
 int rc_udp_open(const char *host, unsigned port, struct sockaddr_in *out_peer, int rcvbuf_bytes);
 
 /*
- * WHAT THE RECEIVE BUFFER ACTUALLY IS. SO_RCVBUF is a hint: a platform may round it, cap it, double it
- * for bookkeeping, or ignore it, and the setsockopt return says only that the request was accepted.
- *
- * Returns the size the platform reports, or 0 if it will not say. A buffer smaller than a burst loses
- * the tail of that burst, and the symptom is loss that looks exactly like the network.
+ * The receive buffer size the platform reports, or 0 if it will not say. SO_RCVBUF is a hint: a platform
+ * may round it, cap it, double it or ignore it, so check what was granted.
  */
 int rc_udp_rcvbuf_actual(int sock);
 
 /*
- * A non-blocking UDP socket BOUND to a local port, for a socket whose port must be known before anything
+ * A non-blocking UDP socket bound to a local port, for a socket whose port must be known before anything
  * is sent on it: the rendezvous route advertises that port in a signaling OFFER and asks STUN what the NAT
  * maps it to (rc_stun_gather needs a bound socket), and only then talks to the console from it.
  *
  * `bind_address` is 4 bytes in network order, or NULL for INADDR_ANY. `port` 0 lets the platform choose.
  * The port actually bound is read back into *out_port (host order; may be NULL). `rcvbuf_bytes` as for
- * rc_udp_open. Returns the socket or -1. The socket is not connect()ed: every reader in the core uses
- * sendto/recvfrom, and on BSD sockets a sendto with an address on a connected UDP socket fails.
- *
- * .NET chooses the port with a throwaway bind (HalyardAccountConsoleSession.FreeUdpPort) and binds the real
- * socket later, leaving a window where something else can take the port; this binds once and keeps it.
+ * rc_udp_open. Returns the socket or -1. The socket is not connect()ed: use sendto/recvfrom.
  */
 int rc_udp_open_bound(const uint8_t bind_address[4], unsigned short port, int rcvbuf_bytes,
                       unsigned short *out_port);

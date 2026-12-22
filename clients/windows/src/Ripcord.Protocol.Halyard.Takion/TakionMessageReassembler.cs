@@ -1,35 +1,31 @@
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// Reassembles control messages from reliable DATA chunks. A large ControlMessage (e.g. SESSION_REQUEST's
-/// ~1.5 KB launchSpec) is split across consecutive DATA chunks on the same channel, each carrying a payload
-/// fragment; only the final chunk has the ending bit set. This buffers fragments per channel and yields the
-/// concatenated message when the ending chunk arrives (spec §8; fragmentation confirmed on the wire).
-///
-/// In-order delivery (dropping/holding out-of-order sequence numbers) is the reliable-delivery layer's job;
-/// this type assumes it is fed the accepted, in-order chunks for a channel.
+/// Reassembles control messages from reliable DATA chunks. A large ControlMessage is split across
+/// consecutive DATA chunks on one channel, and only the final chunk has the ending bit set (spec §8;
+/// fragmentation confirmed on the wire). Buffers fragments per channel and yields the message when the ending
+/// chunk arrives. Must be fed accepted, in-order chunks: ordering is the reliable-delivery layer's job.
 /// </summary>
 public sealed class TakionMessageReassembler
 {
     private readonly Dictionary<ushort, List<byte>> _partial = [];
 
     /// <summary>
-    /// Feed one in-order DATA chunk. Returns the complete message bytes when <paramref name="chunk"/> ends a
-    /// message, otherwise null (the fragment is buffered).
+    /// Feeds one in-order DATA chunk. Returns the complete message when <paramref name="chunk"/> ends one,
+    /// otherwise null (the fragment is buffered).
     /// </summary>
     public byte[]? Accept(in TakionDataChunk.Parsed chunk)
     {
-        // "First" is positional: a fragment is the first of a message iff nothing is buffered for its channel.
-        // The first fragment's payload sits at offset 9, continuation fragments at offset 8.
+        // A fragment is the first of a message iff nothing is buffered for its channel.
         bool first = !_partial.ContainsKey(chunk.Channel);
         if (first && !chunk.HasFirstPayload)
         {
-            return null; // too short to be a first fragment: malformed, so dropped rather than delivered empty
+            return null; // too short to be a first fragment: dropped, not delivered empty
         }
 
         ReadOnlyMemory<byte> frag = first ? chunk.FirstPayload : chunk.ContinuationPayload;
 
-        // Fast path: a self-contained message (first fragment that also ends the message).
+        // A single-chunk message.
         if (chunk.EndOfMessage && first)
         {
             return frag.ToArray();
@@ -52,6 +48,6 @@ public sealed class TakionMessageReassembler
         return buffer.ToArray();
     }
 
-    /// <summary>Discard any partially-accumulated fragments (e.g. on reset).</summary>
+    /// <summary>Discards any buffered fragments.</summary>
     public void Reset() => _partial.Clear();
 }

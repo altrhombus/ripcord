@@ -4,8 +4,7 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Sessions;
 
 /// <summary>
-/// How a pad is attached. A portable mirror of the input stack's own transport enum, which lives in a
-/// Windows-only assembly — the same "front end maps its types onto ours" pattern as <c>AccentRole</c>.
+/// How a pad is attached. A portable mirror of the input stack's own transport enum; the front end maps onto it.
 /// </summary>
 public enum ControllerLink
 {
@@ -15,46 +14,30 @@ public enum ControllerLink
 }
 
 /// <summary>
-/// What route, if any, the rung-1 notice may offer for going a rung deeper.
-///
-/// <para>
-/// Portable and semantic, never a key name: a literal "F3" pill whatever the player has in their hands
-/// would, on a handheld, name a key that is not on the device. Which glyph or word each of
-/// these becomes is the front end's business, and the front end already tracks the input mode for its hint
-/// bar — this only says whether a route exists.
-/// </para>
+/// What route, if any, the rung-1 notice may offer for going a rung deeper. Semantic, never a key name: the
+/// front end chooses the glyph or word.
 /// </summary>
 public enum AlertHint
 {
-    /// <summary>
-    /// Say nothing. The pad case: nothing in the stream layer takes gamepad input by design, so every route
-    /// out of rung 1 is one a pad cannot walk, and naming one would be worse than silence.
-    /// </summary>
+    /// <summary>Say nothing. The pad case: nothing in the stream layer takes gamepad input.</summary>
     None,
 
     /// <summary>A keyboard shortcut is available. The front end names the key.</summary>
     Key,
 
-    /// <summary>The notice itself is the control. Touch, where a target you can hit beats a key you cannot.</summary>
+    /// <summary>The notice itself is the control. The touch case.</summary>
     Tap,
 }
 
 /// <summary>One capability worth advertising about the picture currently on screen.</summary>
 /// <param name="Accent">
-/// Whether it is the headline capability rather than a supporting one. The <em>emphasis</em>, not the colour —
-/// which brush that becomes is the front end's business.
+/// Whether it is the headline capability, not a supporting one. Emphasis, not colour: the front end picks the brush.
 /// </param>
 public readonly record struct CapabilityPill(string Label, bool Accent);
 
 /// <summary>
-/// Everything the streaming surface shows, as one value.
-///
-/// <para>
-/// Split into the overlay and the diagnostics panel because the two change at completely different rates: the
-/// overlay changes a handful of times per session, the panel twice a second. Keeping them as one flat record
-/// would make every stats tick recompose the overlay's strings as well, and — worse for reading the code —
-/// would put "why can't I connect" and "how fast is the decoder" at the same altitude.
-/// </para>
+/// Everything the streaming surface shows, as one value. The overlay fields change a handful of times per
+/// session; <see cref="SessionDiagnosticsState"/> changes twice a second.
 /// </summary>
 public sealed record SessionViewState(
     bool StatusVisible,
@@ -63,19 +46,18 @@ public sealed record SessionViewState(
     /// <summary>The raw reason behind a failure, shown small under it for a bug report; empty otherwise.</summary>
     string StatusTechnical,
 
-    /// <summary>Whether to show a busy indicator: something is still in progress, so waiting is the right thing.</summary>
+    /// <summary>Whether to show a busy indicator: something is still in progress.</summary>
     bool StatusBusy,
 
     /// <summary>
-    /// Whether to offer the retry/leave actions. True exactly when the status is terminal — a state the session
-    /// will not leave on its own, so the user has to choose something.
+    /// Whether to offer the retry/leave actions. True exactly when the status is terminal: a state the session
+    /// will not leave on its own.
     /// </summary>
     bool StatusActionsVisible,
 
     /// <summary>
-    /// Whether "Back to consoles" is the action that leads, rather than trying again. True when the console
-    /// ended the stream itself — most often because the player just put it into rest mode — where trying again
-    /// would wake the console they had just put to sleep.
+    /// Whether "Back to consoles" is the action that leads, not trying again. True when the console ended the
+    /// stream itself, most often because the player just put it into rest mode.
     /// </summary>
     bool StatusLeadsBack,
 
@@ -83,62 +65,46 @@ public sealed record SessionViewState(
     string StatusRetryLabel,
 
     /// <summary>
-    /// The status is up over a picture rather than over black: this stream has shown video, and its last frame
-    /// stays on screen while it reconnects. The cue for the front end to put something behind the words. Over the
-    /// black of a first connect they need nothing, and a card there would be ceremony; over a frozen game
-    /// white text is hard to read.
+    /// The status is up over a picture, not over black: this stream has shown video, and its last frame stays
+    /// on screen while it reconnects. The cue for the front end to put something behind the words.
     /// </summary>
     bool StatusOverPicture,
 
     /// <summary>
-    /// What the quiet way out says: "Stop trying" while reconnecting, "Back to consoles" while connecting. During
-    /// a reconnect the countdown is what is being abandoned, and a plain "Back" reads as leaving something that
-    /// is still working (design.md).
+    /// What the quiet way out says: "Stop trying" while reconnecting, "Back to consoles" while connecting
+    /// (design.md).
     /// </summary>
     string ConnectEscapeLabel,
 
-    /// <summary>
-    /// A quiet way out of a connect that has run long enough to feel stuck.
-    ///
-    /// <para>
-    /// Not offered on entry. A Cancel shown the instant you press Play is ceremony, and it invites abandoning
-    /// a connect that was about to succeed.
-    /// </para>
-    /// </summary>
+    /// <summary>A quiet way out of a connect that has run long enough to feel stuck. Not offered on entry.</summary>
     bool ConnectEscapeVisible,
 
     /// <summary>
-    /// The session is live and a picture is arriving. The front end's cue to go immersive; kept as state rather
-    /// than an event so a surface that attaches late still knows where it stands.
+    /// The session is live and a picture is arriving. The front end's cue to go immersive.
     /// </summary>
     bool IsStreamLive,
 
     /// <summary>
-    /// Rung 1 of the HUD: something is wrong and has stayed wrong long enough to be worth saying over a
-    /// running game. Gated by <see cref="HealthAlertGate"/> rather than read straight off the verdict, and
-    /// suppressed both while the status overlay is up and once the HUD itself is open, since each of those
-    /// already says the same thing in more words.
+    /// Rung 1 of the HUD: something is wrong and has stayed wrong long enough to say over a running game.
+    /// Gated by <see cref="HealthAlertGate"/>, and suppressed while the status overlay is up and once the HUD
+    /// is open.
     /// </summary>
     bool AlertVisible,
 
-    /// <summary>
-    /// Whether the notice may offer a way deeper, and by what route. See <see cref="Sessions.AlertHint"/>.
-    /// </summary>
+    /// <summary>Whether the notice may offer a way deeper, and by what route.</summary>
     AlertHint AlertHint,
 
-    /// <summary>How much of the HUD is on screen. See <see cref="DiagnosticsRung"/>.</summary>
+    /// <summary>How much of the HUD is on screen.</summary>
     DiagnosticsRung Rung,
 
     /// <summary>
     /// How far the connect sequence has got, for the trail. <see langword="null"/> whenever the status on
-    /// screen did not come from that sequence — a reconnect, a stall, a close — because a trail that keeps
-    /// its last position through an unrelated state is claiming progress it does not have.
+    /// screen is not a step of a connect: a stall, a failure, a close.
     /// </summary>
     ConnectPhase? Phase,
 
     /// <summary>
-    /// Which pads are attached, one per line. At the top level rather than inside the diagnostics record because
-    /// it changes when hardware is plugged in, not on the twice-a-second stats cadence.
+    /// Which pads are attached, one per line. Changes when hardware is plugged in, not on the stats cadence.
     /// </summary>
     string ConnectedControllers,
 
@@ -166,12 +132,8 @@ public sealed record SessionViewState(
 }
 
 /// <summary>
-/// The diagnostics overlay's readout.
-///
-/// <para>
-/// Every field is a finished string. The formatting, arithmetic and threshold judgement behind them live in
-/// <see cref="SessionViewModel"/>, where they are exercised without a console or a GPU; none of it needs either.
-/// </para>
+/// The diagnostics overlay's readout. The strings are finished: <see cref="SessionViewModel"/> does the
+/// formatting, arithmetic and threshold judgement.
 /// </summary>
 public sealed record SessionDiagnosticsState(
     // ---- device ----
@@ -190,8 +152,8 @@ public sealed record SessionDiagnosticsState(
     IReadOnlyList<CapabilityPill> CapabilityPills,
 
     /// <summary>
-    /// A stable identity for the pill set, so a front end that has to build elements for each one can skip the
-    /// rebuild when nothing has changed. Rebuilding twice a second churns layout for no visible difference.
+    /// A stable identity for the pill set, so a front end that builds elements for each pill can skip the
+    /// rebuild when nothing has changed.
     /// </summary>
     string CapabilityPillSignature,
 
@@ -223,9 +185,8 @@ public sealed record SessionDiagnosticsState(
     string HealthTip,
 
     /// <summary>
-    /// The rung-1 line: the same verdict as <see cref="Health"/>, plus the single clause a player can act on.
-    /// Separate from the headline so all three rungs still say the same sentence — see
-    /// <see cref="StreamHealthVerdict.Notice"/>.
+    /// The rung-1 line: the same verdict as <see cref="Health"/>, plus the single clause a player can act on
+    /// (<see cref="StreamHealthVerdict.Notice"/>).
     /// </summary>
     string HealthNotice,
     StreamHealthLevel HealthLevel,
@@ -234,9 +195,8 @@ public sealed record SessionDiagnosticsState(
     string HeroLoss,
 
     /// <summary>
-    /// The decoded picture size as numbers rather than as the display string beside it. The front end has
-    /// to compute a letterbox from it — see <see cref="HudPlacement"/> — and parsing that back out of
-    /// "1920×1080" would be inventing a format to re-read.
+    /// The decoded picture size as numbers, for the front end's letterbox computation
+    /// (<see cref="HudPlacement"/>).
     /// </summary>
     int VideoWidth,
     int VideoHeight,
@@ -244,9 +204,8 @@ public sealed record SessionDiagnosticsState(
     // ---- instrument severities ----
 
     /// <summary>
-    /// How each plotted metric stands against its own threshold, so a stroke's colour carries information
-    /// rather than merely identifying which row it belongs to. Bitrate has no severity by construction —
-    /// there is no bitrate that is wrong by itself. See <see cref="MetricPlot"/>.
+    /// How each plotted metric stands against its own threshold; it sets the stroke's colour
+    /// (<see cref="MetricPlot"/>). Bitrate has no severity.
     /// </summary>
     MetricSeverity FramesSeverity,
     MetricSeverity LatencySeverity,

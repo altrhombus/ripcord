@@ -1,8 +1,7 @@
 namespace Ripcord.Media.Interop
 {
-    // Shared-mode WASAPI audio output. The session's audio path decodes to interleaved float PCM at
-    // the device mix format and pushes it via SubmitFloatPcm; a render thread drains it to the
-    // endpoint.
+    // Shared-mode WASAPI audio output. The caller submits interleaved float PCM at the device mix
+    // format; a render thread drains it to the endpoint.
     [default_interface]
     runtimeclass AudioRenderer
     {
@@ -14,9 +13,8 @@ namespace Ripcord.Media.Interop
         UInt32 SampleRate{ get; };
         UInt32 Channels{ get; };
 
-        // Interleaved float samples at SampleRate/Channels. Non-blocking; buffered for the render thread.
-        // sampleCount is how many leading entries of the array are valid, so callers can hand over a reused
-        // buffer without slicing (which would allocate on the audio path every frame). Pass 0 to mean "all".
+        // Interleaved float samples at SampleRate/Channels. Non-blocking. sampleCount is the number of valid
+        // leading entries, so a caller can reuse its buffer; 0 means all.
         void SubmitFloatPcm(Single[] interleaved, UInt32 sampleCount);
 
         void Start();

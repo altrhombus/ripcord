@@ -1,5 +1,4 @@
-// Pairing through the account, with no PIN: the whole flow the lab's `account-pair` ran, moved here so the
-// app and the lab run one copy of it. The counterpart of ProtocolLab's account pairing.
+// Pairing through the account, with no PIN. The app and the lab both run this.
 //
 // The console's LAN address and id come from discovery when it is on this network, and otherwise from its
 // OFFER. Nothing is stored here: the caller decides where the record goes.

@@ -1,20 +1,18 @@
 // The account route's rendezvous: account ("web"/no-PIN) pairing, and the internet-play connect that
-// shares its sequence. Ported from HalyardAccountPairing.cs (PairAsync, ConnectAsync and the RunAsync they
-// share), with the UDP steps behind AccountRouteTransport.
+// shares its sequence. The UDP steps are behind AccountRouteTransport.
 //
-// THE TIMELINE, which is the whole point of this type and is kept exactly:
+// The timeline, which must be kept exactly:
 //
 //    1. fresh data1/data2                                              transport.makeSeedKeyMaterial
-//    2. subscribe to the push channel, then start its loop, BEFORE triggering the console, so a seed or
+//    2. subscribe to the push channel, then start its loop, before triggering the console, so a seed or
 //       an OFFER published the instant it joins is not missed
 //    3. wait for the push upgrade (the session binds to the live connection when it is created)
 //    4. create the session; send the connect command carrying data1/data2
 //    5. wait for the console to join                                   only when we have a hashed id
 //    6. wait for customData1 and recover the seed                      only when registering
-//    7. wait for the console's OFFER (it initiates; offering first was tried live and the console
-//       TERMINATE-d)
+//    7. wait for the console's OFFER (it initiates; if we offer first the console sends TERMINATE)
 //    8. POST our OFFER
-//    9. OUR DATAGRAM INIT                                              transport.openAssociation
+//    9. our datagram Init                                              transport.openAssociation
 //   10. POST our ACCEPT naming the console's sid
 //   11. finish: register (pairing), or hand the session over (connect)
 //   12. leave the session and stop the push loop (pairing, or any failure)
@@ -25,7 +23,7 @@
 import Foundation
 import Synchronization
 
-/// What identifies the console and account. The .NET HalyardAccountPairingRequest.
+/// What identifies the console and account.
 public struct AccountRendezvousRequest: Sendable, Equatable {
     public var consoleID: String
     /// The console's reachable host, for the registration and as the preferred path.
@@ -36,13 +34,12 @@ public struct AccountRendezvousRequest: Sendable, Equatable {
     /// This Mac's 16-byte device id.
     public var clientDeviceID: [UInt8]
     public var family: ConsoleFamily
-    /// The wire client-type tag. `Windows`, as .NET: whether another value is accepted is [X].
+    /// The wire client-type tag. `Windows`: whether another value is accepted is [X].
     public var clientType: String
-    /// Our 20-byte signaling id. Empty skips the join wait and the whole OFFER/Init/ACCEPT exchange, which
-    /// is .NET's TCP fallback and which an account console refuses.
+    /// Our 20-byte signaling id. Empty skips the join wait and the whole OFFER/Init/ACCEPT exchange for a
+    /// TCP fallback, which an account console refuses.
     public var localHashedID: [UInt8]
     /// Where our control transport speaks from: our `LOCAL` candidate, and the `mappedAddr` of our ACCEPT.
-    /// The vendor's OFFER lists the very port its 9303 traffic then comes from.
     public var localEndpoint: UDPEndpoint?
     /// That socket's STUN mapping, if one was found.
     public var reflexiveEndpoint: UDPEndpoint?
@@ -67,7 +64,7 @@ public struct AccountRendezvousOptions: Sendable {
     /// How long to wait for customData1 after the command.
     public var seedTimeout: Duration = .seconds(30)
     /// How long to wait for the console to join, for its OFFER, and for each later OFFER. Separate from the
-    /// seed wait because they are separate events and either can come first.
+    /// seed wait: either can come first.
     public var offerTimeout: Duration = .seconds(30)
     /// Progress lines for a harness. Also switches on the session readbacks, which exist only to be logged.
     public var log: (@Sendable (String) -> Void)?
@@ -111,17 +108,16 @@ public struct AccountConnection<Registration: Sendable>: Sendable {
 
 /// The cloud half of a connect, held open for as long as the stream runs.
 ///
-/// A connect cannot leave the session as pairing does: leaving ends the session the console joined, and the
-/// console tears the association down with it (observed live as a control connection that timed out right
-/// after a rendezvous that had otherwise gone perfectly). And it must keep acknowledging: the console goes on
+/// A connect must not leave the session as pairing does: leaving ends the session the console joined, and
+/// the console tears the association down with it. And it must keep acknowledging: the console goes on
 /// signaling for the life of the session, and gives up on a message it gets no RESULT for.
 public final class AccountSessionLifetime: Sendable {
     private let closeOnce: Mutex<(@Sendable () async -> Void)?>
 
     init(close: @escaping @Sendable () async -> Void) { closeOnce = Mutex(close) }
 
-    /// Unsubscribes, leaves the session (announced on the still-live push connection, as the vendor's last
-    /// frame is a members:deleted for itself), then stops the push loop. Idempotent.
+    /// Unsubscribes, leaves the session (announced on the still-live push connection), then stops the push
+    /// loop. Idempotent.
     public func close() async {
         let close = closeOnce.withLock { value in
             defer { value = nil }
@@ -167,9 +163,7 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
 
     /// Reaches an already-paired console over the account route and hands back the live session.
     ///
-    /// - Parameter registerFirst: register on the same association before handing it over. The console
-    ///   publishes a customData1 on every account-route session, and both captures show rgst, init and ctrl
-    ///   on one association, which is what suggests registration is part of each session; the seed is
+    /// - Parameter registerFirst: register on the same association before handing it over. The seed is
     ///   waited for only when this is set.
     public func connect(_ request: AccountRendezvousRequest, push: PushChannel, pushServer: PushServerInfo,
                         accessToken: String, registerFirst: Bool) async throws -> AccountConnection<Transport.Registration> {
@@ -250,9 +244,8 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
                 if message.expectsResult {
                     Self.acknowledge(message, shared: shared, signaling: signaling, request: request, log: log)
                 }
-                // The console's own OFFER (the exchange is symmetric: both sides offer). A repeat of the first
-                // is the push channel delivering it twice, which it does routinely; a new sid is the media
-                // connection being offered.
+                // The console's own OFFER (both sides offer). A repeat of the first is the push channel
+                // delivering it twice, which it does routinely; a new sid is the media connection.
                 if message.action == "OFFER", let hashed = message.localHashedID, !hashed.isEmpty {
                     if shared.offer.succeed(message) { return }
                     if let first = shared.offer.current, message.sid != first.sid {
@@ -274,8 +267,7 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
         let teardown: @Sendable () async -> Void = { [self] in
             push.unsubscribe(subscription)
             // Before the push loop goes down, so the leave is announced on a live connection. Always, success
-            // or failure: a session left behind is one stale membership per attempt, and pairing is a thing
-            // users retry.
+            // or failure: a session left behind is a stale membership.
             if let sessionID = shared.liveSessionID.withLock({ $0 }) { await self.leaveQuietly(sessionID) }
             pushLoop.cancel()
             _ = await pushLoop.result
@@ -316,8 +308,8 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
         log("connect command sent (data1/data2)")
 
         // Joined, waited-and-it-never-came, or never waited: three states, so a failure below cannot claim
-        // the console never turned up when nothing looked. Joining is the first moment it can be messaged;
-        // it is NOT the moment to offer (see step 7 at the top).
+        // the console never turned up when nothing looked. Joining is not the moment to offer (step 7 at
+        // the top).
         var consoleJoined: Bool?
         if !request.localHashedID.isEmpty {
             do {
@@ -366,10 +358,10 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
 
         var associationOpened = false
         if !request.localHashedID.isEmpty {
-            // Now, and not a moment earlier: a sessionMessage reaches only a member, and the console's OFFER
-            // is what tells us it is one. Still before the prelude: the console must have seen the id and
-            // port we are about to speak from. All three candidates, since off the console's network a lone
-            // LOCAL one is a private address on somebody else's.
+            // Only now: a sessionMessage reaches only a member, and the console's OFFER is what tells us it
+            // is one. Still before the prelude: the console must have seen the id and port we are about to
+            // speak from. All three candidates, since off the console's network a lone LOCAL one is a
+            // private address on somebody else's.
             try await signaling.sendOffer(sessionID: sessionID, accountID: request.accountID,
                                           consoleDUID: request.consoleDUID,
                                           candidates: Self.ourCandidates(local: request.localEndpoint,
@@ -377,11 +369,10 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
                                           localHashedID: request.localHashedID,
                                           reqID: Self.ourOfferReqID, sid: Self.ourStreamID)
 
-            // Our Init goes out HERE: after our OFFER, before our ACCEPT. Before the OFFER, the console has not
-            // seen our id, discards the Init and opens an association of its own; after the whole exchange,
-            // our POSTs have taken about two seconds and the console, which initiates ~200 ms after our OFFER,
-            // is already retrying. This is where the captured vendor client's Init sits (one POST at t+18.85,
-            // its Init at t+20.33, two more POSTs at t+20.34). [X] why the console tolerates the wait there.
+            // Our Init goes out here: after our OFFER, before our ACCEPT. Before the OFFER, the console has
+            // not seen our id, discards the Init and opens an association of its own; after the ACCEPT, the
+            // console, which initiates about 200 ms after our OFFER, is already retrying. [X] why the
+            // console tolerates the wait there.
             do {
                 try await transport.openAssociation(context)
                 associationOpened = true
@@ -416,15 +407,13 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
             log("the console never offered a media connection")
             return nil
         }
-        // No fallback for the media leg: which port the console would serve A/V on at its known host is not
-        // something to guess, so an offer with no usable candidate is reported as no media path.
+        // No fallback for the media leg: an offer with no usable candidate is reported as no media path.
         guard let path = ConsoleCandidates.choose(mediaOffer.candidates,
                                                   sharesSubnet: transport.sharesSubnetWithLocalInterface),
               let local = request.localEndpoint else { return nil }
 
-        // Our sid and reqIds count on from the control connection's, as the captured client's do for its
-        // second stream. The sid is the half that matters: the console takes our id for this leg from the
-        // OFFER, and offering stream 1 again made its second connection collide with its first.
+        // Our sid and reqIds count on from the control connection's. The console takes our id for this leg
+        // from the OFFER, and offering stream 1 again makes its second connection collide with its first.
         try await signaling.sendOffer(sessionID: outcome.sessionID, accountID: request.accountID,
                                       consoleDUID: request.consoleDUID,
                                       candidates: Self.ourCandidates(local: UDPEndpoint(address: local.address, port: localPort),
@@ -441,7 +430,7 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
 
     // MARK: - Pieces
 
-    /// Our stream id and the reqIds of our OFFER and ACCEPT for the first connection: the captured client's
+    /// Our stream id and the reqIds of our OFFER and ACCEPT for the first connection: the observed client's
     /// 1, 1 and 2. It counts on from these for the media connection.
     static var ourStreamID: Int { 1 }
     static var ourOfferReqID: Int { 1 }
@@ -467,11 +456,10 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
         return candidates
     }
 
-    /// The seed-timeout message, ordered by how far upstream the fault is, because the first true statement
-    /// is the useful one. A console that never joined cannot have published anything, so blaming the seed
-    /// there names a consequence and hides the cause. Signed out of PSN is one such cause and the invisible
-    /// one: such a console still answers on the LAN and still looks available in the console list, which
-    /// carries no presence field (five runs, 2026-09-24, in the .NET record).
+    /// The seed-timeout message, ordered by how far upstream the fault is: the first true statement is the
+    /// useful one. A console that never joined cannot have published anything. Signed out of PSN is one such
+    /// cause: such a console still answers on the LAN and still looks available in the console list, which
+    /// carries no presence field.
     static func seedFailure(consoleJoined: Bool?, seen: Int, unreadable: Int) -> String {
         if consoleJoined == false && seen == 0 {
             return "The console never joined the session, so it never got as far as publishing a registration "
@@ -491,11 +479,9 @@ public final class AccountRendezvous<Transport: AccountRouteTransport>: Sendable
 
     /// Answers a console message with a RESULT carrying its reqId, the moment it arrives.
     ///
-    /// **Every console message, not the OFFER alone:** five captures show the vendor client acking the
-    /// console's ACCEPT too, within about 1.5 s. Fired from its
-    /// own task rather than awaited in the flow, because by the time the ACCEPT comes the flow has moved on
-    /// to the transport, and the console gives up about a second later. Deduplicated because the push channel
-    /// delivers duplicates routinely (each OFFER arrives twice).
+    /// Every console message, the ACCEPT as well as the OFFER. Fired from its own task, not awaited in the
+    /// flow: by the time the ACCEPT comes the flow has moved on to the transport, and the console gives up
+    /// about a second later. Deduplicated, because the push channel delivers each OFFER twice.
     private static func acknowledge(_ message: SignalingMessage, shared: Shared, signaling: any SignalingClient,
                                     request: AccountRendezvousRequest, log: (@Sendable (String) -> Void)?) {
         guard let sessionID = shared.liveSessionID.withLock({ $0 }) else { return }

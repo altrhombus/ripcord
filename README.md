@@ -7,7 +7,7 @@ over your home network or across the internet, and puts the game on whatever you
 Mac, and (because it seemed like a good idea at the time) a **PlayStation 3**.
 
 There's no vendor code here. [Provenance](#provenance) below explains how the protocol specification in
-[`docs/protocol/`](docs/protocol/) was worked out. It's worth a read, I promise.
+[`docs/protocol/`](docs/protocol/) was worked out.
 
 > **Not affiliated with Sony Interactive Entertainment.** "PlayStation", "PS5", "PS4" and "Remote Play" are
 > their trademarks, used here only to describe compatibility. See [`NOTICE`](NOTICE).
@@ -18,16 +18,15 @@ There's no vendor code here. [Provenance](#provenance) below explains how the pr
 
 ### A PlayStation 3 streams a PS5
 
-Yes, really! The PS3 port streams **720p at 60 frames a second from a PS5 or a PS4**. The console's own
-hardware decoder handles the video and the RSX scales it, so the whole video path costs **113 µs of a
-16,667 µs frame** (that's 0.68%). It pairs using the PS3's on-screen keyboard, and if the PS3 is signed in to
-your PlayStation Network account it finds your account id on its own, so you never have to type 19 digits
-with a controller. It even has a home screen that looks right at home on the XMB.
-The `ps3-v1.1` package is waiting on a run against the console; until it's published, the port builds from
-[`ports/ripcord-ps3`](ports/ripcord-ps3).
+The PS3 port streams 720p at 60 frames a second from a PS5 or a PS4. The console's own hardware decoder
+handles the video and the RSX scales it, so the whole video path costs 113 µs of a 16,667 µs frame (0.68%).
+It pairs using the PS3's on-screen keyboard, and if the PS3 is signed in to your PlayStation Network account
+it finds your account id on its own, so you never type 19 digits with a controller. Its home screen looks at
+home on the XMB. The `ps3-v1.1` package is waiting on a run against the console; until it's published, the
+port builds from [`ports/ripcord-ps3`](ports/ripcord-ps3).
 
-Along the way it measured the clock every timeout in the protocol depends on: **79,800,986 Hz against the
-79,800,000 we expected**. Twelve parts per million out. Not bad for a console from 2006.
+It also measured the clock every timeout in the protocol depends on: 79,800,986 Hz against the 79,800,000
+we expected, twelve parts per million out.
 
 ### The dotnet client, on Windows
 
@@ -48,18 +47,19 @@ This is the flagship, and the one heading for 1.0. It's been run against real co
 
 ### One engine to run them all
 
-The protocol also lives in a **Rust engine** (`engine/`), which will become the one engine under every
-first-class client. It's about **fourteen times faster per packet** than the C core it grew from (0.53 µs
-against 7.7 µs), it's fuzzed every night across ten targets with Miri watching over its C interface, and its
-first session on real hardware streamed 1080p60 HEVC for twenty seconds without losing a packet.
+The protocol lives in a Rust engine (`engine/`), the one engine under every first-class client: the dotnet
+client and the Apple clients both run on it. It's about fourteen times faster per packet than the C core it
+grew from (0.53 µs against 7.7 µs), it's fuzzed every night across ten targets with Miri watching over its C
+interface, and its first session on real hardware streamed 1080p60 HEVC for twenty seconds without losing a
+packet.
 
 ### A Mac app, with iPhone and Apple TV on the way
 
-The **Mac app** runs on that engine: a library of your consoles, pairing by sign-in or code, a stream window
+The Mac app runs on that engine: a library of your consoles, pairing by sign-in or code, a stream window
 with an inspector, Picture in Picture, recording, a menu bar extra, widgets, and Siri and Shortcuts actions.
 The Mac has streamed from a real PS5, on the LAN and over the internet, through its lab tool `ripcord-lab`.
-The app itself hasn't met a console yet (that's the next hardware session). **iPhone, iPad and Apple TV**
-share the same code, and their app builds but hasn't run on a device yet ([the plan](docs/ios-plan.md)).
+The app itself hasn't met a console yet; that's the next hardware session. iPhone, iPad and Apple TV share
+the same code, and their app builds but hasn't run on a device yet ([the plan](docs/ios-plan.md)).
 
 ### And the rest
 
@@ -94,8 +94,6 @@ share the same code, and their app builds but hasn't run on a device yet ([the p
 - **IPv6-only networks.** Everything is IPv4, including the STUN path internet play depends on.
 - **DualSense output and motion:** haptics, adaptive triggers, lightbar and gyro.
 - **Following a console paired by typed address** after its DHCP lease changes. Every other pairing route can.
-- **Internet play to a console in rest mode** probably fails in the dotnet client. Wake it first, or play on
-  the same network. (The Mac showed why on 2026-09-25, and the fix is in [`ROADMAP.md`](ROADMAP.md).)
 - **HDR after dragging the window** between an HDR display and an SDR one mid-stream hasn't been checked since
   Ripcord started tone-mapping HDR itself. Starting the stream on the display you'll watch it on is the tested
   path.
@@ -105,8 +103,7 @@ share the same code, and their app builds but hasn't run on a device yet ([the p
 
 ### Your first ten minutes with the dotnet client
 
-There's no download yet, so this describes the release zip that 1.0 will ship. Here's what a first run
-meets, so none of it is a surprise:
+There's no download yet, so this describes the release zip that 1.0 will ship, and what a first run meets:
 
 - **Unzip it somewhere it can stay,** not Downloads, and run `Ripcord.exe` from the `Ripcord` folder. Desktop
   shortcuts and the taskbar's jump list remember where it is.
@@ -142,8 +139,9 @@ meets, so none of it is a surprise:
 
 ### What's next
 
-1. **Windows on the Rust engine,** which now comes before 1.0 (the order is at the top of
-   [`ROADMAP.md`](ROADMAP.md)).
+1. **Finishing the dotnet client's move to the Rust engine,** which comes before 1.0. The app already runs
+   on nothing else; the ARM64 hardware run and moving the capture-grounded tests to the engine are left (the
+   order is at the top of [`ROADMAP.md`](ROADMAP.md)).
 2. **The dotnet client's 1.0:** a download a stranger can install, pair and play with. The short version and
    the checklist are in [`ROADMAP.md`](ROADMAP.md#10-the-short-version).
 3. **The Mac app's first hardware session,** then its first release.
@@ -152,8 +150,8 @@ meets, so none of it is a surprise:
 6. **Pairing a console port from your desktop,** so a PS3 never needs its own keyboard dance
    ([`docs/port-pairing.md`](docs/port-pairing.md)).
 
-[`ROADMAP.md`](ROADMAP.md) is the whole backlog, and [`docs/journal.md`](docs/journal.md) is the dated story of
-how everything above came to work. [`docs/README.md`](docs/README.md) maps the rest of the documentation.
+[`ROADMAP.md`](ROADMAP.md) is the whole backlog, and [`docs/README.md`](docs/README.md) maps the rest of the
+documentation.
 
 ---
 
@@ -180,9 +178,9 @@ msbuild Ripcord.slnx -restore -p:Platform=x64 -p:Configuration=Release
 dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=x64
 ```
 
-The dotnet client runs its own managed engine by default. `RIPCORD_ENGINE=rust` moves what has moved so far
-onto the Rust engine, today discovery and the LAN wake ([`docs/engine-plan.md`](docs/engine-plan.md), Phase 4);
-it is a developer setting, read once at start-up.
+The dotnet client runs on the Rust engine: discovery, wake, pairing and sessions, on the LAN and through your
+account ([`docs/engine-plan.md`](docs/engine-plan.md), Phase 4). There's no second engine to switch to; if
+`ripcord_engine.dll` is missing, the app says so and stops.
 
 Build Release for handhelds: Debug builds of the native DLLs link the Visual C++ debug runtime, which a
 machine without Visual Studio doesn't have. From WSL, pass `--artifacts-path` to keep build output off the
@@ -232,7 +230,8 @@ PlayStation.
 | `engine/` | The Rust engine, its C interface, and its fuzzers |
 | `ports/libripcord/` | The protocol in portable C, the console ports' core |
 | `ports/ripcord-ps3`, `ports/ripcord-3ds` | The console ports |
-| `tools/` | `ProtocolLab` (the harness), `HidCapture`, and the leak guard |
+| `clients/windows/tools` | `ProtocolLab` (the harness) and `HidCapture` |
+| `tools/` | The leak guard, and other repository tooling |
 
 `Halyard`, `Takion` and `Senkusha` are the codenames used throughout. Only `Halyard` is ours; the other two
 are the vendor's own names, kept as protocol terminology. [`docs/architecture.md`](docs/architecture.md) has
@@ -279,7 +278,8 @@ three confirmations about where protocol detail came from; `CONTRIBUTING.md` exp
 ## AI assistance disclosure
 
 Ripcord is developed with heavy use of AI coding assistants, in its protocol research, implementation, tests
-and documentation.
+and documentation. Commits name the model in a `Co-Authored-By` trailer; seven lack it by mistake (two of
+2026-08-02, two 3DS port commits of 2026-08-18, three of 2026-09-09) and were AI-assisted like the rest.
 
 The assistant works under the rules in [`CONTRIBUTING.md`](CONTRIBUTING.md), the same as every contributor: it
 is not used to obtain implementation detail from another Remote Play implementation, not its source,

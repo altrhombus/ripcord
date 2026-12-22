@@ -4,8 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The gate that replaced <c>lock</c> wherever the UI thread meets a device thread. What it must never do, wait in
-/// a way COM can pump through, cannot be observed from a test host; that it still excludes can.
+/// The gate used instead of <c>lock</c> where the UI thread meets a device thread. That it never waits in a way
+/// COM can pump through cannot be observed from a test host; that it excludes can.
 /// </summary>
 public class SpinGateTests
 {

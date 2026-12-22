@@ -8,10 +8,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// The cloud client's request bodies, byte for byte, and its reading of each response.
 ///
-/// <para>These bodies go to PSN and on to the console, and several details in them were matched against our own
-/// captures on purpose (a numeric accountId, empty-but-present fields, field order). The expected strings
-/// below are literals, not built by the serializer under test, so a change in how the client produces its
-/// JSON shows up here as a difference on the wire.</para>
+/// <para>The expected strings are literals matched against our own captures (a numeric accountId,
+/// empty-but-present fields, field order), not built by the serializer under test.</para>
 /// </summary>
 public class HalyardCloudClientWireTests
 {
@@ -19,13 +17,19 @@ public class HalyardCloudClientWireTests
     {
         public List<(string Method, string Path, string Body)> Sent { get; } = [];
 
+        public List<Uri> Addresses { get; } = [];
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
             string path = request.RequestUri!.AbsolutePath;
             Sent.Add((request.Method.Method, path, body));
+            Addresses.Add(request.RequestUri);
             string reply = path switch
             {
+                _ when path.EndsWith("/baseUrls/userProfile", StringComparison.Ordinal) =>
+                    """{"url":"https://prof.example/userProfile"}""",
+                _ when path.EndsWith("/remoteConsole/wakeUp", StringComparison.Ordinal) => "",
                 _ when path.EndsWith("/sessionMessage", StringComparison.Ordinal) => "",
                 _ when path.Contains("remotePlaySessions", StringComparison.Ordinal) =>
                     """{"remotePlaySessions":[{"sessionId":"s-1","members":[{"accountId":"42","platform":"PS5","deviceUniqueId":"d-1"}]}]}""",
@@ -107,9 +111,40 @@ public class HalyardCloudClientWireTests
         }
     }
 
+    // A PS4's wake as the current vendor client sends it, with the trailing supportCmd/protocolVer, down to
+    // the space after the roomId and clientType colons.
+    private const string LegacyWake =
+        """
+        {"dataTypeSuffix":"remotePlay","data":{"roomId": 0,"sessionId":"s-1","clientType": "Windows","data1":"a","data2":"b","supportCmd":"130000","protocolVer":"10.0"}}
+        """;
+
+    [Fact]
+    public async Task LegacyWake_AsksWhereTheProfileServiceIs_ThenWakesByOnlineId()
+    {
+        var (client, wire) = Build();
+        await client.WakeLegacyConsoleAsync("some one", "s-1", "Windows", ("a", "b"), CancellationToken.None);
+
+        Assert.Equal(2, wire.Sent.Count);
+        Assert.Equal(("GET", "/asm/v1/apps/me/baseUrls/userProfile"), (wire.Sent[0].Method, wire.Sent[0].Path));
+        Assert.Equal("POST", wire.Sent[1].Method);
+        Assert.Equal(
+            "https://prof.example/userProfile/v1/users/some%20one/remoteConsole/wakeUp?platform=PS4",
+            wire.Addresses[1].AbsoluteUri);
+        Assert.Equal(LegacyWake, wire.Sent[1].Body);
+    }
+
+    [Fact]
+    public async Task Messages_NameAPs4AsPs4()
+    {
+        var (client, wire) = Build();
+        await client.SendResultAsync("s-1", "42", "d-1", 7, CancellationToken.None, recipientPlatform: "PS4");
+
+        Assert.Contains("\"to\":[{\"accountId\":\"42\",\"deviceUniqueId\":\"d-1\",\"platform\":\"PS4\"}]",
+            Assert.Single(wire.Sent).Body);
+    }
+
     // The v2 remotePlay command is the v1 body plus data3/supportCmd/protocolVer, in the captured field order.
-    // The exact initialParams string (the part that reaches the console) is pinned; the outer envelope is shared
-    // with v1 and already covered above.
+    // Only the initialParams string, the part that reaches the console, is pinned here.
     private const string V2InitialParams =
         "{\"accountId\":1234567890123456789, \"roomId\":0, \"sessionId\":\"s-1\", \"clientType\":\"ct\", "
         + "\"data1\":\"a\", \"data2\":\"b\",\"supportCmd\":\"120000\",\"protocolVer\":\"1.0\", \"data3\":\"c\"}";

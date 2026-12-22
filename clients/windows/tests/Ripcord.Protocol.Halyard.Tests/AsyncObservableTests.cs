@@ -4,9 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// One terminal signal for every end but a dispose. A producer that cancels itself ends with an error rather
-/// than silently, so its observer is not left waiting for good; and a producer that returns normally after a
-/// dispose does not tell its observer OnCompleted.
+/// One terminal signal for every end but a dispose. A producer that cancels itself ends with an error, and
+/// a producer that returns normally after a dispose does not signal OnCompleted.
 /// </summary>
 public class AsyncObservableTests
 {
@@ -40,7 +39,7 @@ public class AsyncObservableTests
         Assert.Equal([1], recorder.Values);
     }
 
-    /// <summary>The case that ended silently: a producer's own cancellation, not ours.</summary>
+    /// <summary>A producer's own cancellation, not ours, ends with an error.</summary>
     [Fact]
     public async Task AProducerThatCancelsItself_EndsWithAnError()
     {
@@ -79,7 +78,7 @@ public class AsyncObservableTests
             }
             catch (OperationCanceledException) when (producerReturnsNormally)
             {
-                // a producer that treats its token as "stop" and returns, as the LAN search does
+                // a producer that treats its token as "stop" and returns
             }
             finally
             {

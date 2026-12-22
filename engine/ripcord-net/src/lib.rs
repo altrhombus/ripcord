@@ -2,13 +2,12 @@
 //! caller's thread. It owns every socket and the clock and holds no protocol knowledge; everything the
 //! protocol decides is the session's.
 //!
-//! The threading contract is the C client's (`halyard_client.h`): one host thread calls
-//! [`Client::connect`] and then [`Client::pump`] until it returns `false`. The driver creates no threads
-//! and takes no locks. Everything the host wants to tell the session is pulled through [`Host`] on that
-//! thread, so each host synchronises in its own terms.
+//! Threading: one host thread calls [`Client::connect`] and then [`Client::pump`] until it returns
+//! `false`. The driver creates no threads and takes no locks. Everything the host wants to tell the
+//! session is pulled through [`Host`] on that thread.
 //!
-//! Waiting is by polling every socket without blocking and sleeping briefly in between, as the C core
-//! does: `std` has no portable readiness API, and the sleep is bounded by the session's next deadline.
+//! Waiting is by polling every socket without blocking and sleeping briefly in between; the sleep is
+//! bounded by the session's next deadline.
 #![forbid(unsafe_code)]
 
 use std::collections::HashMap;
@@ -40,8 +39,7 @@ pub mod pairing;
 #[cfg(feature = "loopback-console")]
 pub mod testing;
 
-/// The most datagrams read from one socket before the others get a turn: a burst's worth (C's
-/// RC_AV_DRAIN_BURST).
+/// The most datagrams read from one socket before the others get a turn: a burst's worth.
 const DRAIN_BURST: usize = 256;
 /// The longest idle sleep. A host that needs a tighter loop passes a shorter wait to [`Client::pump`].
 const IDLE_SLEEP: Duration = Duration::from_millis(1);
@@ -110,12 +108,10 @@ fn endpoint(a: SocketAddr) -> Option<Endpoint> {
 /// Socket setup a platform needs and this crate cannot do itself, applied to every UDP socket the session
 /// opens, after it is bound.
 ///
-/// Windows is why it exists: unless `SIO_UDP_CONNRESET` is switched off, one ICMP port-unreachable for
-/// something a socket sent makes that socket's next receive fail with a connection reset (the dotnet
-/// client's `UdpChannelResetTests`). Switching it off is a `WSAIoctl`, which is `unsafe`, and this crate
-/// forbids `unsafe`; `socket2`, the one socket crate here, does not expose the option. So the C ABI, the
-/// one crate allowed `unsafe`, supplies the call (`ripcord-ffi`'s `winsock` module) and installs it with
-/// [`Client::set_udp_setup`]. A failed setup fails the socket's open, as a failed bind does.
+/// Windows needs it: unless `SIO_UDP_CONNRESET` is switched off, one ICMP port-unreachable for something
+/// a socket sent makes that socket's next receive fail with a connection reset. Switching it off is
+/// `unsafe`, which this crate forbids, so `ripcord-ffi`'s `winsock` module supplies the call and installs
+/// it with [`Client::set_udp_setup`]. A failed setup fails the socket's open, as a failed bind does.
 pub type UdpSetup = fn(&UdpSocket) -> std::io::Result<()>;
 
 fn open_udp(
@@ -281,10 +277,9 @@ impl Client {
                         }
                     }
                     // A reset is an ICMP report about something this socket sent, not a datagram: skip it and
-                    // read on, as the dotnet client's UdpChannel does. It only reaches here on Windows when
-                    // no UdpSetup switched SIO_UDP_CONNRESET off (a Rust host using this crate directly).
+                    // read on. Only seen on Windows when no UdpSetup switched SIO_UDP_CONNRESET off.
                     Err(e) if e.kind() == ErrorKind::ConnectionReset => {}
-                    // A would-block is "nothing yet"; any other ICMP error surfacing here is too, as in C.
+                    // A would-block is "nothing yet"; any other ICMP error surfacing here is too.
                     Err(_) => break,
                 }
             }
@@ -405,8 +400,8 @@ impl Client {
             self.turn(host, IDLE_SLEEP);
         }
         self.run_io();
-        // A session that ended inside `session.connect` (nothing to connect with) never took a turn, and its
-        // last events, the ENDED stage among them, would otherwise never reach the host.
+        // A session that ended inside `session.connect` never took a turn: deliver its last events, the
+        // ENDED stage among them.
         self.deliver(host);
         self.session.stage()
     }
@@ -463,7 +458,8 @@ impl Client {
 
     /// Account registration on the control leg, between begin and connect: the request built from the
     /// seed the console published, exchanged, and the answer opened into a pairing record. Blocking,
-    /// bounded by the 9303 stage deadline.
+    /// bounded by the 9303 stage deadline. A client made without a registration key adopts the record,
+    /// so its connect runs on it (`Session::adopt_registration`).
     pub fn rendezvous_register(
         &mut self,
         host: &mut impl Host,
@@ -484,7 +480,11 @@ impl Client {
         match self.rendezvous_exchange(host, request) {
             None => Err(RegisterError::NotReady),
             Some(Err(e)) => Err(RegisterError::Transport(e)),
-            Some(Ok(reply)) => exchange.open(&reply).map_err(RegisterError::Regist),
+            Some(Ok(reply)) => {
+                let record = exchange.open(&reply).map_err(RegisterError::Regist)?;
+                self.session.adopt_registration(&record);
+                Ok(record)
+            }
         }
     }
 

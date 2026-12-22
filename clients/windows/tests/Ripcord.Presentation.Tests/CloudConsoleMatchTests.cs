@@ -8,12 +8,6 @@ namespace Ripcord.Presentation.Tests;
 /// <summary>
 /// Matching a stored console against the account service's view of it, and repairing the ones paired before
 /// that id was ever recorded.
-///
-/// <para>
-/// The backfill exists because remote wake would otherwise work only for consoles whose record already
-/// carries that id — and would fail by simply never being attempted, with nothing on screen to explain why
-/// one console behaved differently from another.
-/// </para>
 /// </summary>
 public class CloudConsoleMatchTests
 {
@@ -24,15 +18,8 @@ public class CloudConsoleMatchTests
     ];
 
     /// <summary>
-    /// One host octet per distinct id, assigned in first-seen order: deterministic and injective.
-    ///
-    /// <para>
-    /// A hash of the id is neither. .NET randomizes string hashing per process, so
-    /// <c>id.GetHashCode() &amp; 0x7f</c> puts two of a test's ids on the same host about one run in forty.
-    /// The store treats a shared host as the same physical console (<c>PairedConsoleStore.IsSameConsole</c>
-    /// matches on <c>Id</c> <em>or</em> <c>Host</c>, so a re-pair after a DHCP change still finds its record),
-    /// and an Upsert would then quietly replace a record the test still expected to be there.
-    /// </para>
+    /// One host octet per distinct id, assigned in first-seen order: deterministic and injective. A hash of the
+    /// id is neither, and the store treats a shared host as the same console.
     /// </summary>
     private static readonly Dictionary<string, int> HostOctets = new(StringComparer.Ordinal);
 
@@ -51,10 +38,8 @@ public class CloudConsoleMatchTests
     }
 
     /// <summary>
-    /// A stored console. The host is derived from <paramref name="id"/> rather than fixed, because
-    /// <c>PairedConsoleStore.IsSameConsole</c> treats a shared host as the same physical box — so records
-    /// sharing one would collapse into a single entry on upsert, which is correct behaviour and makes a
-    /// multi-console fixture silently a one-console fixture.
+    /// A stored console. The host is derived from <paramref name="id"/>, because records sharing a host would
+    /// collapse into one entry on upsert.
     /// </summary>
     private static PairedConsole Stored(
         string id, string? reportedName, string? cloudDeviceId = null, string? nickname = null)
@@ -113,8 +98,7 @@ public class CloudConsoleMatchTests
     [Fact]
     public void Backfill_MatchesOnTheConsolesOwnNameNotTheUsersNickname()
     {
-        // The trap: DisplayName prefers the nickname, so matching on it would miss every console the user has
-        // renamed — which is most of the ones they care about, since renaming is how you tell two apart.
+        // DisplayName prefers the nickname, so matching on it would miss every console the user has renamed.
         var store = new InMemoryPairedConsoleStore();
         store.Upsert(Stored("a", reportedName: "PS5-8A2F", nickname: "Living room"));
 
@@ -150,8 +134,7 @@ public class CloudConsoleMatchTests
     [Fact]
     public void Backfill_LeavesUnmatchedConsolesAlone()
     {
-        // A console not on this account, or one whose record predates ReportedName being captured (those hold
-        // the family label, which correctly matches nothing).
+        // A console not on this account, or one whose record holds the family label in place of a reported name.
         var store = new InMemoryPairedConsoleStore();
         store.Upsert(Stored("a", reportedName: null));
 
@@ -179,7 +162,7 @@ public class CloudConsoleMatchTests
     [Fact]
     public void Backfill_PreservesEverythingElseOnTheRecord()
     {
-        // Upsert rewrites the record, so a dropped field here would quietly lose a nickname or a credential.
+        // Upsert rewrites the record, so a dropped field here would lose a nickname or a credential.
         var store = new InMemoryPairedConsoleStore();
         store.Upsert(Stored("a", "PS5-8A2F", nickname: "Living room"));
 
@@ -239,6 +222,8 @@ public class CloudConsoleMatchTests
         public void Save(List<PairedConsole> consoles) => throw new IOException("disk full");
 
         public List<PairedConsole> Upsert(PairedConsole console) => throw new IOException("disk full");
+
+        public List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change) => throw new IOException("disk full");
 
         public List<PairedConsole> Remove(string id) => throw new IOException("disk full");
 

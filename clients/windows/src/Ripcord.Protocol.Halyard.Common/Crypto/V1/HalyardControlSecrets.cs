@@ -1,27 +1,23 @@
 namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 
 /// <summary>
-/// The extracted, on-the-wire interoperability constants the v1 control-plane crypto needs. They are
-/// values the console itself computes against, so they cannot be changed without breaking
-/// interoperability, but they are data the client reads from its own binary — not authored code — and so
-/// this assembly holds none of them: an instance is built by its caller and passed in. See
+/// The interoperability constants the v1 control-plane crypto needs: values the console computes against.
+/// This assembly holds none of them; the caller builds an instance and passes it in. See
 /// docs/protocol/README.md and docs/protocol/IMPLEMENTATION.md ("Two inputs the spec withholds").
 ///
 /// <para>
 /// Contents:
 /// <list type="bullet">
 ///   <item><description><see cref="KdfTable1"/>/<see cref="KdfTable2"/>: the two session-KDF lookup
-///   tables (32 entries of 16 bytes each) indexed by nonce bytes — see <see cref="HalyardControlKdf"/>.</description></item>
+///   tables (32 entries of 16 bytes each) indexed by nonce bytes. See <see cref="HalyardControlKdf"/>.</description></item>
 ///   <item><description><see cref="ContextKeys"/>: the four per-field-IV context keys and their
-///   selection rule — see <see cref="HalyardFieldContextKeys"/>.</description></item>
+///   selection rule. See <see cref="HalyardFieldContextKeys"/>.</description></item>
 /// </list>
 /// </para>
-/// <c>HalyardControlSecretsLoader</c> (Ripcord.Protocol.Halyard) populates this type. It takes the first
-/// source that exists: the file named by <c>RIPCORD_CONTROL_FIXTURE</c>, then
-/// <c>control_crypto_vectors.json</c> in the platform config directory, then the same file in a dev tree's
-/// captures folder, and last the constants bundled with the build
-/// (<c>engine/data/halyard-v1-constants.json</c>, embedded as a resource and read by
-/// <c>HalyardInteropConstants</c>; <c>NOTICE</c> describes them).
+/// <c>HalyardControlSecretsLoader</c> (Ripcord.Protocol.Halyard) populates this type from the first source
+/// that exists: the file named by <c>RIPCORD_CONTROL_FIXTURE</c>, <c>control_crypto_vectors.json</c> in the
+/// platform config directory, the same file in a dev tree's captures folder, then the constants bundled
+/// with the build (<c>engine/data/halyard-v1-constants.json</c>; <c>NOTICE</c> describes them).
 /// </summary>
 public sealed class HalyardControlSecrets
 {
@@ -41,8 +37,7 @@ public sealed class HalyardControlSecrets
         if (kdfTable2.Length != KdfTableLength)
             throw new ArgumentException($"KDF table 2 must be {KdfTableLength} bytes.", nameof(kdfTable2));
 
-        // PS4 tables are optional — a build/fixture may carry only the PS5 pair. When present they must be
-        // the same full 32 x 16-byte shape, and they come as a pair (either both or neither).
+        // The PS4 tables are optional, and come as a pair of the same 32 x 16-byte shape.
         if (ps4KdfTable1.Length != ps4KdfTable2.Length)
             throw new ArgumentException("PS4 KDF tables must be supplied as a pair (both or neither).");
         if (!ps4KdfTable1.IsEmpty && ps4KdfTable1.Length != KdfTableLength)
@@ -92,9 +87,8 @@ public sealed class HalyardControlSecrets
 }
 
 /// <summary>
-/// The four 16-byte context keys used to derive per-field IVs, plus the selection rule. The key
-/// <em>values</em> are extracted constants (passed in with <see cref="HalyardControlSecrets"/>); the selection rule is the
-/// protocol's own logic and lives in code.
+/// The four 16-byte context keys used to derive per-field IVs, plus the selection rule. The key values are
+/// interop constants passed in with <see cref="HalyardControlSecrets"/>.
 /// </summary>
 public sealed class HalyardFieldContextKeys
 {
@@ -113,7 +107,7 @@ public sealed class HalyardFieldContextKeys
     /// <summary>Chosen when the codec/type selector is in its high band; wins over the selector below.</summary>
     public ReadOnlyMemory<byte> CodecInHigh { get; }
 
-    /// <summary>Chosen when the version selector resolves to 1 (the variant our captures use).</summary>
+    /// <summary>Chosen when the version selector resolves to 1.</summary>
     public ReadOnlyMemory<byte> SelectorOne { get; }
 
     /// <summary>Chosen when the version selector resolves to 0.</summary>
@@ -123,9 +117,9 @@ public sealed class HalyardFieldContextKeys
     public ReadOnlyMemory<byte> FallbackZero { get; }
 
     /// <summary>
-    /// Select the context key from the two negotiated selectors. <paramref name="codecSelector"/> is a
+    /// Selects the context key from the two negotiated selectors. <paramref name="codecSelector"/> is a
     /// codec/type enum; <paramref name="versionSelector"/> is the protocol/version discriminator that also
-    /// picks the KDF variant. The high-band codec case is checked first and wins regardless of the version.
+    /// picks the KDF variant. The high-band codec case wins regardless of the version.
     /// </summary>
     public ReadOnlyMemory<byte> Select(int codecSelector, int versionSelector) => codecSelector switch
     {

@@ -1,48 +1,30 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    Motion tokens.
+    Motion tokens: aliases onto WinUI's own shipped durations and easings, named by intent, so the app's
+    timing matches the stock transitions beside it.
 
-    Aliases onto WinUI's own shipped durations and easings rather than curves of our own. That is the whole
-    difference between matching the OS and approximating it: Windows already ships the timing its controls
-    use, and an invented 250 ms ease-out lands a few frames away from every stock transition on screen at the
-    same moment — close enough that it reads as wrong rather than as different.
+    What animates is a closed list, in the motion table in docs/design.md ("Motion"): page transitions, the
+    card/stage handoff, items arriving over time, the pairing flow's single content swap, a card's hover
+    wash fading in, the mark assembling on Welcome and on "Paired." (and on a card a suggestion's Add
+    made), and the connect trail's current dash breathing while a wait runs.
 
-    Naming them here is what lets a call site say WHY it is animating instead of how long for. A duration
-    chosen at the call site is a value nobody can review; "this is a state change" is reviewable.
+    What never animates:
+      · Numbers. A diagnostic must never appear to interpolate.
+      · Anything on the path to play. Every animation is fire-and-forget.
+      · Focus. A follow-the-focus animation lags the 120 ms gamepad repeat interval.
+      · Anything on the video layer but opacity, under 150 ms. Transforms and blurs cost the decoder frames.
+      · Ambient motion and launch cascades. The mark's assembly is the one stagger.
 
-    WHAT ANIMATES is a closed list — page transitions, the card/stage handoff, items arriving over time, the
-    pairing flow's single content swap, a card's hover wash fading in, and exactly two celebrations: the mark
-    assembling on Welcome and on "Paired.". Plus one indicator: the connect trail's current dash breathing
-    while a wait runs, which is a progress indicator doing the job a ProgressRing does, not ambient
-    decoration. Each is in the motion table in docs/design.md ("Motion").
-
-    WHAT NEVER ANIMATES, each for a cost seen in this app:
-      · Numbers. A diagnostic must never appear to interpolate — tweening the headroom bar makes a 22→10 Mbps
-        drop read as a slide rather than a drop.
-      · Anything on the path to play. Every animation is fire-and-forget and the mechanism completes whether
-        or not it ran.
-      · Focus. At the 120 ms gamepad repeat interval a follow-the-focus animation is permanently behind the
-        user.
-      · Anything on the video layer but opacity, under 150 ms. Transforms and blurs cost the decoder frames
-        on exactly the hardware where frames are scarcest.
-      · Ambient motion and launch cascades. A stagger is the generic-app tell, and it costs first-input
-        latency at the moment the user is pressing Play.
-        The mark's assembly is staggered and is the exception, deliberately: the stagger IS the mark (the wedge,
-        then the trail), it runs on screens where nothing waits on it, and focus is already on the way on.
-
-    Whether motion runs at all is AppMotion's question, not this file's — XAML's own theme transitions
-    consult the system setting themselves, but anything driven from code does not.
+    Whether motion runs at all is AppMotion's question: XAML's own theme transitions consult the system
+    setting themselves, but anything driven from code does not.
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        Durations, by intent.
-
-        Instant is not zero — it is the shortest duration Windows itself uses, for a change the eye should
-        register as having happened rather than watch happen. Actual zero belongs to the motion-off path,
-        which is code.
+        Durations, by intent. Instant is not zero: it is the shortest duration Windows itself uses. Zero
+        belongs to the motion-off path, which is code.
     -->
     <Duration x:Key="RipcordDurationInstant">0:0:0.083</Duration>
     <Duration x:Key="RipcordDurationStateChange">0:0:0.15</Duration>
@@ -51,10 +33,7 @@
     <!--  Half of one breath of the connect trail: the dash fades down over this and back over the same.  -->
     <Duration x:Key="RipcordDurationBreath">0:0:0.6</Duration>
 
-    <!--
-        Easings. Content arriving decelerates into place; content leaving accelerates out, because an exit
-        that eases out reads as hesitation.
-    -->
+    <!--  Easings. Content arriving decelerates into place; content leaving accelerates out.  -->
     <KeySpline x:Key="RipcordEaseEnter" ControlPoint1="0.1,0.9" ControlPoint2="0.2,1" />
     <KeySpline x:Key="RipcordEaseExit" ControlPoint1="0.7,0" ControlPoint2="1,0.5" />
 

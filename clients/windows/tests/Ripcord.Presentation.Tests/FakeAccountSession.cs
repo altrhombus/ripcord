@@ -3,12 +3,8 @@ using Ripcord.Presentation.Accounts;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// A controllable <see cref="IAccountSession"/>.
-///
-/// <para>
-/// Shared between the account view-model's tests and the pairing flow's, because the interesting question in both
-/// is the same one: what happens to a surface when the answer to "who is signed in" changes underneath it.
-/// </para>
+/// A controllable <see cref="IAccountSession"/>, shared by the account view-model's tests and the pairing
+/// flow's.
 /// </summary>
 internal sealed class FakeAccountSession : IAccountSession
 {
@@ -38,9 +34,8 @@ internal sealed class FakeAccountSession : IAccountSession
     public TaskCompletionSource? Gate { get; set; }
 
     /// <summary>
-    /// Held open so a test can control when the console list resolves — separately from <see cref="Gate"/>,
-    /// because the list is fetched alongside a scan rather than in response to a user action, and the
-    /// interesting case is it landing <em>after</em> the user has moved on.
+    /// Held open so a test can control when the console list resolves, separately from <see cref="Gate"/>: the
+    /// list is fetched alongside a scan and can land after the user has moved on.
     /// </summary>
     public TaskCompletionSource? ListGate { get; set; }
 

@@ -19,15 +19,11 @@
 
   <ItemGroup>
     <!--
-      Microsoft.GameInput ships headers + a native .lib only - there is no C# projection, so a
-      PackageReference here does nothing useful. Real GameInput consumption happens in the native
-      Ripcord.Input.Interop project (same pattern as Ripcord.Media.Interop). A C# ProjectReference
-      to a vcxproj fails NuGet restore (NU1201: incompatible target framework "native"), so build
-      ordering and the WinRT projection are wired separately: ReferenceOutputAssembly=false gets
-      us ordering without restore trying to treat it as a managed dependency, and the Reference
-      below points CsWinRT at the actual generated metadata. .NET 5+ blocks raw winmd references
-      (NETSDK1130) unless Microsoft.Windows.CsWinRT is referenced, which re-enables it via
-      source-generated projections instead of the old built-in WinRT activation.
+      Microsoft.GameInput ships headers and a native .lib only, so it is consumed in the native
+      Ripcord.Input.Interop project. A C# ProjectReference to a vcxproj fails NuGet restore (NU1201), so
+      ReferenceOutputAssembly=false gives build ordering only, and the Reference below points CsWinRT at
+      the generated metadata. .NET 5+ blocks raw winmd references (NETSDK1130) unless
+      Microsoft.Windows.CsWinRT is referenced.
     -->
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.2.0" />
     <!-- See Ripcord.Media.csproj for why this is conditioned on MSBuildRuntimeType and why the platform
@@ -50,9 +46,8 @@
            Text="Native interop metadata missing: $(RipcordNativeInteropDir)Ripcord.Input.Interop\Ripcord.winmd. The dotnet CLI cannot build C++ projects — run `msbuild Ripcord.slnx -p:Platform=$(RipcordNativePlatform) -p:Configuration=$(Configuration)` once first." />
   </Target>
 
-  <!-- See the matching target in Ripcord.Media.csproj for why this is a post-build Copy target
-       rather than a <None CopyToOutputDirectory> item, and why it also needs a matching target in
-       Ripcord.App.csproj (this one only reaches Ripcord.Input's own output folder). -->
+  <!-- See the matching target in Ripcord.Media.csproj. This reaches only Ripcord.Input's own output
+       folder; Ripcord.App.csproj has the matching target. -->
   <Target Name="CopyInputInteropNativeDll" AfterTargets="Build">
     <Copy
       SourceFiles="$(RipcordNativeInteropDir)Ripcord.Input.Interop\Ripcord.Input.Interop.dll"

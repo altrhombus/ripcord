@@ -3,38 +3,28 @@ namespace Ripcord.Core.Video;
 /// <summary>
 /// The HDR-to-SDR tone-map the renderer applies when an HDR10 stream is shown on an SDR display: the reference for
 /// the HLSL in <c>VideoRenderer.cpp</c> (<c>kUpscaleShaderSource</c>) and the C++ that chooses its source peak, which
-/// mirror it step for step so the curve can be tested here rather than only on a GPU. Change one and change the
-/// others; a test checks the constants agree.
+/// mirror it step for step. Change one and change the others; a test checks the constants agree.
 ///
 /// <para>
-/// <b>Why Ripcord has one.</b> With the console's HDR on, the SDR stream it sends is its own conversion of the
-/// game's HDR picture, and that conversion clips: 10–23% of a bright frame arrives pinned at white (2026-10-02 and
-/// 2026-10-05, research log). The HDR stream keeps the detail, so Ripcord asks for HDR and converts it itself. The GPU
-/// driver can convert too, but every vendor's came out different and none matched the console (2026-10-01).
-/// </para>
-///
-/// <para>
-/// <b>The steps</b>, all from public references:
+/// The steps, all from public references:
 /// PQ to linear light (SMPTE ST 2084); BT.2020 to BT.709 primaries (ITU-R BT.2087); the BT.2390 EETF roll-off from
 /// the source peak to <see cref="SdrPeakNits"/>, applied to the brightest channel and the colour scaled with it, so a
 /// highlight compresses without changing hue; then gamma 2.2 for the SDR swap chain, <c>RGB_FULL_G22_NONE_P709</c>.
 /// </para>
 ///
 /// <para>
-/// <b>The source peak is measured, within limits.</b> The stream carries no metadata saying how bright it is
-/// (2026-10-05). An SDR game arrives inside HDR10 with its white near 255 nits, and a curve that assumes 1,000 left
-/// that white at 91%; an HDR game peaks far higher, and the fixed 1,000-nit curve is the one that tracked the
-/// console's own screenshot. So the renderer measures the picture's peak (the brightest luma of 32×18 tiles,
-/// <see cref="PeakOfTiles"/>; not the brightest channel, which reads saturated colours far too high), smooths it
-/// with <see cref="PeakTracker"/>, and <see cref="SourcePeakFor"/> turns that into the curve's source peak: the
-/// measurement itself for SDR-like content, 1,000 nits for HDR content, a blend between.
+/// The stream carries no metadata saying how bright it is, so the renderer measures the picture's peak (the
+/// brightest luma of 32×18 tiles, <see cref="PeakOfTiles"/>; not the brightest channel, which reads saturated
+/// colours far too high), smooths it with <see cref="PeakTracker"/>, and <see cref="SourcePeakFor"/> turns that
+/// into the curve's source peak: the measurement itself for SDR-like content, 1,000 nits for HDR content, a blend
+/// between.
 /// </para>
 /// </summary>
 public static class HdrToneMap
 {
     /// <summary>
     /// The source peak assumed for HDR content: HDR10's common mastering peak [X], and the curve that matched the
-    /// console's own screenshot (2026-10-03). Not read from the stream, which does not say.
+    /// console's own screenshot. Not read from the stream, which does not say.
     /// </summary>
     public const double SourcePeakNits = 1000.0;
 
@@ -49,22 +39,20 @@ public static class HdrToneMap
 
     /// <summary>
     /// A measured peak at or below this is SDR-like content in an HDR wrapper, tone-mapped from the peak itself. [X]:
-    /// tuned on three scenes (2026-10-05), an SDR game measuring 282–291 nits.
+    /// tuned on three scenes, an SDR game measuring 282–291 nits.
     /// </summary>
     public const double SdrContentBelowNits = 400.0;
 
     /// <summary>
     /// A measured peak at or above this is HDR content, tone-mapped from <see cref="SourcePeakNits"/>. [X]: tuned on
-    /// three scenes (2026-10-05), Forza's brightest tile measuring 535–849 nits and an SDR game's 294–389.
+    /// three scenes, an HDR game's brightest tile measuring 535–849 nits and an SDR game's 294–389.
     /// </summary>
     public const double HdrContentAboveNits = 500.0;
 
     /// <summary>
-    /// The share of tiles allowed above the measured peak: none. At one in a hundred, meant to stop one small
-    /// highlight deciding the curve, Forza measured near 318 nits (2026-10-05), was taken for SDR content, and its
-    /// sun and headlights clipped to white. One bright tile deciding is right:
-    /// in HDR content it selects the 1,000-nit curve, which cannot clip, and SDR content inside HDR10 has no such tile,
-    /// its cursor and menus included, because the console renders all of it as SDR.
+    /// The share of tiles allowed above the measured peak: none, so one bright tile decides. In HDR content it
+    /// selects the 1,000-nit curve, which cannot clip, and SDR content inside HDR10 has no such tile. At one in a
+    /// hundred, an HDR game was taken for SDR content and its highlights clipped to white.
     /// </summary>
     public const double PeakTileFraction = 0.0;
 
@@ -179,15 +167,10 @@ public static class HdrToneMap
     }
 
     /// <summary>
-    /// The measured peak, smoothed over time rather than frames, so it behaves the same at 30 fps as at 60: it rises
-    /// within a few hundred milliseconds, so a brightening scene is not clipped for long, and falls over seconds, so a
-    /// dark moment does not pump the brightness.
-    ///
-    /// <para>
-    /// The first measurement is taken as it is, unsmoothed, on purpose. It arrives in the stream's first few frames,
-    /// before the picture has settled; smoothing it from the 1,000-nit assumption instead would fade an SDR game up to
-    /// full white over seconds at the start of every stream.
-    /// </para>
+    /// The measured peak, smoothed over time, not frames, so it behaves the same at 30 fps as at 60: it rises
+    /// within a few hundred milliseconds and falls over seconds. The first measurement is taken unsmoothed:
+    /// smoothing it from the 1,000-nit assumption would fade an SDR game up to full white at the start of every
+    /// stream.
     /// </summary>
     public sealed class PeakTracker
     {

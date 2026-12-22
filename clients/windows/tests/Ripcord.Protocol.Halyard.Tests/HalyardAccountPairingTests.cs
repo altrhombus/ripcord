@@ -12,9 +12,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The account ("web"/no-PIN) pairing coordinator, end to end against scripted fakes: it generates
+/// The account ("web"/no-PIN) pairing coordinator against scripted fakes: it generates
 /// <c>data1</c>/<c>data2</c>, sends the connect command, receives the console's <c>customData1</c>, recovers
-/// the exact seed, and registers with it. The whole cloud → push → crypto → registration flow, no hardware.
+/// the exact seed, and registers with it.
 /// </summary>
 public sealed class HalyardAccountPairingTests
 {
@@ -23,7 +23,7 @@ public sealed class HalyardAccountPairingTests
     {
         byte[] contextKey = BundledContextKeyOrSkip();
 
-        // The "console": it will seal THIS seed with whatever data1/data2 the coordinator sends, and publish it.
+        // The "console" seals this seed with whatever data1/data2 the coordinator sends, and publishes it.
         byte[] consoleSeed = RandomNumberGenerator.GetBytes(16);
 
         var socket = new ScriptedSocket();
@@ -54,25 +54,85 @@ public sealed class HalyardAccountPairingTests
         Assert.NotNull(registration.LastRequest);
         Assert.Equal(consoleSeed, registration.LastRequest!.AccountSeed.ToArray());   // the recovered seed drove registration
         Assert.Empty(registration.LastRequest.Passcode);                               // account route, not PIN
-        Assert.True(signaling.CommandSent);                                            // data1/data2 actually went out
+        Assert.True(signaling.CommandSent);                                            // data1/data2 went out
 
-        // We announce ourselves before opening a transport, and the console's own id reaches the factory —
-        // the two halves the 9303 prelude names.
+        // We announce ourselves before opening a transport, and the console's own id reaches the factory.
         Assert.Equal(request.LocalHashedId.ToArray(), signaling.OfferedHashedId.ToArray());
         Assert.Equal(signaling.ConsoleHashedId, capturedContext!.ConsoleHashedId.ToArray());
         Assert.Equal(request.LocalHashedId.ToArray(), capturedContext.LocalHashedId.ToArray());
 
-        // The negotiation is answered in full — an ack for the console's OFFER and an ACCEPT naming its
-        // stream id. Stopping after our own OFFER leaves the console silent on the wire.
+        // The negotiation is answered in full: an ack for the console's OFFER and an ACCEPT naming its stream
+        // id. Stopping after our own OFFER leaves the console silent.
         //
-        // The ack is posted from a background task on purpose (the flow must not block on it while the
-        // console is opening its side), so nothing orders it against PairAsync returning. Wait for the ack
-        // itself rather than assuming it has been sent: reading the counter straight after the call races
-        // it, and a host that schedules the assertion first sees zero. The token only bounds a genuine
-        // failure; a working ack satisfies this the moment it is sent.
+        // The ack is posted from a background task, so wait for it instead of reading the counter.
         await signaling.ResultSent.Task.WaitAsync(cts.Token);
         Assert.Equal(1, signaling.ResultsSent);
         Assert.Equal(consoleSid, signaling.AcceptedPeerSid);
+    }
+
+    /// <summary>
+    /// A PS4: woken by its own call under the account's online ID, not by a command, and messaged by the id
+    /// it joined with.
+    /// </summary>
+    [SkippableFact]
+    public async Task PairAsync_WakesAPs4ByItsOwnCall_AndMessagesItByTheIdItJoinedWith()
+    {
+        byte[] contextKey = BundledContextKeyOrSkip();
+        byte[] consoleSeed = RandomNumberGenerator.GetBytes(16);
+
+        var socket = new ScriptedSocket();
+        var signaling = new FakeSignaling(socket, consoleSeed, contextKey) { Legacy = true };
+        var registration = new CapturingRegistration();
+        var pairing = new HalyardAccountPairing(signaling, _ => registration, contextKey);
+        var request = new HalyardAccountPairingRequest(
+            ConsoleId: "192.168.1.50", ConsoleHost: "192.168.1.50", ConsoleDuid: string.Empty,
+            AccountId: "acct-1", ClientDeviceId: RandomNumberGenerator.GetBytes(16),
+            Platform: HalyardConsolePlatform.Ps4,
+            LocalHashedId: RandomNumberGenerator.GetBytes(20),
+            LocalEndpoint: ("192.168.1.9", 51000),
+            OnlineId: "online-1");
+
+        await using var channel = new HalyardPushChannel(socket);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        HalyardRegistrationResult result = await pairing.PairAsync(request, channel, Server, "token", cts.Token);
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        Assert.Equal(consoleSeed, registration.LastRequest!.AccountSeed.ToArray());
+        Assert.False(signaling.CommandSent);
+        Assert.Equal("online-1", signaling.WokenByOnlineId);
+
+        await signaling.ResultSent.Task.WaitAsync(cts.Token);
+        lock (signaling.AddressedTo)
+        {
+            Assert.NotEmpty(signaling.AddressedTo);
+            Assert.All(signaling.AddressedTo, to => Assert.Equal("duid-ps4", to));
+        }
+    }
+
+    /// <summary>The wake is addressed by the online ID; without one there is nobody to wake, and it says so.</summary>
+    [SkippableFact]
+    public async Task PairAsync_RefusesToWakeAPs4_WithoutTheAccountsOnlineId()
+    {
+        byte[] contextKey = BundledContextKeyOrSkip();
+        var socket = new ScriptedSocket();
+        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16), contextKey) { Legacy = true };
+        var pairing = new HalyardAccountPairing(signaling, _ => new CapturingRegistration(), contextKey);
+        var request = new HalyardAccountPairingRequest(
+            ConsoleId: "192.168.1.50", ConsoleHost: "192.168.1.50", ConsoleDuid: string.Empty,
+            AccountId: "acct-1", ClientDeviceId: RandomNumberGenerator.GetBytes(16),
+            Platform: HalyardConsolePlatform.Ps4,
+            LocalHashedId: RandomNumberGenerator.GetBytes(20),
+            LocalEndpoint: ("192.168.1.9", 51000));
+
+        await using var channel = new HalyardPushChannel(socket);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        HalyardRegistrationResult result = await pairing.PairAsync(request, channel, Server, "token", cts.Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("online ID", result.FailureReason);
+        Assert.Null(signaling.WokenByOnlineId);
     }
 
     [SkippableFact]
@@ -101,10 +161,8 @@ public sealed class HalyardAccountPairingTests
     [SkippableFact]
     public async Task PairAsync_WhenTheConsoleNeverJoins_SaysSoRatherThanBlamingTheSeed()
     {
-        // Reported from hardware as a seed timeout. The trace showed the console had never joined the session
-        // at all, and a console that never turned up cannot have published anything — so naming the seed
-        // named a consequence and hid the cause. The join is only waited for when LocalHashedId is set, which
-        // is the route that needs it, so that is what this fixture differs by.
+        // A console that never joined is reported as that, not as a seed timeout. The join is only waited
+        // for when LocalHashedId is set.
         byte[] contextKey = BundledContextKeyOrSkip();
 
         var socket = new ScriptedSocket();                       // never joins, never publishes
@@ -136,11 +194,40 @@ public sealed class HalyardAccountPairingTests
     }
 
     [SkippableFact]
+    public async Task PairAsync_WhenTheConsoleNeverJoins_FailsWithoutWaitingForTheSeedToo()
+    {
+        // The rendezvous stops at the join timeout and does not go on to wait for a seed. The seed timeout
+        // here is far longer than the test's own deadline.
+        byte[] contextKey = BundledContextKeyOrSkip();
+
+        var pairing = new HalyardAccountPairing(
+            new SilentSignaling(),
+            _ => new CapturingRegistration(),
+            contextKey,
+            new HalyardAccountPairingOptions
+            {
+                OfferTimeout = TimeSpan.FromMilliseconds(150),
+                SeedTimeout = TimeSpan.FromMinutes(5),
+            });
+
+        var request = new HalyardAccountPairingRequest(
+            "c", "h", "d", "a", RandomNumberGenerator.GetBytes(16),
+            LocalHashedId: RandomNumberGenerator.GetBytes(20));
+
+        await using var channel = new HalyardPushChannel(new ScriptedSocket());
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        HalyardRegistrationResult result = await pairing.PairAsync(request, channel, Server, "token", cts.Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HalyardAccountPairing.NeverJoinedReason, result.FailureReason);
+    }
+
+    [SkippableFact]
     public async Task PairAsync_MessagesTheConsoleOnlyOnceTheSessionServiceListsIt()
     {
-        // From a hotspot, with the console woken from rest, our OFFER and our ack for the console's OFFER both
-        // 404'd "Member not joined session." although the push channel had reported the join (2026-10-10). The
-        // vendor client waits for its own session read. Here the service lags the join by two reads.
+        // The service can lag the join the push channel reported, and an OFFER or ack sent before then gets
+        // a 404 "Member not joined session.". Here the service lags the join by two reads.
         byte[] contextKey = BundledContextKeyOrSkip();
 
         var socket = new ScriptedSocket();
@@ -172,8 +259,7 @@ public sealed class HalyardAccountPairingTests
     [SkippableFact]
     public async Task PairAsync_GoesOnAnyway_WhenTheSessionServiceNeverListsTheConsole()
     {
-        // Bounded, so a read that never shows the console (an API that changed, a member we fail to recognise)
-        // costs a few seconds and nothing more: the route then messages the console as it did before the wait.
+        // The wait is bounded: if no read ever shows the console, the route messages it anyway.
         byte[] contextKey = BundledContextKeyOrSkip();
 
         var socket = new ScriptedSocket();
@@ -217,9 +303,8 @@ public sealed class HalyardAccountPairingTests
     [SkippableFact]
     public async Task PairAsync_IgnoresAConsoleThatJoinedAnotherSession()
     {
-        // From a phone hotspot the console joined, published its seed and offered in the session our own remote
-        // wake had created, and the route took all three as its own (2026-10-10). Frames for another session are
-        // not ours, so this is a console that never joined, said as such, and nothing is sent to it.
+        // Frames for another session are not ours: this is a console that never joined, reported as such,
+        // and nothing is sent to it.
         byte[] contextKey = BundledContextKeyOrSkip();
 
         var socket = new ScriptedSocket();
@@ -293,7 +378,7 @@ public sealed class HalyardAccountPairingTests
 
         public ReadOnlyMemory<byte> OfferedHashedId { get; private set; }
 
-        /// <summary>The <c>sid</c> of every OFFER, in order — one per connection the session offered.</summary>
+        /// <summary>The <c>sid</c> of every OFFER, in order: one per connection the session offered.</summary>
         public List<int> OfferedStreamIds { get; } = [];
 
         public Task<string> CreateSessionAsync(string pushContextId, CancellationToken ct)
@@ -304,18 +389,40 @@ public sealed class HalyardAccountPairingTests
             (string Data1, string Data2, string Data3) seeds, CancellationToken ct)
         {
             CommandSent = true;
+            return Deliver(seeds.Data1, seeds.Data2);
+        }
 
-            // The console joins first — the client's OFFER hangs off this, so a fake that skips it never sees
-            // one sent.
-            socket.Enqueue(Tag(ConsoleJoinedFrame()));
-            byte[] data1 = Convert.FromBase64String(seeds.Data1);
-            byte[] data2 = Convert.FromBase64String(seeds.Data2);
+        /// <summary>A PS4: woken by its own call, joining as "PS4", with an id only its membership names.</summary>
+        public bool Legacy { get; init; }
+
+        public string? WokenByOnlineId { get; private set; }
+
+        /// <summary>The console id every message was addressed to, in order.</summary>
+        public List<string> AddressedTo { get; } = [];
+
+        public Task WakeLegacyConsoleAsync(
+            string onlineId, string sessionId, string clientType, (string Data1, string Data2) seeds,
+            CancellationToken ct)
+        {
+            WokenByOnlineId = onlineId;
+            return Deliver(seeds.Data1, seeds.Data2);
+        }
+
+        private string ConsoleTag => Legacy ? "PS4" : "PROSPERO";
+
+        private string ConsoleId => Legacy ? "duid-ps4" : "duid-1";
+
+        private Task Deliver(string seedData1, string seedData2)
+        {
+            // The console joins first: the client's OFFER waits on this.
+            socket.Enqueue(Tag(ConsoleJoinedFrame(ConsoleTag)));
+            byte[] data1 = Convert.FromBase64String(seedData1);
+            byte[] data2 = Convert.FromBase64String(seedData2);
             string customData1 = HalyardAccountSeedDelivery.EncodeCustomData1(
                 HalyardAccountSeedDelivery.SealSeed(data1, data2, seed, contextKey));
             socket.Enqueue(Tag(CustomData1Frame(customData1)));
 
-            // And its OFFER: the coordinator needs somewhere to register and an id to name the console by,
-            // both of which arrive only here.
+            // Then its OFFER, which carries where to register and the id that names the console.
             socket.Enqueue(Tag(OfferFrame(ConsoleHashedId, ConsoleSid)));
             socket.Close();   // let the push loop end after delivering both
             return Task.CompletedTask;
@@ -328,13 +435,13 @@ public sealed class HalyardAccountPairingTests
         {
             OfferedHashedId = localHashedId;
             OfferedStreamIds.Add(sid);
+            lock (AddressedTo) { AddressedTo.Add(consoleDuid); }
             Record("offer");
             return Task.CompletedTask;
         }
 
         /// <summary>
-        /// The session the console's frames name (<c>body.data.sessionId</c>), or null for none, as the fixtures
-        /// were written before the route looked.
+        /// The session the console's frames name (<c>body.data.sessionId</c>), or null for none.
         /// </summary>
         public string? FrameSession { get; init; }
 
@@ -351,7 +458,7 @@ public sealed class HalyardAccountPairingTests
 
         /// <summary>
         /// The session read that lists the console first: 1 lists it at once, a larger number makes the service
-        /// lag the console's join the way it did from rest, and 0 never lists it.
+        /// lag the console's join, and 0 never lists it.
         /// </summary>
         public int ListedFromRead { get; init; } = 1;
 
@@ -375,7 +482,7 @@ public sealed class HalyardAccountPairingTests
             Record(listed ? "listed" : "read");
 
             HalyardSessionMember us = new("acct-1", "REMOTE_PLAY", "me");
-            HalyardSessionMember console = new("acct-1", "PROSPERO", "duid-1");
+            HalyardSessionMember console = new("acct-1", ConsoleTag, ConsoleId);
             return Task.FromResult<IReadOnlyList<HalyardCloudSession>>(
                 [new HalyardCloudSession(sessionId, listed ? [us, console] : [us])]);
         }
@@ -386,10 +493,8 @@ public sealed class HalyardAccountPairingTests
         public int ResultsSent => Volatile.Read(ref _resultsSent);
 
         /// <summary>
-        /// Completes on the first RESULT. The coordinator acks from a fire-and-forget task, so this is the
-        /// only edge a test has between "the ack was sent" and "the ack is observable"; without it an
-        /// assertion on <see cref="ResultsSent"/> is a race the caller wins on a fast host and loses on a
-        /// slow one.
+        /// Completes on the first RESULT. The coordinator acks from a fire-and-forget task, so await this
+        /// before asserting on <see cref="ResultsSent"/>.
         /// </summary>
         public TaskCompletionSource ResultSent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -399,6 +504,7 @@ public sealed class HalyardAccountPairingTests
             string sessionId, string accountId, string consoleDuid, int reqId, CancellationToken ct)
         {
             Interlocked.Increment(ref _resultsSent);
+            lock (AddressedTo) { AddressedTo.Add(consoleDuid); }
             Record("result");
             ResultSent.TrySetResult();
             return Task.CompletedTask;
@@ -409,23 +515,24 @@ public sealed class HalyardAccountPairingTests
             HalyardCandidate consoleCandidate, string localAddress, int localPort, CancellationToken ct)
         {
             AcceptedPeerSid = peerSid;
+            lock (AddressedTo) { AddressedTo.Add(consoleDuid); }
             return Task.CompletedTask;
         }
 
         public Task LeaveSessionAsync(string sessionId, CancellationToken ct) => Task.CompletedTask;
     }
 
+    /// <summary>The members:created the console's join arrives as.</summary>
+    private static string ConsoleJoinedFrame(string platform = "PROSPERO")
+        => "{\"dataType\":\"psn:sessionManager:sys:rps:members:created\",\"body\":{\"data\":{"
+           + "\"members\":[{\"platform\":\"" + platform + "\"}]}}}";
+
+    private const int consoleSid = 24043;
+
     /// <summary>
     /// A console OFFER as it arrives on the push channel, carrying the id the console will name itself by in
     /// the control prelude and one LOCAL candidate to reach it on.
     /// </summary>
-    /// <summary>The members:created the console's join arrives as.</summary>
-    private static string ConsoleJoinedFrame()
-        => "{\"dataType\":\"psn:sessionManager:sys:rps:members:created\",\"body\":{\"data\":{"
-           + "\"members\":[{\"platform\":\"PROSPERO\"}]}}}";
-
-    private const int consoleSid = 24043;
-
     private static string OfferFrame(byte[] consoleHashedId, int sid)
     {
         string body =

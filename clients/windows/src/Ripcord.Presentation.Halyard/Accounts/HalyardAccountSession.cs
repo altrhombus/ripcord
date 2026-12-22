@@ -5,14 +5,8 @@ namespace Ripcord.Presentation.Halyard.Accounts;
 
 /// <summary>
 /// The PlayStation backend for <see cref="IAccountSession"/>: a thin adapter over
-/// <see cref="HalyardAccountGateway"/>.
-///
-/// <para>
-/// Thin on purpose. The lifecycle logic — what a failed refresh means, which refresh token to persist, when to
-/// fall back to a cached identity — lives in the gateway, where the console harness can reach it without
-/// referencing a presentation assembly. What is left here is the translation between Halyard's vocabulary and
-/// the portable one, which is exactly the job this project's other backend seams do.
-/// </para>
+/// <see cref="HalyardAccountGateway"/>, which holds the lifecycle logic. This translates between Halyard's
+/// vocabulary and the portable one.
 /// </summary>
 public sealed class HalyardAccountSession(HalyardAccountGateway gateway) : IAccountSession
 {
@@ -42,10 +36,8 @@ public sealed class HalyardAccountSession(HalyardAccountGateway gateway) : IAcco
 
     public async Task<IReadOnlyList<CloudConsole>> ListConsolesAsync(CancellationToken cancellationToken)
     {
-        // Restores the session if it is only on disk. Reading IsSignedIn here returned an empty list on a
-        // fresh launch, and an empty list is indistinguishable from "the account has no consoles" — which is
-        // what made a console away from home read as Offline rather than Away. Away is decided by asking
-        // whether the account lists it, and the answer was always no because nobody had signed the gateway in.
+        // Restores the session if it is only on disk. IsSignedIn alone would return an empty list on a fresh
+        // launch, which is indistinguishable from "the account has no consoles".
         if (!await _gateway.EnsureSignedInAsync(cancellationToken).ConfigureAwait(false))
         {
             return [];
@@ -59,12 +51,13 @@ public sealed class HalyardAccountSession(HalyardAccountGateway gateway) : IAcco
             Id: c.Duid,
             Name: c.Device.Name,
             RemotePlayEnabled: c.RemotePlayEnabled,
-            CanWakeRemotely: c.CanWake))];
+            CanWakeRemotely: c.CanWake,
+            Platform: c.Platform))];
     }
 
     public async Task WakeAsync(string cloudDeviceId, CancellationToken cancellationToken)
     {
-        // Same restore, same reason: a cloud wake on a fresh launch threw "not signed in" at a signed-in user.
+        // Same restore: without it a cloud wake on a fresh launch throws "not signed in" at a signed-in user.
         if (!await _gateway.EnsureSignedInAsync(cancellationToken).ConfigureAwait(false))
         {
             throw new InvalidOperationException("Not signed in, so the account service cannot be asked to wake a console.");
@@ -77,10 +70,7 @@ public sealed class HalyardAccountSession(HalyardAccountGateway gateway) : IAcco
 
     public void SignOut() => _gateway.SignOut();
 
-    /// <summary>
-    /// Halyard's account record in portable terms. The online id becomes the display name because it is what the
-    /// user recognises as "their account"; the numeric id is real but means nothing to them.
-    /// </summary>
+    /// <summary>Halyard's account record in portable terms. The online id becomes the display name.</summary>
     private static AccountIdentity? Translate(HalyardAccount? account)
         => account is null ? null : new AccountIdentity(account.AccountId, account.OnlineId, account.Region);
 }

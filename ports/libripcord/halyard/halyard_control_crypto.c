@@ -1,6 +1,5 @@
 /*
- * The v1 control-plane crypto: session KDF, per-field IV, field and streaminfo ciphers.
- * See halyard_v1.h for what each piece is and which mistakes it exists to prevent.
+ * The v1 control-plane crypto: session KDF, per-field IV, field and streaminfo ciphers. See halyard_v1.h.
  */
 #include "halyard_v1.h"
 
@@ -17,9 +16,8 @@ static const uint8_t *table_entry(const uint8_t *table, int index)
 
 /*
  * Mode 1 (PS5). Two independent per-byte passes over static tables, each selected by the top 5 bits of one
- * nonce byte: table 1 by nonce[7] >> 3, table 2 by nonce[0] >> 3. Two different bytes select two different
- * tables - a port that reuses one index for both agrees with this one on most inputs, which is why the
- * vectors sweep all 32 entries and then deliberately drive the two indices apart.
+ * nonce byte: table 1 by nonce[7] >> 3, table 2 by nonce[0] >> 3. A port that reuses one index for both
+ * agrees with this one on most inputs, so the vectors sweep all 32 entries and drive the two indices apart.
  */
 static void derive_ps5(const uint8_t nonce[HALYARD_KEY_LENGTH],
                        const uint8_t companion[HALYARD_KEY_LENGTH],
@@ -72,8 +70,7 @@ int halyard_control_kdf_derive(const uint8_t nonce[HALYARD_KEY_LENGTH],
         return 0;
     }
 
-    /* Anything that is not the PS4 selector takes the PS5 variant - matching the .NET side, where the
-     * dispatch is `versionSelector == 0 ? ps4 : ps5`. */
+    /* Anything that is not the PS4 selector takes the PS5 variant. */
     derive_ps5(nonce, companion, key, material);
     return 0;
 }

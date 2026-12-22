@@ -9,16 +9,12 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// FEC recovery against the console's own parity. Each fixture frame is a complete video frame captured from a
-/// v1 session, every unit present, with its session's receive key. The test decrypts the frame, has the demuxer
-/// emit it whole, then withholds each source unit in turn: the demuxer must rebuild the identical frame from the
-/// console's parity unit, and report no loss.
-///
-/// <para>The synthetic FEC tests can only show the code agrees with itself; this shows it agrees with what the
-/// console coded, at the console's own coded lengths.</para>
+/// FEC recovery against the console's own parity. Each fixture frame is a complete captured v1 video frame
+/// with its session's receive key. The test withholds each source unit in turn: the demuxer must rebuild the
+/// identical frame from the console's parity unit and report no loss.
 ///
 /// <para>Fixture <c>docs/protocol/captures/fec_frame_vectors.json</c> is gitignored (live session key and
-/// packets, from <c>stream-quality/01</c>). Skips when absent.</para>
+/// packets). Skips when absent.</para>
 /// </summary>
 public class FecRealFrameRecoveryTests
 {

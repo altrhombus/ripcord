@@ -1,15 +1,14 @@
 /*
- * libripcord - the control-listener arming probe, ported from
- * Ripcord.Protocol.Halyard.Discovery.HalyardControlSearch.
+ * libripcord - the control-listener arming probe.
  *
- * The console does not keep its TCP control listener (port 9295) open continuously - a cold connect
- * gets a TCP RST ("connection actively refused"). It opens the listener briefly in response to a 4-byte
- * UDP probe on the SAME port: "SRC3" for PS5, "SRC2" for PS4, replied to with "RES3"/"RES2". One probe
- * arms the listener for both /sess/init and the /sess/ctrl reconnect that follows it, so send it once
- * per connection attempt, not once per TCP connect.
+ * A 4-byte UDP probe to the control port (9295), sent before the TCP connect as the vendor does: "SRC3"
+ * for PS5, "SRC2" for PS4, answered with "RES3"/"RES2". One probe serves both /sess/init and the
+ * /sess/ctrl reconnect that follows it, so send it once per connection attempt.
  *
- * Sending the probe is what arms the console, so a caller that never sees a reply should still proceed
- * to the TCP connect after a short settle - the reply is confirmation, not a prerequisite.
+ * [X] Whether the console needs it. An awake console accepted TCP 9295 with no probe at all; whether a
+ * resting or long-idle one refuses a cold connect is unconfirmed, and so is what earns a reply
+ * (docs/protocol/ps5-local-discovery.md, "The arm probe's source port and timing"). A caller that sees
+ * no reply still proceeds to the TCP connect after a short settle.
  */
 #ifndef HALYARD_CONTROL_ARM_H
 #define HALYARD_CONTROL_ARM_H
@@ -24,25 +23,19 @@
 #define HALYARD_CONTROL_ARM_REPLY_WINDOW_MS 2000u
 #define HALYARD_CONTROL_ARM_SETTLE_MS       200u
 
-/* Writes the 4-byte ASCII probe ("SRC3" or "SRC2") into out. Always succeeds; out is not NUL-terminated
- * (it is a raw UDP payload, not a C string) and out[] must be at least HALYARD_CONTROL_ARM_PROBE_SIZE. */
+/* Writes the 4-byte ASCII probe ("SRC3" or "SRC2") into out, which is not NUL-terminated. */
 void halyard_control_arm_build_probe(int is_ps5, char out[HALYARD_CONTROL_ARM_PROBE_SIZE]);
 
-/* True if `data` (at least 4 bytes) starts with the expected reply magic for `is_ps5` - "RES3"/"RES2".
- * Only the magic is checked; any trailing bytes (a status byte or two, observed on the vendor wire) are
- * not interpreted here. */
+/* True if `data` (at least 4 bytes) starts with the reply magic for `is_ps5`, "RES3"/"RES2". Trailing
+ * bytes are not interpreted. */
 int halyard_control_arm_is_reply(int is_ps5, const uint8_t *data, size_t length);
 
 /*
- * SEND THE PROBE AND WAIT BRIEFLY FOR THE REPLY, then settle. Best-effort: SENDING is what arms the
- * listener (see the header note), so a lost reply is not fatal and callers proceed regardless.
+ * Sends the probe, waits briefly for the reply, then settles. Returns 1 if a reply was seen, 0 if not;
+ * callers proceed either way.
  *
- * IT IS NOT OPTIONAL FOR REGISTRATION EITHER, which is why it is not inside the control session. A
- * registration POST from a client the console has not just heard from is refused with 80108bff. The
- * vendor's own client always searches first.
- *
- * Returns 1 if a reply was seen, 0 if not; both are usable outcomes and the distinction is only worth
- * reporting.
+ * Registration sends it too. [X] Whether a registration POST without it is refused, with 80108bff, has
+ * not been isolated on hardware.
  */
 int halyard_control_arm_probe(const char *host, int is_ps5);
 

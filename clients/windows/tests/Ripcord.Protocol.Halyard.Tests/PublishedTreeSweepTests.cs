@@ -9,33 +9,24 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Sweeps the committed text for material the project's own redaction policy forbids. The other guards
-/// each watch one artefact (two embedded resources and one function's return value); this one watches the
-/// committed tree, its history and its commit messages.
+/// Sweeps the committed text, its history and its commit messages for material the project's redaction policy
+/// forbids.
 ///
-/// <para><b>What is tested is the belief, not the pattern.</b> A miss in a sweep like this is a scope
-/// narrower than the belief held about it: IPv4 only, a length floor set too high, a lowercase-only
-/// class, a <c>\b</c> anchor that missed everything written behind <c>0x</c>, an uncompressed-only IPv6
-/// pattern, a single-space-only byte run, a prose-only scope that excluded <c>.json</c>, and a one-line
-/// declaration rule that a value wrapped at <c>.editorconfig</c>'s 120 columns walks past (hence
-/// <see cref="CodeHexLiteral"/>, which depends on no syntax at all). <see cref="DetectorContract"/> is a
-/// table of inputs this sweep must catch and inputs it must tolerate, each with the
-/// <see cref="LineContext"/> it must do so in; finding another gap means adding a row. Every row runs
-/// through <see cref="ScanLine"/>, the one function the file sweep also uses, so the two cannot diverge.
-/// <see cref="EveryAllowlistEntry_SuppressesSomethingReal"/> closes the other half: an allowlist entry
-/// matching nothing asserts a coverage that does not exist. What no pattern can reach is pinned by value
-/// instead (<see cref="PinnedDataFiles"/>, <see cref="PinnedConstants"/>).</para>
+/// <para><see cref="DetectorContract"/> is a table of inputs this sweep must catch and inputs it must tolerate,
+/// each with the <see cref="LineContext"/> it must do so in; finding another gap means adding a row. Every row
+/// runs through <see cref="ScanLine"/>, the one function the file sweep also uses.
+/// <see cref="EveryAllowlistEntry_SuppressesSomethingReal"/> requires every allowlist entry to match something.
+/// What no pattern can reach is pinned by value (<see cref="PinnedDataFiles"/>,
+/// <see cref="PinnedConstants"/>).</para>
 ///
-/// <para><b>The corpus can be narrower than the artifact.</b> A clone also carries commit messages,
-/// author identity and timestamps, none of them files and all of them published.
-/// <see cref="CommitMessages_CarryNoUnredactedValues"/> closes the message corpus. Commit metadata other
-/// than the message is outside every guard here, by nature.</para>
+/// <para><see cref="CommitMessages_CarryNoUnredactedValues"/> covers commit messages. Commit metadata other
+/// than the message (author identity, timestamps) is outside every guard here.</para>
 /// </summary>
 public class PublishedTreeSweepTests
 {
     /// <summary>Values that are legitimately committed, each with the reason it identifies nobody.</summary>
-    // The allowlists are data that must be leak-shaped to work, same as the contract table below. The
-    // exemption covers the tables and nothing else; the prose around them is swept like any other prose.
+    // The allowlists must be leak-shaped to work, so the tables are exempt from the sweep. The prose around
+    // them is swept like any other prose.
     // <sweep:fixtures>
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -51,7 +42,6 @@ public class PublishedTreeSweepTests
         ["00112233445566778899aabbccddeeff"] = "synthetic filler used in the 3DS probe examples",
         ["32767"] = "Int16.MaxValue, the wire's full stick deflection; written as a range with an ellipsis in PadSnapshot.swift",
         ["00:11:22:33:44:55"] = "synthetic MAC fixture",
-        ["77c3673f"] = "a code pointer into the vendor binary, cited by RVA as the naming rules require",
         ["00b18cd0"] = "a Takion TSN sequence number - protocol structure",
         ["4825"] = "a Takion TSN sequence number - protocol structure",
         ["000000215100"] = "a Takion length encoding, given as an observed wire form",
@@ -78,9 +68,8 @@ public class PublishedTreeSweepTests
         ["ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"] =
             "the base64 alphabet itself, in the 3DS port's encoder - RFC 4648 table 1, not a value",
 
-        // The PS3 port's arrivals. Four of the six are values chosen precisely BECAUSE they are
-        // recognisable - a counting pattern, a float whose bytes are its own reverse - which is the
-        // property that makes a leak detector look at them twice.
+        // The PS3 port's arrivals. Four of the six were chosen to be recognisable: a counting pattern, a float
+        // whose bytes are its own reverse.
         ["10111213202122303132404142"] =
             "the H.264 level_idc values cellVdec accepts, swept 0..255 on hardware - the published "
             + "level ladder of ITU-T H.264 Annex A, identical on every PS3",
@@ -104,10 +93,9 @@ public class PublishedTreeSweepTests
     };
 
     /// <summary>
-    /// Allowed in <b>commit messages</b> only. Separate from <see cref="Allowed"/> because reachability has
-    /// to be checked in the corpus an entry claims, and this corpus can be legitimately absent: a source
-    /// archive has no history, and these would otherwise read as dead entries and turn the suite red for
-    /// anyone who unpacked a tarball. <see cref="IsAllowed"/> consults this one for the message sweep only.
+    /// Allowed in <b>commit messages</b> only. Separate from <see cref="Allowed"/> because this corpus can be
+    /// absent (a source archive has no history), and its entries must not then read as dead.
+    /// <see cref="IsAllowed"/> consults this one for the message sweep only.
     /// </summary>
     private static readonly Dictionary<string, string> AllowedInMessages = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -142,16 +130,10 @@ public class PublishedTreeSweepTests
     private const string HexEnd = @"(?![0-9a-zA-Z])";
 
     /// <summary>
-    /// The one commit message this sweep does not read: the synthetic merge a forge builds for a pull
-    /// request. <c>actions/checkout</c> materialises <c>refs/pull/N/merge</c> on a pull_request event, and
-    /// that commit's message is generated: <c>Merge &lt;40 hex&gt; into &lt;40 hex&gt;</c>. Both SHAs trip
-    /// <see cref="LongHex"/>, so without this the suite fails on every pull request.
-    ///
-    /// <para><b>Matched as a whole message, never as a line.</b> The entire message must be that one
-    /// generated sentence and nothing else, so a forge merge carrying any added prose is read like any
-    /// other commit. A commit SHA is public by construction and is not a leak in any case; the narrow form
-    /// is about not leaving a shape here that a later edit can widen.
-    /// <see cref="ForgeMergeCommit_IsSkippedWholeAndNothingElseIs"/> pins both halves.</para>
+    /// The one commit message this sweep does not read: the synthetic merge a forge builds for a pull request,
+    /// <c>Merge &lt;40 hex&gt; into &lt;40 hex&gt;</c>, whose SHAs trip <see cref="LongHex"/>. Matched as a whole
+    /// message, never as a line, so a forge merge carrying any added prose is read like any other commit.
+    /// <see cref="ForgeMergeCommit_IsSkippedWholeAndNothingElseIs"/> pins both halves.
     /// </summary>
     private static readonly Regex ForgeMergeCommitMessage =
         new(@"^\s*Merge [0-9a-fA-F]{40} into [0-9a-fA-F]{40}\s*$", RegexOptions.Compiled);
@@ -163,10 +145,8 @@ public class PublishedTreeSweepTests
         new(@"(?:…|\.\.\.)([0-9a-fA-F]{4,})" + HexEnd, RegexOptions.Compiled);
 
     /// <summary>
-    /// Twelve, not eight. Eight-character hex collides with RVAs (<c>FUN_101ede80</c>), console error codes
-    /// (<c>80108b13</c>) and TSNs, all of which this repository cites deliberately and in volume — the noise
-    /// would get the guard switched off, which is worse than the gap. A deliberate trade against "bound low",
-    /// stated so it reads as a decision rather than an oversight.
+    /// Twelve, not eight: eight-character hex collides with RVAs (<c>FUN_101ede80</c>), console error codes
+    /// (<c>80108b13</c>) and TSNs, which this repository cites deliberately. A deliberate trade.
     /// </summary>
     private static readonly Regex LongHex =
         new(HexStart + @"([0-9a-fA-F]{12,})" + HexEnd, RegexOptions.Compiled);
@@ -180,47 +160,26 @@ public class PublishedTreeSweepTests
 
     /// <summary>
     /// Any hex string literal of sixteen bytes or more, wherever it sits on the line. Applied to
-    /// <b>product code only</b> (<see cref="IsProductCode"/>), where it is the entire rule: no dependence
-    /// on <c>const</c>, on <c>readonly</c>, on the literal sharing a line with its declaration, or on the
-    /// quoting form. <c>@"…"</c>, <c>"""…"""</c>, a value wrapped onto its own line, an expression-bodied
-    /// member and <c>Convert.FromHexString("…")</c> all read alike to it, and either quote character serves:
-    /// product code includes <c>.py</c> files, and Python single-quotes by convention.
+    /// <b>product code only</b> (<see cref="IsProductCode"/>), where it is the entire rule: it does not depend
+    /// on a declaration, on the literal sharing a line with it, or on the quoting form, and either quote
+    /// character serves (product code includes <c>.py</c> files).
     ///
-    /// <para>A rule that requires a declaration on one line is walked past by a wrapped declaration, and
-    /// <c>.editorconfig</c>'s 120-column limit makes wrapping the <em>expected</em> form for any constant
-    /// larger than 107 characters.</para>
-    ///
-    /// <para><b>It is absolute because it costs nothing.</b> The one 32+ character hex literal product code
-    /// holds by design is <c>ClientTypeHex</c>, pinned below, so any other has to be argued into
-    /// the allowlist. Test code is a different corpus: 83 sites, 61 distinct values, essentially all
-    /// published NIST vectors and captured protocol frames. Inverting over those would add 61 entries
-    /// reading "a crypto test vector" and bury the 28 whose reasons <em>are</em> the guard. Tests keep the
-    /// narrower declaration rule (<see cref="DeclaredHexConstantInTests"/>), and the forms it misses are
-    /// contract rows.</para>
+    /// <para>The one such literal product code holds by design is <c>ClientTypeHex</c>, pinned below; any other
+    /// has to be argued into the allowlist. Test code keeps the narrower declaration rule
+    /// (<see cref="DeclaredHexConstantInTests"/>), and the forms it misses are contract rows.</para>
     /// </summary>
     private static readonly Regex CodeHexLiteral =
         new(@"[""']([0-9a-fA-F]{32,})[""']", RegexOptions.Compiled);
 
     /// <summary>
-    /// Base64 of thirty bytes or more in shipping code. With hex absolute, this is the plausible
-    /// remaining way to ship a secret: a 32-byte key is 44 base64 characters, and <c>&lt;base64&gt;</c>
-    /// is already a placeholder in this project's canonical table with nothing else enforcing it.
+    /// Base64 of thirty bytes or more (40 characters) in shipping code, in both alphabets: standard and
+    /// base64url (<c>-_</c>, RFC 4648 §5).
     ///
-    /// <para>Both alphabets: standard and base64url (<c>-_</c>, RFC 4648 §5). base64url is the convention
-    /// throughout OAuth and JWT, so it is the form a secret from the cloud layer would arrive in. At the
-    /// 40-character floor both alphabets surface the same single site.</para>
+    /// <para>The 40-character floor is a decision: a 16-byte key is 24 base64 characters and is missed. Lower
+    /// floors mostly surface identifier strings, brush names, XAML keys, type names and HTTP header names.</para>
     ///
-    /// <para><b>The 40-character floor is 30 bytes, and that is a decision, not a match for the hex rule's
-    /// 16.</b> The gap between them covers AES-128: a 16-byte key is 32 hex characters and caught, 24
-    /// base64 characters and missed. It is left open because closing it costs more than it buys: measured
-    /// over the 373 product-code files, a 40-character floor surfaces 1 distinct value, 32 characters
-    /// surfaces 12, and 24 characters surfaces 84 across 127 sites, almost entirely identifier strings,
-    /// WinUI brush names, XAML keys, type names and HTTP header names. A mitigation worth having would key
-    /// on entropy or on proximity to a crypto identifier, not on length.</para>
-    ///
-    /// <para>Costs one allowlist entry: the only 40+ character base64 literal in shipping code is the
-    /// alphabet itself, in the C core's encoder. Pure hex is skipped at the call site and not excluded in the
-    /// pattern, because hex is a subset of the base64 alphabet and the hex rule has already reported it.</para>
+    /// <para>Costs one allowlist entry, the base64 alphabet itself in the C core's encoder. Pure hex is skipped
+    /// at the call site, because the hex rule has already reported it.</para>
     /// </summary>
     private static readonly Regex CodeBase64Literal =
         new(@"[""']([A-Za-z0-9+/_-]{40,}={0,2})[""']", RegexOptions.Compiled);
@@ -229,12 +188,10 @@ public class PublishedTreeSweepTests
 
     /// <summary>
     /// An Xcode object identifier, as it appears throughout a <c>.pbxproj</c> and as a scheme's
-    /// <c>BlueprintIdentifier</c>: exactly 24 uppercase hex digits, which is twelve bytes and so inside
-    /// <see cref="LongHex"/>'s reach. Xcode assigns one to every file, target and build phase, and assigns
-    /// new ones whenever the IDE edits the project, so a value allowlist would break on the first edit.
-    /// Like <see cref="XamlIdentifierAttribute"/>, this is a property of the syntax rather than an exemption
-    /// for a place: it applies only in those two file types, only to that exact shape, and only to the
-    /// long-hex rule. A 16-byte value, a lowercase run, or the same token anywhere else is still reported.
+    /// <c>BlueprintIdentifier</c>: exactly 24 uppercase hex digits, which <see cref="LongHex"/> would report.
+    /// Xcode reassigns them whenever the IDE edits the project, so a value allowlist would not hold. Applies
+    /// only in those two file types, only to that exact shape, and only to the long-hex rule. A 16-byte value, a
+    /// lowercase run, or the same token anywhere else is still reported.
     /// </summary>
     private static readonly Regex XcodeObjectIdentifier = new("^[0-9A-F]{24}$", RegexOptions.Compiled);
 
@@ -243,12 +200,10 @@ public class PublishedTreeSweepTests
         || relative.EndsWith(".xcscheme", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// A package checksum in a Cargo lock file: the SHA-256 of a published crates.io archive, one per
-    /// dependency, which cargo writes and rewrites whenever a dependency changes. It identifies a public
-    /// package and nobody else, so a value allowlist would be dozens of entries that break on the next
-    /// update. The same shape as <see cref="XcodeObjectIdentifier"/>: a property of the syntax, applied only
-    /// in a file named <c>Cargo.lock</c>, only to a whole line of exactly this form (lowercase, as cargo
-    /// writes it), and only to the long-hex rule. Hex anywhere else in the lock file is still reported.
+    /// A package checksum in a Cargo lock file: the SHA-256 of a published crates.io archive, which cargo
+    /// rewrites whenever a dependency changes. Applied only in a file named <c>Cargo.lock</c>, only to a whole
+    /// line of exactly this form (lowercase, as cargo writes it), and only to the long-hex rule. Hex anywhere
+    /// else in the lock file is still reported.
     /// </summary>
     private static readonly Regex CargoLockChecksum = new(@"^checksum = ""[0-9a-f]{64}""$", RegexOptions.Compiled);
 
@@ -260,10 +215,9 @@ public class PublishedTreeSweepTests
         new(@"x:(Uid|Name|Key)=$", RegexOptions.Compiled);
 
     /// <summary>
-    /// The declaration-shaped rule, kept for test code only. It reports four sites there (measured): three
-    /// allowlisted with their reasons and one suppressed as filler. What this rule misses in a test file is
-    /// an accepted trade: the risk the mechanism exists for is a capture-derived constant <em>shipped in
-    /// the product</em>, and that corpus is covered without exception above.
+    /// The declaration-shaped rule, kept for test code only. What it misses in a test file is an accepted
+    /// trade: the risk is a capture-derived constant shipped in the product, and that corpus is covered
+    /// without exception above.
     /// </summary>
     private static readonly Regex DeclaredHexConstantInTests =
         new(@"\b(?:const|readonly)\b[^""=]*=\s*""([0-9a-fA-F]{32,})""", RegexOptions.Compiled);
@@ -303,11 +257,7 @@ public class PublishedTreeSweepTests
             ? Convert.ToInt32(g.Value[2..], 16).ToString(System.Globalization.CultureInfo.InvariantCulture)
             : g.Value));
 
-    /// <summary>
-    /// Compressed form included. Every address that would actually identify a network (a residential
-    /// global prefix, a link-local, a ULA) is written with <c>::</c> in practice, because that is what
-    /// every tool prints.
-    /// </summary>
+    /// <summary>Compressed form included: addresses are written with <c>::</c> in practice.</summary>
     private static readonly Regex Ipv6 = new(
         @"(?<![0-9a-zA-Z:.])(?:"
         + @"(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}"                                    // eight full groups
@@ -320,26 +270,21 @@ public class PublishedTreeSweepTests
         RegexOptions.Compiled);
 
     /// <summary>
-    /// Dotted decimals that are not addresses: a version attribute, and a specification clause reference.
-    /// ripcord-ps3 cites H.264 by clause throughout, and an exactly-four-part number like
-    /// <c>sec 7.4.1.1</c> is indistinguishable from an IPv4 address to a pattern. Three- and five-part
-    /// references do not collide: <c>9.1.1</c> is too short for the quad and <c>7.4.1.2.4</c> too long.
+    /// Dotted decimals that are not addresses: a version attribute, and a specification clause reference. An
+    /// exactly-four-part clause number like <c>sec 7.4.1.1</c> is indistinguishable from an IPv4 address to a
+    /// pattern.
     ///
-    /// <para>The clause alternative is deliberately tight: the citation word must be immediately
-    /// followed by the dotted number, so "in section 3" beside a real address suppresses nothing. The
-    /// residual cost is that it is tested per line, so a genuine address sharing a line with a clause
-    /// citation is missed. Both properties are contract rows.</para>
+    /// <para>The citation word must be immediately followed by the dotted number, so "in section 3" beside a
+    /// real address suppresses nothing. It is tested per line, so a genuine address sharing a line with a
+    /// clause citation is missed. Both properties are contract rows.</para>
     /// </summary>
     private static readonly Regex NotAnAddressContext =
         new(@"(?i)version|net\d|\bv\d+\.\d+|TargetFramework|MaxVersionTested|MinVersion"
             + @"|\b(?:sec|section|clause|annex)\.?\s*\d+(?:\.\d+)+", RegexOptions.Compiled);
 
     /// <summary>
-    /// The extensions swept as text. A list that merely looks complete is not enough: without <c>.cpp</c>,
-    /// <c>.hpp</c>, <c>.idl</c> and <c>.def</c> the C++/WinRT interop layer under <c>src/</c> is outside
-    /// every sweep and nothing says so. The question to ask of a corpus is
-    /// "which committed files does it not open", which is <c>git ls-files</c> minus this list, and
-    /// <see cref="EveryCommittedTextFile_IsSwept"/> asks it on every run.
+    /// The extensions swept as text. <see cref="EveryCommittedTextFile_IsSwept"/> checks on every run that no
+    /// committed file falls outside this list and <see cref="BinaryExtensions"/>.
     /// </summary>
     private static readonly string[] TextExtensions =
         [".md", ".cs", ".c", ".h", ".cpp", ".hpp", ".idl", ".def", ".json", ".yml", ".yaml", ".xaml",
@@ -352,31 +297,24 @@ public class PublishedTreeSweepTests
         ["NOTICE", "LICENSE", ".gitignore", "Makefile", "Cargo.lock", "pre-commit", "commit-msg", "pre-push", "find-python"];
 
     /// <summary>
-    /// Extensions that are genuinely not text, so their absence from the corpus is not a gap.
-    /// <see cref="EveryCommittedTextFile_IsSwept"/> verifies each declaration instead of trusting it.
+    /// Extensions that are not text. <see cref="EveryCommittedTextFile_IsSwept"/> verifies each declaration.
     ///
-    /// <para><c>.svg</c> and <c>.html</c> do not belong here and are in <see cref="TextExtensions"/>: both
-    /// are UTF-8 text a person wrote, and SVG can hold <c>&lt;metadata&gt;</c>, <c>&lt;desc&gt;</c>,
-    /// <c>data:</c> URIs and editor-inserted author strings. The <c>.html</c> entry stays there whether or
-    /// not any HTML is committed: the list classifies a file <em>type</em>, and an unclassified
-    /// extension would fail closed in front of whoever next commits one.</para>
+    /// <para><c>.svg</c> and <c>.html</c> do not belong here and are in <see cref="TextExtensions"/>: both are
+    /// text a person wrote.</para>
     ///
-    /// <para><c>.pcapng</c> and <c>.bin</c> do not belong here either: "declared binary" would give a
-    /// committed capture a route <em>past</em> the corpus guard. Capture types are on
-    /// <see cref="NeverCommitted"/> instead, where the answer is not "skip it" but "fail". <c>.gz</c> and
-    /// <c>.zip</c> are absent for the same reason: a <c>.pcapng.gz</c> resolves to <c>.gz</c> and would be
-    /// skipped as declared binary. An opaque container is not a thing this guard can vouch for, and
-    /// nothing here legitimately is one, so it fails as unclassified.</para>
+    /// <para>Capture types do not belong here either: "declared binary" would give a committed capture a route
+    /// past the corpus guard. They are on <see cref="NeverCommitted"/>, where the answer is "fail", not "skip".
+    /// <c>.gz</c> and <c>.zip</c> are absent for the same reason: a gzipped capture resolves to <c>.gz</c> and
+    /// would be skipped as declared binary, so an opaque container fails as unclassified.</para>
     /// </summary>
     private static readonly string[] BinaryExtensions =
         [".png", ".ico", ".jpg", ".jpeg", ".gif", ".bmp", ".ttf", ".otf", ".pfx", ".dll", ".pri",
          ".exe", ".lib", ".pdb"];
 
     /// <summary>
-    /// Every extension in a filename, not just the last. <c>session5-wireshark.pcapng.gz</c> yields both
-    /// <c>.pcapng</c> and <c>.gz</c>. <see cref="NeverCommitted"/> is matched against these because
-    /// <c>Path.GetExtension</c> alone sees only <c>.gz</c>, and five of the ten capture filenames in this
-    /// project's own research log end <c>.pcapng.gz</c>.
+    /// Every extension in a filename, not just the last: a gzipped capture yields its capture extension and
+    /// <c>.gz</c>. <see cref="NeverCommitted"/> is matched against these, because <c>Path.GetExtension</c> sees
+    /// only the last.
     /// </summary>
     private static IEnumerable<string> Extensions(string path)
     {
@@ -389,33 +327,23 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// File types that must never be committed, whatever directory they are in. They hold raw session
-    /// material by definition, and <c>docs/protocol-research-log.md</c> enumerates it: OAuth access and
-    /// refresh tokens, authorization codes, WebAuthn material, account identifiers, date of birth, device
-    /// ids, console names, candidate IP addresses. A <c>.gitignore</c> line naming the captures folder does
-    /// not cover a capture saved anywhere else; this does.
-    ///
-    /// <para>Deliberately not a skip and not an allowlist entry. There is no reason to commit one of these
-    /// and no benign form of doing so, so this is an outright refusal and not a scope decision.</para>
+    /// File types that must never be committed, whatever directory they are in. They hold raw session material:
+    /// OAuth access and refresh tokens, authorization codes, WebAuthn material, account identifiers, date of
+    /// birth, device ids, console names, candidate IP addresses. A <c>.gitignore</c> line naming the captures
+    /// folder does not cover a capture saved anywhere else; this does. An outright refusal: not a skip, and not
+    /// an allowlist entry.
     /// </summary>
     private static readonly string[] NeverCommitted =
         [".pcap", ".pcapng", ".cap", ".saz", ".har", ".etl", ".utrace", ".bin"];
 
     /// <summary>
-    /// The two files that deliberately carry secret-shaped data, pinned by content hash.
+    /// The two files that deliberately carry secret-shaped data, pinned by content hash so that a change is
+    /// noticed. This is the only value-level check on them.
     ///
-    /// <para>Sweeping their values is useless: they are 1024-character hex tables by design and every
-    /// pattern would fire on every one. What is wanted is that <em>a change</em> is noticed, because the
-    /// real risk is a regeneration quietly sweeping in per-console material. The name-based guard beside
-    /// them (<c>BundledInteropConstantsTests</c>) can only see key names, so this is the only value-level
-    /// check on them.</para>
+    /// <para>If one fails, do not re-pin reflexively: open the file, confirm against NOTICE's inventory that
+    /// nothing per-console has appeared, and only then update the hash.</para>
     ///
-    /// <para>If one fails, do not re-pin reflexively: open the file, confirm against NOTICE's inventory
-    /// that nothing per-console has appeared, and only then update the hash.</para>
-    ///
-    /// <para>Hashed with line endings normalised to LF, which is how git stores them. Hashing the bytes on
-    /// disk would pin the <em>checkout</em> and not the content: green on Windows, red on Linux and
-    /// macOS.</para>
+    /// <para>Hashed with line endings normalised to LF, which is how git stores them.</para>
     /// </summary>
     private static readonly Dictionary<string, string> PinnedDataFiles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -426,9 +354,8 @@ public class PublishedTreeSweepTests
     };
 
     /// <summary>
-    /// Where the pinned files used to live: before the tree was arranged by language, and, for the interop
-    /// constants, before they moved to the engine (both 2026-11-30). Older commits carry them under these
-    /// paths, so the history sweep skips them there too; the hash pin above covers the current content.
+    /// Former paths of the pinned files. Older commits carry them there, so the history sweep skips them there
+    /// too; the hash pin above covers the current content.
     /// </summary>
     private static readonly HashSet<string> PinnedDataFilesFormerPaths = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -438,75 +365,51 @@ public class PublishedTreeSweepTests
     };
 
     /// <summary>
-    /// Where on a line a candidate value sits. The sweep does not treat these alike, so neither can the
-    /// contract: <see cref="LongHex"/> and <see cref="SeparatedByteRun"/> see only
+    /// Where on a line a candidate value sits. <see cref="LongHex"/> and <see cref="SeparatedByteRun"/> see only
     /// <see cref="ProsePortion"/>, while the address, MAC and truncation patterns see the whole line.
-    /// Stating the context per row is what stops the contract from certifying a catch the sweep never makes.
     /// </summary>
     public enum LineContext
     {
         /// <summary>A line of a <c>.md</c>, <c>.json</c> or <c>NOTICE</c>-class file: all of it is prose.</summary>
         Prose,
 
-        /// <summary>A trailing <c>//</c> comment on a line of code — prose the policy reaches.</summary>
+        /// <summary>A trailing <c>//</c> comment on a line of code: prose the policy reaches.</summary>
         Comment,
 
         /// <summary>Code with no comment: a string literal, an initialiser, a fixture array.</summary>
         Code,
 
         /// <summary>
-        /// A hex string bound to a named <c>const</c> in a <b>test</b> file — the one shape swept for value
-        /// there, because it is how the committed interoperability constants are written.
+        /// A hex string bound to a named <c>const</c> in a <b>test</b> file: the one shape swept for value there.
         /// </summary>
         DeclaredConstant,
 
         /// <summary>
-        /// A line of product code as <see cref="IsProductCode"/> classifies it. Every hex literal of
-        /// sixteen bytes or more is swept here, in any syntax, because this is the corpus a user runs.
+        /// A line of product code as <see cref="IsProductCode"/> classifies it. Every hex literal of sixteen
+        /// bytes or more is swept here, in any syntax.
         /// </summary>
         ProductCode,
 
-        /// <summary>
-        /// A XAML <c>x:Uid</c>. The language allows only an identifier there, so it cannot carry data —
-        /// but a descriptive uid is long and drawn entirely from the base64 alphabet, which is why this
-        /// is a row rather than something a reader has to infer from the absence of a finding.
-        /// </summary>
+        /// <summary>A XAML <c>x:Uid</c>. The language allows only an identifier there, so it cannot carry data.</summary>
         XamlIdentifier,
 
-        /// <summary>
-        /// A line of an Xcode project file, where every object is named by a 24-digit hex identifier. See
-        /// <see cref="XcodeObjectIdentifier"/>.
-        /// </summary>
+        /// <summary>A line of an Xcode project file. See <see cref="XcodeObjectIdentifier"/>.</summary>
         XcodeProject,
 
-        /// <summary>
-        /// A package checksum line of a <c>Cargo.lock</c>. See <see cref="CargoLockChecksum"/>.
-        /// </summary>
+        /// <summary>A package checksum line of a <c>Cargo.lock</c>. See <see cref="CargoLockChecksum"/>.</summary>
         CargoLock,
     }
 
     /// <summary>
-    /// Values purged from this repository's history, identified by length and SHA-256 rather than written
-    /// down. Matched with <b>no floor, no prose scoping and no allowlist</b>, in every corpus.
-    ///
-    /// <para><b>Why this is separate from the detector.</b> <em>"Nothing in this looks like a secret"</em>
-    /// and <em>"this specific value is gone"</em> are different propositions. <see cref="LongHex"/>'s
-    /// twelve-character floor is a good decision for the tree sweep and the wrong instrument here: on that
-    /// rule alone <see cref="HistoricalBlobs_CarryNothingUnredacted"/> passes while an eight-character form
-    /// of a purged value sits in a reachable blob.</para>
-    ///
-    /// <para><b>Why hashes and not the values.</b> A literal list would put the value back into the one
-    /// file the sweep structurally cannot read. Storing the length and the digest keeps the list complete
-    /// without reintroducing what it exists to prove absent. The cost is that a value must be hashed to be
-    /// added, which is one command and is written into the failure message.</para>
+    /// Values purged from this repository's history, identified by length and SHA-256 and never written down.
+    /// Matched with <b>no floor, no prose scoping and no allowlist</b>, in every corpus: the detector's floors
+    /// would pass a short form of a purged value. Hashes, because a literal list would put the values back.
     /// </summary>
     private static readonly (int Length, string Sha256)[] PurgedValues =
     [
         (16, "4293ff14142dd3be6bace0049d591d960bf0fe2545f59a63716443225351dca9"),
-        // A session-id frame payload that had been committed under a comment asserting it was
-        // synthetic. It was a real captured 0x0033 payload, and because that frame is encrypted it was
-        // ciphertext against a plaintext the spec publishes. CaptureProvenanceTests checks provenance
-        // claims of that kind rather than trusting them.
+        // A session-id frame payload that had been committed under a comment asserting it was synthetic. It
+        // was a real captured 0x0033 payload. CaptureProvenanceTests checks provenance claims of that kind.
         (34, "2c7b51060080c732a5c57e7d2720c389e854e912a00aaefbd0607291568b0f51"),
     ];
 
@@ -528,8 +431,7 @@ public class PublishedTreeSweepTests
 
     /// <summary>
     /// Hex, possibly written with separators, from which a purged value could be reassembled. Runs of
-    /// separators are allowed, and <c>:</c> and <c>.</c> are in the class, because the question here is
-    /// what a value could be <em>rewritten</em> as, not what this repository happens to write.
+    /// separators are allowed, and <c>:</c> and <c>.</c> are in the class.
     /// </summary>
     private static readonly Regex HexRun =
         new(@"[0-9a-fA-F](?:[ ,\t:._-]*[0-9a-fA-F])*", RegexOptions.Compiled);
@@ -538,11 +440,9 @@ public class PublishedTreeSweepTests
     private static readonly char[] HexRunSeparators = [' ', (char)0x09, ',', ':', '.', '-', '_'];
 
     /// <summary>
-    /// Flattens a hex run to bare lowercase hex by dropping every character in
-    /// <see cref="HexRunSeparators"/>. <b>Not <see cref="Normalise"/>.</b> That function maps <c>-</c> to
-    /// <c>:</c> so a dash-separated MAC canonicalises to its colon twin, and leaves <c>:</c>, <c>.</c> and
-    /// <c>_</c> in place. That is right for the allowlist and wrong here: a run has to lose every separator
-    /// <see cref="HexRun"/> steps over, or its windows match no recorded digest.
+    /// Flattens a hex run to bare lowercase hex by dropping every character in <see cref="HexRunSeparators"/>.
+    /// Not <see cref="Normalise"/>, which keeps <c>:</c>, <c>.</c> and <c>_</c>: a run has to lose every
+    /// separator <see cref="HexRun"/> steps over, or its windows match no recorded digest.
     /// </summary>
     private static string FlattenHex(string run)
     {
@@ -557,8 +457,7 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// Any window of any hex run on this line whose digest is a purged value. Separator-blind, so a value
-    /// re-spaced or re-delimited is still found, and length-blind in the sense that matters: it looks for
+    /// Any window of any hex run on this line whose digest is a purged value. Separator-blind, and it looks for
     /// exactly the lengths recorded, wherever they sit inside a longer run.
     /// </summary>
     private static IEnumerable<string> PurgedValueHits(string line)
@@ -580,14 +479,9 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// What this sweep must catch, and what it must tolerate, <em>and where</em>. One row per gap ever
-    /// found. When the next gap turns up, add the row first: the row is the finding; changing a regex is only
-    /// how it gets satisfied.
-    ///
-    /// <para>The <see cref="LineContext"/> column exists because a table that asserts against the bare
-    /// regexes instead of the sweep certifies catches that do not happen in a code literal, the
-    /// <c>0x</c>-prefixed row among them. The <see cref="LineContext.Code"/> rows below make the prose-only
-    /// trade a decision on the record.</para>
+    /// What this sweep must catch, what it must tolerate, and where. One row per gap ever found: when the next
+    /// gap turns up, add the row first, then change a regex to satisfy it. The <see cref="LineContext"/> column
+    /// states where on the line the value sits, because the sweep does not treat every context alike.
     /// </summary>
     // Everything to the closing marker is deliberately leak-shaped and is not swept.
     // <sweep:fixtures>
@@ -623,11 +517,9 @@ public class PublishedTreeSweepTests
         { "4825abcd…", LineContext.Code, true, "an ellipsis in code is redacted output, not a fixture" },
 
         // --- must TOLERATE in code: the prose-only scope, stated as a decision -------------------------
-        // Sweeping bare code lines for long hex puts every crypto fixture, test vector and KDF table in
-        // this repository into scope, which is the noise that gets a guard switched off. The cost is real
-        // and is paid deliberately: a capture-derived constant assigned to a string literal is invisible
-        // here. That is why the three that exist are pinned by value instead - see PinnedDataFiles and
-        // PinnedConstants, which are the compensating control for exactly these four rows.
+        // Sweeping bare code lines for long hex would put every crypto fixture, test vector and KDF table into
+        // scope. The cost: a capture-derived constant assigned to a string literal is invisible here, so those
+        // are pinned by value instead. See PinnedDataFiles and PinnedConstants.
         { "0xdeadbeefcafebabe1234", LineContext.Code, false, "long hex in a code literal is out of scope by decision, not by accident" },
         { "deadbeefcafebabe1234", LineContext.Code, false, "same trade: a bare fixture is not swept for value" },
         { "001122334455aa", LineContext.Code, false, "same trade" },
@@ -641,14 +533,9 @@ public class PublishedTreeSweepTests
           "20 characters - under the 16-byte floor, a trade against 61 distinct crypto vectors in tests" },
 
         // --- must catch in shipping code: every syntax, because the corpus costs nothing to sweep whole ---
-        // Six of these walked past the declaration-shaped rule that preceded CodeHexLiteral. The wrapped
-        // form is the one that mattered: .editorconfig caps lines at 120, so a constant any larger than the
-        // 107-character ClientTypeHex is wrapped by anyone following the project's own style, and the
-        // per-line scan could not follow it. Each row is one of those forms.
-        // The 32-byte fixture below is synthetic, generated for this table and tied to no console, account
-        // or session — stated explicitly because every other leak-shaped fixture in this repository carries
-        // that declaration, and a reader should not have to infer it from Excluded()'s note that this file
-        // is deliberately leak-shaped.
+        // Each row is a form a declaration-shaped rule misses; .editorconfig caps lines at 120, so a long
+        // constant is wrapped. The 32-byte fixture below is synthetic, generated for this table and tied to no
+        // console, account or session.
         { "a3f19c4e0d86a7b0430d8cdb78070b4c55a2e6f81b9d3c07a4e5f60918273645", LineContext.ProductCode, true,
           "a synthetic 32-byte constant in shipping code - the ClientTypeHex shape, and this rule's whole reason" },
         { "a3f19c4e0d86a7b0430d8cdb78070b4c", LineContext.ProductCode, true, "16 bytes, the floor" },
@@ -656,11 +543,9 @@ public class PublishedTreeSweepTests
           LineContext.Prose, true, "the value wrapped onto its own line - what the 120-column rule produces" },
 
         // --- must tolerate: the boundary itself, stated so it reads as a decision -----------------------
-        // A hex literal in a test file is swept only when it is a const declaration. 83 sites and 61
-        // distinct values live there, essentially all published NIST vectors and captured protocol frames;
-        // inverting over them would add 61 entries reading "a crypto test vector" and bury the 28 whose
-        // reasons are the actual guard. The risk being defended against is a constant shipped to users, and
-        // that corpus is swept without exception. This is the gap, and it is chosen.
+        // A hex literal in a test file is swept only when it is a const declaration. Test files hold published
+        // NIST vectors and captured protocol frames; the corpus shipped to users is swept without exception.
+        // This is the gap, and it is chosen.
         { "a3f19c4e0d86a7b0430d8cdb78070b4c55a2e6f81b9d3c07a4e5f60918273645", LineContext.Code, false,
           "a bare literal in a test file is out of value scope - the accepted half of the trade above" },
 
@@ -719,11 +604,10 @@ public class PublishedTreeSweepTests
     /// <summary>
     /// Values that are not in a file the sweep can usefully read, pinned by the SHA-256 of the value itself.
     ///
-    /// <para><c>ClientTypeHex</c> is generated from the bundle's <c>clientType</c> at build time
-    /// (<c>NOTICE</c> lists it), and the C core keeps one checked copy as a string literal with no comment,
-    /// which the prose-scoped rules cannot see. The tests that build a message with it assert how the message
-    /// is built rather than what the value is, so this pins the value itself. The hash is of the constant's
-    /// text, so the value is not restated here.</para>
+    /// <para><c>ClientTypeHex</c> is generated from the bundle's <c>clientType</c> at build time (<c>NOTICE</c>
+    /// lists it), and the C core keeps one checked copy as a string literal with no comment, which the
+    /// prose-scoped rules cannot see. The hash is of the constant's text, so the value is not restated
+    /// here.</para>
     /// </summary>
     private static readonly Dictionary<string, (string Sha256, Func<string> Read)> PinnedConstants = new()
     {
@@ -746,28 +630,19 @@ public class PublishedTreeSweepTests
 
     /// <summary>
     /// Lines between these markers are not swept. They bracket the tables that have to hold leak-shaped
-    /// fixtures to do their job: the allowlists and <see cref="DetectorContract"/>. Everything else in
-    /// this file, the docstrings included, is swept like any other file; a whole-file exclusion would put
-    /// all of that prose outside every corpus.
+    /// fixtures: the allowlists and <see cref="DetectorContract"/>. Everything else in this file, the docstrings
+    /// included, is swept like any other file.
     /// </summary>
     private const string FixturesBegin = "// <sweep:fixtures>";
     private const string FixturesEnd = "// </sweep:fixtures>";
 
-    /// <summary>
-    /// How many fixture regions this file has. Asserted, not assumed: a marker mechanism that silently
-    /// tolerates the wrong number of regions is a mechanism that stops looking without saying so.
-    /// </summary>
+    /// <summary>How many fixture regions this file has. Asserted, so a wrong number of regions fails.</summary>
     private const int ExpectedFixtureRegions = 2;
 
     /// <summary>
     /// Which lines of the sweep's own file are exempt, and what is wrong with the markers if anything is.
-    ///
-    /// <para><b>Fails closed, deliberately.</b> The reason for the exemption is "this file's two tables",
-    /// so the mechanism says exactly that. It is caller-gated to this file, so no other committed file can
-    /// exempt its own content by carrying the string. Markers are whole lines, not substrings, so a
-    /// <em>mention</em> of the convention opens nothing. The count must match, and a marker left open is
-    /// an error, so dropping a closing marker cannot silently exempt the rest of the file. Anything else
-    /// is reported as an offender.</para>
+    /// Fails closed: it is caller-gated to this file, markers are whole lines and not substrings, the count
+    /// must match, and a marker left open is an error. Anything else is reported as an offender.
     /// </summary>
     private static (bool[] Exempt, string? Problem) FixtureRegions(string[] lines)
     {
@@ -802,25 +677,21 @@ public class PublishedTreeSweepTests
     /// <summary>
     /// The sweep's own file, which is swept like any other except for the fixture blocks.
     ///
-    /// <para>Excluded wholesale from the <em>historical</em> corpus, deliberately: revisions
-    /// predating the markers have leak-shaped fixtures spread through the file, so sweeping them would
-    /// report the contract table of every past version. History cannot be given markers retroactively
-    /// without a rewrite per revision.</para>
+    /// <para>Excluded wholesale from the <em>historical</em> corpus: revisions predating the markers have
+    /// leak-shaped fixtures spread through the file.</para>
     ///
     /// <para><b>The consequence:</b> three historical blobs of this file carry a dash-separated form of a
     /// purged value, eight characters of a ciphertext prefix that identify nothing, and no guard in this
-    /// repository can see them. Removing them is one <c>filter-repo --replace-text</c> pass, and it
-    /// rewrites published history, so every clone and fork has to be replaced after it.</para>
+    /// repository can see them. Removing them needs a history rewrite.</para>
     /// </summary>
     private static bool IsSweepOwnFile(string relative) =>
         relative.EndsWith("PublishedTreeSweepTests.cs", StringComparison.Ordinal);
 
     /// <summary>
-    /// Build scratch and the captures folder. The doubled dot in <c>Ripcord..</c> is deliberate and is not a typo
-    /// for a project directory: MSBuild names its per-project tracking-log folder
-    /// <c>&lt;Project&gt;..&lt;hash&gt;</c> — e.g. <c>clients/windows/src/Ripcord.Input.Interop/Ripcord..7A5F5E4B/</c> — which
-    /// exists only after a native build and so is invisible in a clean clone. Written with one dot it would
-    /// silently drop every project directory under <c>src/</c> and <c>tests/</c>, which is most of the corpus.
+    /// Build scratch and the captures folder. The doubled dot in <c>Ripcord..</c> is deliberate: MSBuild names
+    /// its per-project tracking-log folder <c>&lt;Project&gt;..&lt;hash&gt;</c>, for example
+    /// <c>clients/windows/src/Ripcord.Input.Interop/Ripcord..7A5F5E4B/</c>. Written with one dot it would drop
+    /// every project directory under <c>src/</c> and <c>tests/</c>.
     /// </summary>
     private static bool Excluded(string relative) =>
         relative.Split('/').Any(s =>
@@ -829,23 +700,15 @@ public class PublishedTreeSweepTests
             || s.StartsWith("Ripcord..", StringComparison.Ordinal));
 
     /// <summary>
-    /// Code that ships, as opposed to code that tests it: everything under <c>src/</c> and <c>tools/</c>,
-    /// and everything under <c>ports/</c> or <c>ports/libripcord/</c> with no <c>tests</c> path segment. A hex
-    /// constant under <c>src/</c> is something every user runs, while one in a test file is almost always a
-    /// published NIST vector or a captured frame the parser is checked against. Ports and the C core keep
-    /// their tests beside their source, so that clause names a segment rather than a prefix.
+    /// Code that ships, as opposed to code that tests it: everything under <c>src/</c> and <c>tools/</c>, and
+    /// everything under <c>ports/</c> or <c>ports/libripcord/</c> with no <c>tests</c> path segment.
     ///
-    /// <para><b>It names the test segment, not the source one.</b> A positive marker fails open. A clause
-    /// reading <c>Contains("/source/")</c> silently classifies as test code every directory with no
-    /// <c>/source/</c> segment, and the C core's are <c>crypto/</c>, <c>takion/</c>, <c>stream/</c> and
-    /// <c>session/</c>: <see cref="CodeHexLiteral"/> would not apply to those files and
-    /// <see cref="CodeBase64Literal"/> would not run on them. A negative marker fails closed: anything
-    /// new under <c>ports/</c> is product code until a <c>tests</c> segment says otherwise.
+    /// <para>It names the test segment, not the source one, so it fails closed: anything new under
+    /// <c>ports/</c> is product code until a <c>tests</c> segment says otherwise.
     /// <see cref="ProductCodeClassification"/> pins both halves.</para>
     ///
-    /// <para><b>The negative marker only fails closed inside a prefix this rule names.</b> A top-level
-    /// directory is outside every prefix, which is why <c>ports/libripcord/</c> is named explicitly. No other
-    /// top-level directory is named: <c>engine/</c> is not, so its files take the test-code rules.</para>
+    /// <para>That holds only inside a prefix this rule names. No other top-level directory is named:
+    /// <c>engine/</c> is not, so its files take the test-code rules.</para>
     /// </summary>
     private static bool IsProductCode(string relative) =>
         relative.StartsWith("tools/", StringComparison.Ordinal)
@@ -854,23 +717,13 @@ public class PublishedTreeSweepTests
             && !relative.Split('/').Contains("tests", StringComparer.Ordinal));
 
     /// <summary>
-    /// The files this sweep reads: the ones git actually tracks.
+    /// The files this sweep reads: the ones git tracks. A gitignored file is not published, so it is not swept:
+    /// a directory walk would report the upstream test constants under the gitignored
+    /// <c>ports/*/third-party/</c>. <see cref="NeverCommitted"/> is enforced inside
+    /// <see cref="EveryCommittedTextFile_IsSwept"/>, against git's list.
     ///
-    /// <para>A <c>Directory.EnumerateFiles</c> walk filtered by <see cref="Excluded"/> reads whatever
-    /// happens to be on the disk, including files <c>.gitignore</c> keeps out of the repository. With the
-    /// gitignored <c>ports/*/third-party/</c> holding 165 MB of upstream Mbed TLS, that walk reports
-    /// upstream's test constants as "unredacted values in committed text". A finding here has to mean
-    /// something, and <see cref="EveryCommittedTextFile_IsSwept"/> already asks <c>git ls-files</c>.</para>
-    ///
-    /// <para><b>This narrows the sweep, and the narrowing is safe.</b> The threat is publication, and a
-    /// gitignored file is not published. The capture-type guard is unaffected: <see cref="NeverCommitted"/>
-    /// is enforced inside <see cref="EveryCommittedTextFile_IsSwept"/>, against git's list, where a
-    /// gitignored capture is correct and a committed one fails. The captures folder stays doubly covered:
-    /// gitignored, and named in <see cref="Excluded"/>.</para>
-    ///
-    /// <para>If git cannot answer (an archive rather than a clone) this falls back to that directory walk
-    /// rather than sweeping nothing. Over-reporting is the safe direction to fail in, and an empty corpus
-    /// would make every assertion in this file pass while checking nothing.
+    /// <para>If git cannot answer (an archive, not a clone) this falls back to a directory walk filtered by
+    /// <see cref="Excluded"/>, because an empty corpus would pass every assertion while checking nothing.
     /// <see cref="SweptCorpus_ContainsOnlyTrackedFiles"/> pins the property.</para>
     /// </summary>
     private static IEnumerable<string> CommittedText()
@@ -895,8 +748,7 @@ public class PublishedTreeSweepTests
                 continue;
             }
 
-            // Tracked but not on disk: a file deleted in the working tree is still in git's list, and
-            // reading it would throw rather than report anything.
+            // Tracked but deleted in the working tree: reading it would throw.
             string full = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(full)) continue;
 
@@ -905,10 +757,9 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// Whether a value is tolerated <em>in this corpus</em>. The dictionaries fold case. The scoping is the
-    /// point: message-corpus entries are readable from the message sweep only, because commit messages
-    /// legitimately quote values the docs carry and nothing checks those entries against files. Consulting
-    /// both dictionaries everywhere would let the file sweep swallow a value allowlisted only for messages.
+    /// Whether a value is tolerated <em>in this corpus</em>. The dictionaries fold case. Message-corpus entries
+    /// are readable from the message sweep only, so the file sweep cannot swallow a value allowlisted only for
+    /// messages.
     /// </summary>
     private static bool IsAllowed(string value, bool inMessages)
     {
@@ -917,13 +768,8 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// A declared constant already covered by <see cref="PinnedConstants"/>. Not an allowlist entry, because
-    /// the point is not that the value is tolerable — it is that a stronger guard has it.
-    ///
-    /// <para>Matched against the <em>recorded hash</em>, not the constant's current value. Reading the live
-    /// value would make the exemption self-referential: swap the constant for a per-console one and it would
-    /// still exempt itself, leaving the pin as the only guard. Keyed on the hash, a changed value loses the
-    /// exemption and fails both.</para>
+    /// A declared constant already covered by <see cref="PinnedConstants"/>. Matched against the recorded hash,
+    /// not the constant's current value, so a changed value loses the exemption and fails both.
     /// </summary>
     private static bool IsPinnedConstant(string hex)
     {
@@ -957,9 +803,7 @@ public class PublishedTreeSweepTests
     /// </summary>
     private static bool IsDocumentationAddress(string ip)
     {
-        // A quad that does not parse is not an address, so it is tolerated rather than reported. Stated
-        // because it is the permissive branch: `999.1.2.3` passes here, and nothing it could disclose is
-        // reachable over IP.
+        // A quad that does not parse is not an address, so it is tolerated: `999.1.2.3` passes here.
         string[] parts = ip.Split('.');
         if (parts.Length != 4 || !parts.All(p => byte.TryParse(p, out _))) return true;
         byte[] o = parts.Select(byte.Parse).ToArray();
@@ -981,11 +825,9 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// The one synthetic ULA is allowed <em>by value</em>, not by prefix. <c>fd00:</c> is a whole /8, and ULA
-    /// is exactly the family in which the console's real token was recorded — a router that skips the
-    /// randomisation RFC 4193 asks for emits `fd00:` addresses, so a prefix test would wave through the very
-    /// thing this looks for. RFC 3849's test is colon-terminated for the same reason: <c>2001:db8abc::1</c> is
-    /// not a documentation address.
+    /// The one synthetic ULA is allowed <em>by value</em>, not by prefix: <c>fd00:</c> is a whole /8, and a real
+    /// console's address can sit in it. RFC 3849's test is colon-terminated for the same reason:
+    /// <c>2001:db8abc::1</c> is not a documentation address.
     /// </summary>
     private static bool IsAllowedIpv6(string value)
     {
@@ -998,10 +840,8 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// The prose part of a line. A comment is prose and the policy reaches it, including a trailing one —
-    /// but only the comment, not the code beside it. Returning the whole line would put every crypto fixture
-    /// that happens to sit next to a trailing comment into value-scope, which is the noise that gets a guard
-    /// deleted.
+    /// The prose part of a line. A comment is prose and the policy reaches it, including a trailing one, but
+    /// only the comment, not the code beside it.
     /// </summary>
     private static string ProsePortion(string line)
     {
@@ -1023,9 +863,8 @@ public class PublishedTreeSweepTests
         => $"{Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/')}:{line}";
 
     /// <summary>
-    /// The whole detector, for one line. Everything that reports lives here and nowhere else, so the file
-    /// sweep and the contract cannot drift apart: a contract run against the bare patterns can certify
-    /// catches the sweep does not perform.
+    /// The whole detector, for one line. Everything that reports lives here and nowhere else, so the file sweep
+    /// and the contract cannot drift apart.
     /// </summary>
     private static List<string> ScanLine(
         string line, bool isProse, bool applyAllowlist, string at, bool isProductCode = false,
@@ -1035,11 +874,8 @@ public class PublishedTreeSweepTests
 
         List<string> found = [];
 
-        // First, and unconditionally. No floor, no scoping, no allowlist: this asks whether a value known
-        // to have been purged from this repository is still present, and that question has no legitimate
-        // "yes". Everything below it answers the different question of whether anything *looks* like a
-        // secret, and every floor and scope those rules carry is a deliberate trade that does not belong
-        // in a completeness check.
+        // First, and unconditionally: no floor, no scoping, no allowlist. A purged value has no legitimate
+        // presence.
         foreach (string hit in PurgedValueHits(line))
         {
             found.Add($"{at}|purged-value|{hit}");
@@ -1095,11 +931,9 @@ public class PublishedTreeSweepTests
                 string b64 = m.Groups[1].Value;
                 if (PureHex.IsMatch(b64)) continue;   // the hex rule above already reported it
 
-                // A XAML x:Uid, x:Name or x:Key is an identifier by the language's own rules - it cannot
-                // hold a secret, because it cannot hold anything but an identifier. Long descriptive uids
-                // are ordinary here and every one of them is drawn from the base64 alphabet. This is a
-                // property of the attribute, not an exemption for a place: nothing else on the line is
-                // skipped, and the hex rule still applies to all of it.
+                // A XAML x:Uid, x:Name or x:Key can hold only an identifier. A property of the attribute, not
+                // an exemption for a place: nothing else on the line is skipped, and the hex rule still
+                // applies to all of it.
                 if (XamlIdentifierAttribute.IsMatch(line[..m.Index])) continue;
                 if (IsSyntheticFiller(b64)) continue;
                 if (Allow(b64)) continue;
@@ -1117,9 +951,8 @@ public class PublishedTreeSweepTests
         {
             if (IsDocumentationAddress(m.Groups[1].Value)) continue;
             if (NotAnAddressContext.IsMatch(line)) continue;
-            // An allowlist hook, as the IPv6 branch has, so a benign four-dotted value (an H.264 clause
-            // number reads as an IPv4) can be tolerated by exact value with a reason, rather than only by
-            // narrowing the pattern - the scope-too-narrow defect this file warns of.
+            // An allowlist hook, as the IPv6 branch has, so a benign four-dotted value can be tolerated by
+            // exact value with a reason.
             if (Allow(m.Value)) continue;
             found.Add($"{at}|ipv4|{m.Value}");
         }
@@ -1203,10 +1036,7 @@ public class PublishedTreeSweepTests
             + "nobody — that sentence is the guard, not the list:\n  " + string.Join("\n  ", offenders));
     }
 
-    /// <summary>
-    /// The two data files that hold secret-shaped material by design, checked by content hash. A change to
-    /// either is the actual risk, and is the thing no other guard in this repository can see.
-    /// </summary>
+    /// <summary>The two data files that hold secret-shaped material by design, checked by content hash.</summary>
     [Fact]
     public void PinnedDataFiles_HaveNotChanged()
     {
@@ -1218,9 +1048,8 @@ public class PublishedTreeSweepTests
             string path = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
             Assert.True(File.Exists(path), $"pinned file missing: {rel}");
 
-            // Line endings normalised before hashing. `.gitattributes` stores these LF and checks them
-            // out native, so the bytes on disk hash one way on Windows and another on Linux. LF is the
-            // stored form, so the LF hash is the repository's content, whatever a checkout does.
+            // Line endings normalised before hashing: git stores these LF, so the LF hash is the repository's
+            // content whatever a checkout does.
             byte[] bytes = File.ReadAllBytes(path);
             string actual = Convert.ToHexString(SHA256.HashData(Normalised(bytes))).ToLowerInvariant();
             if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
@@ -1239,20 +1068,16 @@ public class PublishedTreeSweepTests
     /// <summary>
     /// Whether the message corpus is readable here, and if not, why. <c>Reason</c> is null when it is.
     ///
-    /// <para>A shallow clone is the case that matters. <c>git log</c> in a <c>--depth 1</c> checkout
-    /// returns one commit and exits <b>0</b>: the sweep would read one message of the history and report clean,
-    /// and <c>actions/checkout</c> defaults to exactly that. The other two cases (no <c>.git</c>, no
-    /// <c>git</c>) are honest absences and return quietly, because a source archive is a legitimate way to
-    /// receive this repository and simply has no such corpus.</para>
+    /// <para>A shallow clone is reported: <c>git log</c> in a <c>--depth 1</c> checkout returns one commit and
+    /// exits <b>0</b>, and <c>actions/checkout</c> defaults to that. No <c>.git</c> and no <c>git</c> are honest
+    /// absences and return quietly.</para>
     /// </summary>
     private static (bool Readable, string? Reason) MessageCorpusState()
     {
         string root = RepoRoot();
 
-        // Either form counts. A worktree or a submodule has .git as a *file* pointing at the real git dir,
-        // so testing only for a directory would make the sweep do nothing, silently, in a `git worktree`.
-        // The guard stays because it stops an archive unpacked inside some other repository from sweeping
-        // *that* history.
+        // Either form counts: a worktree or a submodule has .git as a file pointing at the real git dir. The
+        // guard stops an archive unpacked inside some other repository from sweeping that history.
         string dotGit = Path.Combine(root, ".git");
         if (!Directory.Exists(dotGit) && !File.Exists(dotGit)) return (false, null);
         string? shallow = RunGit(root, "rev-parse --is-shallow-repository");
@@ -1281,11 +1106,8 @@ public class PublishedTreeSweepTests
                 FileName = "git",
                 Arguments = arguments,
                 WorkingDirectory = root,
-                // UTF-8 explicitly. Without this .NET decodes a redirected child's stdout with the
-                // console's ANSI code page on Windows, and git emits UTF-8, so every non-ASCII byte in a
-                // commit message arrives mangled. The truncated-fragment detector keys on the ellipsis,
-                // so a truncated value quoted in a message would pass on Windows and be caught on Linux
-                // and macOS, for the same commit.
+                // UTF-8 explicitly: otherwise .NET decodes a redirected child's stdout with the console's ANSI
+                // code page on Windows, and the truncated-fragment detector keys on the ellipsis.
                 StandardOutputEncoding = System.Text.Encoding.UTF8,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -1303,17 +1125,9 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// Every commit message in the history, through the same detector in prose mode.
-    ///
-    /// <para>A commit message is not a file and is no less published than one: it is permanent,
-    /// project-authored prose that ships with the clone. A value redacted from a source comment can stay
-    /// in the message of the commit that did the redacting, where nothing short of a history rewrite
-    /// reaches it.</para>
-    ///
-    /// <para>The value of this check is timing. Caught before a push, a bad message is one
-    /// <c>git commit --amend</c>; caught after, it is a history rewrite. Returns empty rather than failing
-    /// when git is unavailable: a source archive is a legitimate way to receive this repository, and it
-    /// simply has no such corpus.</para>
+    /// Every commit message in the history, through the same detector in prose mode. A commit message is
+    /// published with the clone, and a value in one can only be removed by a history rewrite. Returns empty
+    /// when git is unavailable: a source archive has no such corpus.
     /// </summary>
     private static List<string> CommitMessageOffenders(bool applyAllowlist = true)
     {
@@ -1354,15 +1168,11 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// Every blob that has ever been committed, swept with the rules for the path it lived at.
-    ///
-    /// <para>A clone carries the whole history, so a value redacted from a file is still shipped by the
-    /// revision before the redaction. The rule this encodes is not "redact the file" but <b>a value is
-    /// gone when no reachable object contains it</b>, verified by the same detector that defines what
-    /// needs redacting. It costs about a second.</para>
+    /// Every blob that has ever been committed, swept with the rules for the path it lived at. The rule:
+    /// <b>a value is gone when no reachable object contains it</b>.
     ///
     /// <para>Absent history is an honest absence and returns empty, exactly as the message sweep does. A
-    /// shallow clone is not, and takes the same loud failure, for the same reason.</para>
+    /// shallow clone is not, and takes the same loud failure.</para>
     /// </summary>
     private static List<string> HistoricalBlobOffenders(bool applyAllowlist = true)
     {
@@ -1372,13 +1182,10 @@ public class PublishedTreeSweepTests
         string? listing = RunGit(root, "rev-list --all --objects");
         if (listing is null) return [];
 
-        // One path per blob, because `rev-list --all --objects` names each object once even when the
-        // same content lived at several paths — `pch.cpp` and `dllmain.def` are each shared by the two
-        // interop projects here. That single name then decides four things: exclusion, pin membership,
-        // extension eligibility and product-code status. A blob shared between a swept path and an
-        // excluded one would therefore be classified by whichever name git happened to emit first.
-        // Known, latent (the shared blobs here are swept under every one of their names), and the fix if
-        // it ever bites is to build the map from `log --all --raw` instead, which is a great deal slower.
+        // One path per blob: `rev-list --all --objects` names each object once even when the same content lived
+        // at several paths, and that name decides exclusion, pin membership, extension eligibility and
+        // product-code status. A blob shared between a swept path and an excluded one is classified by
+        // whichever name git emits first. Known and latent; `log --all --raw` would fix it, much more slowly.
         Dictionary<string, string> pathOf = [];
         foreach (string line in listing.Split((char)0x0a))
         {
@@ -1425,10 +1232,8 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// Reads many objects through a single <c>git cat-file --batch</c>. One process per blob cost fifteen
-    /// seconds against a suite that otherwise runs in two. Content is decoded as Latin-1, which is a
-    /// lossless byte-to-char mapping and cannot throw on a non-UTF-8 blob; the patterns are all ASCII, so
-    /// nothing is lost by it.
+    /// Reads many objects through a single <c>git cat-file --batch</c>. Content is decoded as Latin-1, which is
+    /// a lossless byte-to-char mapping and cannot throw on a non-UTF-8 blob; the patterns are all ASCII.
     /// </summary>
     private static IEnumerable<(string Sha, string Body)> CatFileBatch(string root, IEnumerable<string> shas)
     {
@@ -1444,9 +1249,7 @@ public class PublishedTreeSweepTests
         });
         if (git is null) yield break;
 
-        // Feed stdin on another thread. Writing it all first deadlocks: git starts filling the stdout pipe
-        // long before the last sha is written, that pipe's buffer fills, git blocks on it, and we are still
-        // blocked writing stdin. It hangs forever rather than failing.
+        // Feed stdin on another thread. Writing it all first deadlocks once git fills the stdout pipe.
         var feeder = System.Threading.Tasks.Task.Run(() =>
         {
             foreach (string sha in shas) git.StandardInput.Write(sha + (char)0x0a);
@@ -1478,17 +1281,11 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// Every committed file is either swept, or a declared binary. Nothing is outside both.
+    /// Every committed file is either swept, or a declared binary. Nothing is outside both, so a new extension
+    /// fails here until someone classifies it.
     ///
-    /// <para>Reading the corpus lists cannot show which committed files they do not open; only
-    /// <c>git</c> can answer that. So a new extension arriving in the repository fails here until someone
-    /// classifies it.</para>
-    ///
-    /// <para>It also checks the two ways a classification can be wrong rather than missing: a file
-    /// <em>declared binary</em> that is really text is hidden just as thoroughly as one on no list, so
-    /// declarations are verified with a NUL-byte test rather than believed; and a capture type has no
-    /// legitimate classification at all, so <see cref="NeverCommitted"/> fails outright instead of
-    /// resolving to skip.</para>
+    /// <para>A file declared binary is verified with a NUL-byte test, and a capture type has no legitimate
+    /// classification at all: <see cref="NeverCommitted"/> fails outright instead of resolving to skip.</para>
     /// </summary>
     [Fact]
     public void EveryCommittedTextFile_IsSwept()
@@ -1516,11 +1313,8 @@ public class PublishedTreeSweepTests
             if (TextExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)
                 || NamedFiles.Contains(Path.GetFileName(rel), StringComparer.OrdinalIgnoreCase))
             {
-                // Verified in this direction too: the mirror of "declared binary, actually text", and
-                // the only route past all three capture layers, because every one of them keys on the
-                // name (the .gitignore patterns, Extensions() against NeverCommitted, and the
-                // unclassified-fails default). A capture renamed to .md is declared text and swept as
-                // prose that happens to match nothing. Content is the one thing a rename cannot change.
+                // Verified in this direction too: a capture renamed to .md is declared text, and every other
+                // capture layer keys on the name. Content is the one thing a rename cannot change.
                 if (HasNulByte(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar))))
                 {
                     mislabelled.Add($"{rel}  (declared text, contains NUL)");
@@ -1531,9 +1325,8 @@ public class PublishedTreeSweepTests
 
             if (BinaryExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
             {
-                // Verify the declaration rather than trusting it. A text file on the binary list (an
-                // `.svg`, say) satisfies a list check exactly as well as a right declaration, and is
-                // a file nothing reads. A real binary has a NUL in its first few KB.
+                // Verify the declaration: a text file on the binary list is a file nothing reads. A real
+                // binary has a NUL in its first few KB.
                 if (File.Exists(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)))
                     && !HasNulByte(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar))))
                 {
@@ -1596,8 +1389,8 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// The third corpus: not the tree, not the messages, but every revision of every file a clone carries.
-    /// See <see cref="HistoricalBlobOffenders"/> for why redacting the file is not enough.
+    /// The third corpus: every revision of every file a clone carries. See
+    /// <see cref="HistoricalBlobOffenders"/>.
     /// </summary>
     [Fact]
     public void HistoricalBlobs_CarryNothingUnredacted()
@@ -1617,10 +1410,7 @@ public class PublishedTreeSweepTests
             + (offenders.Count > 40 ? $"\n  ... and {offenders.Count - 40} more" : string.Empty));
     }
 
-    /// <summary>
-    /// The other published corpus. See <see cref="CommitMessageOffenders"/> for why it is not a file, and
-    /// why that matters.
-    /// </summary>
+    /// <summary>The other published corpus. See <see cref="CommitMessageOffenders"/>.</summary>
     [Fact]
     public void CommitMessages_CarryNoUnredactedValues()
     {
@@ -1638,14 +1428,10 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// The belief under test: each row is a gap that was once real, or a value that must not cry wolf.
-    ///
-    /// <para>This runs the value through <see cref="ScanLine"/> — the same function the two file-sweeping
-    /// facts use — placed on a line of the shape its context names, so the answer is what the sweep would
-    /// actually do rather than what a regex does in isolation. The allowlist is off: this asks what the
-    /// detector can <em>see</em>, and what is deliberately tolerated afterwards is
-    /// <see cref="EveryAllowlistEntry_SuppressesSomethingReal"/>'s question, not this one. (With it on, the
-    /// dash-MAC row would be suppressed by the synthetic-fixture entry and prove nothing.)</para>
+    /// Each row is a gap that was once real, or a value that must not be reported. The value runs through
+    /// <see cref="ScanLine"/> on a line of the shape its context names. The allowlist is off: this asks what the
+    /// detector can <em>see</em> (with it on, the dash-MAC row would be suppressed by the synthetic-fixture
+    /// entry and prove nothing).
     /// </summary>
     [Theory]
     [MemberData(nameof(DetectorContract))]
@@ -1683,16 +1469,7 @@ public class PublishedTreeSweepTests
                   + string.Join(", ", hits));
     }
 
-    /// <summary>
-    /// The corpus named "committed text" contains only committed text.
-    ///
-    /// <para>Stated as a test rather than left to the implementation because the two ways of being wrong
-    /// have opposite signs and only one of them is loud. Reading untracked files produces false findings,
-    /// which is at least visible. Reading <em>fewer</em> files than git
-    /// tracks would make this whole file pass while checking less than it claims, and nothing else here
-    /// would notice — <see cref="EveryCommittedTextFile_IsSwept"/> checks classification coverage, not
-    /// that the sweep opened anything.</para>
-    /// </summary>
+    /// <summary>The corpus named "committed text" contains only committed text, and is not empty.</summary>
     [Fact]
     public void SweptCorpus_ContainsOnlyTrackedFiles()
     {
@@ -1720,14 +1497,9 @@ public class PublishedTreeSweepTests
     }
 
     /// <summary>
-    /// Which paths get the strict scope. <see cref="IsProductCode"/> decides which of two hex rules applies
-    /// and whether <see cref="CodeBase64Literal"/> runs at all, so a path drifting out of it weakens the
-    /// detector everywhere in that directory at once — and does it silently: moving a directory can demote
-    /// a whole tree in a refactor that touches no test.
-    ///
-    /// <para>The rows that matter are the last two. A new directory layout under <c>ports/</c> must land on
-    /// the strict side by default, because the alternative is a guard that quietly stops covering new code.
-    /// </para>
+    /// Which paths get the strict scope. <see cref="IsProductCode"/> decides which of two hex rules applies and
+    /// whether <see cref="CodeBase64Literal"/> runs at all. The last two rows matter most: a new directory
+    /// layout under <c>ports/</c> must land on the strict side by default.
     /// </summary>
     [Theory]
     [InlineData("clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/V1/HalyardV1SessionCrypto.cs", true)]
@@ -1783,24 +1555,19 @@ public class PublishedTreeSweepTests
 
         HashSet<string> fromFiles = Values(Offenders(applyAllowlist: false));
 
-        // Each dictionary is asserted against the corpus it silences, and only that one. A shallow clone is
-        // NOT a legitimate absence and must not take this exit — it is a truncated corpus pretending to be
-        // a whole one; MessageCorpusState reports it and the assertion below leads with that.
+        // Each dictionary is asserted against the corpus it silences, and only that one. A shallow clone is not
+        // a legitimate absence: MessageCorpusState reports it and the assertion below leads with that.
         (bool readable, string? corpusProblem) = MessageCorpusState();
         HashSet<string> fromMessages =
             readable ? Values(CommitMessageOffenders(false)) : new(StringComparer.OrdinalIgnoreCase);
 
-        // The historical blobs are a third corpus Allowed silences, so an entry justified only by a value
-        // that lives in history - a benign false positive in a since-deleted file, which cannot be edited
-        // out without rewriting history - is legitimate and must not read as inert. Gated on git being
-        // present, exactly like the message corpus: a tarball has no history and would otherwise turn this
-        // red for values it genuinely cannot see.
+        // The historical blobs are a third corpus Allowed silences, so an entry justified only by a value in
+        // history is live. Gated on git being present, like the message corpus.
         HashSet<string> fromHistory =
             readable ? Values(HistoricalBlobOffenders(false)) : new(StringComparer.OrdinalIgnoreCase);
 
-        // Exact, because exact is what IsAllowed does. A substring test would call an entry live when its
-        // text merely occurs inside a longer run the detector reports whole, suppressing nothing, which
-        // is the condition this test exists to find.
+        // Exact, because exact is what IsAllowed does: an entry whose text only occurs inside a longer reported
+        // run suppresses nothing.
         List<string> inert = Allowed
             .Where(e => !fromFiles.Contains(Normalise(e.Key)) && !fromHistory.Contains(Normalise(e.Key)))
             .Select(e => $"{e.Key}  (\"{e.Value}\")  [file corpus]")
@@ -1826,12 +1593,9 @@ public class PublishedTreeSweepTests
     /// <summary>
     /// The forge's generated merge message is skipped whole, and nothing that merely resembles it is.
     ///
-    /// <para>The SHAs here are built rather than written, because this file is swept by the sweep it
-    /// defines: a literal forty-character hex run in this method would itself be a finding in
-    /// <see cref="CommittedText_CarriesNoUnredactedValues"/>, reported against the very test that exists to
-    /// stop that kind of false positive. They are built out of distinct digits rather than a repeated
-    /// character so that <see cref="IsSyntheticFiller"/> does not wave them through — the last assertion
-    /// depends on them being values the detectors would otherwise report.</para>
+    /// <para>The SHAs here are built, not written, because this file is swept by the sweep it defines. They are
+    /// built out of distinct digits so that <see cref="IsSyntheticFiller"/> does not wave them through: the
+    /// last assertion depends on them being values the detectors would report.</para>
     /// </summary>
     [Fact]
     public void ForgeMergeCommit_IsSkippedWholeAndNothingElseIs()
@@ -1854,8 +1618,7 @@ public class PublishedTreeSweepTests
         Assert.False(ForgeMergeCommitMessage.IsMatch($"See {head} for the fix"),
             "a SHA quoted in prose is not a forge merge, and stays subject to every detector");
 
-        // The skip is load-bearing rather than decorative: read as a line, this message DOES produce
-        // findings, which is exactly why it has to be dropped a level up before the lines are scanned.
+        // Read as a line, this message does produce findings, so it is dropped before the lines are scanned.
         Assert.NotEmpty(
             ScanLine(generated, isProse: true, applyAllowlist: true, "contract", isMessage: true));
     }

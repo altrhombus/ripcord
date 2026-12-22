@@ -2,10 +2,9 @@
  * libripcord fuzzing - the A/V path: stream headers, then the demuxer's frame assembly and FEC
  * recovery.
  *
- * The demuxer runs with the passthrough crypto seam, which accepts every packet. That is deliberately
- * stronger than the wire: a real packet has to pass GMAC before anything beyond its header is trusted,
- * so this also reaches the code an authenticated but hostile or buggy console could drive, including
- * the frame geometry a header declares and the FEC reconstruction it triggers.
+ * The demuxer runs with the passthrough crypto seam, which accepts every packet. That reaches the code
+ * an authenticated but hostile or buggy console could drive, including the frame geometry a header
+ * declares and the FEC reconstruction it triggers.
  *
  * The first record is the video header STREAM_INFO would supply (SPS/PPS). Every later record is one
  * datagram.

@@ -1,28 +1,15 @@
 #!/bin/sh
 #
-# Assemble THIRD-PARTY-NOTICES.txt for the .pkg, from the licences the build already fetched.
+# Assemble THIRD-PARTY-NOTICES.txt for the .pkg from the licences the build already fetched, so the
+# file carries the licence of the exact version linked.
 #
-# WHY GENERATE RATHER THAN COMMIT ONE. Same argument as ports/libripcord/tools/gen_constants.py: a checked-in
-# copy of somebody else's licence is a second copy that drifts. These texts arrive with the tarballs
-# this port fetches and hash-verifies, so the generated file is the licence of the exact version linked
-# into the binary being packaged, not the licence of whatever version was current when a human last
-# pasted it.
+# It goes in the package because openh264 (BSD-2), Opus (BSD-3) and Mbed TLS (Apache-2.0) each require
+# their notice to travel with a binary distribution, and a .pkg does not carry the repository's NOTICE.
 #
-# WHY IT GOES IN THE PACKAGE AND NOT ONLY IN THE REPOSITORY. openh264 (BSD-2), Opus (BSD-3) and
-# Mbed TLS (Apache-2.0) each require their notice to travel with a BINARY distribution - BSD's "in the
-# documentation and/or other materials provided with the distribution", Apache-2.0 section 4's "give any
-# other recipients a copy of this License". A .pkg carries EBOOT.BIN, ICON0.PNG and PARAM.SFO. It does
-# not carry this repository's NOTICE file, so a NOTICE alone satisfies none of them for someone who
-# downloads a package.
-#
-# HARD FAILURE VS BEST EFFORT, and the split is deliberate.
-#
-#   - The three fetched dependencies REQUIRE reproduction. If a licence file is missing, this script
-#     exits non-zero and the package is not built. Shipping a binary with an incomplete notices file is
-#     worse than not shipping one.
-#   - FreeType's mandatory obligation for binary form is a fixed DISCLAIMER, not the licence text, so
-#     that sentence is emitted unconditionally and cannot go missing. FTL.TXT is included as well when
-#     the toolchain has it.
+#   - The three fetched dependencies require reproduction. If a licence file is missing, this script
+#     exits non-zero and the package is not built.
+#   - FreeType's obligation for binary form is a fixed disclaimer, emitted unconditionally. FTL.TXT is
+#     included as well when the toolchain has it.
 #   - zlib's licence asks nothing of a binary distribution. Included when found, as a courtesy.
 set -e
 
@@ -33,9 +20,7 @@ TP="$(dirname "$0")/../third-party"
 
 require() {
     # $1 = display name, $2 = the fetch directory (empty if the fetch never ran), $3 = licence file
-    # inside it, $4 = what to do about it. The directory is checked separately from the file so the
-    # error says "never fetched" rather than pointing at a nonsensical path like /LICENSE, which is
-    # what an unset directory variable produces.
+    # inside it, $4 = what to do about it.
     if [ -z "$2" ]; then
         echo "gen-third-party-notices: $1 has not been fetched - no directory under $TP" >&2
         echo "  $4" >&2
@@ -59,13 +44,8 @@ require "Mbed TLS" "$MBEDTLS_DIR"  "LICENSE" "run ../libripcord/tools/build-mbed
 
 section() { printf '\n\n%s\n%s\n\n' "$1" "$(echo "$1" | tr '[:print:]' '-')"; }
 
-# The PSL1GHT revision the linked binary was actually built from, as " (f649a08)", or nothing at all.
-#
-# The archive carries no licence file but it DOES carry build.txt, which names the exact ps3dev, PSL1GHT
-# and ps3libraries commits it was built from - so the notice can say which PSL1GHT it describes.
-#
-# Degrades to an unlabelled heading rather than failing. A missing build.txt makes the notice less
-# precise; it does not make the licence any less required.
+# The PSL1GHT revision the binary was built from, as " (f649a08)", read from $PS3DEV/build.txt. Prints
+# nothing when build.txt is missing.
 psl1ght_version() {
     [ -f "$PS3DEV/build.txt" ] || return 0
     awk '$1 == "PSL1GHT" { printf " (%s)", substr($2, 1, 7); exit }' "$PS3DEV/build.txt" 2>/dev/null || true
@@ -92,11 +72,8 @@ HEADER
     section "Opus $(basename "$OPUS_DIR" | sed 's/^opus-//') - BSD-3-Clause"
     cat "$OPUS_DIR/COPYING"
 
-    # MBED TLS IS DUAL-LICENSED, and upstream's file carries both arms in full - 553 lines, of which
-    # about 250 are the GNU General Public License. Under a bare "Apache-2.0" heading that reads as GPL
-    # code in the package. Upstream's file is reproduced verbatim - it is the text that ships with
-    # the version actually linked - and the sentence below names the arm chosen, in the same shape the
-    # FreeType election below uses.
+    # Mbed TLS is dual-licensed, and upstream's file carries both arms in full, including the GNU
+    # General Public License. It is reproduced verbatim, and the text below names the arm chosen.
     section "Mbed TLS $(basename "$MBEDTLS_DIR" | sed 's/^mbedtls-//') - Apache-2.0 (elected)"
     cat <<'MBEDTLS_ELECTION'
 Mbed TLS is offered under a dual licence - Apache-2.0 or GPL-2.0-or-later - at
@@ -114,9 +91,8 @@ licence under which this package uses Mbed TLS.
 MBEDTLS_ELECTION
     cat "$MBEDTLS_DIR/LICENSE"
 
-    # FreeType: the disclaimer below is what the FTL requires of a BINARY distribution (FTL section 1).
-    # It is fixed text and is emitted whether or not the toolchain's copy of FTL.TXT can be found, so
-    # the mandatory part of the obligation cannot be lost to a missing file.
+    # FreeType: the disclaimer below is what the FTL requires of a binary distribution (FTL section 1).
+    # It is fixed text, emitted whether or not the toolchain's copy of FTL.TXT can be found.
     section "FreeType - FreeType License (FTL)"
     cat <<'FREETYPE'
 Portions of this software are copyright (c) 2026 The FreeType Project
@@ -140,28 +116,16 @@ FREETYPE
         [ -f "$f" ] && { section "zlib"; cat "$f"; break; }
     done
 
-    # PSL1GHT: the runtime this port links against, and the one toolchain component whose licence is
-    # MANDATORY rather than a courtesy. MIT requires "the above copyright notice and this permission
-    # notice" in all copies, and every .self and .pkg this port produces is a copy.
+    # PSL1GHT: the runtime this port links against. MIT requires "the above copyright notice and this
+    # permission notice" in all copies, and every .self and .pkg this port produces is a copy.
     #
-    # EMITTED UNCONDITIONALLY, FROM TEXT HELD HERE. The ps3dev prebuilt archive ships no licence file
-    # for anything - a find across the whole 577 MB unpacked tree returns exactly one, belonging to a
-    # PolarSSL this port does not link - so reading it from candidate paths under $PS3DEV cannot
-    # succeed, and fails silently.
-    #
-    # This is the same decision made for FreeType's mandatory disclaimer above and for the same reason: an
-    # obligation that only ships when an optional file happens to be present is an obligation that does
-    # not ship. It is a checked-in copy of somebody else's licence, which this project otherwise avoids -
-    # but the argument against that is drift from the version actually linked, and there is no local copy
-    # to drift from.
+    # Emitted unconditionally from text held here: the ps3dev prebuilt archive ships no licence file
+    # for it.
     #
     # Provenance: https://github.com/ps3dev/PSL1GHT/blob/master/LICENSE, checked 2026-09-18 and found
-    # byte-identical at master and at the commit $PS3DEV/build.txt names for the pinned nightly - so the
-    # text below is right for the revision this toolchain links, not merely right for the project.
-    #
-    # The digest is deliberately NOT quoted here. A 64-character hex run in a comment is prose to the
-    # published-tree sweep, which cannot tell a licence digest from key material. Re-verify by diffing
-    # this heredoc against that file.
+    # byte-identical at master and at the commit $PS3DEV/build.txt names for the pinned nightly.
+    # Re-verify by diffing this heredoc against that file. Do not quote its digest here: the
+    # published-tree sweep cannot tell a licence digest from key material.
     section "PSL1GHT$(psl1ght_version) - MIT"
     cat <<'PSL1GHT_MIT'
 Copyright (c) 2011 PSL1GHT Development Team

@@ -5,14 +5,13 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Common.Control;
 
 /// <summary>
-/// Builds the encrypted <c>/sess/ctrl</c> header fields (spec §2.1). Each field's plaintext is assembled
-/// per the field table, then sealed via <see cref="IHalyardSessionCrypto.EncryptControlField"/> (AES-128-CFB
-/// with the per-field counter) and base64-encoded for the HTTP header. Field order fixes the counter:
-/// RP-Auth=0, RP-Did=1, RP-OSType=2, RP-StartBitrate=3, RP-StreamingType=4.
+/// Builds the encrypted <c>/sess/ctrl</c> header fields (spec §2.1). Each field's plaintext is sealed via
+/// <see cref="IHalyardSessionCrypto.EncryptControlField"/> (AES-128-CFB with the per-field counter) and
+/// base64-encoded. Field order fixes the counter: RP-Auth=0, RP-Did=1, RP-OSType=2, RP-StartBitrate=3,
+/// RP-StreamingType=4.
 ///
 /// The plaintext constructions (registkey zero-padding, the RP-Did length prefix, the "WinX.Y" string) are
-/// the confirmed [V] shapes; the RP-StartBitrate / RP-StreamingType integer encodings are [X] (they
-/// don't appear in our verified vectors).
+/// [V]; the RP-StartBitrate / RP-StreamingType integer encodings are [X].
 /// </summary>
 public static class HalyardSessCtrlFields
 {
@@ -23,26 +22,22 @@ public static class HalyardSessCtrlFields
     public const ulong CounterStreamingType = 4;
 
     /// <summary>
-    /// The login-passcode field counter. It is <b>5</b> because the per-connection field counter is a single
-    /// running value shared across the whole /sess/ctrl TCP connection, and the passcode — sent on the binary
-    /// control channel that connection becomes — is the sixth field-encrypt after the five request headers
-    /// above. Derived from cap50: the payload decrypts to the typed digits only at counter 5.
+    /// The login-passcode field counter on a PS5. The field counter is one running value for the whole
+    /// /sess/ctrl connection, and the passcode is the sixth field encrypted, after the five request headers.
     /// </summary>
     public const ulong CounterLoginPin = 5;
 
     /// <summary>
     /// The counter the login passcode is encrypted at, by family: 5 for a PS5 (five <c>/sess/ctrl</c>
-    /// headers, 0-4) and 4 for a PS4 (four headers, 0-3 - RP-StreamingType is not a PS4 header, it is sent
-    /// as a binary frame after the passcode). Both are capture facts from a Frida hook on our own vendor
-    /// client (5.5.0.08250); a PS4 passcode submitted at 5 is refused (b469/b470).
+    /// headers, 0-4) and 4 for a PS4 (four headers, 0-3; RP-StreamingType is sent as a binary frame after
+    /// the passcode). Both are capture facts; a PS4 refuses a passcode submitted at 5.
     /// </summary>
     public static ulong LoginPinCounter(HalyardConsolePlatform platform)
         => platform == HalyardConsolePlatform.Ps4 ? CounterStreamingType : CounterLoginPin;
 
     /// <summary>
-    /// Login-passcode plaintext: the digits as their ASCII characters, nothing more. A 4-digit PIN is 4 bytes
-    /// (e.g. "1234" → <c>31 32 33 34</c>); the field cipher is a stream mode so the ciphertext is the same
-    /// length. Rejects non-digits rather than encrypt something the console will never accept.
+    /// Login-passcode plaintext: the digits as ASCII, nothing more ("1234" → <c>31 32 33 34</c>). Throws on
+    /// a non-digit.
     /// </summary>
     public static byte[] BuildLoginPinPlaintext(string pin)
     {
@@ -70,11 +65,9 @@ public static class HalyardSessCtrlFields
     public const int DidSize = 32;
 
     // The device id is be16(24), then 24 bytes: four u16 BE header words (0, 7, 0x40, 0x80) and the 16 bytes
-    // of the hex-decoded MachineGuid; 6 zero bytes pad it to 32. [C] from our own binary: FUN_101e0d20 formats
-    // the header words and the GUID as one hex string (the x64 8.5 build pushes the same four values), and the
-    // be16 length is its caller's. cap22's RP-Did decrypts to the same shape [W], but with 0x41 as the third
-    // word: the vendor client can be handed a prebuilt id (FUN_101dc480 -> FUN_101e1390), and the 0x40 here
-    // is the binary's own default. The console accepts 0x40 in our sessions; what the word means is [X].
+    // of the hex-decoded MachineGuid; 6 zero bytes pad it to 32. [C] from our own binary (FUN_101e0d20). A
+    // captured RP-Did decrypts to the same shape [W], but with 0x41 as the third word; 0x40 is the binary's
+    // own default and the console accepts it. What the word means is [X].
     private static readonly byte[] DeviceIdHeader = [0x00, 0x18, 0x00, 0x00, 0x00, 0x07, 0x00, 0x40, 0x00, 0x80];
     private const int DeviceIdPadLength = 6;
 
@@ -102,9 +95,8 @@ public static class HalyardSessCtrlFields
     }
 
     /// <summary>
-    /// Build the encrypted field header (name, value) pairs, in counter order, using an established
-    /// control-plane crypto: five for a PS5, four for a PS4 (no RP-StreamingType). The caller adds them to
-    /// the <c>/sess/ctrl</c> request.
+    /// Builds the encrypted field header (name, value) pairs in counter order: five for a PS5, four for a PS4
+    /// (no RP-StreamingType).
     /// </summary>
     public static IReadOnlyList<KeyValuePair<string, string>> Build(
         IHalyardSessionCrypto crypto,
@@ -127,10 +119,8 @@ public static class HalyardSessCtrlFields
             new(SessProtocol.HeaderStartBitrate, Encrypt(CounterStartBitrate, BuildInt32Plaintext(startBitrate))),
         };
 
-        // RP-StreamingType is PS5-only. On PS4 it is not a /sess/ctrl header at all (the vendor sends a
-        // 16-byte field after the passcode instead), so emitting it here would spend counter 4 - where a
-        // PS4 then expects the passcode. Leaving it off is what frees counter 4 for the login. See
-        // LoginPinCounter and the capture note on CounterLoginPin.
+        // RP-StreamingType is PS5-only. On a PS4 it would spend counter 4, where the passcode is expected
+        // (see LoginPinCounter).
         if (platform != HalyardConsolePlatform.Ps4)
         {
             fields.Add(new(SessProtocol.HeaderStreamingType,

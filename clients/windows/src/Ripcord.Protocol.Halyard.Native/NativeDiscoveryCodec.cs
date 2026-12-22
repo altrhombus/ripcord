@@ -9,19 +9,17 @@ namespace Ripcord.Protocol.Halyard.Native;
 /// <summary>
 /// Discovery's bytes from the Rust engine: <c>ripcord_discovery_probe</c>, <c>ripcord_discovery_parse</c> and
 /// <c>ripcord_wake_payload</c>. The sockets stay .NET's (<see cref="HalyardSearchClient"/>,
-/// <see cref="HalyardWakeClient"/>), as the engine's ABI intends for discovery: its calls build and read
-/// datagrams and own nothing.
+/// <see cref="HalyardWakeClient"/>); the engine's calls build and read datagrams and own nothing.
 ///
 /// <para>
-/// <b>Threading and lifetime.</b> None of the three calls takes a handle or a callback, so they are safe from any
-/// thread at once and there is nothing to free. A call the engine refuses is null here, never an exception; a
-/// failure to load the library at all is the composition root's to notice first (<see cref="NativeEngine"/>).
+/// Threading and lifetime: none of the three calls takes a handle or a callback, so they are safe from any
+/// thread at once and there is nothing to free. A call the engine refuses is null here, never an exception.
 /// </para>
 ///
 /// <para>
-/// Where it reads differently from the managed codec, it is the engine's rule that holds
-/// (engine/README.md, "Discovery, wake and /sess"): a reply is awake on an exact <c>200</c> token with any
-/// trailing CR stripped, and a non-ASCII host name is kept as UTF-8. <c>ParityTests</c> pins both.
+/// The engine's reading rules (engine/README.md, "Discovery, wake and /sess"): a reply is awake on an exact
+/// <c>200</c> token with any trailing CR stripped, and a non-ASCII host name is kept as UTF-8.
+/// <c>ParityTests</c> pins both.
 /// </para>
 /// </summary>
 public sealed unsafe class NativeDiscoveryCodec : IHalyardDiscoveryCodec

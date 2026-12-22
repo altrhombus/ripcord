@@ -1,10 +1,9 @@
-//! The 9303 association (`HalyardControlAssociation`): the prelude handshake, then chunk-layer
-//! connections carrying acknowledged data. Ported from `ports/libripcord/session/halyard_dgram_assoc.c`, and
-//! checked against .NET's own transcripts in `dgram-transport.kat`.
+//! The 9303 association: the prelude handshake, then chunk-layer connections carrying acknowledged data.
+//! Checked against the transcripts in `dgram-transport.kat`.
 //!
-//! Sans-IO, as the .NET type already is: every call queues the datagrams to send and the events it saw,
-//! drained with [`Association::poll_transmit`] and [`Association::poll_event`]. Tags, tokens and sequences
-//! come from the random source the host supplies (its CSPRNG; a counting source in the transcripts).
+//! Sans-IO: every call queues the datagrams to send and the events it saw, drained with
+//! [`Association::poll_transmit`] and [`Association::poll_event`]. Tags, tokens and sequences come from
+//! the random source the host supplies (its CSPRNG; a counting source in the transcripts).
 
 use std::collections::VecDeque;
 
@@ -25,11 +24,11 @@ const PEER_COOKIE_PREFIX: [u8; 18] = [
 const PEER_COOKIE_RANDOM_LENGTH: usize = 24;
 
 /// [X] The opener's request word. Not constant on the wire (real clients send a small growing counter,
-/// and 0x40 is in no capture); it is 0x40 because .NET sends 0x40, and the two must change together.
+/// and 0x40 is in no capture); the C core's `HALYARD_DGRAM_INITIATOR_REQUEST_WORD` must change with it.
 pub const INITIATOR_REQUEST_WORD: u32 = 0x40;
 
-/// How much received payload is held before the host drains it. .NET's is unbounded; past this a payload
-/// is reported unhandled and not acknowledged, so the peer retransmits once room is made.
+/// How much received payload is held before the host drains it. Past this a payload is reported
+/// unhandled and not acknowledged, so the peer retransmits once room is made.
 pub const INBOUND_MAX: usize = 16384;
 
 /// The largest payload one send carries: one data chunk at the paired word count, minus its sequence.
@@ -45,7 +44,7 @@ pub enum Phase {
 }
 
 /// How a chunk we originate addresses the peer: its header word count. PORT_PAIR is what every capture
-/// carries; PEER_ONLY is an [X] experiment kept because .NET keeps it.
+/// carries; PEER_ONLY is an [X] experiment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Addressing {
     PeerOnly = 1,
@@ -59,8 +58,8 @@ pub enum Event {
     ConnectionOpened {
         by_peer: bool,
     },
-    /// Payload arrived: `data` is everything accumulated since the last clear, as .NET's event reports
-    /// it, and `delta` the part this chunk added.
+    /// Payload arrived: `data` is everything accumulated since the last clear, and `delta` the part this
+    /// chunk added.
     DataReceived {
         data: Vec<u8>,
         delta: Vec<u8>,

@@ -1,8 +1,6 @@
 /*
- * libripcord - the STUN socket layer. See rc_stun.h; the reference is StunClient.GatherAsync.
- *
- * Separate from rc_stun.c on purpose - the header says why - and the only file in the STUN code that
- * touches a socket, the clock or the CSPRNG.
+ * libripcord - the STUN socket layer. See rc_stun.h. The only file in the STUN code that touches a
+ * socket, the clock or the CSPRNG.
  */
 #include "rc_stun.h"
 #include "rc_tcp.h"
@@ -15,12 +13,8 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
-/*
- * How long to sleep between empty non-blocking reads. The core waits this way everywhere rather than in
- * poll(), because recvfrom-and-sleep is the idiom every port's sockets are known to honour (see
- * rc_platform.h and rc_tcp.h on what the PS3 does to assumptions about descriptors). 10 ms is a small
- * fraction of the 500 ms window and adds at most that much to the time an answer is noticed.
- */
+/* How long to sleep between empty non-blocking reads. The core waits this way everywhere, not in
+ * poll(): recvfrom-and-sleep is the idiom every port's sockets honour (rc_platform.h, rc_tcp.h). */
 #define STUN_POLL_INTERVAL_MS 10u
 
 /* Large enough for any response a public server sends; a larger datagram is truncated by recvfrom, and
@@ -28,17 +22,13 @@
 #define STUN_RECV_BUFFER 1500
 
 /*
- * StunClient.AwaitResponseAsync. Returns 1 with *out set, 0 when the attempt is over without an answer.
+ * Waits for the answer to one request. Returns 1 with *out set, 0 when the attempt is over without an
+ * answer.
  *
- * Two deliberate matches with .NET: a Binding Success for our id that carries no readable address ends
- * the attempt at once (AwaitResponseAsync returns its null MappedAddress rather than waiting on), and
- * everything else - an error response, a stale id, a datagram that is not STUN - is discarded and the
- * wait continues.
- *
- * One deliberate difference: .NET ends the attempt on a SocketException, which is how an ICMP port-
- * unreachable surfaces on some platforms. Here a failing recvfrom is treated like an empty one and the
- * window runs out: the ports disagree on which errno a non-blocking read with no data reports, and
- * misclassifying "nothing yet" as fatal would fail every attempt at once. The cost is time only.
+ * A Binding Success for our id that carries no readable address ends the attempt at once. Everything
+ * else (an error response, a stale id, a datagram that is not STUN) is discarded and the wait continues.
+ * A failing recvfrom is treated like an empty one: the ports disagree on which errno a non-blocking read
+ * with no data reports. The cost is time only.
  */
 static int await_response(int sock, const uint8_t *transaction_id, uint32_t timeout_ms,
                           rc_stun_address *out)
@@ -50,8 +40,8 @@ static int await_response(int sock, const uint8_t *transaction_id, uint32_t time
         ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, NULL, NULL);
 
         if (n > 0) {
-            /* The source address is not checked, as .NET does not check it: 96 random bits of
-             * transaction id are the match, and a server may legitimately answer from another address. */
+            /* The source address is not checked: 96 random bits of transaction id are the match, and a
+             * server may legitimately answer from another address. */
             rc_stun_response_status status = rc_stun_parse_binding_response(
                 buf, (size_t)n, transaction_id, RC_STUN_TRANSACTION_ID_SIZE, out);
 
@@ -61,8 +51,8 @@ static int await_response(int sock, const uint8_t *transaction_id, uint32_t time
                 return 0;
         }
 
-        /* Checked after every datagram, not only after an empty read: a socket that never runs dry -
-         * a console already streaming at it - must not be able to hold the attempt open forever. */
+        /* Checked after every datagram, not only after an empty read: a socket that never runs dry
+         * must not be able to hold the attempt open forever. */
         if (rc_time_ms() - start_ms >= (uint64_t)timeout_ms)
             return 0;
         if (n <= 0)
@@ -92,16 +82,15 @@ rc_stun_gather_status rc_stun_gather(int sock, const struct sockaddr_in *servers
             size_t request_len;
             ssize_t sent;
 
-            /* A fresh id per attempt, as .NET draws one, so a late answer to an earlier attempt is
-             * discarded even though it would have been right. No fallback if the CSPRNG fails: a
-             * guessable id lets anything off-path choose the reflexive address we advertise. */
+            /* A fresh id per attempt, so a late answer to an earlier attempt is discarded. No fallback if
+             * the CSPRNG fails: a guessable id lets anything off-path choose the reflexive address we
+             * advertise. */
             if (!rc_random_bytes(transaction_id, sizeof(transaction_id)))
                 return RC_STUN_GATHER_NO_ENTROPY;
             request_len = rc_stun_build_binding_request(transaction_id, sizeof(transaction_id), request,
                                                         sizeof(request));
 
-            /* .NET lets a send exception propagate out of GatherAsync, ending the whole gather; a
-             * status is C's nearest equivalent. A socket that cannot send to one public server is not
+            /* A failed send ends the whole gather: a socket that cannot send to one public server is not
              * going to do better with the next. */
             sent = sendto(sock, request, request_len, 0, (const struct sockaddr *)&servers[server],
                           (socklen_t)sizeof(servers[server]));

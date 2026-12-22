@@ -1,20 +1,15 @@
 namespace Ripcord.Core.Consoles;
 
 /// <summary>
-/// Local persistence for the consoles this client has paired with.
-///
-/// <para>
-/// A seam rather than a concrete class for the same reason <see cref="Settings.ISettingsStore"/> is one: it lets
-/// the console list, the pairing flow and the session layer be exercised without touching the user's real
-/// <c>consoles.json</c> or their DPAPI keys. <see cref="InMemoryPairedConsoleStore"/> is the substitute.
-/// </para>
+/// Local persistence for the consoles this client has paired with. <see cref="InMemoryPairedConsoleStore"/> is
+/// the substitute for tests.
 /// </summary>
 public interface IPairedConsoleStore
 {
-    /// <summary>How credentials are protected at rest, so the settings UI can report it honestly.</summary>
+    /// <summary>How credentials are protected at rest, for the settings UI to report.</summary>
     string ProtectionDescription { get; }
 
-    /// <summary>True when the stored credentials are actually encrypted on this platform.</summary>
+    /// <summary>True when the stored credentials are encrypted on this platform.</summary>
     bool CredentialsEncrypted { get; }
 
     /// <summary>
@@ -30,10 +25,18 @@ public interface IPairedConsoleStore
     void Save(List<PairedConsole> consoles);
 
     /// <summary>
-    /// Add or replace one console and persist. Returns the resulting set. A replaced console keeps its place:
-    /// the order is the user's list order, and updating a record must not move it.
+    /// Add or replace one console and persist. Returns the resulting set. A replaced console keeps its place in
+    /// the list.
     /// </summary>
     List<PairedConsole> Upsert(PairedConsole console);
+
+    /// <summary>
+    /// Change one stored console in place, under the store's write gate: <paramref name="change"/> is given the
+    /// record as stored now and returns its replacement. Use this, not <see cref="Upsert"/>, for a one-field change
+    /// made from a held copy, which written whole would put back anything changed since (such as a credential a
+    /// session rolled forward). A console no longer stored is not added back. Returns the resulting set.
+    /// </summary>
+    List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change);
 
     /// <summary>Forget a console by its <see cref="PairedConsole.Id"/>. Returns the resulting set.</summary>
     List<PairedConsole> Remove(string id);
@@ -41,6 +44,6 @@ public interface IPairedConsoleStore
     /// <summary>Wrap a serialized pairing record for storage.</summary>
     string EncodeBlob(byte[] pairingRecord);
 
-    /// <summary>Unwrap a stored blob. Null means undecryptable — treat as not paired.</summary>
+    /// <summary>Unwrap a stored blob. Null means undecryptable: treat as not paired.</summary>
     byte[]? DecodeBlob(string stored);
 }

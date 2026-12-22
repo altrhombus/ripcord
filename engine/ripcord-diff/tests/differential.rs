@@ -378,8 +378,7 @@ fn run_demux(seed: u64, real_crypto: bool) -> (Vec<Event>, Stats) {
     (c_events, rust_stats)
 }
 
-/// Agreement only means something if the streams reach every path. Two demuxers that both emitted
-/// nothing would agree perfectly.
+/// Agreement only means something if the streams reach every path.
 fn assert_coverage(runs: &[(Vec<Event>, Stats)], real_crypto: bool) {
     let count = |f: &dyn Fn(&Event) -> bool| runs.iter().flat_map(|(e, _)| e).filter(|e| f(e)).count();
     let videos = count(&|e| matches!(e, Event::Video { .. }));

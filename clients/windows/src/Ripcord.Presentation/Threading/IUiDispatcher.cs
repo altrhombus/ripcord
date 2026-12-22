@@ -1,39 +1,21 @@
 namespace Ripcord.Presentation.Threading;
 
 /// <summary>
-/// The single marshalling seam between this layer and a front end's main loop.
-///
-/// <para>
-/// THE RULE, stated here and nowhere else: a view-model in this layer never marshals at its call sites. It
-/// mutates through one central helper, which is the only place a post happens. Consequently every field a
-/// view-model owns is read and written on the dispatcher thread alone, and <em>nothing in this layer takes a
-/// lock</em>. <c>SessionController</c>, by contrast, is multi-threaded, with a gate and volatile reads.
-/// </para>
-///
-/// <para>
-/// <c>SessionController</c> notifies its observers from whichever thread caused the change and documents that
-/// "a UI consumer must marshal to its own dispatcher". A view-model here <em>is</em> that consumer, and it
-/// discharges the obligation once, on behalf of the whole layer. Every other arbitrary-thread source —
-/// discovery callbacks, reachability probes, settings-changed events — arrives the same way.
-/// </para>
+/// The single marshalling seam between this layer and a front end's main loop. A view-model never marshals
+/// at its call sites: it mutates through one central helper, the only place a post happens. Every field a
+/// view-model owns is read and written on the dispatcher thread alone, and nothing in this layer takes a lock.
 /// </summary>
 public interface IUiDispatcher
 {
     /// <summary>
-    /// True when the caller is already on the front end's main/UI thread.
-    ///
-    /// <para>
-    /// This is a correctness requirement rather than an optimisation. A handler that calls a view-model method
-    /// and then reads the resulting state on the next line must not observe the pre-change value; posting
-    /// unconditionally would break that, while posting only when off-thread preserves the synchronous
-    /// reasoning event handlers rely on.
-    /// </para>
+    /// True when the caller is already on the front end's main/UI thread. Required for correctness: a mutation
+    /// made on the UI thread must apply synchronously, so a handler reads the new state on its next line.
     /// </summary>
     bool IsOnUiThread { get; }
 
     /// <summary>
-    /// Queue <paramref name="action"/> onto the main loop. Must not throw when the loop is already gone —
-    /// work in flight during shutdown is expected and is not an error.
+    /// Queue <paramref name="action"/> onto the main loop. Must not throw when the loop is already gone:
+    /// work in flight during shutdown is expected.
     /// </summary>
     void Post(Action action);
 }

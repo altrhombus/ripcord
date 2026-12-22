@@ -1,18 +1,14 @@
 /*
- * libripcord fuzzing - a driver for compilers without libFuzzer.
+ * libripcord fuzzing - a driver for compilers without libFuzzer (Apple's clang ships the sanitizers
+ * but not libFuzzer).
  *
- * Apple's clang ships the sanitizers but not libFuzzer, so on a Mac the harnesses link against this
- * instead. It does two things:
- *
- *   replay FILE...     run each file once, which is how a crash libFuzzer found elsewhere is
- *                      reproduced here
+ *   replay FILE...     run each file once, to reproduce a crash libFuzzer found elsewhere
  *   -random=N          run N inputs from a fixed-seed generator, half of them in the harnesses'
  *                      length-prefixed record format, so the stateful paths get more than one packet
  *
- * This is not a fuzzer. There is no coverage feedback, so it finds shallow bugs and nothing else. What
- * it does guarantee is that every harness builds and runs cleanly under AddressSanitizer and
- * UndefinedBehaviorSanitizer on every host, a Mac included. The coverage-guided run is
- * `make fuzz-run`, with a clang that has libFuzzer.
+ * This is not a fuzzer: there is no coverage feedback. It guarantees that every harness builds and runs
+ * cleanly under AddressSanitizer and UndefinedBehaviorSanitizer on every host. The coverage-guided run
+ * is `make fuzz-run`, with a clang that has libFuzzer.
  */
 #include <stddef.h>
 #include <stdint.h>

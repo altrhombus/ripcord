@@ -1,4 +1,4 @@
-//! A whole LAN session through the C ABI, exactly as a host drives it: extern "C" callbacks, a user
+//! A whole LAN session through the C ABI, as a host drives it: extern "C" callbacks, a user
 //! pointer, connect, then pump until the session ends. The console is the loopback one, so nothing
 //! leaves the machine.
 #![cfg(feature = "test-support")]
@@ -18,6 +18,7 @@ struct Recorder {
     stats: usize,
     passcodes_asked: usize,
     lines: usize,
+    oldest_frame_us: u32,
 }
 
 fn rec(user: *mut c_void) -> &'static mut Recorder {
@@ -36,13 +37,14 @@ extern "C" fn on_info(user: *mut c_void, info: *const RipcordStreamInfo) {
     let i = unsafe { &*info };
     rec(user).info = Some((i.width, i.height));
 }
-extern "C" fn on_video(user: *mut c_void, _data: *const u8, _length: usize, keyframe: bool) {
+extern "C" fn on_video(user: *mut c_void, _data: *const u8, _length: usize, keyframe: bool, age_us: u32) {
     if user.is_null() {
         return;
     }
     let r = rec(user);
     r.video += 1;
     r.keyframes += usize::from(keyframe);
+    r.oldest_frame_us = r.oldest_frame_us.max(age_us);
 }
 extern "C" fn on_stats(user: *mut c_void, _stats: *const RipcordClientStats) {
     rec(user).stats += 1;
@@ -190,6 +192,10 @@ fn a_session_through_the_c_abi() {
     assert_eq!(recorder.passcodes_asked, 1);
     assert_eq!(recorder.info, Some((1280, 720)));
     assert!(recorder.keyframes >= 15 && recorder.stats >= 1 && recorder.lines > 0);
+    assert!(
+        recorder.oldest_frame_us < 10_000_000,
+        "a frame's age is time since its first packet, not a clock"
+    );
     assert_eq!(recorder.stages.last(), Some(&RipcordClientStage::Ended));
 
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -242,7 +248,7 @@ fn bad_configs_are_refused_and_layouts_are_reported() {
     }
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientConfig as u32), size_of::<RipcordClientConfig>());
     assert_eq!(ripcord_struct_size(RipcordStructId::ClientResult as u32), size_of::<RipcordClientResult>());
-    assert_eq!(ripcord_api_version(), 8);
+    assert_eq!(ripcord_api_version(), 9);
 }
 
 /// A CSPRNG that answers the first two draws (the two Takion tags) and refuses the rest, which reaches the

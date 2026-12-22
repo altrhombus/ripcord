@@ -1,7 +1,6 @@
 // The sign-in mechanics that need no network: the client configuration and where it comes from, the
 // authorize URL, reading the code back out of the redirect, the device ids, and what survives a restart.
-// Ported case for case from clients/windows/tests/Ripcord.Protocol.Halyard.Tests/HalyardAccountAuthTests.cs, with the
-// byte-level expectations taken from the .NET code's own output for the same inputs.
+// The byte-level expectations are fixed values for the same inputs.
 
 import Foundation
 @testable import RipcordKit
@@ -26,8 +25,8 @@ struct ClientConfigTests {
         #expect(ClientConfig.unconfigured.redirectURI == ClientConfig.defaultRedirectURI)
     }
 
-    /// The one committed file, read where it lives. Shape, never value, as the .NET test says: asserting
-    /// the literal would copy a secret into a second committed file.
+    /// The one committed file, read where it lives. Shape, never value: asserting the literal would copy a
+    /// secret into a second committed file.
     static let committedCredential = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "windows/src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json")
@@ -113,10 +112,10 @@ struct AuthorizeTests {
     let auth = AuthClient(session: StubURLProtocol.session(), config: testConfig)
     var duid: String { ClientDeviceID.prefix + syntheticDeviceIDHex }
 
-    @Test("the authorize URL is .NET's, byte for byte")
+    @Test("the authorize URL, byte for byte")
     func authorizeURLBytes() throws {
         let url = try auth.authorizeURL(clientDeviceID: duid, locale: "en_US")
-        // HttpUtility's encoding: lowercase %xx, a space as +. Captured from the .NET code for these inputs.
+        // Query encoding: lowercase %xx, a space as +.
         let expected = CloudEndpoints.authorize + "?service_entity=urn%3aservice-entity%3apsn&response_type=code"
             + "&client_id=test-client"
             + "&redirect_uri=https%3a%2f%2fremoteplay.dl.playstation.net%2fremoteplay%2fredirect"
@@ -212,9 +211,9 @@ struct DeviceIDTests {
         #expect(throws: CloudError.self) { try ClientDeviceID.make(from: []) }
     }
 
-    @Test("the local hashed id matches .NET's for the same device id")
-    func hashedIDMatchesDotNet() throws {
-        // HalyardLocalHashedId.For(HalyardClientDeviceId.For(bytes 0..15)), as the .NET code computed it.
+    @Test("the local hashed id is the expected one for a device id")
+    func hashedIDMatchesExpected() throws {
+        // The hashed id of the duid for bytes 0..15, computed once and fixed.
         let hashed = try LocalHashedID.make(deviceID: syntheticDeviceID)
         #expect(hashed.count == LocalHashedID.length)
         #expect(Data(hashed).base64EncodedString() == "6lzJBIZSI0A2OrV+EUfOM+XBlws=")

@@ -1,19 +1,11 @@
 /*
  * Getting a picture onto the television.
  *
- * A small display path: two display buffers in RSX memory, and the RSX is asked to flip between them.
- * No shaders, no textures, no render target. A picture reaches the back buffer one of three ways - the
- * RSX's 2D engine scales it there, the SPEs scale it there, or the PPE converts it there - so when
- * nothing appears there is little between the pixels and the screen to be wrong.
+ * Two display buffers in RSX memory, flipped on vsync. No shaders, no textures, no render target. A
+ * picture reaches the back buffer one of three ways: the RSX's 2D engine scales it there, the SPEs
+ * scale it there, or the PPE converts it there.
  *
- * The sequence is rsx.h's own, followed rather than improvised: create a context, configure video from
- * the state the console reports, set the flip mode to vsync, allocate 64-byte-aligned buffers in RSX
- * memory, register each with gcmSetDisplayBuffer, reset the flip status. Then per frame: write the
- * buffer that is NOT on screen, flip to it, flush, and wait for the flip to land.
- *
- * The resolution is the CONSOLE'S, read from videoGetState rather than chosen here. A program that
- * configures a mode the display does not have gets a blank screen, which is indistinguishable from
- * every other way of getting a blank screen - and this port has had enough of those.
+ * The resolution is the console's, read from videoGetState, not chosen here.
  */
 #ifndef RC_VIDEO_PS3_H
 #define RC_VIDEO_PS3_H
@@ -24,22 +16,18 @@
 typedef struct {
     int width;
     int height;
-    int pitch;          /* bytes per line. NOT width * 4 necessarily - it is configured, so it is read */
+    int pitch;          /* bytes per line, as configured; not necessarily width * 4 */
     int buffers;
     int ok;
-    int video_state;    /* whatever videoGetState reported, recorded rather than judged - see the .c */
+    int video_state;    /* whatever videoGetState reported; see the .c */
 
-    /*
-     * The negotiated mode, as the television asked for it. VIDEO_ASPECT_*, VIDEO_SCANMODE_* and the
-     * VIDEO_REFRESH_* bitfield. Recorded because the fit into the display depends on the aspect, and
-     * because progressive scan-out and a 60 Hz display are assumed and invisible until one is false.
-     */
+    /* The negotiated mode: VIDEO_ASPECT_*, VIDEO_SCANMODE_* and the VIDEO_REFRESH_* bitfield. */
     int aspect;
     int scan_mode;
     int refresh_rates;
 
-    /* sysModuleLoad's return for each PRX the display needs. Recorded rather than judged: "already
-     * loaded" is an error return and a perfectly good outcome. */
+    /* sysModuleLoad's return for each PRX the display needs. "Already loaded" is an error return and
+     * a good outcome. */
     int gcm_module;
     int sysutil_module;
 
@@ -53,7 +41,7 @@ typedef struct {
 
 /*
  * Brings the display up. Returns 1 on success and fills `out`. On failure `out->failed_at` names the
- * step that refused, because "no picture" says nothing on its own.
+ * step that refused.
  */
 int rc_video_open(rc_video_info *out);
 
@@ -63,31 +51,20 @@ uint32_t *rc_video_back_buffer(void);
 /* The open display's geometry. 0 if it is not open, in which case nothing in `out` is touched. */
 int rc_video_info_get(rc_video_info *out);
 
-/*
- * Clears EVERY buffer, not just the back one, and presents.
- *
- * The test pattern is drawn into both buffers alternately, so clearing one leaves the other still
- * holding it - and with the video window occupying only the centre, the result is a stream framed by a
- * test pattern that flickers between two stale frames (b87, b89).
- */
+/* Clears every buffer, not just the back one, and presents. */
 void rc_video_clear_all(uint32_t colour);
 
-/* Just the buffer about to be drawn into. Clearing both would blank whatever is currently on screen. */
+/* Clears only the buffer about to be drawn into. */
 void rc_video_clear_back(uint32_t colour);
 
 /*
- * Is the previous flip finished, so the back buffer is safe to write?
- *
- * The caller asks BEFORE converting a picture, not after. Waiting for vsync per decoded frame on the
- * receive thread (b87) made the display's pace the network's pace: the socket buffer overflowed and 90
- * units were lost where the run before had lost none.
- *
- * Dropping a picture is the right answer when the display is behind: a frame not shown costs a frame,
- * while a frame waited on costs every packet that arrives during the wait.
+ * 1 when the previous flip has finished, so the back buffer is safe to write. Ask before converting a
+ * picture, and drop the picture when the display is behind: waiting for vsync on the receive thread
+ * overflows the socket buffer.
  */
 int rc_video_present_ready(void);
 
-/* Presents the back buffer. Does NOT wait for the flip - see rc_video_present_ready. */
+/* Presents the back buffer. Does not wait for the flip - see rc_video_present_ready. */
 void rc_video_flip(void);
 
 /*
@@ -95,11 +72,10 @@ void rc_video_flip(void);
  * kept, and centred. The SPEs do it when they are up and finish inside their deadline; otherwise the
  * PPE does, with the same nearest-neighbour mapping.
  *
- * The colour matrix is BT.709 limited range. **[X]** - this is what HD content normally uses and the
- * console has not been asked. A wrong matrix gives a picture that is visibly present and visibly
- * off-colour, which is a good failure: it cannot be confused with no picture at all.
+ * The colour matrix is BT.709 limited range. **[X]** - assumed, as what HD content normally uses; not
+ * confirmed against the console.
  *
- * Returns the microseconds it took, so the cost is measured rather than assumed.
+ * Returns the microseconds it took.
  */
 unsigned rc_video_blit_yuv420(const uint8_t *y, const uint8_t *u, const uint8_t *v,
                               int y_stride, int uv_stride, int width, int height);
@@ -109,44 +85,38 @@ unsigned rc_video_blit_yuv420(const uint8_t *y, const uint8_t *u, const uint8_t 
 unsigned rc_video_blit_argb32(const uint8_t *argb, int src_stride, int width, int height);
 
 /*
- * Hand the scaling to the RSX's 2D engine instead of the SPEs. `linear` picks its interpolator -
- * bilinear where the SPE path charged 21,038 us a frame for the same thing, nearest otherwise.
- *
- * Off until called, and it falls back on its own if the staging buffer was refused at open. See
- * blit_argb32_on_rsx in the .c for what this does and does not buy.
+ * Hands the scaling to the RSX's 2D engine instead of the SPEs. `linear` selects bilinear
+ * interpolation, nearest otherwise. Off until called, and it falls back on its own if the staging
+ * buffer was refused at open.
  */
 void rc_video_set_rsx_scale(int on, int linear);
 
 /*
- * A block of RSX local memory, with the offset the RSX knows it by. For a caller that wants the RSX to
- * read what it writes, and ONLY for that: the Cell writes this memory quickly and reads it roughly two
- * orders of magnitude more slowly, so anything that samples the contents on the PPE does not belong in
- * here. NULL if the display is not open or the heap refused.
+ * A block of RSX local memory, with the offset the RSX knows it by. Only for memory the RSX reads and
+ * the PPE writes: Cell reads from it are roughly two orders of magnitude slower than writes. NULL if
+ * the display is not open or the heap refused.
  */
 void *rc_video_alloc_rsx(size_t bytes, uint32_t *offset);
 
 /*
- * Scale straight out of memory the caller already holds an offset for, with no copy at all. Returns 0
- * if the RSX scaler is not selected, in which case the caller still owns getting the picture up.
+ * Scales straight out of memory the caller already holds an offset for, with no copy. Returns 0 if the
+ * RSX scaler is not selected, in which case the caller still owns getting the picture up.
  */
 unsigned rc_video_blit_rsx_offset(uint32_t src_offset, int width, int height);
 
 /*
- * Queues an unscaled copy of an overlay bitmap over whatever is in the back buffer. Must be called
- * AFTER the picture has been queued: it is a command, so it lands behind the picture in the same
- * buffer, which is the only ordering that holds when the RSX is doing the drawing.
+ * Queues an unscaled copy of an overlay bitmap over whatever is in the back buffer. Call it after the
+ * picture has been queued, so the command lands behind the picture.
  *
  * `from_main` says the source is main memory that rc_video_map_main has given the RSX a window onto,
- * rather than the RSX's own memory - which lets a caller that must draw in main memory skip copying
- * its surface across every frame. See the .c.
+ * not the RSX's own memory.
  */
 void rc_video_overlay_blit(uint32_t src_offset, int src_pitch, int w, int h, int x, int y,
                            int from_main);
 
 /*
  * Gives the RSX an IO window onto a buffer in main memory and reports its offset. `addr` must be
- * megabyte-aligned and `bytes` a whole number of megabytes. 0 if the mapping was refused, in which case
- * the caller keeps doing whatever it did before.
+ * megabyte-aligned and `bytes` a whole number of megabytes. Returns 0 if the mapping was refused.
  */
 int rc_video_map_main(const void *addr, size_t bytes, uint32_t *offset);
 
@@ -155,28 +125,22 @@ void rc_video_rsx_scale_stats(int *available, unsigned *blits, unsigned *refused
 
 /*
  * Converts a synthetic picture on the SPEs and on the PPE, at several scale factors, and compares.
- * Returns 1 if the comparison was actually made, 0 if the SPEs were unavailable - which is not a
- * mismatch and the caller is told apart. Run this BEFORE streaming: on the first live frame it stalls
- * the receive loop for long enough to cost the Takion channel (b112).
+ * Returns 1 if the comparison was made, 0 if the SPEs were unavailable (which is not a mismatch). Run
+ * it before streaming: it stalls the receive loop long enough to lose the Takion channel.
  */
 int rc_video_self_test(void);
 
 /* Which scale factor disagreed, or NULL if none did. */
 const char *rc_video_self_test_failure(void);
 
-/*
- * The result of rc_video_self_test, the agreement check between the SPE and PPE conversions. `checked`
- * is 0 until the comparison has been made.
- */
+/* The result of rc_video_self_test. `checked` is 0 until the comparison has been made. */
 void rc_video_verify_get(int *checked, int *match, uint64_t *spu_hash, uint64_t *ppe_hash);
 
 /* How the flip-readiness check has been answering - see rc_video_present_ready. */
 void rc_video_flip_stats(unsigned *calls, unsigned *busy, unsigned *last_status);
 
-/*
- * The longest the display stayed busy WITHOUT A BREAK. Distinct from the busy count, which cannot tell
- * a stalled GPU from a slow one - see the note where it is measured. Seconds here means the RSX stopped.
- */
+/* The longest the display stayed busy without a break, in milliseconds. Seconds here means the RSX
+ * stopped. */
 unsigned rc_video_flip_worst_stall_ms(void);
 
 /* The rectangle the last picture was scaled into, and the display it sits on. */

@@ -3,15 +3,8 @@ using Ripcord.Core.Consoles;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
-/// Asks one console whether it is there, and whether it is awake.
-///
-/// <para>
-/// Deliberately the dumbest possible seam: a nullable bool, where null means "no reply at all". The interesting
-/// part — turning no-reply / awake / standby into a <see cref="ConsoleReachability"/>, and deciding what a
-/// transient non-answer means during a rest transition — is judgement, and judgement belongs in the portable
-/// layer where it can be tested. A seam that returned <c>ConsoleReachability</c> directly would have moved that
-/// judgement down into the protocol adapter, where testing it means opening a UDP socket.
-/// </para>
+/// Asks one console whether it is there, and whether it is awake. Turning the answer into a
+/// <see cref="ConsoleReachability"/> is the portable layer's job, not the probe's.
 /// </summary>
 public interface IConsoleReachabilityProbe
 {
@@ -20,9 +13,8 @@ public interface IConsoleReachabilityProbe
     /// answer at all (powered off, off the network, or its stored address has moved).
     /// </summary>
     /// <remarks>
-    /// Takes the whole record rather than an address because the probe has to speak the console's own family:
-    /// a PS4 answers on a different port with a different protocol version, so probing it as a PS5 would report
-    /// a perfectly healthy console as offline.
+    /// Takes the whole record because the probe must speak the console's own family: a PS4 answers on a
+    /// different port with a different protocol version.
     /// </remarks>
     Task<bool?> ProbeAsync(PairedConsole console, CancellationToken cancellationToken);
 }

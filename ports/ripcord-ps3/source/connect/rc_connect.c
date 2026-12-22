@@ -57,18 +57,13 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-/*
- * A directory, not a filename. halyard_pairing_file_load runs rc_program_dir over the path it is given
- * to get the directory part and appends the fixed name "pairing.txt" (the same shape as rc_log_open).
- * A path ending in '/' names itself as its own directory, so the trailing slash is required: a file
- * path here would make the loader look for /dev_hdd0/pairing.txt and report no record.
- */
+/* A directory, not a filename, and the trailing slash is required: halyard_pairing_file_load appends
+ * the fixed name "pairing.txt" to the directory part of the path. */
 #ifndef RC_CONNECT_PAIRING_DIR
 #define RC_CONNECT_PAIRING_DIR "/dev_hdd0/"
 #endif
 
-/* sin_len is set because PSL1GHT's samples do. It is NOT required - rc_discover.c asked the console
- * directly and a zeroed field was accepted - so this is consistency, not necessity. */
+/* sin_len is set because PSL1GHT's samples do. It is not required. */
 static void fill_addr(struct sockaddr_in *a, const char *ip, unsigned short port)
 {
     memset(a, 0, sizeof(*a));
@@ -81,26 +76,19 @@ static void fill_addr(struct sockaddr_in *a, const char *ip, unsigned short port
         (void)inet_pton(AF_INET, ip, &a->sin_addr);
 }
 
-/*
- * Which family's discovery profile, from the record. The ports and the protocol version differ between
- * the families, so a PS4 sent a PS5 SRCH never hears it. The record is the authority: pairing already
- * established the family and wrote it down.
- */
+/* Which family's discovery profile, from the record. The ports and the protocol version differ between
+ * the families, so a PS4 sent a PS5 SRCH never hears it. */
 static const halyard_discovery_profile *profile_for(int is_ps5)
 {
     return is_ps5 ? &halyard_discovery_profile_ps5 : &halyard_discovery_profile_ps4;
 }
 
 /*
- * Broadcast SRCH, for the console whose address has changed since the record was written (a DHCP lease
- * outliving a pairing record is ordinary, and looks the same as an absent console otherwise).
+ * Broadcast SRCH, for a console whose address has changed since the record was written.
  *
- * `want_id` is the console's own id out of the record; when it is set, replies are read until one
- * carries that id rather than the first one being taken. On a network with two consoles the first to
- * reply is arbitrary, and re-pointing a record at the wrong console must not happen.
- *
- * `found_addr` receives the address that answered and `found_id` its id, so the caller can compare
- * both with the record's WITHOUT either of them being logged.
+ * When `want_id` (the console's id from the record) is set, replies are read until one carries it, so
+ * the record is never re-pointed at another console. `found_addr` and `found_id` receive what answered,
+ * for the caller to compare with the record. Neither is logged.
  */
 static int broadcast_find(int is_ps5, char *found_addr, size_t addr_size, char *found_id, size_t id_size,
                           const char *want_id, unsigned timeout_ms)
@@ -149,7 +137,7 @@ static int broadcast_find(int is_ps5, char *found_addr, size_t addr_size, char *
         }
         buf[n] = '\0';
         if (halyard_discovery_parse_response(buf, (size_t)n, NULL, &found)) {
-            /* Not the one being looked for: keep listening rather than answering with a stranger. */
+            /* Not the one being looked for: keep listening. */
             if (want_id != NULL && want_id[0] != '\0' && strcmp(found.host_id, want_id) != 0)
                 continue;
             if (inet_ntop(AF_INET, &from.sin_addr, found_addr, (socklen_t)addr_size) != NULL)
@@ -166,11 +154,7 @@ static int broadcast_find(int is_ps5, char *found_addr, size_t addr_size, char *
     return got;
 }
 
-/*
- * One SRCH to a known address, unicast. Discovery broadcasts to find anything; here the address is
- * already known from the record, so asking it directly avoids depending on broadcast reaching it and
- * avoids waking the question of which console replied.
- */
+/* One unicast SRCH to the address in the record. */
 static int probe_once(int is_ps5, const char *host, unsigned short src_port, int *is_awake,
                       unsigned timeout_ms)
 {
@@ -191,8 +175,7 @@ static int probe_once(int is_ps5, const char *host, unsigned short src_port, int
         return 0;
 
     /* The spec names a source port for the post-wake poll. Bind it where possible and fall back to
-     * ephemeral rather than fail - halyard_discovery.h: "a wake from the wrong port is more likely to
-     * work than no wake at all", and the same reasoning applies to the poll that follows it. */
+     * ephemeral. */
     fill_addr(&local, NULL, src_port);
     if (bind(sock, (struct sockaddr *)&local, (socklen_t)sizeof(local)) < 0) {
         fill_addr(&local, NULL, 0);
@@ -263,17 +246,14 @@ static int send_wakeup(const halyard_pairing_record *rec, rc_connect_result *out
     sent = (sendto(sock, payload, payload_len, 0,
                    (struct sockaddr *)&peer, (socklen_t)sizeof(peer)) >= 0);
 
-    /* Nothing ever acknowledges a WAKEUP. Closing immediately is correct; waiting here would wait
-     * forever, which halyard_wake.h warns about explicitly. */
+    /* Nothing acknowledges a WAKEUP, so close at once (halyard_wake.h). */
     (void)close(sock);
     return sent;
 }
 
 /*
- * A bounded pre-flight of the control port, from the port layer: non-blocking connect, select with a
- * deadline, then close. If the port does not accept, halyard_control_session_open is never entered
- * (b31 locked the console inside a connect() that had no deadline). rc_tcp_connect carries a deadline
- * of its own; this one answers before the session open is attempted at all.
+ * A bounded pre-flight of the control port: non-blocking connect, select with a deadline, then close.
+ * If the port does not accept, halyard_control_session_open is never entered.
  */
 static int tcp_port_accepts(const char *host, unsigned short port, unsigned timeout_ms)
 {
@@ -337,11 +317,9 @@ const char *rc_connect_stage_name(rc_connect_stage stage)
 #define SAY(text) do { if (log != NULL) log(text); } while (0)
 
 /*
- * TAKION, and the two UDP ports it needs, in the order the console requires them.
- *
- * Senkusha (9297) first, because the console gates on it: it will not answer the stream channel's
- * SESSION exchange unless a senkusha bring-up has happened. The stream's own Takion handshake is 9296 -
- * a different port, and confusing the two is the obvious mistake to make.
+ * Takion's two UDP ports. Senkusha (9297) comes up first: the console will not answer the stream
+ * channel's SESSION exchange unless a senkusha bring-up has happened. The stream's own Takion
+ * handshake is on 9296.
  */
 #define RC_SENKUSHA_PORT      9297u
 #define RC_STREAM_PORT        9296u
@@ -350,35 +328,19 @@ const char *rc_connect_stage_name(rc_connect_stage stage)
 #define RC_STREAM_ATTEMPTS    20u
 #define RC_STREAM_ATTEMPT_MS  300u
 
-/*
- * The receive cushion. Not for the handshake, whose datagrams are tiny: the socket this opens is the
- * one the A/V stream later arrives on, and a keyframe arrives as a burst of ~20 back-to-back datagrams
- * (~50 KB under motion) that the stack drops the tail of if the buffer is smaller than the burst.
- * 256 KB showed 12.9% unit loss under real content where a static screen showed none: anything the
- * socket cannot hold while the PPE is inside an 18.9 ms decode is gone.
- */
+/* The receive buffer asked for. This socket later carries the A/V stream, and a keyframe arrives as a
+ * burst of back-to-back datagrams whose tail the stack drops if the buffer is smaller than the burst. */
 #define RC_UDP_RCVBUF (1024 * 1024)
 
-/*
- * Static rather than automatic, and for the same reason rc_log's format buffer is: these are large, the
- * main thread's stack is finite, and rc_connect is already deep in the call graph by the time it gets
- * here. The 3DS port reached the same conclusion for the same structures.
- *
- * Single-threaded, so no lock. If a second thread ever drives Takion, this needs revisiting rather than
- * copying.
- */
+/* Static: these are too large for the stack. Driven from one thread, so no lock. */
 static takion_reliable_channel g_senkusha_channel;
 static takion_reliable_channel g_stream_channel;
 
 /*
- * THE HEARTBEAT PUMP, and the reason this whole flow is shaped around a callback.
- *
- * The console resets the session 15-30 s after heartbeat replies stop, and the Takion handshakes below
- * wait far longer than that. Single-threaded, so nothing services the control channel unless this does -
- * takion_channel_connect_ticked calls it roughly every 20 ms while it waits.
- *
- * halyard_control_session_service answers HEARTBEAT_REQ internally, so this deliberately does nothing
- * with the event: the point is the call, not the result. It must not block, and it does not.
+ * The heartbeat pump. The console resets the session 15-30 s after heartbeat replies stop, and the
+ * Takion handshakes wait longer than that, so takion_channel_connect_ticked calls this about every
+ * 20 ms while it waits. halyard_control_session_service answers HEARTBEAT_REQ internally, so the event
+ * is ignored. Must not block.
  */
 static void service_control_tick(void *ctx)
 {
@@ -416,41 +378,22 @@ static int takion_bring_up(takion_reliable_channel *channel, const char *host, u
 /* Reported rather than assumed - see rc_udp_rcvbuf_actual. */
 static int g_stream_rcvbuf;
 
-/*
- * How long to wait for each control reply on a Takion channel. The console answers these promptly when it
- * answers at all; the generous figure is for the reply that has to cross a fragmented request.
- */
+/* How long to wait for each control reply on a Takion channel. */
 #define RC_TAKION_REPLY_MS 5000u
 
-/*
- * How long to wait for STREAM_INFO after sealing comes on. Longer than a control reply because this is
- * not an answer to anything we sent - the console produces it when its encoder is ready, and a figure
- * sized for a round trip would report a console that is merely still setting up as one that never spoke.
- */
+/* How long to wait for STREAM_INFO after sealing comes on. Longer than a control reply: the console
+ * sends it when its encoder is ready, not in answer to anything. */
 #define RC_STREAM_INFO_WAIT_MS 10000u
 
-/*
- * How long the session ran, measured. The hold loop has no fixed duration; every rate in the summary
- * divides by this, so it is read from the clock at both ends. See the hold loop.
- */
+/* How long the session ran, read from the clock at both ends. Every rate in the summary divides by
+ * this. */
 static unsigned g_hold_ms;
 
-/*
- * WHAT THE PERSON IN FRONT OF THE TELEVISION IS TOLD.
- *
- * Kept here because this file is the one that knows why things stopped. Every phase change is drawn
- * immediately rather than queued: these are rare, and the whole point of them is to appear at the
- * moment the thing they describe happens.
- */
+/* What the viewer is told. Every phase change is drawn immediately. */
 static rc_session_state g_session;
 
-/*
- * How long a finished session's card is held before anything else is allowed to draw.
- *
- * Only for the states that END something. A progress card is replaced by the next progress card and
- * wants no dwell at all; a failure is the last thing said for a while, and without the dwell it is on
- * screen for whatever fraction of a second passes before the next check paints over it.
- */
+/* How long a card that ends a session is held before anything else may draw. Progress cards get no
+ * dwell. */
 #define RC_SESSION_DWELL_MS 3000u
 
 static void say(rc_phase phase, const char *headline, const char *detail, const char *hint)
@@ -471,11 +414,7 @@ const rc_session_state *rc_connect_session_state(void)
     return &g_session;
 }
 
-/*
- * The same outcome as rc_connect_stage_name, worded for the television rather than the log: each stage
- * gets a headline, a detail and a hint. A stage with nothing the viewer can act on gets no hint rather
- * than a "try again".
- */
+/* See rc_connect.h. Each stage gets a headline, a detail and, where the viewer can act, a hint. */
 void rc_connect_report_outcome(rc_connect_stage stage, const rc_connect_result *result)
 {
     /* Each of these has already said something more specific than anything below. */
@@ -532,30 +471,21 @@ void rc_connect_report_outcome(rc_connect_stage stage, const rc_connect_result *
 }
 
 
-/* Set once the parameter sets are classified - see where it is assigned for why this is a drop rather
- * than a disconnection. */
+/* Set once the parameter sets are classified. See where it is assigned. */
 static int g_stream_is_hevc;
 
-/*
- * How long without a picture counts as the stream having stopped. Generous enough that a slow keyframe
- * or a congested second cannot trip it - the frame queue is eight deep and a bad second still delivers
- * something - and short enough that a viewer is told rather than left looking at a still frame.
- */
+/* How long without a picture counts as the stream having stopped. */
 #define RC_STREAM_STALL_MS          4000u
 
-/*
- * Input cadences. The poll is 4 ms (250 Hz), deliberately faster than any pad reports: a gate of G ms
- * adds G/2 of latency on average and G at worst, and a poll that finds nothing new is two syscalls.
- *
- * The send cadence is cap48's: state every 15 ms, history on a transition and again every 200 ms.
- */
+/* Input cadences. The pad is polled every 4 ms (250 Hz). State goes out every 15 ms; history on a
+ * transition and again every 200 ms. */
 #define RC_INPUT_POLL_INTERVAL_MS   4u
 #define RC_INPUT_STATE_INTERVAL_MS  15u
 #define RC_INPUT_HISTORY_REPEAT_MS  200u
 
 static halyard_input_writer g_input;
-/* When the last picture reached the screen. A stream that stops does not close the socket, so this is
- * the only thing that notices - see the stall check in the hold loop. */
+/* When the last picture reached the screen. A stream that stops does not close the socket, so the
+ * stall check in the hold loop reads this. */
 static uint64_t g_last_picture_ms;
 
 static uint64_t g_next_input_poll;
@@ -564,25 +494,18 @@ static uint64_t g_last_input_history_ms;
 static unsigned g_chord_edges_seen;
 static int g_stream_channel_ready;
 
-/* Defined below, between its two callers - the YUV and the packed-RGB present paths. */
+/* Defined below, between its two callers. */
 static void draw_overlay(void);
 
 /* ------------------------------------------------------------------------------------------------
- * THE IN-SESSION MENU
+ * The in-session menu
  *
- * Ours rather than the XMB's: the system's in-game menu cannot be extended. The one custom menu API,
- * sceNpCustomMenu, attaches actions to a person in the friend list (SELECTED_TYPE_ME, _FRIEND,
- * _PLAYER), not to the menu's top level, and a VSH plugin would put a second, firmware-tied binary in
- * the trust path of a client that holds a console's pairing keys.
- *
- * The system also consumes the PS press before any application sees it, so the one sent to the console
- * is synthesised. The chord that opened the diagnostics overlay opens this menu instead, and the
- * overlay is one of its entries.
+ * Ours, because the system's in-game menu cannot be extended. The system consumes the PS press before
+ * any application sees it, so the one sent to the console is synthesised. The chord opens this menu,
+ * and the diagnostics overlay is one of its entries.
  */
-/*
- * The menu's two pages and their rows. One table each, with the count taken from the table, so the
- * cursor and the drawing cannot disagree. There is no Resume entry: Circle backs out of every page.
- */
+/* The menu's two pages and their rows. Row counts are taken from the tables. There is no Resume entry:
+ * Circle backs out of every page. */
 static const char *const kMenuRows[] = {
     "Send the PS button to the console",
     "Diagnostics overlay",
@@ -598,25 +521,13 @@ static const char *const kRestRows[] = {
 #define RC_MENU_PS_MS 120u   /* a momentary press - see the note where it is sent */
 
 static int g_menu_open;
-/*
- * WHICH PAGE. 0 is the menu; 1 is the question Disconnect asks, because ending the session and putting
- * the console to sleep are different things somebody might want and neither is a safe default to guess
- * at. The desktop app asks the same question with a checkbox; a checkbox is the wrong shape for a
- * gamepad, so it is two rows that each say what they do.
- */
+/* Which page: 0 is the menu, 1 is the question Disconnect asks (rest the console or leave it awake). */
 static int g_menu_page;
 
 /*
- * What the menu last drew, so it is rasterised when it CHANGES rather than every frame.
- *
- * rc_overlay_begin_now is unthrottled (unlike rc_overlay_begin, which gates a rebuild to a few a
- * second), and rebuilding the panel every frame runs on the thread that also drains the socket and
- * feeds the decoder. b455: 12 queue overruns and 31 IDR requests across four menu openings, with zero
- * loss events.
- *
- * The blit still happens every frame, because the picture underneath is redrawn and would otherwise
- * wipe the menu; only the drawing is skipped. rc_overlay_end_now already declines to copy a bitmap
- * nothing touched.
+ * What the menu last drew, so it is rasterised only when it changes. Rebuilding the panel every frame
+ * starves the thread that drains the socket and feeds the decoder. The blit still happens every frame,
+ * because the picture underneath is redrawn.
  */
 static int g_menu_drawn;
 static int g_menu_row;
@@ -624,53 +535,34 @@ static uint32_t g_menu_prev_buttons;
 static uint64_t g_ps_until;
 static unsigned g_ps_sent;
 
-/*
- * Disconnect, asked for from inside the stream. Read by the hold loop, which ends when it is set. The
- * hold loop has no timer, so this is the only way back to the menu short of Quit from the PS menu
- * (which leaves the program) or the console giving up.
- */
+/* Disconnect was chosen in the menu. The hold loop has no timer and ends when this is set. */
 static int g_menu_quit;
 
-/* ...and whether the console was asked to rest on the way out. See where the goodbye is sent. */
+/* ...and whether the console was asked to rest on the way out. */
 static int g_menu_rest;
 
-/*
- * THE STANDING PREFERENCE, from the pairing record: 0 ask, 1 rest, 2 leave awake. When it is not "ask"
- * the question is not put - somebody who has said what they want every time should not be asked again,
- * and the menu still shows which way it will go on the Disconnect row itself.
- */
+/* The standing preference from the pairing record: 0 ask, 1 rest, 2 leave awake. Unless it is "ask",
+ * the question is not put. */
 static int g_rest_pref;
 
-/*
- * Whether to stop showing pictures after a loss until a clean one arrives. Off by default: this port
- * already asks the console for a fresh picture the moment a chain breaks, and repeats until one comes.
- * This only decides what is on the television in the meantime - artefacts or nothing - which is a
- * matter of taste, hence a setting.
- */
+/* Whether to stop showing pictures after a loss until a clean one arrives. Off by default. A fresh
+ * picture is requested either way; this only decides what is on screen in the meantime. */
 static int g_skip_until_keyframe;
 
 static void draw_session_menu(void);
 
-/* How many rows the current page has. Both the cursor and the drawing ask, so neither can disagree. */
+/* How many rows the current page has. */
 static int menu_rows(void)
 {
     return (g_menu_page == 0) ? RC_MENU_ROW_COUNT : RC_REST_ROW_COUNT;
 }
 
-/*
- * What the overlay reports that is not already a live counter: the asks, which are settled once when
- * the stream opens, and the clock the rates are measured against. Copied here rather than read from
- * rc_connect_result because that struct is filled at the END of a session and the overlay runs during
- * one.
- */
+/* What the overlay reports that is not a live counter: the asks, settled when the stream opens, and
+ * the clock the rates are measured against. rc_connect_result is filled only at the end of a session. */
 static uint64_t g_overlay_t0;
 
-/*
- * A thirty-second window for the overlay's rates: one bucket a second, thirty of them, oldest
- * overwritten. The .NET client reports its live figures as `latest / peak` over the last thirty seconds
- * and this matches it. Cumulative totals are kept too, for faults (IDR requests, overruns), where
- * "it happened" is what matters.
- */
+/* A thirty-second window for the overlay's rates: one bucket a second, oldest overwritten. Cumulative
+ * totals are kept too, for faults (IDR requests, overruns). */
 #define RC_OVERLAY_WINDOW 30u
 
 typedef struct {
@@ -685,8 +577,8 @@ static uint64_t g_win_next;
 static unsigned long g_win_last_bytes;
 static unsigned long g_win_last_lost;
 
-/* Rolls the window on if a second has passed. Called from the present path, so it must be cheap and
- * must not care about being called at an irregular rate. */
+/* Rolls the window on if a second has passed. Called from the present path at an irregular rate, so it
+ * must be cheap. */
 static void overlay_tick(void)
 {
     uint64_t now = rc_time_ms();
@@ -704,8 +596,7 @@ static void overlay_tick(void)
     }
 }
 
-/* The most recently COMPLETED second, not the one in progress - a bucket still filling always reads
- * low, and an fps that dips every time you look at it is worse than no fps at all. */
+/* The most recently completed second, not the one in progress, which always reads low. */
 static const rc_overlay_bucket *overlay_latest(void)
 {
     return &g_win[(g_win_slot + RC_OVERLAY_WINDOW - 1u) % RC_OVERLAY_WINDOW];
@@ -714,24 +605,14 @@ static int g_overlay_asked_w, g_overlay_asked_h, g_overlay_asked_fps, g_overlay_
 static int g_overlay_hw_scale;
 static unsigned long g_overlay_units_lost;
 
-/* Declared with the overlay's other state because draw_overlay reads it and sits above where the IDR
- * logic defines the rest of its own. */
+/* Declared here because draw_overlay reads it. */
 static unsigned g_idr_requests;
 
-/*
- * How often the console is told what arrived. The reference's interval, and it is the rate controller's
- * sampling period rather than an arbitrary tick - reporting less often gives it less to adapt to.
- */
+/* How often the console is told what arrived. This is its rate controller's sampling period. */
 #define RC_LOSS_REPORT_INTERVAL_MS 200u
 
-/*
- * How often a CONNECTION_QUALITY report may go out, and how far it steps the ask down.
- *
- * Two seconds because this is not congestion control - the console already gets loss every 200 ms. It is
- * a statement about what this CLIENT can consume, which changes slowly and only when the console changes
- * how it slices. A step rather than a jump so the console can settle: overshooting downward costs
- * picture quality nobody asked to lose.
- */
+/* How often a CONNECTION_QUALITY report may go out, and how far each one steps the ask down. The report
+ * states what this client can consume, which changes slowly. */
 #define RC_CONNQUALITY_INTERVAL_MS 2000u
 #define RC_CONNQUALITY_STEP_PERCENT 75u
 #define RC_CONNQUALITY_FLOOR_KBPS 4000u
@@ -742,39 +623,24 @@ static unsigned g_connquality_target;
 static uint64_t g_next_connquality;
 
 
-/* The reference's own throttle. One IDR repairs the entire reference chain, so asking again while the
- * answer is still in flight buys nothing and costs upstream bandwidth. */
+/* The shortest interval between IDR requests. One IDR repairs the entire reference chain. */
 #define RC_IDR_REQUEST_MIN_MS 200u
 
-/* RC_AV_DRAIN_BURST is defined in rc_connect.h, so the run's report cannot disagree with it. */
+/* RC_AV_DRAIN_BURST is defined in rc_connect.h. */
 
-/* PROTOCOL_VERSION_ACK's message type. Named because a bare 32 in a comparison says nothing. */
+/* PROTOCOL_VERSION_ACK's message type. */
 #define RC_TAKION_PROTOCOL_VERSION_ACK 32u
 
-/*
- * The declared MTU, which is a protocol figure rather than the interface's. senkusha_mtu_probe tests
- * this one value in both directions and records the result; the launch spec declares this figure
- * whether or not the probe confirmed it, because it is the only candidate.
- */
+/* The declared MTU, a protocol figure and not the interface's. senkusha_mtu_probe tests this one value
+ * in both directions; the launch spec declares it whether or not the probe confirmed it. */
 #define RC_DECLARED_MTU 1454
 
-/*
- * How long to wait for one echo, and for an MTU-sized datagram.
- *
- * The echo window is short on purpose: a reply that takes 80 ms on a LAN is not a slow round trip worth
- * recording, it is a lost ping, and waiting longer would let one bad sample stretch the whole probe. The
- * MTU window is long because the console has to prepare and send a full-sized datagram, which is a
- * different kind of wait. Both figures are ports/ripcord-3ds'.
- */
+/* How long to wait for one echo, and for an MTU-sized datagram. The echo window is short: a slower
+ * reply on a LAN is counted as a lost ping. */
 #define RC_SENKUSHA_ECHO_TIMEOUT_MS 80u
 #define RC_SENKUSHA_MTU_TIMEOUT_MS 600u
 
-/*
- * WHOLE-PROBE BACKSTOPS, from the reference. Ten pings on a LAN take a few milliseconds and ten misses
- * cost under a second, so these are not targets - they bound the case where something is wrong in a way
- * the per-reply timeouts do not catch, and this port has already lost runs to a loop with an inner bound
- * and no outer one.
- */
+/* Whole-probe backstops, for whatever the per-reply timeouts do not catch. */
 #define RC_SENKUSHA_ECHO_BUDGET_MS 3000u
 #define RC_SENKUSHA_MTU_BUDGET_MS 3000u
 
@@ -786,15 +652,8 @@ static int g_measured_mtu;
 static int g_version_rtt_ms;
 
 /*
- * The RTT probe. Ten pings, each timed against its own echo, and the MINIMUM taken: a sample can only
- * be inflated by delay, so the smallest round trip is the closest to the true path time.
- *
- * A majority is enough (five of ten). The 3DS port's captures show a real loss and retry - one ping
- * unanswered for ~200 ms, eleven sent for ten echoes - so demanding all ten would fail a healthy
- * session.
- *
- * Each echo is matched to ITS OWN ping by sequence. Crediting a late echo of an earlier ping to a later
- * one would report a round trip shorter than it was.
+ * The RTT probe: ten pings, each timed against its own echo (matched by sequence), and the minimum
+ * taken. A majority of echoes (five of ten) is enough, because a healthy session can lose one.
  */
 static void senkusha_echo_probe(halyard_control_session *session, rc_connect_result *out)
 {
@@ -807,16 +666,9 @@ static void senkusha_echo_probe(halyard_control_session *session, rc_connect_res
     size_t n;
     uint8_t seq;
 
-    /*
-     * SEEDED WITH THE VERSION HANDSHAKE, which the reference calls the purest sample available: answering
-     * a version request asks the console to do essentially no work, so it is nearly all path time. Since
-     * the result is a MINIMUM, a sample that is slow can only be ignored and never inflate the figure -
-     * which is what makes including a handshake round trip safe at all.
-     *
-     * It is a FALLBACK, not a substitute. The reference's own documentation warns that a non-null RTT
-     * therefore does not mean the echo probe succeeded; this port reports the echo count separately so
-     * that ambiguity does not exist here.
-     */
+    /* Seeded with the PROTOCOL_VERSION round trip as a fallback, which is safe because the result is a
+     * minimum. The echo count is reported separately, so a non-zero RTT does not mean the echo probe
+     * succeeded. */
     if (g_version_rtt_ms > 0) {
         best_ms = (uint64_t)g_version_rtt_ms;
         out->handshake_rtt_ms = g_version_rtt_ms;
@@ -870,11 +722,7 @@ static void senkusha_echo_probe(halyard_control_session *session, rc_connect_res
 
     out->echo_samples = samples;
 
-    /*
-     * A MAJORITY OF ECHOES, or fall back to the handshake sample. The reference's captures show a real
-     * loss and retry - one ping unanswered for ~200 ms, eleven sent for ten echoes - so demanding all ten
-     * would fail a healthy session.
-     */
+    /* A majority of echoes, or fall back to the handshake sample. */
     if (samples * 2u >= SENKUSHA_PING_COUNT) {
         g_measured_rtt_ms = (int)best_ms;
         out->rtt_from_echo = 1;
@@ -886,19 +734,18 @@ static void senkusha_echo_probe(halyard_control_session *session, rc_connect_res
 }
 
 /*
- * The MTU legs, downstream then upstream, in the capture's order.
+ * The MTU legs, downstream then upstream.
  *
  * Downstream: ask the console for one datagram of the candidate size. Its arrival intact is the entire
- * result, so the contents are never inspected (the console's reply reports what it SENT).
+ * result, so the contents are never inspected.
  *
- * Upstream: put the console into echo mode for one large packet and send it, padded with 0x47 rather
- * than zeros, so a link doing compression cannot pass a size the path cannot carry.
+ * Upstream: put the console into echo mode for one large packet and send it, padded with 0x47 so that a
+ * link doing compression cannot pass a size the path cannot carry.
  *
- * The close is unconditional. Past the open the console is in client-MTU mode with no other way of
- * being cleared, so state=false goes out on every exit path including failure.
+ * The close is unconditional: past the open the console is in client-MTU mode, so state=false goes out
+ * on every exit path including failure.
  *
- * Only the value we intend to DECLARE is tested. The vendor probes a smaller size upstream than
- * downstream; this port verifies the figure that will go in the launch spec instead.
+ * Only the value to be declared is tested. The vendor probes a smaller size upstream than downstream.
  */
 static void senkusha_mtu_probe(halyard_control_session *session, rc_connect_result *out)
 {
@@ -971,11 +818,7 @@ static void senkusha_mtu_probe(halyard_control_session *session, rc_connect_resu
     }
 }
 
-/*
- * Static for the frame-size reason again, and here it is not a nicety: the launch spec is 2 KB, its
- * base64 form is another 2.7 KB, and the SESSION_REQUEST built from them is larger still. The port
- * compiles with -Wframe-larger-than=8192 and these three together would breach it on their own.
- */
+/* Static: together these would breach the port's -Wframe-larger-than=8192. */
 static char g_launch_spec[HALYARD_LAUNCH_SPEC_MAX];
 static char g_launch_spec_b64[HALYARD_LAUNCH_SPEC_B64_MAX];
 static uint8_t g_session_request[HALYARD_LAUNCH_SPEC_B64_MAX + 512];
@@ -983,11 +826,8 @@ static takion_session_negotiator g_negotiator;
 static takion_control_sealer g_sealer;
 static takion_control_verifier g_verifier;
 
-/*
- * The demuxer, and a tally of what comes out of it. Static for the same frame-size reason as everything
- * else here: its assembly buffer alone is FEC_MAX_TOTAL_UNITS * 4 KB, which is orders of magnitude past
- * this port's 8 KB frame limit.
- */
+/* The demuxer, and a tally of what comes out of it. Static: its assembly buffer alone is
+ * FEC_MAX_TOTAL_UNITS * 4 KB. */
 static stream_demux g_demux;
 
 typedef struct {
@@ -1006,24 +846,15 @@ static rc_decode_live_stats g_live_stats;
 static int g_live_open;
 
 /*
- * A frame queue, so that decoding does not happen inside the receive loop.
+ * A frame queue, so that decoding does not happen inside the receive loop: the sink copies and returns.
+ * lv2 caps the receive buffer at 124800 bytes whatever is asked for, and it overruns if the socket goes
+ * unread for a few decodes.
  *
- * b128 measured the receive buffer at 124800 bytes, where 1048576 was asked for and lv2 capped it:
- * about half of one 57 KB keyframe. Decoding in the demuxer's callback stopped the socket being read
- * for as many decodes as frames completed in one pass (five frames, around 133 ms, 31 KB arriving at
- * 232 KB/s), and the buffer overran.
- *
- * So the sink COPIES and returns; the copy is a few microseconds against a 22 ms decode.
- *
- * Sized in whole frames rather than bytes: eight is enough to ride out a keyframe followed by a burst of
- * inter-frames, and a slot has to hold the largest frame seen with room to spare.
+ * Sized in whole frames: eight rides out a keyframe followed by a burst of inter-frames.
  */
 #define RC_FRAME_QUEUE_SLOTS 8
-/*
- * A whole frame, sized for 1080p. The largest 720p frame measured 51 KB and a 1080p keyframe carries
- * 2.25x the pixels. The demuxer can assemble about a megabyte (STREAM_DEMUX_ASSEMBLY_CAPACITY); the
- * guard below skips anything larger than a slot.
- */
+/* A whole frame, sized for 1080p. The demuxer can assemble about a megabyte
+ * (STREAM_DEMUX_ASSEMBLY_CAPACITY); anything larger than a slot is skipped. */
 #define RC_FRAME_SLOT_BYTES (256 * 1024)
 
 static uint8_t g_frame_queue[RC_FRAME_QUEUE_SLOTS][RC_FRAME_SLOT_BYTES];
@@ -1032,8 +863,7 @@ static int g_frame_head;
 static int g_frame_count;
 static unsigned g_frames_queued;
 static unsigned g_frames_overrun;
-/* Pictures that arrived and were deliberately not shown - see the gate in on_video_frame. Reported so
- * that a setting nobody remembers changing cannot silently account for a gap on the television. */
+/* Pictures that arrived and were deliberately not shown. See the gate in on_video_frame. */
 static unsigned g_frames_skipped;
 static unsigned g_frames_oversized;
 static unsigned g_queue_worst;
@@ -1041,21 +871,13 @@ static unsigned g_queue_worst;
 /*
  * The decoder runs on its own thread, so a decode cannot stop the socket being read.
  *
- * b142, decoding on the receive thread (21,774 us per call at 720p, ingest 84 us per packet): a 270 ms
- * decode run, a 94 ms gap between socket reads, a drain burst of 118 packets where b141 saw 6, 157
- * units lost to the 124,800-byte socket buffer, and the frame queue pinned at 8 of 8.
+ * The consumer copies the frame out of the ring while holding the lock, then decodes outside it.
+ * Decoding in place would let the producer overwrite the slot mid-decode once the ring wraps.
  *
- * Three choices here are deliberate:
+ * The wait has a timeout, so the thread notices the quit flag within 50 ms without a wakeup.
  *
- * The consumer COPIES the frame out of the ring while holding the lock, then decodes outside it.
- * Decoding in place would let the producer evict and overwrite the slot mid-decode once the ring
- * wraps. The copy averages ~8 KB.
- *
- * The wait has a TIMEOUT. The thread notices the quit flag by itself within 50 ms, so teardown does
- * not depend on a wakeup being delivered.
- *
- * The priority is READ from the receive thread rather than assumed, and set one step below it: the
- * thread that drains the socket must win.
+ * The priority is read from the receive thread and set one step below it: the thread that drains the
+ * socket must win.
  */
 #define RC_DECODE_THREAD_STACK (256u * 1024u)
 #define RC_DECODE_WAIT_US      50000ull
@@ -1070,14 +892,12 @@ static int g_decode_receive_priority;
 static uint8_t g_decode_buf[RC_FRAME_SLOT_BYTES];
 
 /*
- * The picture sinks (on_picture and on_picture_rgb): a decoded frame goes straight onto the screen,
- * from the decoder's callback. That is on the decode side of the frame queue, not in the receive loop,
- * so a slow blit delays the next decode rather than the socket drain; the blit is timed and its worst
- * reported.
+ * The picture sinks (on_picture and on_picture_rgb) put a decoded frame on the screen from the
+ * decoder's callback. That is on the decode side of the frame queue, so a slow blit delays the next
+ * decode and not the socket drain. The blit is timed and its worst reported.
  *
- * RC_BLIT_WAIT_MS is how long a sink waits for the display: longer than a 60 Hz vsync with margin,
- * short enough that a stalled display cannot wedge the decode thread. A picture still waiting past
- * this is stale anyway - the next one is already decoded.
+ * RC_BLIT_WAIT_MS is how long a sink waits for the display: longer than a 60 Hz vsync, short enough
+ * that a stalled display cannot wedge the decode thread.
  */
 #define RC_BLIT_WAIT_MS 25u
 static unsigned g_blit_worst_wait_ms;
@@ -1088,10 +908,7 @@ static unsigned g_blit_us_total;
 static unsigned g_blit_worst_us;
 static unsigned g_blits;
 
-/*
- * WE ARE BLIND UNTIL A KEYFRAME ARRIVES, and this remembers that. Defined here, above both the periodic
- * loop and the loss callback, because both of them need it - see the fuller note at on_video_loss.
- */
+/* Set while the decoder is waiting for a keyframe. See on_video_loss. */
 static const char *g_decode_backend = "none";
 static int g_decode_backend_id;
 static int g_awaiting_keyframe;
@@ -1100,18 +917,12 @@ static void request_idr(uint64_t now);
 /*
  * Controller input, up the stream channel.
  *
- * Two packets and two cadences. A HISTORY packet (type 1) goes whenever a button transitioned, and
- * carries the last several transitions rather than only the new one - they are CUMULATIVE and the
- * console tracks button state from them, so a dropped packet cannot leave a button held forever;
- * unchanged, it goes again every 200 ms. A STATE packet (type 6) is the analog snapshot, every 15 ms
- * whether or not anything moved (cap48).
+ * A history packet (type 1) goes whenever a button transitioned, and again every 200 ms unchanged. It
+ * carries the last several transitions, which are cumulative, so a dropped packet cannot leave a button
+ * held. A state packet (type 6) is the analog snapshot, every 15 ms whether or not anything moved.
  *
- * Sent from the periodic tick, not the drain: input is a wall-clock activity like the heartbeat, while
- * the drain's period depends on how much video is arriving.
- *
- * The sealer does the encryption and the tag together - see takion_control_sealer_seal_input for why
- * those cannot be separated, and for why input must share the sealer's keystream offset rather than count
- * its own.
+ * Sent from the periodic tick, not the drain. The sealer encrypts and tags together, and input shares
+ * its keystream offset: see takion_control_sealer_seal_input.
  */
 static void send_input(rc_connect_result *out)
 {
@@ -1123,18 +934,12 @@ static void send_input(rc_connect_result *out)
     if (!g_stream_channel_ready)
         return;
     if (!rc_pad_read(&in)) {
-        /*
-         * Nothing sent when no pad is connected. Neutral is a position - sticks centred, nothing
-         * pressed - and telling the console that repeatedly is a different statement from saying
-         * nothing, which is what an absent controller means.
-         */
+        /* Nothing is sent when no pad is connected. Neutral is a position, and sending it is a
+         * different statement from an absent controller. */
         return;
     }
 
-    /*
-     * The chord is watched for a CHANGE in its completion count rather than for a held state, so a long
-     * hold toggles once and this loop does not have to track when a press stops being new.
-     */
+    /* The chord is watched for a change in its completion count, so a long hold toggles once. */
     {
         unsigned edges = rc_pad_chord_edges();
 
@@ -1149,14 +954,8 @@ static void send_input(rc_connect_result *out)
         }
     }
 
-    /*
-     * WHILE THE MENU IS UP, THE CONSOLE HEARS A CONTROLLER NOBODY IS TOUCHING.
-     *
-     * Not silence: rc_pad_read's own comment is that sending nothing means "no controller", which is a
-     * different statement from "nothing pressed", and the console is owed the second one. So the state
-     * is neutralised rather than withheld - a menu that let Cross through would confirm the highlighted
-     * item AND fire whatever the game had under Cross.
-     */
+    /* While the menu is up the console is sent a neutral state, not silence: sending nothing means "no
+     * controller", and letting presses through would act on the game as well as the menu. */
     if (g_menu_open) {
         uint32_t pressed = in.buttons & ~g_menu_prev_buttons;
 
@@ -1167,11 +966,7 @@ static void send_input(rc_connect_result *out)
         if (pressed & (HALYARD_PAD_DPAD_DOWN | HALYARD_PAD_DPAD_RIGHT))
             g_menu_row = (g_menu_row + 1) % menu_rows();
 
-        /*
-         * CIRCLE BACKS OUT OF ONE PAGE, not out of the menu. On the question Disconnect asks that is
-         * the difference between changing your mind and disconnecting anyway, and it is the reason
-         * there is no Resume row - Circle already means this everywhere on this machine.
-         */
+        /* Circle backs out of one page, not out of the menu. */
         if (pressed & HALYARD_PAD_CIRCLE) {
             if (g_menu_page != 0) {
                 g_menu_page = 0;
@@ -1182,24 +977,15 @@ static void send_input(rc_connect_result *out)
         }
 
         if ((pressed & HALYARD_PAD_CROSS) && g_menu_page != 0) {
-            /*
-             * Row 0 leaves the console awake, row 1 asks it to rest. Both disconnect: somebody who got
-             * this far said Disconnect once already, and making them say it a second time to get the
-             * ordinary outcome would be a confirmation dialog rather than a question.
-             */
+            /* Row 0 leaves the console awake, row 1 asks it to rest. Both disconnect. */
             g_menu_rest = (g_menu_row == 1);
             g_menu_quit = 1;
             g_menu_open = 0;
         } else if (pressed & HALYARD_PAD_CROSS) {
             switch (g_menu_row) {
             case 0:
-                /*
-                 * A MOMENTARY PRESS, and the distinction matters on the far end: a PS5 opens its control
-                 * centre on a tap and offers to power down on a hold, so a press of the wrong length is
-                 * not a worse version of the right one, it is a different command. 120 ms is the same
-                 * figure a withheld tap is replayed for (RC_CHORD_REPLAY_MS), for the same reason - long
-                 * enough that a console reading state at 200 Hz cannot miss it, short enough to be a tap.
-                 */
+                /* A momentary press: a PS5 opens its control centre on a tap and offers to power down
+                 * on a hold. 120 ms is the figure a withheld tap is replayed for (RC_CHORD_REPLAY_MS). */
                 g_ps_until = rc_time_ms() + RC_MENU_PS_MS;
                 g_ps_sent++;
                 out->ps_presses_sent = g_ps_sent;
@@ -1209,15 +995,8 @@ static void send_input(rc_connect_result *out)
                 rc_overlay_show(!rc_overlay_shown());
                 break;
             default:
-                /*
-                 * LAST IN THE LIST on purpose. It is the one entry here that cannot be undone by
-                 * pressing it again, and the row the cursor starts on sends a PS press - so the
-                 * destructive one sits as far from the default as the list allows.
-                 *
-                 * It asks only when the setting says to ask. Somebody who chose "rest the console" or
-                 * "leave it on" has already answered, and putting the question anyway would make a
-                 * preference that changes nothing - which is worse than not having one.
-                 */
+                /* Last in the list, as far from the default row as possible. It asks only when the
+                 * setting says to ask. */
                 if (g_rest_pref == 0) {
                     g_menu_page = 1;
                     g_menu_row = 0;
@@ -1235,11 +1014,8 @@ static void send_input(rc_connect_result *out)
         in.left_trigger = in.right_trigger = 0u;
     }
 
-    /*
-     * The synthesised press, laid over whatever the pad is actually doing. It outlives the menu closing
-     * by design: the menu is gone the moment Cross is read, and the press has to reach the console
-     * after that or there would be nothing to see.
-     */
+    /* The synthesised press, laid over whatever the pad is doing. It outlives the menu closing, so the
+     * press still reaches the console. */
     if (g_ps_until != 0u) {
         if (rc_time_ms() < g_ps_until)
             in.buttons |= HALYARD_PAD_PS;
@@ -1288,9 +1064,8 @@ static void send_input(rc_connect_result *out)
 }
 
 /*
- * What this client owes the console on a timer - input, loss reports, the CONNECTION_QUALITY step and
- * the repeated keyframe request - checked wherever there is a moment: at the top of the hold loop and
- * from inside the drain, so the drain bound can be sized for the burst alone.
+ * What this client owes the console on a timer: input, loss reports, the CONNECTION_QUALITY step and
+ * the repeated keyframe request. Called at the top of the hold loop and from inside the drain.
  */
 static void send_periodic(halyard_control_session *session, rc_connect_result *out,
                           uint64_t *next_loss_report)
@@ -1304,11 +1079,8 @@ static void send_periodic(halyard_control_session *session, rc_connect_result *o
         g_next_input_poll = now + RC_INPUT_POLL_INTERVAL_MS;
     }
 
-    /*
-     * LOSS REPORTS: what arrived and what did not. The console's rate controller adapts to it,
-     * and the counts come from the demuxer, which has been computing them all along.
-     * stream_demux_take_packet_stats RESETS on read, so each report covers its own window.
-     */
+    /* Loss reports: what arrived and what did not, from the demuxer. stream_demux_take_packet_stats
+     * resets on read, so each report covers its own window. */
     if (out->demux_ready && now >= *next_loss_report) {
         long got = 0, missed = 0;
         uint8_t report[TAKION_LOSS_REPORT_SIZE];
@@ -1333,15 +1105,9 @@ static void send_periodic(halyard_control_session *session, rc_connect_result *o
     }
 
     /*
-     * Ask for less when the pictures are too finely sliced for this decoder.
-     *
-     * The protocol half of this lives in libripcord; the POLICY is here, because what triggers it is a
-     * property of cellVdec and not of Halyard. 65 slices in a 720p picture decode on this hardware and
-     * 136 do not, and the console slices so that each network unit stands alone - so slice count follows
-     * the bitrate it is sending.
-     *
-     * Loss reports cannot express this: nothing is being lost, the decoder simply cannot use what
-     * arrives. That gap is what CONNECTION_QUALITY is for.
+     * Ask for less when the pictures are too finely sliced for this decoder. The policy lives in the
+     * port because the trigger is a property of cellVdec: slice count follows the bitrate, and loss
+     * reports cannot express it because nothing is being lost.
      */
     if (g_connquality_enabled && out->demux_ready && now >= g_next_connquality) {
         unsigned slices = rc_decode_vdec_au_max_slices();
@@ -1362,58 +1128,36 @@ static void send_periodic(halyard_control_session *session, rc_connect_result *o
                 out->connquality_sent++;
                 out->connquality_target = (int)g_connquality_target;
 
-                /*
-                 * No keyframe request here. Setting g_awaiting_keyframe hands the flag to the "still
-                 * blind? ask again" check below, which repeats every 200 ms until a keyframe arrives;
-                 * b177: eight throttle steps became 79 IDR requests and 16 keyframes in thirty seconds.
-                 */
+                /* Do not set g_awaiting_keyframe here: the check below would then repeat an IDR
+                 * request every 200 ms until a keyframe arrives. */
             }
         }
         g_next_connquality = now + RC_CONNQUALITY_INTERVAL_MS;
     }
 
-    /*
-     * A frame the decoder never saw breaks the reference chain, exactly as a lost packet does, so it
-     * needs a keyframe too. b180 at 720p60 decoded 1,208 pictures of 1,779 with 489 errors and four
-     * units lost on the network: nearly all of it was frames this port dropped before the decoder, and
-     * only one IDR request went out.
-     */
+    /* A frame the decoder never saw breaks the reference chain as a lost packet does, so it needs a
+     * keyframe too. */
     if (rc_decode_vdec_take_chain_broken())
         g_awaiting_keyframe = 1;
 
-    /*
-     * STILL BLIND? ASK AGAIN. See g_awaiting_keyframe: the request is a demand for the thing that
-     * repairs the stream, not an acknowledgement that something broke, so one unanswered request is a
-     * reason to repeat it rather than to wait for the next loss.
-     */
+    /* Still waiting for a keyframe, so ask again. */
     if (g_awaiting_keyframe)
         request_idr(now);
 }
 
-/*
- * The longest the socket goes unread, measured. A 122 KB buffer at ~300 KB/s is full in about 400 ms;
- * a worst gap nowhere near that means the loss is not overflow.
- */
+/* The longest the socket goes unread, measured. */
 static uint64_t g_last_drain_ms;
 static unsigned g_worst_read_gap_ms;
 
-/*
- * Which phase owns the gap: each phase of the loop is timed and its worst reported. b136 measured the
- * longest interval between socket reads at 372 ms against a buffer that fills in about 400.
- */
+/* Each phase of the loop is timed and its worst reported. */
 static unsigned g_worst_drain_ms;
 static unsigned g_worst_decode_ms;
 static unsigned g_worst_other_ms;
 static uint64_t g_ingest_ticks;
 static unsigned g_ingest_calls;
 
-/*
- * Times the crypto share of stream_demux_ingest, which b139 measured at 829 us per packet. The port
- * supplies the demuxer's crypto seam, so it wraps it: this callback does exactly what
- * stream_demux_packet_crypto's does and times it. The remainder is header parsing, FEC bookkeeping and
- * the assembly copy. Wrapped here rather than in libripcord because it is a question about this
- * platform's performance.
- */
+/* Times the crypto share of stream_demux_ingest by wrapping the demuxer's crypto seam: this callback
+ * does exactly what stream_demux_packet_crypto's does and times it. */
 static uint64_t g_crypto_ticks;
 static unsigned g_crypto_calls;
 
@@ -1440,10 +1184,7 @@ static int timed_open_packet(void *ctx, uint8_t *packet, size_t packet_length,
 
 /*
  * Takes whatever A/V is waiting, up to RC_AV_DRAIN_BURST datagrams, and feeds it to the demuxer.
- * Returns how many datagrams it took.
- *
- * The socket holds 122 KB and one decode is 19 to 23 ms, so it must not go more than one decode unread
- * (b130: 6.6% loss, against b129's 1.3%).
+ * Returns how many datagrams it took. The socket must not go more than one decode unread.
  */
 static int drain_av(halyard_control_session *session, rc_connect_result *out,
                     uint64_t *next_loss_report)
@@ -1466,10 +1207,7 @@ static int drain_av(halyard_control_session *session, rc_connect_result *out,
 
     drained = 0;
     while (drained < RC_AV_DRAIN_BURST) {
-        /*
-         * The timers are checked in here too, so the bound can be sized for the burst alone - see
-         * send_periodic.
-         */
+        /* The timers are checked in here too. See send_periodic. */
         send_periodic(session, out, next_loss_report);
 
         uint8_t peek[STREAM_HEADER_LENGTH];
@@ -1499,20 +1237,13 @@ static int drain_av(halyard_control_session *session, rc_connect_result *out,
                     out->av_other++;
 
                 /*
-                 * No separate verify here: the demuxer already verifies and decrypts each packet
-                 * through its own crypto seam, and a second GMAC over ~1400 bytes per packet on this
-                 * thread was measurable (b137: a bounded 256-packet drain took 192 ms).
-                 *
-                 * The A/V rule is enforced inside the demuxer: tag at offset 10, keystream offset read
-                 * from the packet at 14, and only the tag zeroed in the AAD - not the control rule.
-                 * av_ingested counts what was handed to the demuxer.
+                 * No separate verify here: the demuxer verifies and decrypts each packet through its
+                 * own crypto seam. The A/V rule it enforces: tag at offset 10, keystream offset read
+                 * from the packet at 14, and only the tag zeroed in the AAD, which is not the control
+                 * rule. av_ingested counts what was handed to the demuxer.
                  */
                 if (out->demux_ready) {
-                    /*
-                     * Timed: removing one of the two GMAC passes (b138) moved the drain only from 192 ms
-                     * to 173. stream_demux_ingest parses the header, verifies a GMAC, CTR-decrypts the
-                     * payload, does FEC bookkeeping and copies into the assembly buffer.
-                     */
+                    /* Timed for the summary. */
                     uint64_t t0 = rc_tick();
 
                     stream_demux_ingest(&g_demux, packet, (size_t)n);
@@ -1545,15 +1276,8 @@ static void on_picture(void *ctx, const unsigned char *y, const unsigned char *u
 
     (void)ctx;
 
-    /*
-     * Wait briefly for the display rather than dropping the picture, and ask before converting.
-     *
-     * The decode and blit have their own thread (b144), so a bounded wait here does not stop the
-     * socket being drained (on the receive thread it did: b87 lost 90 units and saw 81 decoder
-     * errors). Dropping instead costs frames: b186 decoded 1,777 pictures without an error and threw
-     * 649 away here, 37 fps on screen from a 60 fps stream. A flip completes every vsync, so the wait
-     * is bounded by RC_BLIT_WAIT_MS, after which the picture is dropped whole.
-     */
+    /* Wait up to RC_BLIT_WAIT_MS for the display, asking before converting, then drop the picture
+     * whole. This is the decode thread, so the wait does not stop the socket being drained. */
     {
         unsigned waited = 0u;
 
@@ -1588,11 +1312,8 @@ static void on_picture(void *ctx, const unsigned char *y, const unsigned char *u
         g_blit_worst_us = us;
 }
 
-/*
- * DESIGN PIXELS, against a 1920x1080 screen. rc_overlay_px converts each to whatever the television
- * actually negotiated - see the note on it, and note that a fixed pixel layout is wider than a
- * 720x480 screen, at which point the overlay silently is not drawn at all.
- */
+/* Design pixels, against a 1920x1080 screen. rc_overlay_px converts each to what the television
+ * negotiated. */
 #define OV_PAD      rc_overlay_px(20)
 #define OV_HEAD_H   rc_overlay_px(48)
 #define OV_LABEL_X  rc_overlay_px(24)
@@ -1602,18 +1323,15 @@ static void on_picture(void *ctx, const unsigned char *y, const unsigned char *u
 #define OV_SPARK_W  rc_overlay_px(240)
 #define OV_ROW_H    rc_overlay_px(34)
 
-/*
- * The asked bitrate in the unit of the live figure beside it (the launch spec carries kbps, the wire
- * field's unit). Writes the number into `out` and returns the unit, so the number can be set
- * right-aligned and the unit as a word beside it.
- */
+/* The asked bitrate in the unit of the live figure beside it (the launch spec carries kbps). Writes
+ * the number into `out` and returns the unit. */
 static const char *bitrate_text(int kbps, char *out, size_t out_size)
 {
     if (kbps >= 1000) {
         int whole = kbps / 1000;
         int tenth = (kbps % 1000) / 100;
 
-        /* No trailing .0 - "20" reads as a round number and "20.0" reads as a measurement. */
+        /* No trailing .0 on a round number. */
         if (tenth == 0)
             snprintf(out, out_size, "%d", whole);
         else
@@ -1624,11 +1342,8 @@ static const char *bitrate_text(int kbps, char *out, size_t out_size)
     return " kbit/s asked";
 }
 
-/*
- * THE PANEL'S GEOMETRY, worked out in one place because three things read it: the fill, the blit, and
- * the row layout. The height counts the hint line at the bottom; a height without it draws the hint
- * below the panel it belongs to, where it is cut off.
- */
+/* The panel's geometry, read by the fill, the blit and the row layout. The height counts the hint line
+ * at the bottom. */
 static void menu_geometry(int *out_w, int *out_h, int *out_rows)
 {
     int n = menu_rows();
@@ -1647,18 +1362,11 @@ static void paint_session_menu(void)
 {
     const char *const *rows = (g_menu_page == 0) ? kMenuRows : kRestRows;
     const char *title = (g_menu_page == 0) ? "Ripcord" : "Disconnect";
-    /*
-     * The Disconnect row says what it will DO, because with a standing preference it does not always
-     * do the same thing, and the question that would reveal that is skipped.
-     */
+    /* The Disconnect row says what it will do under the standing preference. */
     const char *disconnect = (g_rest_pref == 1) ? "Disconnect and rest the console"
                            : (g_rest_pref == 2) ? "Disconnect"
                                                 : "Disconnect...";
-    /*
-     * WHAT CIRCLE DOES, AS THE BUTTON RATHER THAN AS ITS NAME. It is the way out of both pages and the
-     * reason there is no Resume row, so it has to be on screen - and the shell's footer already
-     * established how this machine says such a thing: the shape, then the word.
-     */
+    /* What Circle does, shown as the button's shape and then the word. */
     const char *hint = (g_menu_page == 0) ? "Resume" : "Back";
     int pad = rc_overlay_px(24);
     int row_h = rc_overlay_px(46);
@@ -1682,11 +1390,8 @@ static void paint_session_menu(void)
         y += row_h;
     }
 
-    /*
-     * The glyph is a square box `g` on a side and the word is centred against that box rather than
-     * nudged down by a constant, which is what rc_overlay_text_y is for. Chained off the width the
-     * glyph reports, so the spacing cannot drift from the shape.
-     */
+    /* The glyph is a square box `g` on a side, and the word is centred against that box
+     * (rc_overlay_text_y). */
     {
         int g = rc_overlay_cap_height(1) + rc_overlay_px(6);
         int gy = y + rc_overlay_px(4);
@@ -1695,26 +1400,18 @@ static void paint_session_menu(void)
         gx += rc_overlay_glyph(HALYARD_PAD_CIRCLE, gx, gy, g, RC_OV_TEXT) + rc_overlay_px(12);
         gx += rc_overlay_text(gx, rc_overlay_text_y(gy, g, 1), 1, RC_OV_LABEL, "%s", hint);
 
-        /* Only on the menu, where it is reassurance rather than instruction: the picture behind this
-         * panel is still live, and a menu over a frozen-looking image invites a panic. */
+        /* Only on the menu page: the picture behind this panel is still live. */
         if (g_menu_page == 0)
             (void)rc_overlay_text(gx + rc_overlay_px(36), rc_overlay_text_y(gy, g, 1), 1,
                                   RC_OV_TRACK, "%s", "the session is still running");
     }
 }
 
-/*
- * Drawn in the diagnostics panel's own space, because the two are alternatives - the overlay is one of
- * this menu's entries, so they are never wanted at once - and because that panel is the one surface
- * already proven to composite over a live picture every frame.
- */
+/* Drawn in the diagnostics panel's own space: the two are never shown at once. */
 static void draw_session_menu(void)
 {
-    /*
-     * EVERYTHING THIS PANEL SHOWS, AS ONE NUMBER. Only these four can change what is on it; if none has,
-     * the cached bitmap is blitted again and nothing is drawn. See g_menu_drawn for what drawing it
-     * every frame cost.
-     */
+    /* Everything this panel shows, as one number. If it has not changed, the cached bitmap is blitted
+     * again and nothing is drawn. */
     int state = (g_menu_page * 4096) + (g_menu_row * 64) + (g_rest_pref * 8)
               + (rc_overlay_shown() ? 1 : 0);
     int w, h, n;
@@ -1726,26 +1423,17 @@ static void draw_session_menu(void)
         paint_session_menu();
     }
 
-    /*
-     * BLITTED EVERY FRAME EITHER WAY, because the picture underneath is redrawn each time and would
-     * otherwise wipe this. rc_overlay_end_now already declines to re-copy a bitmap nothing touched, so
-     * the frames that skipped the drawing skip that too.
-     */
+    /* Blitted every frame either way, because the picture underneath is redrawn each time. */
     rc_overlay_end_now(rc_overlay_px(48), rc_overlay_px(32), w, h);
 }
 
 /*
- * The diagnostics panel. Laid out here rather than in rc_overlay.c: the overlay file owns the bitmap
- * and the primitives, this owns what is shown.
+ * The diagnostics panel. rc_overlay.c owns the bitmap and the primitives; this owns what is shown.
  *
- * The shape follows the .NET client's diagnostics report - what was asked for, what arrived, what is
- * happening now - so a fault described against one client is recognisable on the other.
+ * Everything is read from counters in main memory: the buffer being drawn on is RSX memory and must
+ * only be written.
  *
- * Everything is read from counters this port already keeps, all in main memory: the buffer being
- * drawn ON is RSX memory and must only be written.
- *
- * Two columns: labels at one x, values at another, and numbers right-aligned to a fixed edge so a
- * frame rate going 59 -> 9 does not shift everything after it.
+ * Two columns, with numbers right-aligned to a fixed edge.
  */
 static void draw_overlay(void)
 {
@@ -1771,12 +1459,8 @@ static void draw_overlay(void)
     g_win[g_win_slot].lost += (unsigned)(g_overlay_units_lost - g_win_last_lost);
     g_win_last_lost = g_overlay_units_lost;
 
-    /*
-     * BEGIN CAN DECLINE AND END STILL HAS TO RUN. The text is rebuilt a few times a second and the
-     * COPY is queued every frame, because the picture blit overwrites the back buffer each time -
-     * returning early here would show the overlay on one frame in fifteen, which reads as flicker
-     * rather than as a bug.
-     */
+    /* rc_overlay_end must run even when begin declines: the text is rebuilt a few times a second, but
+     * the copy is queued every frame because the picture blit overwrites the back buffer each time. */
     if (!rc_overlay_begin()) {
         rc_overlay_end();
         return;
@@ -1784,19 +1468,10 @@ static void draw_overlay(void)
 
     now = overlay_latest();
 
-    /*
-     * How far to drop the small text so it shares a baseline with the large figure beside it: two runs
-     * whose boxes line up do not have their letters on the same line.
-     */
+    /* How far to drop the small text so it shares a baseline with the large figure beside it. */
     small_drop = rc_overlay_ascent(2) - rc_overlay_ascent(1);
 
-    /*
-     * OLDEST TO NEWEST, SKIPPING THE ONE IN PROGRESS. The ring's order is not the reading order, and a
-     * sparkline drawn in ring order is a plausible-looking lie with a discontinuity wherever the write
-     * head happens to be. The bucket still filling is left out of the series and the extremes alike:
-     * it always reads low, and an fps that dips every time you look at it would be the first thing
-     * anyone chased.
-     */
+    /* Oldest to newest, skipping the bucket in progress, which always reads low. */
     for (i = 1u; i <= RC_OVERLAY_WINDOW; i++) {
         unsigned at = (g_win_slot + i) % RC_OVERLAY_WINDOW;
 
@@ -1824,18 +1499,13 @@ static void draw_overlay(void)
     rc_overlay_rect(0, 0, rc_overlay_width(), OV_HEAD_H, RC_OV_HEADER);
     rc_overlay_rect(0, 0, rc_overlay_px(7), OV_HEAD_H, RC_OV_ACCENT);
     rc_overlay_rect(0, OV_HEAD_H, rc_overlay_width(), 1, RC_OV_EDGE);
-    /* A one-pixel edge on all four sides, so the panel has a boundary over a bright picture as well as
-     * over a dark one. */
+    /* A one-pixel edge on all four sides. */
     rc_overlay_rect(0, 0, rc_overlay_width(), 1, RC_OV_EDGE);
     rc_overlay_rect(0, rc_overlay_height() - 1, rc_overlay_width(), 1, RC_OV_EDGE);
     rc_overlay_rect(0, 0, 1, rc_overlay_height(), RC_OV_EDGE);
     rc_overlay_rect(rc_overlay_width() - 1, 0, 1, rc_overlay_height(), RC_OV_EDGE);
 
-    /*
-     * ONE BASELINE, TWO SIZES. Each run is placed at (baseline - its own ascent), which is what "on the
-     * same line" means. Placed by their top edges the boxes line up and the letters do not - the name
-     * sits a few pixels above the build id beside it.
-     */
+    /* One baseline, two sizes: each run is placed at (baseline - its own ascent). */
     {
         int base = rc_overlay_px(34);
         int big = rc_overlay_ascent(2);
@@ -1843,7 +1513,7 @@ static void draw_overlay(void)
         int at = OV_PAD;
 
         at += rc_overlay_text(at, base - big, 2, RC_OV_TEXT, "Ripcord");
-        /* The version as the XMB states it, not our build counter - see the note in rc_shell.c. */
+        /* The version as the XMB states it, not our build counter. See rc_shell.c. */
         rc_overlay_num(at + rc_overlay_px(12), base - small, 1, RC_OV_LABEL, RC_PS3_VERSION);
         rc_overlay_text_right(rc_overlay_width() - OV_PAD, base - small, 1, RC_OV_LABEL,
                               "PlayStation 3");
@@ -1855,8 +1525,7 @@ static void draw_overlay(void)
     if (g_stream_is_hevc) {
         rc_overlay_text(OV_VALUE_X, y, 1, RC_OV_BAD, "HEVC - this decoder is H.264 only");
     } else {
-        /* The geometry is monospaced because it is read as a value, and it changes if the console ever
-         * renegotiates; the words around it are not. */
+        /* The geometry is monospaced because it is read as a value. */
         int at = OV_VALUE_X;
 
         at += rc_overlay_num(at, y, 1, RC_OV_TEXT, "%dx%d @%d",
@@ -1869,11 +1538,7 @@ static void draw_overlay(void)
     {
         int at = OV_VALUE_X;
 
-        /*
-         * Measured and shortened rather than trusted to fit. "asked for 20000 kbps" spelled out ran
-         * past the right edge at 1080p and would have run further at every smaller size, because the
-         * panel shrinks with the screen and the sentence does not.
-         */
+        /* Kept short: the panel shrinks with the screen and the text does not. */
         at += rc_overlay_text(at, y, 1, RC_OV_LABEL, "%s scaler, %s, ",
                               g_overlay_hw_scale ? "RSX" : "SPE",
                               rc_decode_vdec_picture_in_vram() ? "zero copy" : "one copy");
@@ -1898,11 +1563,7 @@ static void draw_overlay(void)
                          "%u", now->frames);
     rc_overlay_bars(OV_SPARK_X, y, OV_SPARK_W, rc_overlay_px(20), fps_series, series_n,
                     (peak_fps > 60u) ? peak_fps : 60u, RC_OV_ACCENT);
-    /*
-     * The label is placed from the NUMBER'S measured width rather than from a guess at it, here and on
-     * the two rows below: a label a fixed distance from the right edge meets the figure beside it as
-     * soon as that figure grows a digit.
-     */
+    /* The label is placed from the number's measured width, here and on the two rows below. */
     {
         int w = rc_overlay_num_width(1, "%u", low_fps);
 
@@ -1929,12 +1590,7 @@ static void draw_overlay(void)
     y += OV_ROW_H + rc_overlay_px(4);
     rc_overlay_text(OV_LABEL_X, y + small_drop, 1, RC_OV_LABEL, "Lost/s");
     rc_overlay_num_right(OV_NUM_R, y, 2, peak_lost > 0u ? RC_OV_WARN : RC_OV_TEXT, "%u", now->lost);
-    /*
-     * A sparkline for loss too. It is normally flat, which shows thirty clean seconds rather than one
-     * instantaneous 0; the bars keep their track so a clean second reads as low rather than as missing.
-     * Scaled against its own peak, not a fixed ceiling: loss has no natural maximum the way 60 is for
-     * frames.
-     */
+    /* A sparkline for loss too, scaled against its own peak: loss has no natural maximum. */
     rc_overlay_bars(OV_SPARK_X, y, OV_SPARK_W, rc_overlay_px(20), lost_series, series_n,
                     (peak_lost > 0u) ? peak_lost : 1u,
                     peak_lost > 0u ? RC_OV_WARN : RC_OV_TRACK);
@@ -1967,11 +1623,7 @@ static void draw_overlay(void)
         rc_overlay_text(at + rc_overlay_px(6), y, 1, RC_OV_LABEL, " us present");
     }
 
-    /*
-     * FAULTS STAY CUMULATIVE, and that is the deliberate other half of the window. An IDR request or
-     * an overrun that happened thirty seconds ago and stopped is still worth knowing happened - it is
-     * the difference between a stream that is healthy and one that recovered.
-     */
+    /* Faults stay cumulative: one that happened and stopped is still worth showing. */
     y += OV_ROW_H;
     {
         rc_audio_stats a;
@@ -1998,12 +1650,8 @@ static void draw_overlay(void)
 }
 
 /*
- * The packed-RGB sink. Same shape as on_picture without the conversion: the decoder has already done it,
- * which is the point - b185 measured the SPE spending 16,444 us a frame converting and scaling against
- * 1,667 us waiting for the MFC, so the conversion is what there is to remove.
- *
- * If the SPE scale returns 0 the picture is dropped rather than converted on the PPE, because there is
- * no PPE scaler. That is counted, and a run where it is non-zero is a run that should go back to YUV.
+ * The packed-RGB sink: on_picture without the conversion, which the decoder has already done. If the
+ * SPE scale returns 0 the picture is dropped and counted, because there is no PPE scaler.
  */
 static void on_picture_rgb(void *ctx, const unsigned char *argb, int stride, int width, int height)
 {
@@ -2029,12 +1677,9 @@ static void on_picture_rgb(void *ctx, const unsigned char *argb, int stride, int
             g_blit_worst_wait_ms = waited;
     }
 
-    /*
-     * NO COPY AT ALL when the decoder wrote its picture where the RSX can read it. The scaled blit is
-     * then the entire present path: no SPE, no staging buffer, and nothing on this core touching a
-     * pixel. Falls back to the copying path on a zero, which is what it answers when the RSX scaler is
-     * not selected.
-     */
+    /* No copy at all when the decoder wrote its picture where the RSX can read it: the scaled blit is
+     * then the whole present path. Falls back to the copying path on a zero, which is what it answers
+     * when the RSX scaler is not selected. */
     us = 0u;
     if (rc_decode_vdec_picture_in_vram()) {
         uint32_t off = rc_decode_vdec_delivered_offset();
@@ -2069,11 +1714,8 @@ static void on_video_frame(void *userdata, const uint8_t *data, size_t length, i
     (void)userdata;
     g_tally.video_frames++;
 
-    /*
-     * Drop everything until a clean picture, when asked to. Counted as arrived first, because it did
-     * arrive. The frames after a broken chain reference pictures the decoder no longer has, so they
-     * decode to artefacts; see g_skip_until_keyframe for why showing them is the default.
-     */
+    /* Drop everything until a clean picture, when asked to. Counted as arrived first. See
+     * g_skip_until_keyframe. */
     if (g_skip_until_keyframe && g_awaiting_keyframe && !is_keyframe) {
         g_frames_skipped++;
         return;
@@ -2081,45 +1723,33 @@ static void on_video_frame(void *userdata, const uint8_t *data, size_t length, i
 
     if (is_keyframe) {
         g_tally.keyframes++;
-        /* The thing we were asking for. Cleared here rather than when the request went out, because a
-         * request that produced nothing has not fixed anything. */
+        /* Cleared when a keyframe arrives, not when the request went out. */
         g_awaiting_keyframe = 0;
     }
     g_tally.video_bytes += (unsigned long)length;
     if (length > (size_t)g_tally.largest_frame)
         g_tally.largest_frame = (unsigned)length;
 
-    /*
-     * Counted and dropped, never fed. cellVdec would take these and return success - see the note where
-     * this is classified. The tally keeps running so the report can say how much arrived, which is the
-     * difference between "the stream is HEVC" and "the stream stopped".
-     */
+    /* Counted and dropped, never fed: cellVdec would take these and return success. The tally keeps
+     * running so the report can say how much arrived. */
     if (g_stream_is_hevc)
         return;
 
-    /*
-     * Copied, not decoded: a 22 ms decode must not stall the loop that drains a 122 KB socket buffer
-     * (see the frame queue above). The demuxer's contract says these bytes live only for this call, so
-     * the copy is the price of decoding anywhere else.
-     *
-     * A frame too large for a slot is counted, not silently skipped.
-     */
+    /* Copied, not decoded: the demuxer's bytes live only for this call. A frame too large for a slot
+     * is counted and dropped. */
     if (length > RC_FRAME_SLOT_BYTES)
         g_frames_oversized++;
 
     if (g_live_open && length > 0u && length <= RC_FRAME_SLOT_BYTES) {
         int slot;
 
-        /* The decoder thread is the other user of this ring - see the note by g_decode_thread. */
+        /* The decoder thread is the other user of this ring. */
         if (g_decode_thread_up)
             (void)sysMutexLock(g_decode_mutex, 0);
 
         if (g_frame_count == RC_FRAME_QUEUE_SLOTS) {
-            /*
-             * Behind. The OLDEST goes, not the newest: the newest is the one closest to live, and
-             * dropping it would throw away the frame the viewer is waiting for to keep one they have
-             * already missed. Either way the reference chain is broken, so ask for a keyframe.
-             */
+            /* Behind. The oldest goes, not the newest, which is the one closest to live. Either way
+             * the reference chain is broken, so ask for a keyframe. */
             g_frame_head = (g_frame_head + 1) % RC_FRAME_QUEUE_SLOTS;
             g_frame_count--;
             g_frames_overrun++;
@@ -2142,10 +1772,8 @@ static void on_video_frame(void *userdata, const uint8_t *data, size_t length, i
     }
 }
 
-/*
- * The consumer. Takes one frame per turn, copies it out under the lock, and decodes with the lock
- * released so the receive thread is never kept waiting on a 21 ms decode.
- */
+/* The consumer. Takes one frame per turn, copies it out under the lock, and decodes with the lock
+ * released. */
 static void decode_thread_entry(void *arg)
 {
     (void)arg;
@@ -2201,8 +1829,8 @@ static int decode_thread_start(void)
 
     g_decode_quit = 0;
 
-    /* One step below whoever is draining the socket, measured rather than assumed - a larger number is
-     * a lower priority on this scheduler. */
+    /* One step below whoever is draining the socket. A larger number is a lower priority on this
+     * scheduler. */
     if (sysThreadGetId(&self) == 0) {
         s32 mine = 0;
 
@@ -2241,8 +1869,7 @@ static void decode_thread_stop(void)
     if (!g_decode_thread_up)
         return;
 
-    /* Set under the lock so a consumer about to wait sees it; the timeout means a missed signal costs
-     * 50 ms rather than the session. */
+    /* Set under the lock so a consumer about to wait sees it. A missed signal costs 50 ms. */
     (void)sysMutexLock(g_decode_mutex, 0);
     g_decode_quit = 1;
     (void)sysMutexUnlock(g_decode_mutex);
@@ -2260,21 +1887,14 @@ static void on_audio_frame(void *userdata, const uint8_t *data, size_t length)
     g_tally.audio_frames++;
     g_tally.audio_bytes += (unsigned long)length;
 
-    /*
-     * Decoded here, on the receive thread, which is where this callback already runs. Opus is about 1%
-     * of a frame's work - it does not need a thread, and this port has spent three console lockups
-     * learning what a casually added one costs. See rc_audio_ps3.h.
-     */
+    /* Decoded here, on the receive thread: Opus is about 1% of a frame's work. See rc_audio_ps3.h. */
     rc_audio_submit(data, length);
 }
 
 static uint64_t g_last_idr_request_ms;
 
 
-/*
- * Asks for a keyframe, throttled. One IDR repairs the whole reference chain, so asking again while the
- * answer is still in flight spends upstream bandwidth on a repair already on its way.
- */
+/* Asks for a keyframe, throttled: one IDR repairs the whole reference chain. */
 static void request_idr(uint64_t now)
 {
     uint8_t request[8];
@@ -2291,15 +1911,9 @@ static void request_idr(uint64_t now)
 }
 
 /*
- * Why g_awaiting_keyframe exists, recorded where the loss is handled.
- *
- * Loss breaks the reference chain, and every frame after it is undecodable until the next keyframe -
- * which the console only sends when asked. Asking ONCE per loss event is what b124 did: 4 requests for
- * 36 events, 2 keyframes in thirty seconds, and 835 of 857 frames undecodable. Fewer loss events than
- * the run before it, and one seventeenth the pictures.
- *
- * The request is not an acknowledgement that something broke, it is a demand for the thing that repairs
- * it. An unanswered demand is a reason to repeat it.
+ * Loss breaks the reference chain, and every frame after it is undecodable until the next keyframe,
+ * which the console sends only when asked. One request per loss event is not enough: this sets
+ * g_awaiting_keyframe, and send_periodic repeats the request until a keyframe arrives.
  */
 static void on_video_loss(void *userdata, int first_frame_index, int last_frame_index)
 {
@@ -2310,46 +1924,26 @@ static void on_video_loss(void *userdata, int first_frame_index, int last_frame_
     (void)last_frame_index;
     g_tally.corrupt_events++;
 
-    /*
-     * Ask for a fresh IDR. Inter-frames reference the pictures before them, so a gap costs every
-     * frame until the next keyframe, and the console only sends another when asked. b90, counting the
-     * loss without asking: 893 video frames and one keyframe in thirty seconds, seven loss events, and
-     * 686 frames failed with openh264's 0x12 - dsNoParamSets | dsRefLost.
-     *
-     * Throttled to the reference's interval. One IDR repairs the whole chain, so requesting on every
-     * lost slice while a burst is still arriving would spend upstream bandwidth on repairs already in
-     * flight.
-     */
+    /* Ask for a fresh IDR, throttled. */
     g_awaiting_keyframe = 1;
     now = rc_time_ms();
     request_idr(now);
 }
 
 /*
- * The senkusha legs the console GATES ON, as opposed to the ones that merely tune the stream.
- *
- * A completed senkusha handshake is not enough by itself: the console wants the PROTOCOL_VERSION
- * exchange and a keyless SESSION exchange to have happened on that channel before it will answer the
- * stream channel's real SESSION_REQUEST. ports/ripcord-3ds established which legs those are, and this
- * follows it rather than re-deriving it.
+ * The senkusha legs the console gates on. Before it will answer the stream channel's SESSION_REQUEST it
+ * wants the PROTOCOL_VERSION exchange and a keyless SESSION exchange to have happened on this channel.
  *
  * The echo and MTU measurement legs run last, after that exchange. They produce the rtt and mtu the
- * launch spec declares, and rtt 0 is an input the console uses (the 3DS port's note). A probe that
- * fails leaves the defaults declared: rtt 0 and RC_DECLARED_MTU.  [X]
+ * launch spec declares. A probe that fails leaves the defaults declared: rtt 0 and RC_DECLARED_MTU.  [X]
  */
 static int senkusha_legs(halyard_control_session *session, rc_connect_result *out)
 {
     uint8_t payload[256];
     size_t payload_len;
 
-    /*
-     * PROTOCOL_VERSION_REQUEST{supportedVersions=[9]}, as a literal, because building two nested protobuf
-     * fields to emit seven constant bytes is more code to be wrong in than the bytes are.
-     *
-     * The tag arithmetic is worth reading rather than trusting: field 31 length-delimited is
-     * (31 << 3) | 2 = 250, which is >= 0x80 and therefore a TWO-byte varint tag - 0xFA 0x01, not the
-     * single 0xFA that writing it out by hand produces.
-     */
+    /* PROTOCOL_VERSION_REQUEST{supportedVersions=[9]}, as a literal. Field 31 length-delimited is
+     * (31 << 3) | 2 = 250, which is >= 0x80 and therefore a two-byte varint tag: 0xFA 0x01. */
     {
         static const uint8_t kVersionRequest[] = {
             0x08, 0x1F,                   /* field 1 (type) varint = 31, PROTOCOL_VERSION_REQUEST */
@@ -2362,8 +1956,7 @@ static int senkusha_legs(halyard_control_session *session, rc_connect_result *ou
     if (!takion_channel_send(&g_senkusha_channel, TAKION_CHANNEL_PROTOCOL_VERSION, payload, payload_len))
         return 0;
     {
-        /* Timed: answering a version request asks the console to do essentially no work, so this is very
-         * nearly all path time - the reference calls it the purest sample available. */
+        /* Timed: answering a version request is very nearly all path time. */
         uint64_t asked_ms = rc_time_ms();
 
         if (takion_channel_await_control(&g_senkusha_channel, RC_TAKION_PROTOCOL_VERSION_ACK,
@@ -2373,11 +1966,8 @@ static int senkusha_legs(halyard_control_session *session, rc_connect_result *ou
         }
     }
 
-    /*
-     * The KEYLESS SESSION_REQUEST: client version 9, empty session key and launch spec, four zero
-     * encryptedKey bytes, and no ECDH fields at all. This exchange carries nothing anyone needs - its
-     * entire purpose is to have happened.
-     */
+    /* The keyless SESSION_REQUEST: client version 9, empty session key and launch spec, four zero
+     * encryptedKey bytes, and no ECDH fields. Its entire purpose is to have happened. */
     {
         takion_session_request request;
         static const uint8_t kZeroKey[4] = { 0, 0, 0, 0 };
@@ -2403,13 +1993,8 @@ static int senkusha_legs(halyard_control_session *session, rc_connect_result *ou
 
     out->senkusha_complete = 1;
 
-    /*
-     * The measurement legs, after the exchange the console gates on and before the launch spec is built.
-     * They unlock nothing, but the declared RTT is an input the console's rate controller uses: b115
-     * declared 0, asked for 8000 kbps at 720p and was sent about 1400.
-     *
-     * Best-effort throughout: a failed probe leaves the declared defaults in place.
-     */
+    /* The measurement legs, before the launch spec is built. The declared RTT is an input the console's
+     * rate controller uses. Best-effort: a failed probe leaves the declared defaults in place. */
     senkusha_echo_probe(session, out);
     senkusha_mtu_probe(session, out);
     return 1;
@@ -2418,20 +2003,15 @@ static int senkusha_legs(halyard_control_session *session, rc_connect_result *ou
 /*
  * SESSION_REQUEST -> SESSION_REPLY -> the four per-direction stream keys.
  *
- * The launch spec travels encrypted under the CONTROL session's field cipher at counter 0 and base64'd,
- * and the 16-byte handshake key embedded in its plaintext is the same key the console signs its ECDH
- * public point under. That signature check is the one that matters: without it, anything able to inject a
- * DATA chunk on this channel could substitute its own public key and read the whole session.
- * takion_session_negotiator_accept_reply performs it and refuses the reply if it fails.
+ * The launch spec travels encrypted under the control session's field cipher at counter 0 and base64'd.
+ * The 16-byte handshake key embedded in its plaintext is the key the console signs its ECDH public
+ * point under. takion_session_negotiator_accept_reply checks that signature and refuses the reply if
+ * it fails.
  */
 static int stream_session_exchange(const halyard_pairing_record *rec,
                                    halyard_control_session *session, rc_connect_result *out)
 {
-    /*
-     * The versions this client is willing to speak, taken from the .NET reference
-     * (clients/windows/src/Ripcord.Protocol.Halyard.Takion/TakionSessionNegotiator.cs). 12 is absent there and absent
-     * here; the gap is the reference's and is reproduced rather than tidied.
-     */
+    /* The versions this client is willing to speak. 12 is absent. */
     static const uint32_t kSupportedVersions[] = { 9u, 10u, 11u, 13u, 14u, 15u, 16u, 17u };
 
     uint8_t handshake_key[16];
@@ -2444,15 +2024,9 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     int ok = 0;
 
     /*
-     * Negotiate the version on this channel first, and use what the console picks.
-     *
-     * The ECDH CURVE is chosen from the negotiated version, so assuming our own top version generates a
-     * key on a curve the console may not have chosen. The symptom (b51) is misleading: the console's
-     * ecdhSignature VERIFIES (an HMAC over whatever bytes it sent, which says nothing about the curve),
-     * and only then is its public point rejected for being on a different curve.
-     *
-     * The senkusha channel's version exchange does not count for this. That one is part of senkusha's
-     * own bring-up; this is the stream channel, and the reference asks again here.
+     * Negotiate the version on this channel first, and use what the console picks: the ECDH curve is
+     * chosen from the negotiated version. The senkusha channel's version exchange does not count for
+     * this.
      */
     version_len = takion_control_build_protocol_version_request(
         kSupportedVersions, sizeof(kSupportedVersions) / sizeof(kSupportedVersions[0]),
@@ -2469,11 +2043,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
             uint32_t agreed = 0u;
 
             out->stream_version_acked = 1;
-            /*
-             * A missing version field is not an error - fall back to what we asked for, which is what
-             * the reference does. Deferring to a console that names one costs nothing and is the only
-             * thing that keeps the curve choice honest if it ever picks lower.
-             */
+            /* A missing version field is not an error: fall back to what we asked for. */
             if (takion_control_parse_protocol_version_ack(ack, ack_len, &agreed) && agreed != 0u)
                 version = agreed;
         }
@@ -2491,17 +2061,14 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     /*
      * Never ask for more than 720p. The limit is the reference buffer, not the pixel rate.
      *
-     * cellVdec can be opened at H.264 level 4.2 and no higher - b145 swept vdecQueryAttr and it accepts
-     * exactly 10..42. The console encodes with NINE reference frames, and level bounds the decoded
-     * picture buffer: 4.2 allows 34,816 macroblocks, nine 720p frames need 32,400 and fit, nine 1080p
-     * frames need 73,440 and do not. The console declares level 5.0 for 1080p, and a decoder that
-     * cannot be configured that high accepts every access unit, reports no error, and produces
-     * uniformly black pictures (b169 through b171).
+     * cellVdec opens at H.264 level 4.2 and no higher (vdecQueryAttr accepts exactly 10..42). The
+     * console encodes with nine reference frames, and 4.2 allows 34,816 macroblocks of decoded picture
+     * buffer: nine 720p frames need 32,400 and fit, nine 1080p frames need 73,440 and do not. Given
+     * such a stream the decoder accepts every access unit, reports no error and produces black
+     * pictures.
      *
-     * Frame rate is not capped. 720p60 is 216,000 macroblocks a second against 4.2's ceiling of
-     * 522,240, and the reference buffer does not grow with frame rate. 720p60 ran at 58 fps sustained
-     * (2026-09-18): 1,748 of 1,769 frames decoded, all of them shown, nothing dropped at the display,
-     * audio clean.
+     * Frame rate is not capped: 720p60 is 216,000 macroblocks a second against 4.2's ceiling of
+     * 522,240.
      */
     if (params.height > 720 || params.width > 1280) {
         out->resolution_capped_from_width = params.width;
@@ -2527,8 +2094,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     out->launch_spec_bytes = (unsigned)spec_len;
     out->stream_build_step = RC_STREAM_STEP_SPEC;
 
-    /* AES-128-OFB under the control session's field context at counter 0. In place: OFB is symmetric and
-     * the plaintext is not wanted again. */
+    /* AES-128-OFB under the control session's field context at counter 0, in place. */
     halyard_control_streaminfo_crypt(&session->ctrl, 0,
                                      (const uint8_t *)g_launch_spec, (uint8_t *)g_launch_spec, spec_len);
 
@@ -2561,8 +2127,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
 
     out->stream_build_step = RC_STREAM_STEP_REPLY;
     out->session_reply_bytes = (unsigned)reply_len;
-    /* Taken immediately before the call that has been failing, which is the only place the number
-     * means anything. */
+    /* Stack use, sampled immediately before the deepest call of the exchange. */
     rc_stack_probe(&out->stack_size, &out->stack_used, &out->stack_headroom);
 
     if (!takion_session_negotiator_accept_reply(&g_negotiator, reply, reply_len,
@@ -2570,11 +2135,8 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
         out->reply_reject_reason = g_negotiator.last_reject_reason;
         out->peer_key_length = (unsigned)g_negotiator.last_peer_key_length;
         out->peer_key_prefix = (unsigned)g_negotiator.last_peer_key_prefix;
-        /*
-         * Taken from the negotiator, which copied the bytes while it still held them. Re-parsing the
-         * reply here instead produced 133 zeros beside a recorded prefix of 0x04 - the pointer aimed
-         * into channel storage that had moved on, and the dump disagreed with the field next to it.
-         */
+        /* Taken from the negotiator's copy. The reply's own bytes are in channel storage that may have
+         * moved on. */
         if (g_negotiator.last_peer_key_length > 0u
             && g_negotiator.last_peer_key_length <= sizeof(out->peer_key)) {
             memcpy(out->peer_key, g_negotiator.last_peer_key, g_negotiator.last_peer_key_length);
@@ -2583,13 +2145,10 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
         out->ecdh_code = g_negotiator.last_ecdh_code;
 
         /*
-         * The control: run a KNOWN-GOOD P-521 point through the identical validator, at the same call
-         * depth, in the same run. If it fails here too, the environment at this call site is at fault
-         * and not the console's key; if it passes and the console's does not, the reverse.
-         *
-         * The control is one of the vectors from ports/libripcord/tests/vectors/session-crypto.kat, which
-         * this project generates from its own .NET side - generic test material, tied to no console and
-         * no account.
+         * The control: a known-good P-521 point through the identical validator, at the same call
+         * depth, in the same run, to tell a fault at this call site from a fault in the console's key.
+         * The point is a generic vector from ports/libripcord/tests/vectors/session-crypto.kat, tied
+         * to no console and no account.
          */
         {
             static const unsigned char kControlPoint[133] = {
@@ -2609,8 +2168,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
             out->control_step = rc_ecdh_last_error_step();
             out->control_code = rc_ecdh_last_error_code();
 
-            /* And the console's own point through the same entry point, so both answers come from one
-             * function rather than one from derive_shared and one from here. */
+            /* And the console's own point through the same entry point. */
             out->peer_point_ok = rc_ecdh_check_peer_point(RC_ECDH_CURVE_P521, out->peer_key,
                                                           (size_t)out->peer_key_length);
 
@@ -2628,23 +2186,14 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     out->stream_keys_derived = 1;
 
     /*
-     * SEALING ON, IMMEDIATELY, AND BEFORE ANYTHING ELSE GOES OUT.
+     * Sealing on, before anything else goes out. From here the console authenticates every control
+     * packet it receives, SACKs included; the channel routes every outgoing control packet through this
+     * one callback.
      *
-     * From here the console authenticates every control packet it receives, so the first unsealed one is
-     * the last one it listens to. That includes SACKs, which is the trap this is arranged to avoid: the
-     * channel routes every outgoing control packet through one callback, so arming it here makes the
-     * SACKs correct by construction rather than by anybody remembering them.
-     *
-     * The send key seals; the receive key is not needed yet, because GMAC authenticates and does not
-     * encrypt - an incoming STREAM_INFO can be parsed as it stands. Verifying what the console sends is
-     * a separate job and is not done here [X].
+     * The send key seals here. The receive key verifies what the console sends, armed just below.
      */
     takion_control_sealer_init(&g_sealer, g_negotiator.send_aes_key, g_negotiator.send_base_iv);
-    /*
-     * Input becomes sendable at exactly the moment the sealer is armed, and not before: an input
-     * packet sent unsealed would be dropped by the console, and one sent with a keystream offset from
-     * before agreement would be sealed under the wrong key.
-     */
+    /* Input becomes sendable only once the sealer is armed. */
     halyard_input_writer_init(&g_input);
     g_next_input_poll = 0u;
     g_last_input_state_ms = 0u;
@@ -2653,25 +2202,15 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     takion_channel_enable_sealing(&g_stream_channel, takion_control_sealer_seal, &g_sealer);
     out->sealing_on = 1;
 
-    /*
-     * The receive half, which verifies and drops. GMAC authenticates without encrypting, so without
-     * this a control message from anyone parses perfectly well.
-     */
+    /* The receive half, which verifies and drops. */
     takion_control_verifier_init(&g_verifier, g_negotiator.receive_aes_key,
                                  g_negotiator.receive_base_iv);
-    /*
-     * Enforcing, not counting (the first hardware run only counted). b70 held the session open and
-     * checked 14 incoming packets with 0 failures, across heartbeats and SACKs as well as STREAM_INFO,
-     * where b69 had exactly one.
-     */
+    /* Enforcing, not counting. */
     takion_channel_enable_verification(&g_stream_channel, takion_control_verifier_check, &g_verifier,
                                        1 /* drop what does not authenticate */);
 
-    /*
-     * STREAM_INFO is the console's answer to the whole negotiation: the resolution it actually chose,
-     * and the SPS/PPS the first IDR will be undecodable without, since they are not carried in the video
-     * stream itself. It arrives unprompted once sealing is live, and it wants an ack.
-     */
+    /* STREAM_INFO carries the resolution the console chose and the SPS/PPS, which are not in the video
+     * stream. It arrives unprompted once sealing is live, and it wants an ack. */
     {
         const uint8_t *info_msg = NULL;
         size_t info_len = 0u;
@@ -2684,11 +2223,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
             out->stream_info_bytes = (unsigned)info_len;
             memset(&info, 0, sizeof(info));
             if (takion_control_parse_stream_info(info_msg, info_len, &info) && info.has_resolution) {
-                /*
-                 * The demuxer is built HERE and not earlier, because the video header is what makes it
-                 * useful: the SPS/PPS arrive in STREAM_INFO and not in the video stream, so a demuxer
-                 * started before this one would emit frames no decoder could open.
-                 */
+                /* The demuxer is built here because it needs the video header from STREAM_INFO. */
                 {
                     stream_demux_sink sink;
 
@@ -2708,18 +2243,11 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                     g_rgb_scale_failed = 0u;
                     g_idr_requests = 0u;
                     g_last_idr_request_ms = 0u;
-                    /*
-                     * Armed at the start: nothing has been decoded, so there is no reference chain, and
-                     * the console sends an IDR when asked rather than on a timer. b141, with 0 here and
-                     * almost no loss to set the flag: 890 frames arrived, not one of them a keyframe, and
-                     * the decoder rejected every frame.
-                     */
+                    /* Armed at the start: there is no reference chain yet, and the console sends an
+                     * IDR when asked, not on a timer. */
                     g_awaiting_keyframe = 1;
-                    /*
-                     * Starts at what the launch spec declared, since that is what the console is sizing
-                     * the stream against; every step down is relative to the claim that produced the
-                     * slicing.
-                     */
+                    /* Starts at what the launch spec declared, which is what the console sizes the
+                     * stream against. */
                     g_connquality_enabled = (rec->connection_quality != 0);
                     g_connquality_target = (unsigned)((rec->stream_bitrate_kbps > 0)
                                                       ? rec->stream_bitrate_kbps : 10000);
@@ -2741,62 +2269,39 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                     g_ingest_calls = 0u;
                     g_crypto_ticks = 0u;
                     g_crypto_calls = 0u;
-                    /* Audio is optional: if the port will not open the stream continues without it,
-                     * which is better than failing a session over sound. */
+                    /* Audio is optional: the stream continues without it. */
                     out->audio_ready = rc_audio_init();
-                    /* Not fatal if it refuses: a stream you cannot steer is worth more than no
-                     * stream, and the report says which happened. */
+                    /* Not fatal if it refuses. The report says which happened. */
                     (void)rc_pad_open();
                     /* The stream's size, which the decoder's open checks against its picture buffer. */
                     rc_decode_live_hint((int)info.width, (int)info.height);
                     /*
-                     * Before the open, because that is where the picture slots are fixed; set after it,
-                     * this silently falls back to main memory.
-                     *
-                     * Only with RGB output, and that condition is hard: the YUV path has the SPEs READ
-                     * the picture to convert it, and a Cell read from RSX memory is roughly two orders
-                     * of magnitude slower than a write.
+                     * Before the open, where the picture slots are fixed; set after it, this silently
+                     * falls back to main memory. Only with RGB output: the YUV path has the SPEs read
+                     * the picture, and reading RSX memory is far slower than writing it.
                      */
                     rc_decode_vdec_want_vram(rec->hardware_scale && rec->decoder_rgb);
                     g_live_open = rc_decode_live_open();
-                    /*
-                     * RECORDED AT OPEN, not at report time. b160 read this in the reporting block, which
-                     * runs after rc_decode_live_close() has reset it, so a run decoded entirely by
-                     * cellVdec reported "decoded by none" - and the offline probe, gated on the same
-                     * stale read, then opened a second decoder for no reason.
-                     */
+                    /* Recorded at open: rc_decode_live_close() resets it before the report runs. */
                     g_decode_backend = rc_decode_live_backend_name();
                     g_decode_backend_id = rc_decode_live_backend();
                     if (g_live_open) {
                         rc_decode_live_set_sink(on_picture, NULL);
-                        /*
-                         * Asking the decoder for RGB removes the SPE's colour pass. Opt-in, from the
-                         * pairing record; YUV is the default path.
-                         */
+                        /* Asking the decoder for RGB removes the SPE's colour pass. Opt-in, from the
+                         * pairing record. */
                         g_decoder_rgb = rec->decoder_rgb;
-                        /*
-                         * WHOEVER SCALES OWNS THE FILTER. With the RSX scaling, the SPE pass is a 1:1
-                         * copy and interpolating it would be a null operation at full price - b207 did
-                         * exactly that and charged 6,957 us a frame to copy a picture the SPEs had been
-                         * converting AND scaling for 3,013. The kernel refuses it at 1:1 as well;
-                         * this says the intent rather than relying on that.
-                         */
+                        /* Whoever scales owns the filter: with the RSX scaling, the SPE pass is a 1:1
+                         * copy and must not interpolate. */
                         rc_spu_yuv_set_bilinear(rec->hardware_scale ? 0 : rec->bilinear_upscale);
                         out->bilinear_upscale = rec->bilinear_upscale;
-                        /*
-                         * Both scalers read `bilinear`, and on the RSX any non-zero value means the same
-                         * thing: its interpolator has two settings, not three. The SPE's cheaper
-                         * row-only mode exists only because full interpolation did not fit a 60 fps
-                         * budget in software, and that is not a problem the hardware has.
-                         */
+                        /* On the RSX any non-zero `bilinear` means the same thing: its interpolator
+                         * has two settings, not three. */
                         rc_video_set_rsx_scale(rec->hardware_scale, rec->bilinear_upscale != 0);
                         out->hardware_scale = rec->hardware_scale;
 
                         rc_overlay_set_system_font(rec->system_font);
-                        /* The atlas and the panel are prepared at start-up, beside the display - see
-                         * main.c - because building them on the decode thread mid-stream is the b256
-                         * stall. Only visibility is decided here, because only that is the record's to
-                         * say. */
+                        /* The atlas and the panel are prepared at start-up (main.c), never on the
+                         * decode thread. Only visibility is decided here. */
                         rc_overlay_show(rec->diagnostics);
                         out->diagnostics = rec->diagnostics;
                         out->overlay_system_font = rc_overlay_using_system_font();
@@ -2814,8 +2319,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                          * straight into both. */
                         if (!decode_thread_start())
                             out->decode_thread_failed = 1;
-                        /* Black, in every buffer, before the first picture lands - otherwise the
-                         * stream appears inside a frame of leftover test pattern. */
+                        /* Black in every buffer before the first picture lands. */
                         rc_video_clear_all(0x00000000u);
                     }
                     {
@@ -2831,16 +2335,11 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                     out->demux_ready = 1;
 
                     /*
-                     * HEVC is refused loudly rather than decoded badly.
+                     * HEVC is refused, not decoded. The launch spec asks for "avc" and both console
+                     * families honour it, so this is a guard: cellVdec decodes H.264 only and can
+                     * accept access units it cannot decode without reporting an error.
                      *
-                     * The launch spec asks for "avc" and both console families honour it, so this is a
-                     * guard. cellVdec decodes H.264 and nothing else, and can accept access units
-                     * it cannot decode without reporting an error (b169 through b171 produced uniformly
-                     * black pictures that way). The demuxer already classifies the stream from the
-                     * parameter sets.
-                     *
-                     * The stream is NOT torn down. Audio decodes independently and a session with
-                     * sound and a diagnosis on the screen is worth more than a disconnection.
+                     * The stream is not torn down: audio decodes independently.
                      */
                     out->stream_is_hevc = stream_demux_video_is_hevc(&g_demux);
                     g_stream_is_hevc = out->stream_is_hevc;
@@ -2853,10 +2352,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                 out->stream_info_parsed = 1;
             }
 
-            /*
-             * Acked whether or not the payload parsed. The ack says "received", and withholding it
-             * because this build could not read a field would stall a console that did nothing wrong.
-             */
+            /* Acked whether or not the payload parsed: the ack says "received". */
             {
                 uint8_t ack[8];
                 size_t ack_len = takion_control_build_bare(TAKION_CONTROL_STREAM_INFO_ACK,
@@ -2868,10 +2364,8 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
         }
     }
 
-    /*
-     * The hold loop: the streaming loop. Keeps both channels serviced - heartbeats pumped, the stream
-     * channel drained - and tallies what turns up, until something ends the session.
-     */
+    /* The hold loop: the streaming loop. Keeps both channels serviced and tallies what turns up, until
+     * something ends the session. */
     {
         uint64_t deadline;
         uint64_t next_loss_report;
@@ -2879,24 +2373,17 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
         uint64_t hold_started;
         uint64_t next_sysutil;
 
-        /*
-         * Both thermal samples are taken outside the hold. b202 sampled once a second inside the loop
-         * at 28 ms a reading (syscall 383 is a hypervisor round trip to a hardware sensor), which
-         * stalled the drain for 4.4 seconds, lost 3,896 units of 4,175 and put 4 fps on the screen.
-         *
-         * Temperature under a sustained load rises towards a steady state, so the reading after the
-         * hold is the peak and the one before it is the baseline.
-         */
+        /* Both thermal samples are taken outside the hold: a reading costs about 28 ms and stalls the
+         * drain. The one before is the baseline and the one after is the peak. */
         rc_thermal_sample(&out->thermal);
 
         /*
-         * No timer. The session runs until something ends it: Disconnect in the in-session menu, Quit
-         * from the PS menu, the console ceasing to send pictures, or a channel fault. All four are
-         * handled below, all four leave by `break`, and the teardown after the loop runs as usual.
+         * No timer. The session runs until Disconnect in the in-session menu, Quit from the PS menu,
+         * the console ceasing to send pictures, or a channel fault. All four leave by `break`, and the
+         * teardown after the loop runs as usual.
          *
-         * holdseconds in the pairing record is an explicit cap for measurement runs, which need two
-         * builds to run the same length. It is opt-in, clamped to an hour so a typo cannot pin the
-         * console open, and logged when it applies.
+         * holdseconds in the pairing record is an opt-in cap for measurement runs, clamped to an hour
+         * and logged when it applies.
          */
         hold_ms = (rec->hold_seconds > 0)
                       ? (uint64_t)(rec->hold_seconds > 3600 ? 3600 : rec->hold_seconds) * 1000ULL
@@ -2907,13 +2394,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
 
         deadline = (hold_ms > 0ULL) ? (rc_time_ms() + hold_ms) : 0ULL;
         hold_started = rc_time_ms();
-        /*
-         * WHEN TO NEXT ASK THE SYSTEM WHETHER IT WANTS US GONE. Ten times a second, not every pass:
-         * this loop turns over as fast as the socket gives it work, and rc_connect.c's standing rule is
-         * that nothing gets added to the drain without knowing what it costs. A tenth of a second is
-         * imperceptible to somebody who has just chosen Quit and is two orders of magnitude cheaper
-         * than asking on every iteration.
-         */
+        /* When to next ask the system whether it wants us gone: ten times a second, not every pass. */
         next_sysutil = rc_time_ms();
         next_loss_report = rc_time_ms() + RC_LOSS_REPORT_INTERVAL_MS;
         g_last_picture_ms = rc_time_ms();
@@ -2921,7 +2402,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
         say(RC_PHASE_CONNECTING, "Connecting", "Waiting for the console to send video", NULL);
 
         while (deadline == 0ULL || rc_time_ms() < deadline) {
-            /* The console starts every stream HEARTBEAT exchange and the client answers it (cap48). */
+            /* The console starts every stream HEARTBEAT exchange and the client answers it. */
             unsigned channel_id = 0u;
             const uint8_t *message = NULL;
             size_t message_length = 0u;
@@ -2930,14 +2411,10 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
             uint64_t other_started;
 
             /*
-             * The XMB can ask this program to quit mid-stream. Choosing Quit from the PS menu does not
-             * kill the process: lv2 raises SYSUTIL_EXIT_GAME through the registered callback, which
-             * is only delivered by sysUtilCheckCallback, waits for the program to leave, and
-             * force-terminates it when it does not - with the RSX holding a context, an SPU thread
-             * group running, sockets open and a decoder mid-picture (three beeps and a reboot).
-             *
-             * Leaving by `break` collects the tallies below and runs the teardown in its usual order.
-             * The shell answers the same request (b373).
+             * The XMB can ask this program to quit mid-stream. Quit from the PS menu raises
+             * SYSUTIL_EXIT_GAME through the registered callback, which only sysUtilCheckCallback
+             * delivers, and lv2 force-terminates a program that does not leave. Leaving by `break`
+             * runs the teardown in its usual order.
              */
             if (rc_time_ms() >= next_sysutil) {
                 next_sysutil = rc_time_ms() + 100u;
@@ -2950,12 +2427,8 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                 }
             }
 
-            /*
-             * THE OTHER DELIBERATE ENDING, and the one a person is far more likely to use. Checked here
-             * rather than where the menu sets it because that runs inside the input path, which has no
-             * business deciding the lifetime of the session around it - it records the request and this
-             * loop, which owns the teardown, acts on it.
-             */
+            /* Disconnect from the in-session menu. The input path only records the request; this
+             * loop owns the teardown. */
             if (g_menu_quit) {
                 rc_log("conn:  Disconnect was chosen in the in-session menu - ending the stream\n");
                 out->menu_disconnect = 1;
@@ -2964,16 +2437,9 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
 
             send_periodic(session, out, &next_loss_report);
 
-            /*
-             * A STREAM THAT STOPS DOES NOT CLOSE THE SOCKET, so nothing else notices it. Quitting the
-             * game on the console, or the console going to sleep, simply ends the flow of pictures -
-             * the association stays up, the heartbeats keep being answered, and without this check the
-             * loop would go on showing the last frame or a black screen with no explanation anywhere
-             * the viewer can see.
-             *
-             * Counted from the last PICTURE rather than the last packet, because the packets do not
-             * stop: audio and control keep arriving from a console that has stopped sending video.
-             */
+            /* A stream that stops does not close the socket: the association stays up and heartbeats
+             * keep being answered. Counted from the last picture, not the last packet, because audio
+             * and control keep arriving. */
             if (g_session.phase == RC_PHASE_STREAMING
                 && rc_time_ms() - g_last_picture_ms > RC_STREAM_STALL_MS) {
                 say(RC_PHASE_FAILED, "The stream stopped",
@@ -2985,33 +2451,22 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
             service_control_tick(session);
 
             /*
-             * Peek before reading: it is the only way A/V can be seen at all.
+             * Peek before reading. One UDP socket carries both the control association and the A/V
+             * stream, and takion_channel_poll consumes and discards every packet it does not
+             * recognise. MSG_PEEK reads the base type without taking the datagram.
              *
-             * One UDP socket carries both the control association and the A/V stream, and
-             * takion_channel_poll does an unconditional recvfrom: every packet it does not recognise is
-             * consumed and discarded. MSG_PEEK reads the base type without taking the datagram, so
-             * each one can be routed to whichever reader owns it.
-             *
-             * The base type is the LOW NIBBLE of the first byte. 0 is the control association; 2 and 3
+             * The base type is the low nibble of the first byte. 0 is the control association; 2 and 3
              * are video and audio.
              *
-             * A burst is drained without sleeping between packets: at ~190 packets a second, a 1 ms
-             * sleep per packet is 190 ms of every second asleep with data waiting (b91: 71 lost units
-             * and 10 loss events, with 5702 of 5704 packets authenticated). The drain is bounded so a
-             * sustained flood cannot starve the control channel's heartbeats and messages, which are
-             * serviced by this outer loop.
+             * A burst is drained without sleeping between packets. The drain is bounded so a flood
+             * cannot starve the control channel, which this outer loop services.
              */
             drained = drain_av(session, out, &next_loss_report);
-            /*
-             * A negative peek is treated as "nothing waiting", not as an error. On this platform
-             * sockets are lv2 descriptors and errors surface through net_errno rather than errno, a
-             * mapping nobody here has verified (fcntl(F_SETFL) has returned -1 with nothing useful in
-             * errno). So the peek stays advisory: takion_channel_poll below does its own recvfrom and
-             * reports a genuine socket failure through its own return.
-             */
+            /* A negative peek is treated as "nothing waiting", not as an error: socket errors here
+             * surface through net_errno, a mapping nobody has verified. takion_channel_poll below
+             * reports a genuine socket failure through its own return. */
 
-            /* No decode here: it runs on its own thread - see decode_thread_entry and the note by
-             * g_decode_thread. */
+            /* No decode here: it runs on its own thread. See decode_thread_entry. */
 
             other_started = rc_time_ms();
             result = takion_channel_poll(&g_stream_channel, &channel_id, &message, &message_length);
@@ -3021,8 +2476,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                 out->held_messages++;
                 if (takion_control_peek_type(message, message_length, &type)) {
                     out->held_last_type = (unsigned)type;
-                    /* The console re-sends STREAM_INFO if it did not hear our ack. Answering again is
-                     * cheap and silence here is expensive. */
+                    /* The console re-sends STREAM_INFO if it did not hear our ack, so ack again. */
                     if (type == TAKION_CONTROL_STREAM_INFO) {
                         uint8_t ack[8];
                         size_t ack_len = takion_control_build_bare(TAKION_CONTROL_STREAM_INFO_ACK,
@@ -3051,23 +2505,16 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
                     g_worst_other_ms = spent;
             }
 
-            /*
-             * The hardware's block ring holds 42 ms and this loop comes round far faster, so topping it
-             * up here needs no pacing of its own - see rc_audio_ps3.h for why there is no audio thread.
-             */
+            /* The hardware's block ring holds 42 ms and this loop comes round far faster. See
+             * rc_audio_ps3.h. */
             rc_audio_service();
 
-            /* Only when nothing arrived at all. Sleeping with data waiting is what caused the loss. */
+            /* Only when nothing arrived at all. Never sleep with data waiting. */
             if (drained == 0 && result == 0)
                 rc_sleep_ms(2u);
         }
 
-        /*
-         * WHAT THE HOLD ACTUALLY RAN FOR, measured rather than assumed. With no timer there is no
-         * figure to assume: every rate in the summary divides by this, and dividing by an intended
-         * length when somebody disconnected after four seconds reports a frame rate that is wrong by
-         * however long they stayed.
-         */
+        /* What the hold ran for, measured. Every rate in the summary divides by this. */
         g_hold_ms = (unsigned)(rc_time_ms() - hold_started);
     }
 
@@ -3079,11 +2526,8 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     out->corrupt_events = g_tally.corrupt_events;
     out->largest_frame = g_tally.largest_frame;
     {
-        /*
-         * Whatever is left in the last, partial window. ADDED rather than assigned: the loss-report loop
-         * has been draining these every 200 ms, and take_packet_stats resets on read - assigning here
-         * would report only the final fragment and throw away the rest of the session's counting.
-         */
+        /* Whatever is left in the last, partial window. Added, not assigned: take_packet_stats resets
+         * on read, and the loss reports have been draining it. */
         long got = 0, missed = 0;
 
         stream_demux_take_packet_stats(&g_demux, &got, &missed);
@@ -3205,36 +2649,27 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     ok = 1;
 
 done:
-    /*
-     * The handshake key does not outlive this function whatever happened. It is the key the console's
-     * signature is verified under, and there is no reason for it to sit in .bss afterwards.
-     */
+    /* The handshake key does not outlive this function. */
     memset(handshake_key, 0, sizeof(handshake_key));
     return ok;
 }
 
 /*
  * ---------------------------------------------------------------------------------------------------
- * THE SIGN-IN GATE, and why it has state of its own.
+ * The sign-in gate.
  *
- * A locked console asks for a passcode, and the system keyboard blocks for as long as somebody takes
- * to type. The console heartbeats every few seconds and disconnects a client that stops answering, so
- * the control session must be serviced meanwhile.
- *
- * Servicing is therefore factored out of the wait loop into these, and the keyboard is given one of
- * them as a pump hook - see rc_osk_set_pump_hook. Both paths absorb events through the same function,
- * so whatever arrives while the keyboard is up is READ, not merely kept alive.
+ * A locked console asks for a passcode, and the system keyboard blocks while somebody types. The
+ * console disconnects a client that stops answering heartbeats, so the control session is serviced
+ * meanwhile: the keyboard is given signin_pump as its pump hook (rc_osk_set_pump_hook), and both paths
+ * absorb events through the same function.
  * ---------------------------------------------------------------------------------------------------
  */
 
-/* Five, matching the reference. The retries exist because a person typing can mistype. */
+/* Retries exist because a person typing can mistype. */
 #define RC_SIGNIN_ATTEMPTS 5
 
-/*
- * How long to wait on the console after a passcode goes out. The reference measures session-ready at
- * about 2.3 s after a LAN submit and about five on the rendezvous route, where the console renegotiates
- * the connection first; eight covers both without making "it never answered" slow to reach.
- */
+/* How long to wait on the console after a passcode goes out. Session-ready comes about 2.3 s after a
+ * LAN submit and about five on the rendezvous route. */
 #define RC_SIGNIN_WAIT_MS 8000u
 
 static struct {
@@ -3251,13 +2686,10 @@ static void signin_absorb(const halyard_control_event *ev)
 
     if (ev->kind == HALYARD_CONTROL_EVENT_MESSAGE) {
         /*
-         * Every frame's type and decrypted length, while the gate is open. This tells a passcode the
-         * console really refused from one our own crypto mangled: docs/protocol/ps5-session-transport.md
-         * carries the console's own table - 0x8004 is 4 bytes, 0x50 is 0, 0x36 and 0x910 are 4 - and
-         * lengths that match it mean the receive counter, key and schedule agree with the console's.
-         * Lengths that do not match mean the verdict byte is not a verdict at all.
-         *
-         * The passcode itself is never logged, here or anywhere: only how many digits went out.
+         * Every frame's type and decrypted length, while the gate is open. Lengths that match the
+         * console's table in docs/protocol/ps5-session-transport.md (0x8004 is 4 bytes, 0x50 is 0,
+         * 0x36 and 0x910 are 4) mean the receive counter, key and schedule agree with the console's.
+         * The passcode itself is never logged, only how many digits went out.
          */
         rc_log("conn:  ctrl frame type 0x%04x, %u plaintext byte(s) at counter %u\n",
                (unsigned)ev->type, (unsigned)ev->plaintext_length, (unsigned)ev->counter);
@@ -3269,12 +2701,8 @@ static void signin_absorb(const halyard_control_event *ev)
         if (ev->type == HALYARD_CTRL_TYPE_HEARTBEAT_REQ)
             out->heartbeats++;
 
-        /*
-         * THE CONSOLE'S VERDICT ON THE PASSCODE, which is what tells a wrong passcode from a silent
-         * console (b41 could not read it and reported the two as the same thing). libripcord decrypts
-         * the console's direction, so the one byte is here; the .NET side reads plaintext[0] the same
-         * way and established both values by controlled experiment - see HALYARD_CTRL_LOGIN_ACCEPTED.
-         */
+        /* The console's verdict on the passcode: plaintext[0] of LOGIN. It tells a wrong passcode
+         * from a silent console. See HALYARD_CTRL_LOGIN_ACCEPTED. */
         if (ev->type == HALYARD_CTRL_TYPE_LOGIN && ev->plaintext_length > 0u) {
             if (ev->plaintext[0] == HALYARD_CTRL_LOGIN_ACCEPTED)
                 out->login_verdict = 0;
@@ -3285,11 +2713,8 @@ static void signin_absorb(const halyard_control_event *ev)
             g_signin.verdict_new = 1;
         }
 
-        /*
-         * THE GATE ITSELF. b39 confirmed it on hardware: one control frame, type 0x0004, no heartbeats,
-         * no SESSION_ID. Recorded rather than answered here - answering is a conversation with a person
-         * and belongs in the caller, which is the only place that can hold one.
-         */
+        /* The gate itself: one control frame, type 0x0004, with no heartbeats and no SESSION_ID.
+         * Recorded here; the caller answers it. */
         if (ev->type == HALYARD_CTRL_TYPE_LOGIN_PROMPT)
             out->login_prompt = 1;
     } else if (ev->kind == HALYARD_CONTROL_EVENT_SESSION_READY) {
@@ -3315,12 +2740,8 @@ static int signin_service(void)
     return 1;
 }
 
-/*
- * Services until the console says something that ends the wait, or `until` passes.
- *
- * verdict_new is one of the things that ends it, so THE CALLER MUST CLEAR IT WHEN IT READS IT - an
- * unread verdict makes the next wait return immediately. See where it is read for what that cost.
- */
+/* Services until the console says something that ends the wait, or `until` passes. verdict_new ends
+ * it, so the caller must clear it on reading, or the next wait returns immediately. */
 static void signin_wait(uint64_t until)
 {
     while (rc_time_ms() < until && !g_signin.ready && !g_signin.dead && !g_signin.verdict_new) {
@@ -3333,11 +2754,7 @@ static void signin_wait(uint64_t until)
     }
 }
 
-/*
- * Called once a frame while the keyboard is up. Drains rather than stepping once: the keyboard's loop
- * turns over sixty times a second at best, and one event a frame is enough to fall behind a console
- * that has something to say.
- */
+/* Called once a frame while the keyboard is up. Drains, since one event a frame can fall behind. */
 static void signin_pump(void)
 {
     int steps;
@@ -3365,14 +2782,8 @@ static void signin_close(void)
     memset(&g_signin, 0, sizeof(g_signin));
 }
 
-/*
- * Asks for the console's passcode. `retry` is true when the console has already rejected one, which is
- * the whole of what the screen can usefully add - "wrong passcode" said once is information, said the
- * same way every time is noise.
- *
- * Returns 0 if the person backed out or the keyboard could not be raised. Cancelling is NOT a failure
- * and gets no error card: somebody who dismissed a keyboard knows why they did.
- */
+/* Asks for the console's passcode. `retry` is true when the console has already rejected one. Returns
+ * 0 if the person backed out or the keyboard could not be raised. Cancelling gets no error card. */
 static int ask_login_pin(int retry, char *out, size_t out_size)
 {
     rc_osk_status status;
@@ -3413,14 +2824,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
     out->login_verdict = -1;  /* "never arrived" is the honest default, and 0 already means accepted */
     out->login_counter = -1;  /* nothing has accepted anything yet */
 
-    /*
-     * THE IN-SESSION MENU'S STATE, CLEARED, because this function is entered more than once.
-     *
-     * The program returns to the shell after a session, so without this a second connect inherits
-     * whatever the first one left in these - a menu still flagged open, a disconnect still asked for, a
-     * PS press still in flight - and the most damaging of those is g_menu_quit, which would end the
-     * next session the moment it started for a reason nobody could see.
-     */
+    /* The in-session menu's state, cleared, because this function is entered once per session. A stale
+     * g_menu_quit would end the next session the moment it started. */
     g_menu_open = 0;
     g_menu_page = 0;
     g_menu_row = 0;
@@ -3428,8 +2833,7 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
     g_menu_prev_buttons = 0u;
     g_menu_quit = 0;
     g_menu_rest = 0;
-    /* The two standing preferences. Defaulted here and overwritten from the record once it loads, so a
-     * connect that fails before the record is read still has defined behaviour. */
+    /* The two standing preferences, defaulted here and overwritten once the record loads. */
     g_rest_pref = 0;
     g_skip_until_keyframe = 0;
     g_ps_until = 0u;
@@ -3437,14 +2841,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
 
     SAY("loading the pairing record");
 
-    /*
-     * Try the same directories the log tries, in the same order, so the program has one answer to
-     * where it keeps its files (b40 looked only in /dev_hdd0/ while the log used the install
-     * directory, and missed a record that was present).
-     *
-     * The caller passes the list so it cannot drift from the log's. A NULL list falls back to the
-     * compile-time constant.
-     */
+    /* Try the same directories the log tries, in the same order. The caller passes the list; NULL
+     * falls back to the compile-time constant. */
     {
         int loaded = 0;
         int i;
@@ -3467,12 +2865,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
     }
     out->had_record = 1;
 
-    /*
-     * THE TWO STANDING PREFERENCES, taken from the record the moment it loads. They belong to the
-     * person rather than to the stream, so they are read here rather than alongside the stream options
-     * at STREAM_INFO - the rest preference in particular has to be right even for a session that never
-     * reaches a picture.
-     */
+    /* The two standing preferences, from the record as soon as it loads: the rest preference must be
+     * right even for a session that never reaches a picture. */
     g_rest_pref = rec.rest_on_disconnect;
     g_skip_until_keyframe = (rec.skip_until_keyframe != 0);
     out->skip_until_keyframe = g_skip_until_keyframe;
@@ -3482,11 +2876,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
         return out->stage;
     }
 
-    /*
-     * THE inet_aton QUESTION, asked before the session open depends on the answer. See rc_connect.h:
-     * the core parses every address with inet_aton and this port uses inet_pton, and a wrong result
-     * there is not a parse error but a connect to somewhere else.
-     */
+    /* Compare inet_aton (the core's parser) with inet_pton (this port's) before the session open
+     * depends on the answer. See rc_connect.h. */
     {
         struct in_addr by_pton, by_aton;
 
@@ -3502,15 +2893,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
         out->host_parsed = out->pton_ok;
     }
 
-    /*
-     * DOES fcntl ACTUALLY SET A PS3 SOCKET NON-BLOCKING? Tested with calls that cannot block, because
-     * the way to find out by doing I/O is to hang the console.
-     *
-     * fcntl is asked to set O_NONBLOCK and then asked to read the flags back. If sockets are not newlib
-     * file descriptors here - which is what SO_NBIO existing suggests - the readback will not carry the
-     * flag, and every poll loop in libripcord that relies on it has been running against a blocking
-     * socket.
-     */
+    /* Whether fcntl can make a socket non-blocking, tested with calls that cannot block: set
+     * O_NONBLOCK, then read the flags back. See rc_connect.h. */
     {
         int probe = socket(PF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (probe >= 0) {
@@ -3530,12 +2914,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
         ? "inet_aton agrees with inet_pton"
         : "inet_aton DISAGREES with inet_pton - the core parses addresses with inet_aton");
 
-    /*
-     * Say it on the television, not only in the log: SAY writes to the log callback, say() to the
-     * screen. Every stage from here names itself on screen (probe, wake, pre-flight, session, senkusha,
-     * keys), in plain words rather than the protocol's; the names come from the dotnet client's
-     * vocabulary.
-     */
+    /* SAY writes to the log callback, say() to the screen. Every stage from here names itself on
+     * screen, in plain words. */
     say(RC_PHASE_DISCOVERING, "Connecting",
         rec.name[0] != '\0' ? rec.name : "Looking for the console", NULL);
     SAY("unicast SRCH to the recorded address");
@@ -3544,11 +2924,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
                    &awake, 1500u)) {
         out->unicast_replied = 1;
     } else {
-        /*
-         * The recorded address said nothing. Ask the network at large before concluding the console is
-         * absent: if something answers a broadcast and it is NOT the recorded address, the record is
-         * stale rather than the console missing, and those need completely different fixes.
-         */
+        /* The recorded address said nothing. Broadcast before concluding the console is absent: an
+         * answer from a different address means the record is stale. */
         char seen[HALYARD_DISCOVERY_ADDRESS_MAX];
         char seen_id[HALYARD_DISCOVERY_HOST_ID_MAX];
 
@@ -3557,14 +2934,8 @@ rc_connect_stage rc_connect(unsigned wake_timeout_ms, rc_connect_log_fn log,
             out->broadcast_found = 1;
             out->broadcast_matches = (strcmp(seen, rec.host) == 0);
 
-            /*
-             * It moved, and the id in the reply is the one this record was written against, so only
-             * the address is wrong and the keys still stand. Point the record at where it answered
-             * and carry on into the same connect, without re-pairing.
-             *
-             * The re-probe asks the same question at the new address, so a console that answered a
-             * broadcast and then will not answer a unicast still fails here.
-             */
+            /* It moved, and the reply's id is the one in the record, so only the address is wrong
+             * and the keys still stand. Point the record at where it answered and re-probe there. */
             if (!out->broadcast_matches && rec.console_id[0] != '\0' &&
                 strcmp(seen_id, rec.console_id) == 0) {
                 SAY("the recorded address is stale - the console answered from another one");
@@ -3592,10 +2963,8 @@ answered:
     if (!awake) {
         started = rc_time_ms();
 
-        /*
-         * No estimate on screen, deliberately: b36 watched this console take 12.3 s merely to answer a
-         * SRCH after waking. The count below says how long it has actually been.
-         */
+        /* No estimate on screen: a console can take over twelve seconds just to answer a SRCH after
+         * waking. The count below says how long it has been. */
         say(RC_PHASE_WAKING, "Waking the console",
             rec.name[0] != '\0' ? rec.name : NULL, NULL);
         SAY("sending WAKEUP");
@@ -3610,16 +2979,11 @@ answered:
             char waited[48];
 
             rc_sleep_ms(500u);
-            /*
-             * A COUNT, because a screen that says the same thing for twenty seconds is indistinguishable
-             * from one that has stopped. This is the longest wait in the whole flow and the one where
-             * somebody is most likely to conclude it has hung and pull the plug.
-             */
+            /* A count, so the screen visibly changes through the longest wait in the flow. */
             snprintf(waited, sizeof(waited), "%u seconds so far",
                      (unsigned)((rc_time_ms() - started) / 1000u));
             say(RC_PHASE_WAKING, "Waking the console", waited, NULL);
-            /* Twenty seconds is long enough to be asked to quit inside; this loop already sleeps, so
-             * asking costs nothing. See the note in the hold loop. */
+            /* Long enough to be asked to quit inside. See the hold loop. */
             sysUtilCheckCallback();
             if (rc_ps3_exit_requested()) {
                 out->stage = RC_CONNECT_WAKE_SENT;
@@ -3639,10 +3003,7 @@ answered:
 
     out->stage = RC_CONNECT_AWAKE;
 
-    /*
-     * PRE-FLIGHT BEFORE THE SESSION OPEN. See tcp_port_accepts: entering open() against a port that
-     * will not accept is what hung b31.
-     */
+    /* Pre-flight before the session open. See tcp_port_accepts. */
     say(RC_PHASE_CONNECTING, "Connecting", "Reaching the console", NULL);
     SAY("pre-flighting the control port with a bounded TCP connect");
 
@@ -3652,21 +3013,16 @@ answered:
     }
     out->tcp_preflight_ok = 1;
 
-    /*
-     * REFUSE TO ENTER open() IF THE CORE WOULD PARSE THE ADDRESS DIFFERENTLY. The core would connect
-     * to an address the probe and the pre-flight above never tested, so this stops with a finding
-     * instead.
-     */
+    /* Refuse to enter open() if the core would parse the address differently: it would connect to an
+     * address the probe and the pre-flight never tested. */
     if (!out->aton_matches_pton) {
         SAY("refusing to open the session: inet_aton would hand the core a different address,");
         SAY("and its connect() is blocking with no timeout. This is the hang, not a symptom of it.");
         return out->stage;
     }
 
-    /*
-     * The control plane: ARM, /sess/init, /sess/ctrl, then the persistent binary channel. All of it is
-     * libripcord's, proven against a real PS5 from the 3DS - this contributes nothing but the call.
-     */
+    /* The control plane: ARM, /sess/init, /sess/ctrl, then the persistent binary channel. All of it is
+     * libripcord's. */
     say(RC_PHASE_CONNECTING, "Connecting", "Asking for a session", NULL);
     SAY("opening the control session (ARM, /sess/init, /sess/ctrl)");
 
@@ -3679,14 +3035,11 @@ answered:
 
     {
         /*
-         * THE SIGN-IN GATE. A console whose user is locked will not stream until it is answered, and it
-         * does not say so by refusing - it silently drops every Takion INIT, so failing to answer here
-         * surfaces later as a transport timeout that looks like a network fault.
+         * The sign-in gate. A console whose user is locked will not stream until it is answered, and
+         * it does not refuse: it silently drops every Takion INIT, which looks like a network fault.
          *
-         * Twenty seconds to be told which case this is, not eight: b36 watched this console take 12.3 s
-         * merely to answer a SRCH after waking, and one still waking up must not be called "not willing
-         * to stream". An unlocked console sends no prompt at all and this window ends at SESSION_ID
-         * instead.
+         * Twenty seconds, because a console still waking can take over twelve to answer. An unlocked
+         * console sends no prompt and this window ends at SESSION_ID.
          */
         uint64_t deadline = rc_time_ms() + 20000u;
 
@@ -3704,14 +3057,9 @@ answered:
                 rc_sleep_ms(10u);
         }
 
-        /*
-         * The passcode, asked for on the television. b39 confirmed the gate on hardware.
-         *
-         * HalyardStreamingSession.cs is the source of truth and asks a provider, re-asking on each
-         * rejection up to five times, because a person typing can mistype. The same shape is here, with
-         * the stored passcode standing in for the first attempt when there is one - so a rig that has
-         * one still never sees a keyboard, and everybody else gets asked.
-         */
+        /* The passcode. The stored one stands in for the first attempt when the record has one;
+         * otherwise it is asked for on the television, and re-asked on each rejection up to five
+         * times. */
         if (out->login_prompt && !g_signin.ready && !g_signin.dead) {
             char typed[HALYARD_SESS_LOGIN_PIN_MAX];
             const char *pin = NULL;
@@ -3719,10 +3067,7 @@ answered:
 
             SAY("the console says its user is locked and wants a passcode");
 
-            /*
-             * THE PASSCODE, ASKED FOR ONCE. The stored one stands in when a record carries it, so a rig
-             * that has one never sees a keyboard.
-             */
+            /* The stored passcode stands in when the record carries one. */
             if (rec.login_pin[0] != '\0') {
                 pin = rec.login_pin;
                 SAY("using the passcode from the pairing record");
@@ -3731,13 +3076,8 @@ answered:
             }
 
             for (attempt = 1; pin != NULL && attempt <= RC_SIGNIN_ATTEMPTS; attempt++) {
-                /*
-                 * THE SESSION CAN DIE WHILE SOMEBODY IS TYPING. The keyboard blocks for as long as it
-                 * takes and signin_pump services the connection underneath it, so the console can be gone
-                 * by the time a passcode comes back. Checked before the submit, because submit_login's
-                 * only failure signal is a bool and reporting a dead connection as "that passcode could
-                 * not be encoded" sends somebody to correct digits that were fine.
-                 */
+                /* The session can die while somebody is typing. Checked before the submit, whose only
+                 * failure signal is a bool, so a dead connection is not reported as a bad passcode. */
                 if (g_signin.dead) {
                     SAY("the control session ended while the passcode was being entered");
                     say(RC_PHASE_FAILED, "The console closed the connection",
@@ -3746,12 +3086,10 @@ answered:
                 }
 
                 /*
-                 * THE COUNTER IS SETTLED FOR BOTH FAMILIES, so the passcode goes at whatever the control
-                 * session left next_counter at - 5 for a PS5, 4 for a PS4. Both are capture facts: a
-                 * Frida hook on our own vendor client showed the PS4 encrypts the passcode at 4, because
-                 * PS4's /sess/ctrl carries four headers where PS5's carries five (see
-                 * halyard_control_session.c). A rejection therefore means the digits were wrong, and the
-                 * answer is to ask again.
+                 * The passcode goes at whatever the control session left next_counter at: 5 for a PS5,
+                 * 4 for a PS4, whose /sess/ctrl carries four headers where PS5's carries five (see
+                 * halyard_control_session.c). Both are capture facts, so a rejection means the digits
+                 * were wrong.
                  */
                 say(RC_PHASE_CONNECTING, "Signing in", "Sending the passcode", NULL);
 
@@ -3768,21 +3106,14 @@ answered:
                 rc_log("conn:  %u digit(s) submitted at counter %d\n",
                        (unsigned)strlen(pin), out->login_counter);
 
-                /*
-                 * WHICHEVER THE CONSOLE SAYS FIRST. Session-ready is the outright success; the verdict
-                 * byte is what lets a wrong passcode be re-asked at once instead of after a timeout,
-                 * and - as the reference is careful to point out - stops a RIGHT one being reported as
-                 * wrong when the session does not immediately follow.
-                 */
+                /* Whichever the console says first. Session-ready is success. The verdict byte lets a
+                 * wrong passcode be re-asked at once, and stops a right one being reported as wrong
+                 * when the session does not immediately follow. */
                 signin_wait(rc_time_ms() + RC_SIGNIN_WAIT_MS);
                 if (g_signin.ready || g_signin.dead)
                     break;
 
-                /*
-                 * READ THE VERDICT, WHICH MEANS CLEARING IT. verdict_new is a latch meaning "a verdict
-                 * has arrived and nobody has acted on it yet", and signin_wait stops the moment it is
-                 * set - so a verdict still latched here is a wait that returns instantly.
-                 */
+                /* Read the verdict and clear the latch, or the next signin_wait returns instantly. */
                 if (g_signin.verdict_new) {
                     int verdict = out->login_verdict;
 
@@ -3797,12 +3128,8 @@ answered:
                         continue;
                     }
                     if (verdict == 0) {
-                        /*
-                         * Accepted, and the session does not always follow at once - the reference
-                         * measures about five seconds on the rendezvous route while the console
-                         * renegotiates. Wait that out rather than blaming a passcode that merely landed
-                         * before a slow session.
-                         */
+                        /* Accepted. The session can follow about five seconds later on the rendezvous
+                         * route, so wait for it. */
                         SAY("the console accepted the passcode - waiting for SESSION_ID");
                         say(RC_PHASE_CONNECTING, "Signed in", "Waiting for the console", NULL);
                         signin_wait(rc_time_ms() + RC_SIGNIN_WAIT_MS);
@@ -3811,15 +3138,12 @@ answered:
                     SAY("the console answered with a verdict byte nobody has seen - not retrying");
                     break;
                 }
-                /* It said nothing at all. Ask again - the same passcode may simply not have landed. */
+                /* It said nothing at all. Ask again: the same passcode may not have landed. */
                 SAY("the console did not answer the passcode - asking again");
             }
 
-            /*
-             * THE GATE OWNS WHAT IS SAID ABOUT ITS OWN FAILURE, and this flag is how it keeps it. Every
-             * way out of the loop above has already put a sentence on the screen that names the actual
-             * problem - except running out of attempts, which is said here.
-             */
+            /* Every other way out of the loop above has already said why on screen. Running out of
+             * attempts is said here, and login_blocked records that the gate has spoken. */
             if (!g_signin.ready) {
                 out->login_blocked = 1;
                 if (attempt > RC_SIGNIN_ATTEMPTS)
@@ -3835,15 +3159,10 @@ answered:
     }
 
     /*
-     * TAKION, only if the console said it is willing to stream.
+     * Takion, only if the console said it is willing to stream: one that has not answered the sign-in
+     * gate silently drops every Takion INIT.
      *
-     * Attempting it earlier is not merely premature, it is misleading: a console that has not answered
-     * the sign-in gate SILENTLY DROPS every Takion INIT, so the handshake would time out and look like a
-     * transport fault rather than the authorisation fault it is. The 3DS port records the same finding.
-     *
-     * The control session stays OPEN throughout and is serviced by the tick callback - see
-     * service_control_tick. Closing it first would cost the session ~15-30 s later, in the middle of
-     * exactly the wait this is trying to measure.
+     * The control session stays open throughout and is serviced by service_control_tick.
      */
     if (out->stage == RC_CONNECT_SESSION_READY) {
         int senkusha_sock = -1;
@@ -3882,18 +3201,12 @@ answered:
         }
 
         /*
-         * Say goodbye before closing anything, so the console does not have to time the session out.
+         * Say goodbye before closing anything, so the console does not have to time the session out:
+         * a Takion DISCONNECT on the stream channel while the connections are still up. Best-effort,
+         * so nothing is checked and nothing waits.
          *
-         * The vendor's client sends a Takion DISCONNECT at session end, on the stream channel, while
-         * the connections are still up (cap48/cap52). HalyardStreamingSession.cs does the same and
-         * treats it as BEST-EFFORT, so nothing here is checked and nothing waits.
-         *
-         * Rest first, if it was asked for. cap52 diffed a rest-off against a rest-on disconnect and the
-         * ONLY difference was this empty frame on the binary control channel, sent BEFORE the Takion
-         * DISCONNECT, which is byte-identical either way. So this frame is what rests the console.
-         *
-         * Only ever on request: somebody who chose "leave the console on", or who quit from the PS
-         * menu, gets a console that is still awake.
+         * Rest first, if it was asked for. An empty frame on the binary control channel, sent before
+         * the DISCONNECT, is what rests the console. Only ever on request.
          */
         if (g_menu_rest) {
             if (halyard_control_session_send(&session, HALYARD_CTRL_TYPE_REST_MODE, NULL, 0)) {
@@ -3917,12 +3230,8 @@ answered:
             }
         }
 
-        /*
-         * Both sockets close here. A channel left open past the end of the run is a channel the console
-         * is still counting on.
-         */
-        /* The negotiator holds four live stream keys. This probe stops here, so they are wiped
-         * rather than left in .bss for the remainder of the run. */
+        /* Both sockets close here. */
+        /* The negotiator holds four live stream keys, so they are wiped. */
         takion_session_negotiator_reset(&g_negotiator);
         takion_control_sealer_reset(&g_sealer);
         takion_control_verifier_reset(&g_verifier);

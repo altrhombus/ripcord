@@ -3,46 +3,23 @@ using Ripcord.Core.Consoles;
 namespace Ripcord.Presentation.Accounts;
 
 /// <summary>
-/// Matching a console we have paired against the same console as the account service reports it.
-///
-/// <para>
-/// Two callers need this and must agree: pairing, which learns the cloud id at the moment it saves a console,
-/// and the backfill that fills the id in on stored consoles that lack one. One rule in one place, so the two
-/// cannot drift apart when one of them is edited.
-/// </para>
+/// Matches a paired console against the same console as the account service reports it. Shared by pairing and
+/// by the backfill of stored consoles.
 /// </summary>
 public static class CloudConsoleMatch
 {
     /// <summary>
-    /// The account service's id for a console, matched by the name the console reports for itself.
-    ///
-    /// <para>
-    /// <b>Name is the only thing the two sources share</b> — the cloud list carries no address, the local scan
-    /// carries no account id — and it is the same string on both sides, because the console reports one name
-    /// for itself.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>An ambiguous match yields nothing rather than a guess.</b> Two consoles genuinely called the same
-    /// thing is exactly why nicknames exist, and a wrong id here would send a wake to someone else's console.
-    /// </para>
+    /// The account service's id for a console, matched by the name the console reports for itself, which is
+    /// the only thing the cloud list and the local scan share. Null when there is no match or more than one.
     /// </summary>
-    /// <param name="reportedName">
-    /// What the console calls <em>itself</em>, never the user's nickname: a display name would fail to match
-    /// every console the user has renamed.
-    /// </param>
+    /// <param name="cloudConsoles">The account's consoles.</param>
+    /// <param name="reportedName">What the console calls itself, never the user's nickname.</param>
     public static string? ResolveId(IReadOnlyList<CloudConsole> cloudConsoles, string? reportedName)
         => Resolve(cloudConsoles, reportedName)?.Id;
 
     /// <summary>
-    /// The account service's whole record for a console, matched the same way — and by the same code, so the
-    /// ambiguity rule cannot diverge between the caller that wants an id and the caller that wants the flags.
-    ///
-    /// <para>
-    /// The record carries more than the id: whether remote play is enabled and whether the console permits being
-    /// woken. A caller deciding <em>whether to offer</em> the account route needs those, and asking for the id
-    /// and then looking the console up again would be a second match with its own chance of disagreeing.
-    /// </para>
+    /// The account service's whole record for a console, matched as <see cref="ResolveId"/> does. Null when
+    /// there is no match or more than one.
     /// </summary>
     public static CloudConsole? Resolve(IReadOnlyList<CloudConsole> cloudConsoles, string? reportedName)
     {
@@ -73,17 +50,8 @@ public static class CloudConsoleMatch
     }
 
     /// <summary>
-    /// Fill in the cloud id on stored consoles that do not have one, and report how many were repaired.
-    ///
-    /// <para>
-    /// A stored console can lack a cloud id (the account's list was not available when it was paired, or its
-    /// record was written without the field), and without one remote wake is never attempted for it.
-    /// </para>
-    ///
-    /// <para>
-    /// Only ever fills a blank. An id already stored is never overwritten, so a console that has been re-paired
-    /// or hand-corrected keeps what it has, and running this repeatedly is a no-op after the first time.
-    /// </para>
+    /// Fills in the cloud id on stored consoles that lack one and returns how many were repaired. Without the
+    /// id, remote wake is never attempted. An id already stored is never overwritten.
     /// </summary>
     public static int Backfill(IPairedConsoleStore store, IReadOnlyList<CloudConsole> cloudConsoles)
     {
@@ -103,20 +71,17 @@ public static class CloudConsoleMatch
                 continue;
             }
 
-            // ReportedName is what the console broadcast about itself at pairing time. Falling back to Name
-            // covers records written before that was captured; those hold the family label ("PlayStation 5"),
-            // which will simply not match anything, and not matching is the correct outcome there.
+            // Records without a ReportedName hold the family label in Name, which matches nothing.
             string? id = ResolveId(cloudConsoles, console.ReportedName ?? console.Name);
             if (id is null)
             {
                 continue;
             }
 
-            // As the reachability monitor does: a store that can't be read right now refuses the write, and the
-            // next repair pass tries again.
+            // A store that can't be read right now refuses the write; the next pass tries again.
             try
             {
-                store.Upsert(console with { CloudDeviceId = id });
+                store.Update(console.Id, stored => stored with { CloudDeviceId = id });
                 repaired++;
             }
             catch (IOException)

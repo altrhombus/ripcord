@@ -1,5 +1,5 @@
-// The .NET input rules, ported: the same cases as tests for KeyboardInputTranslator and
-// ControllerInputMerger, against the Swift port.
+// The input rules: the same cases as the dotnet client's tests for KeyboardInputTranslator and
+// ControllerInputMerger.
 
 @testable import RipcordKit
 import GameController

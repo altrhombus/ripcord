@@ -3,21 +3,12 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// Guards the button-prompt position: our own badge, text inside it, never a vendor symbol set.
-///
-/// <para>
-/// A test rather than a comment because this is the one piece of the interface where reaching for a vendor's
-/// iconography is the obvious thing to do — their symbols are what users recognise, a symbol font is one line
-/// of XAML away, and the change would look like an improvement in review. The rule needs to fail a build, not
-/// rely on the next person having read <c>ButtonLabels</c>.
-/// </para>
-/// </summary>
+/// <summary>Guards the button-prompt position: our own badge, text inside it, never a vendor symbol set.</summary>
 public class ButtonLabelTests
 {
     /// <summary>
-    /// The geometric shapes a console vendor's face buttons are drawn as. Their NAMES are fine and are what we
-    /// use — a word is a description. The glyphs are the mark.
+    /// The geometric shapes a console vendor's face buttons are drawn as. Their names are fine to use. The
+    /// glyphs are not.
     /// </summary>
     private const string ForbiddenGlyphs = "✕✖×⨯○◯◦△▲▵□■▫◻";
 
@@ -39,10 +30,7 @@ public class ButtonLabelTests
         }
     }
 
-    /// <summary>
-    /// A badge alone is illegible at couch distance, meaningless to anyone who has not memorised the pad, and
-    /// silent to a screen reader — so the API must not be able to produce one.
-    /// </summary>
+    /// <summary>The API cannot produce a badge alone: one is silent to a screen reader.</summary>
     [Fact]
     public void DescribeAlwaysCarriesTheVerb()
     {
@@ -57,10 +45,7 @@ public class ButtonLabelTests
         }
     }
 
-    /// <summary>
-    /// A stream forwards every button to the console, so any prompt shown over one would be this app claiming
-    /// to know what the game does with that button.
-    /// </summary>
+    /// <summary>A stream forwards every button to the console, so no prompt is shown over one.</summary>
     [Fact]
     public void ASessionOffersNoPrompts()
         => Assert.Empty(ButtonLabels.DefaultFor(InputScopeKind.Session));
@@ -76,10 +61,7 @@ public class ButtonLabelTests
         }
     }
 
-    /// <summary>
-    /// Enter and Escape are the same everywhere and in every other app; printing them along the bottom of the
-    /// window is noise a keyboard user learns to stop reading. A key label means "nobody would guess this".
-    /// </summary>
+    /// <summary>Enter and Escape get no key label: a key label means "nobody would guess this".</summary>
     [Fact]
     public void OnlyTheNonObviousPromptsCarryAKeyLabel()
     {
@@ -93,8 +75,8 @@ public class ButtonLabelTests
     }
 
     /// <summary>
-    /// The accept verb follows focus (showcase plan, part 6): only the accept button's verb changes, and the other
-    /// prompts, their order and their key labels stay as the scope declared them, so the bar does not jump.
+    /// The accept verb follows focus: only the accept button's verb changes, and the other prompts, their order
+    /// and their key labels stay as the scope declared them.
     /// </summary>
     [Fact]
     public void WithAcceptVerb_ChangesOnlyTheAcceptButton()

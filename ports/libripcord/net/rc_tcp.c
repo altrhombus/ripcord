@@ -14,10 +14,7 @@
 
 #define SEND_TIMEOUT_MS 5000u
 
-/*
- * Undoes rc_socket_set_nonblocking, by the same two mechanisms in the same order - see that function for
- * why SO_NBIO comes first. Returns 1 on success.
- */
+/* Undoes rc_socket_set_nonblocking, by the same two mechanisms in the same order. Returns 1 on success. */
 static int set_blocking(int sock)
 {
 #ifdef SO_NBIO
@@ -42,10 +39,8 @@ static int set_blocking(int sock)
 }
 
 /*
- * Waits for a non-blocking connect to finish. Returns 1 connected, 0 refused or out of time.
- *
- * select() can return early (EINTR), so the deadline is re-derived from the clock on every pass rather
- * than trusted to a single timeval - the same rule every other loop in the core follows.
+ * Waits for a non-blocking connect to finish. Returns 1 connected, 0 refused or out of time. select()
+ * can return early (EINTR), so the deadline is re-derived from the clock on every pass.
  */
 static int await_connect(int sock, unsigned timeout_ms)
 {
@@ -108,21 +103,18 @@ int rc_tcp_connect_timeout(const char *host, unsigned short port, unsigned timeo
     if (sock < 0)
         return -1;
 
-    /*
-     * A socket that cannot be made non-blocking cannot be given a deadline, and falling back to a
-     * blocking connect would bring back the unbounded wait the deadline exists to prevent. Refuse instead.
-     */
+    /* A socket that cannot be made non-blocking cannot be given a deadline. Refuse it; never fall back to
+     * a blocking connect. */
     if (!rc_socket_set_nonblocking(sock)) {
         close(sock);
         return -1;
     }
 
     /*
-     * errno is NOT consulted when connect() does not complete at once, and that is the PS3's lesson rather
-     * than an oversight: lv2 sockets report through net_errno, so "EINPROGRESS" cannot be relied on to
-     * appear. Like the PS3 port's pre-flight (tcp_port_accepts), this goes straight to select() on any
-     * non-zero return, and SO_ERROR afterwards separates a refusal from a success on every platform. An
-     * immediate hard failure at worst costs the deadline.
+     * errno is not consulted when connect() does not complete at once: lv2 sockets report through
+     * net_errno, so EINPROGRESS cannot be relied on. Any non-zero return goes straight to select(), and
+     * SO_ERROR afterwards separates a refusal from a success. An immediate hard failure at worst costs
+     * the deadline.
      */
     if (connect(sock, (struct sockaddr *)&addr, sizeof(addr)) == 0)
         connected = 1;
@@ -151,9 +143,7 @@ int rc_tcp_send_all(int sock, const void *data, size_t length)
         ssize_t n = send(sock, p + sent, length - sent, 0);
 
         if (n < 0) {
-            /* A non-blocking socket's send buffer can be momentarily full even for a request this
-             * small - retry rather than fail outright, bounded so a genuinely wedged connection still
-             * gives up instead of hanging the caller. */
+            /* A non-blocking socket's send buffer can be momentarily full: retry, bounded. */
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 if (rc_time_ms() - start_ms > SEND_TIMEOUT_MS)
                     return -1;
@@ -177,11 +167,8 @@ ssize_t rc_tcp_recv(int sock, void *buf, size_t buf_size)
 
 int rc_socket_set_nonblocking(int sock)
 {
-    /*
-     * SO_NBIO first, because where it exists it is the mechanism that actually works. See rc_tcp.h: on
-     * the PS3, fcntl reports success and leaves the socket blocking, which turns every bounded poll loop
-     * into an unbounded one.
-     */
+    /* SO_NBIO first, where it exists: on the PS3, fcntl reports success and leaves the socket blocking,
+     * which turns every bounded poll loop into an unbounded one. See rc_tcp.h. */
 #ifdef SO_NBIO
     {
         int on = 1;

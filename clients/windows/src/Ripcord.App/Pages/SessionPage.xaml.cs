@@ -43,9 +43,8 @@ using Ripcord.Core.Reactive;
 namespace Ripcord_App.Pages;
 
 /// <summary>
-/// The streaming surface. Its job is presentation only: <see cref="SessionController"/> owns the session
-/// lifecycle (connect, degrade, reconnect, tear down), so this page renders status, routes controller input,
-/// and handles the immersive-mode concerns a Page is actually responsible for.
+/// The streaming surface. <see cref="SessionController"/> owns the session lifecycle; this page renders status,
+/// routes controller input and handles immersive mode.
 /// </summary>
 public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitialFocusTarget
 {
@@ -65,20 +64,16 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     // for several input reports at the console's polling rate.
     private static readonly TimeSpan ConsoleButtonTap = TimeSpan.FromMilliseconds(100);
 
-    // Pad frames and keyboard frames merged into the single stream the session consumes. Frames are absolute
-    // state, so the two sources have to be combined rather than interleaved — see MergedInputSource.
+    // Pad and keyboard frames merged into the one stream the session consumes (MergedInputSource).
     private MergedInputSource? _inputSource;
 
-    // The router's pad frames, re-published for _inputSource. The router raises an event and MergedInputSource
-    // takes an observable; this is the join. See OnPadFrame for why it has to exist at all.
+    // The router's pad frames, re-published as an observable for _inputSource.
     private readonly Subject<ControllerStateFrame> _padFrames = new();
 
-    // The element the key handlers are attached to: the window root, so delivery does not depend on which element
-    // holds focus. Held so it can be unsubscribed from exactly what was subscribed to.
+    // The element the key handlers are attached to: the window root, so delivery does not depend on focus.
     private UIElement? _keyRoot;
 
-    // On-screen controls: idle timer plus which console buttons the user is holding, so the bar never
-    // hides out from under a finger.
+    // On-screen controls: the idle timer, and which console buttons are held so the bar never hides under a finger.
     private DispatcherTimer? _touchControlsTimer;
     private ControllerButtons _virtualButtonsHeld;
 
@@ -90,27 +85,19 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private SessionController? _controller;
 
     /// <summary>
-    /// The teardown this page started when it unloaded, for a caller that has to know when the session has
-    /// actually finished ending.
-    ///
-    /// <para>
-    /// Only the shutdown path waits on it. Leaving a stream normally unloads the page while the window lives on,
-    /// so the teardown completes on its own. Closing the window mid-stream exits the process, and the teardown's
-    /// last acts are a control-channel close and — on the account route — an HTTPS call leaving the cloud
-    /// session; a dropped task does neither, and the console is left holding a session nobody told it about.
-    /// </para>
+    /// The teardown this page started when it unloaded. Only the shutdown path awaits it: closing the window
+    /// mid-stream exits the process, and the teardown must still close the control channel and, on the account
+    /// route, leave the cloud session.
     /// </summary>
     public Task? Teardown { get; private set; }
     private IDisposable? _statusSubscription;
     private DispatcherTimer? _statsTimer;
 
-    // What this surface SAYS, as opposed to what it draws. Everything the overlay and the diagnostics readout
-    // report is composed in SessionViewModel, where it is unit-tested against neither a GPU nor a console.
+    // Everything the overlay and the diagnostics readout say is composed in SessionViewModel.
     private readonly D3D12VideoPipelineStats _pipelineStats = new();
     private readonly SessionViewModel _viewModel;
 
-    // What Render last applied, so the capability pills — the one part that builds elements rather than setting
-    // text — are rebuilt only when the SET changes and not twice a second.
+    // What Render last applied, so the capability pills are rebuilt only when the set changes.
     private string _renderedPillSignature = string.Empty;
 
     private string _renderedSummaryPillSignature = string.Empty;
@@ -123,15 +110,12 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private int _traceRowsSinceFlush;
 
     /// <summary>
-    /// False until the preamble has been written. The preamble carries the GPU name, and the GPU is not known
-    /// at connect time - the adapter is resolved when the decode pipeline initialises, which is the first
-    /// frame, not the first tick. Writing the preamble eagerly produces an empty <c>adapter:</c> line.
+    /// False until the preamble is written. It carries the GPU name, which is not known until the first frame.
     /// </summary>
     private bool _tracePreambleWritten;
 
     /// <summary>
-    /// Rows seen while still waiting for the adapter name. Bounded so a session that never decodes a frame
-    /// still produces a file with a header rather than an unreadable list of bare numbers.
+    /// Rows seen while waiting for the adapter name. Bounded so a session that never decodes still gets a header.
     /// </summary>
     private int _tracePreambleWaits;
 
@@ -143,34 +127,26 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private ExitGestureDetector? _exitDetector;
 
     /// <summary>
-    /// This page's claim on the pad. While it is on top the router stops producing navigation intents, so the
-    /// chrome cannot consume the same buttons the console is being sent.
-    ///
-    /// <para>
-    /// On its deactivation edge — something pushed over this scope — the session releases what is physically
-    /// held, so the combination that opened a dialog does not stay down inside the game underneath.
-    /// </para>
+    /// This page's claim on the pad: while it is on top the router produces no navigation intents. When another
+    /// scope is pushed over it, the session releases what is physically held.
     /// </summary>
     private ShellInputScope? _sessionScope;
     private bool _leaving;
 
-    // True while the disconnect confirmation dialog is open. Guards the await gap in LeaveSession so a second
-    // exit trigger (another Esc, the exit gesture) cannot stack a second dialog on top of the first.
+    // True while the disconnect confirmation is open, so a second exit trigger cannot stack a second dialog.
     private bool _confirmingLeave;
 
     // Cancels the connect flow's work (the wake poll among it) when the user leaves before the session is up.
     private CancellationTokenSource? _connectCts;
 
-    // Rate sampling, pill tracking, the attached-controller set, the rolling histories and every full-scale
-    // constant are SessionViewModel's: all of it is arithmetic and wording over plain numbers. See the histories
-    // and the plot scales it exposes for the sparklines below.
+    // Rate sampling, pill tracking, the attached-controller set and the rolling histories are SessionViewModel's.
 
     // Whether we switched the window to fullscreen, so we only restore what we changed.
     private bool _enteredFullScreen;
 
     public SessionPage()
     {
-        // Resolved before InitializeComponent, as everywhere else, so bindings never see a null.
+        // Before InitializeComponent, so bindings never see a null.
         _viewModel = _services.CreateSessionViewModel(_pipelineStats);
 
         InitializeComponent();
@@ -183,18 +159,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     {
         base.OnNavigatedTo(e);
 
-        // The shelf the touch bar lives in. Sized here rather than in markup because the token is a double
-        // and this is a GridLength; XAML will not convert, and binding it throws at page load - which is to
-        // say when somebody opens a stream, not when anybody builds.
+        // Sized here because the token is a double and this is a GridLength: XAML will not convert, and binding
+        // it throws at page load.
         TouchShelfRow.Height = new GridLength(ThemeBrush.LookupDouble("RipcordTouchShelfHeight", fallback: 90));
         _console = e.Parameter as PairedConsole;
         ShowConnectIdentity();
 
-        // Rung 1 names a route out of itself, and which route exists depends on what the player is holding.
-        // The router's tracker already decides and debounces that; this layer takes the answer rather than
-        // forming its own opinion from raw events. Seeded with the current mode because ModeChanged only
-        // fires on a change, and someone who has been on a pad all evening would otherwise be told about a
-        // key until they touched something.
+        // Seeded with the current mode because ModeChanged only fires on a change.
         _viewModel.SetInputMode(App.Input.Mode);
         App.Input.ModeChanged += OnInputModeChanged;
     }
@@ -203,23 +174,14 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     {
         base.OnNavigatedFrom(e);
 
-        // The router outlives every page, so a page that stayed subscribed would be kept alive by it - and
-        // would go on setting state on a view-model nobody is rendering.
+        // The router outlives every page: unsubscribe, or it keeps this page alive.
         App.Input.ModeChanged -= OnInputModeChanged;
     }
 
     private void OnInputModeChanged(InputMode mode)
         => DispatcherQueue.TryEnqueue(() => _viewModel.SetInputMode(mode));
 
-    /// <summary>
-    /// On touch, the notice itself is the way deeper.
-    ///
-    /// <para>
-    /// Only on touch. With a keyboard the pill names F3 and the notice is a label; with a pad there is no
-    /// route at all and there is deliberately no pill. Making the notice tappable in every mode would give a
-    /// mouse a target that says nothing about itself, which is how an invisible affordance gets built.
-    /// </para>
-    /// </summary>
+    /// <summary>On touch only, tapping the notice opens the diagnostics.</summary>
     private void OnHealthAlertTapped(object sender, TappedRoutedEventArgs e)
     {
         if (_viewModel.State.AlertHint != AlertHint.Tap)
@@ -232,14 +194,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Land the console card the user pressed onto the connecting panel, so starting a stream carries the eye
-    /// across instead of cutting to black.
-    ///
-    /// <para>
-    /// Every failure here is silent and harmless: no prepared animation, an animation that has already
-    /// expired, or a user who has turned animation effects off all end with the page simply appearing.
-    /// Motion is the garnish, never the mechanism.
-    /// </para>
+    /// Land the pressed console card onto the connecting panel. Decorative: any failure just shows the page.
     /// </summary>
     private void TryStartConnectAnimation()
     {
@@ -252,10 +207,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             ConnectedAnimation? animation = ConnectedAnimationService.GetForCurrentView()
                 .GetAnimation(AppMotion.ConnectAnimationKey);
-            // Onto the mark, not StatusOverlay. The overlay covers the window, so landing there would stretch
-            // the card's snapshot over the whole screen until the animation ends - and that waits for the page,
-            // which is busy bringing the video device up. In Light the card is white, and the connect screen's
-            // white text would sit on it unreadable.
+            // Onto the mark, not StatusOverlay: the overlay covers the window and would stretch the card's
+            // snapshot over it.
             animation?.TryStart(ConnectMark);
         }
         catch (Exception)
@@ -265,9 +218,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// The HUD's rungs fade in and out rather than cutting (showcase plan, part 5): opacity only, over the video, as
-    /// Ripcord.Motion.xaml requires. Set once; <see cref="ShowRung"/> does the rest. Not set at all with Windows'
-    /// animation effects off.
+    /// Give the HUD's rungs an opacity fade; <see cref="ShowRung"/> does the rest. Skipped when Windows' animation
+    /// effects are off.
     /// </summary>
     private void FadeHudRungs()
     {
@@ -286,13 +238,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private readonly Dictionary<UIElement, bool> _rungShown = [];
 
     /// <summary>
-    /// Show or hide a rung of the HUD, fading.
-    ///
-    /// <para>
-    /// A rung keeps its place while it fades, and collapses after. With the compositor's implicit show and hide
-    /// animations a rung collapses at once, so the bottom band's auto-height row shrinks under the summary while
-    /// it is still fading, and the summary slides down as it goes.
-    /// </para>
+    /// Show or hide a rung of the HUD, fading. A rung keeps its place while it fades and collapses after, so the
+    /// bottom band does not shrink under it mid-fade.
     /// </summary>
     private void ShowRung(UIElement rung, bool show)
     {
@@ -360,21 +307,16 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         _panelFrame = _settings.DiagnosticsPanelFrame;
         WireMovablePanel();
 
-        // Re-stated here rather than trusted from construction: the page is built when it is navigated to, and
-        // the user may have changed a setting between then and the frame actually loading.
+        // Re-stated here: a setting may have changed between construction and load.
         _viewModel.UseSettings(_settings);
 
         _exitDetector = new ExitGestureDetector(_settings.ExitGesture);
 
 
-        // Input set-up is ISOLATED and non-fatal. It reaches native code (GameInput via Ripcord.Input.Interop), and
-        // a stream is perfectly watchable without a controller — so a failure here must degrade to "no input", never
-        // prevent connecting. Unguarded, a failure ahead of the first status message would leave the static
-        // "Starting…" on screen with nothing reported anywhere.
+        // Input set-up reaches native code and is non-fatal: a failure degrades to no input, never blocks connecting.
         try
         {
-            // The keyboard is on when the setting says so, or when there is no pad to play with (KeyboardActiveFor).
-            // Said in the engines row either way, since a key that does nothing can't tell you why.
+            // The keyboard is on when the setting says so, or when there is no pad (KeyboardActiveFor).
             _keyboardActive = _settings.InputBindings.KeyboardActiveFor(App.Input.PadAttached);
             InputEnginesText.Text = _keyboardActive
                 ? _settings.InputBindings.KeyboardEnabled
@@ -390,10 +332,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
             App.Input.FrameReceived += OnPadFrame;
 
-            // Keyboard support only. The gamepad remap is applied ONCE, by the router, before frames reach
-            // here — so this must be constructed with an EMPTY remap. A remap is not idempotent: applying it
-            // twice swaps a button and swaps it back, or chains A→B→C. If a bound button ever behaves as
-            // though it were unbound, this is the line to look at.
+            // Keyboard support only. The router already applied the gamepad remap, so this takes an empty one:
+            // applying a remap twice swaps a button back or chains it.
             _inputSource = new MergedInputSource(
                 pad: _padFrames,
                 _settings.InputBindings with
@@ -410,14 +350,11 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             Debug.WriteLine($"[Ripcord] input initialisation failed: {ex}");
         }
 
-        // Keyboard routing, on the WINDOW ROOT rather than this page: bubbling key events start at the FOCUSED
-        // element (so a focused button consumed Space), and SwapChainPanel is not focusable, so clicking the video
-        // moves focus out of this page's subtree entirely. Subscribing at the root makes delivery focus-independent.
+        // The on-screen controls are wired here but shown once the stream is live (OnStatusChanged).
         WireConsoleButtons();
 
-        // The controls are not shown here: they appear once the stream is live (OnStatusChanged), since before
-        // that there is nothing for them to press.
-
+        // Key routing on the window root, not this page: key events start at the focused element, and clicking the
+        // video (a non-focusable SwapChainPanel) moves focus out of this page's subtree.
         _keyRoot = App.MainWindow?.Content as UIElement ?? this;
         _keyRoot.PreviewKeyDown += OnPageKeyDown;
         _keyRoot.PreviewKeyUp += OnPageKeyUp;
@@ -427,8 +364,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             window.Activated += OnWindowActivated;
 
-            // Which display the window is on decides whether the renderer presents HDR10 or tone-mapped SDR,
-            // so a drag to another monitor has to reach it. See OnAppWindowChanged.
+            // The display decides HDR10 or tone-mapped SDR, so a move to another monitor must reach the renderer.
             _displayId = CurrentDisplayId(window.AppWindow);
             window.AppWindow.Changed += OnAppWindowChanged;
         }
@@ -438,37 +374,32 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         FocusStreamSurface();
 
-        // async void is confined to this one launcher, and it cannot throw: StartSessionAsync handles its own
-        // failures and reports them through the status overlay.
+        // Cannot throw: StartSessionAsync reports its own failures through the status overlay.
         _ = StartSessionAsync();
     }
 
     private async Task StartSessionAsync()
     {
-        // The previous attempt's last line must not be up while this one is deciding what to say. Covers
-        // retry as well as a first connect, since retry comes back through here.
+        // Clear the previous attempt's last line; retry comes back through here too.
         _viewModel.ResetConnect();
 
         _connectCts = new CancellationTokenSource();
 
-        // Diagnostics run from here on, before the session exists: an empty panel is least useful precisely
-        // while something is failing to connect, and the GPU/adapter rows are already meaningful at this point.
+        // Diagnostics run from here, before the session exists, so a failing connect still has a panel.
         _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _statsTimer.Tick += StatsTick;
         _statsTimer.Start();
 
         StartTrace();
 
-        // A diagnostics row, not a gate. ConnectFlow independently refuses to connect without the constants;
-        // this is the panel saying so, and it has to be written whether or not anyone opens the panel.
+        // A diagnostics row, not a gate: ConnectFlow itself refuses to connect without the constants.
         if (_services.Sessions.Availability is { Available: false } unavailable)
         {
             D3D12StatusText.Text = $"Control constants NOT loaded — {unavailable.Detail}";
         }
 
-        // The sequence itself is portable and tested off-device; this page supplies the one part that needs a
-        // GPU (IVideoPipelinePreparer, implemented below) and renders each stage as it is announced.
-        // Through the probe, which runs the native query off the UI thread (NativeCapabilityAccessTests).
+        // This page supplies the part that needs a GPU (IVideoPipelinePreparer, below). The probe runs the native
+        // query off the UI thread (NativeCapabilityAccessTests).
         IVideoCapabilitiesProbe capabilities = _services.VideoCapabilities;
         var flow = new ConnectFlow(
             _services.Sessions, _services.WakeCoordinator, this, capabilities.IsHevcDecodeAvailableAsync);
@@ -476,8 +407,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             _viewModel.ShowConnectStage(stage);
 
-            // And to the trace, because the surface keeps only the current stage. A connect that sits in one
-            // of these for minutes is indistinguishable, on screen, from a connect that never started.
+            // Also to the trace: the surface keeps only the current stage.
             _services.DiagnosticTrace?.Invoke(
                 $"connect stage [{stage.Phase}] {stage.Headline} - {stage.Detail}");
         });
@@ -497,62 +427,49 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             plan = plan with { Config = plan.Config with { RequestedDynamicRange = DynamicRange.Sdr } };
         }
 
-        // A real power monitor, so the adaptive controller's battery / energy-saver / critical-battery caps can
-        // actually engage. Without one injected, SessionController falls back to UnknownPowerThermalMonitor,
-        // which always claims external power — meaning a handheld on battery would stream at full desktop quality.
-        // Bracketed with trace lines, because everything between the flow's last stage and the account route's
-        // first line is device work on the UI path - a power monitor, a controller, the open - and a connect
-        // that sits here would otherwise leave nothing in the trace.
+        // A real power monitor, so the adaptive controller's battery and energy-saver caps can engage; the fallback
+        // always claims external power. Trace lines bracket the device work so a stalled connect leaves a mark.
         void Trace(string line) => _services.DiagnosticTrace?.Invoke(line);
 
         Trace("connect: building the power monitor");
         _powerMonitor = PowerThermalMonitor.ForCurrentPlatform();
         Trace("connect: power monitor built");
 
-        // Keep whatever headline the flow last set and replace only the detail, so the console's own progress
-        // lines land under "Connecting to your console…" instead of replacing it.
+        // Keep the flow's headline and replace only the detail.
         var connectProgress = new Progress<string>(line =>
         {
             _services.DiagnosticTrace?.Invoke($"connect: {line}");
 
-            // **Nothing on screen once the picture is up.** The control channel goes on narrating after the
-            // stream is live - "DataReceived" and its neighbours - and passing those lines to ShowStatus would
-            // re-raise the overlay that Streaming has just dismissed: "Connecting to your console…" sitting
-            // over a running stream with a protocol word underneath it.
-            //
-            // The right half to guard is this one, not ShowStatus: a connect reporter has nothing to say
-            // after the connect, while ShowStatus still has to work for Degraded and for a failure.
+            // Nothing on screen once the picture is up: the control channel keeps reporting, and ShowStatus would
+            // re-raise the overlay over a live stream.
             if (_viewModel.State.IsStreamLive)
             {
                 return;
             }
 
-            // Nor once the connect has failed. Progress posts, so a line reported just before the failure can
-            // arrive after it, and ShowStatus would turn the failure back into a busy screen.
+            // Nor once the connect has failed: Progress posts, so a late line would turn the failure back into a
+            // busy screen.
             if (_viewModel.State.StatusActionsVisible)
             {
                 return;
             }
 
-            // **The stages are for everybody; this line is not.** What the flow reports - "Preparing video",
-            // "Checking credentials", "Connecting to your console" - is written for a player. What arrives
-            // here is the protocol narrating itself: PreludeEstablished, DataReceived, registered. It is the
-            // difference between a connect that explains itself and one that looks like it is leaking, so it
-            // follows the diagnostics setting the user already has rather than a second switch meaning the
-            // same thing.
-            if (_settings.DiagnosticsRungOnConnect != DiagnosticsRung.Full)
+            // Raw protocol lines show only at the Full diagnostics rung; below it, ConnectProgressCopy gives the
+            // player-facing milestones.
+            string? shown = _settings.DiagnosticsRungOnConnect == DiagnosticsRung.Full
+                ? line
+                : ConnectProgressCopy.ForPlayer(line);
+            if (shown is null)
             {
                 return;
             }
 
-            ShowStatus(_viewModel.State.StatusHeadline, line, terminal: false);
+            ShowStatus(_viewModel.State.StatusHeadline, shown, terminal: false);
         });
 
-        // The controller owns everything from here: handshake, media/input routing, stall detection, reconnect.
-        // The session it is handed owns whatever its route holds open, so teardown stays the controller's
-        // ordinary dispose regardless of how the console was reached.
-        // A retry asks the console to wake before it reconnects (WakeBeforeRetry). Its lines go under the
-        // reconnect's headline, guarded as the connect's own are: nothing over a live stream or a failure.
+        // The controller owns everything from here: handshake, media and input routing, stall detection, reconnect
+        // and teardown. A retry asks the console to wake first (WakeBeforeRetry); its lines are guarded like the
+        // connect's.
         var wakeProgress = new Progress<string>(line =>
         {
             _services.DiagnosticTrace?.Invoke($"reconnect wake: {line}");
@@ -585,15 +502,14 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// The session's login-passcode provider: show the PIN dialog on the UI thread and return the digits, or
-    /// null if the user cancelled. Called from the session's connect thread, so it marshals onto the
-    /// dispatcher; the session's own cancellation closes the dialog if the user leaves mid-prompt.
+    /// The session's login-passcode provider: shows the PIN dialog and returns the digits, or null if cancelled.
+    /// Called from the session's connect thread, so it marshals onto the dispatcher.
     /// </summary>
     private Task<string?> RequestLoginPinAsync(bool isRetry, CancellationToken cancellationToken)
     {
         var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // The time on the prompt is the person's, so the connect deadline stops for it (HoldConnectDeadline).
+        // The connect deadline stops while the prompt is open (HoldConnectDeadline).
         IDisposable? hold = _controller?.HoldConnectDeadline();
         _ = tcs.Task.ContinueWith(answered =>
         {
@@ -610,9 +526,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             {
                 var dialog = new LoginPinDialog(isRetry) { XamlRoot = XamlRoot };
 
-                // Posted, never called here: the token is cancelled from wherever cancellation happens, which for
-                // the connect deadline is a thread-pool timer, and Hide() off the UI thread throws
-                // RPC_E_WRONG_THREAD. Thrown from a cancellation callback, that takes the process down.
+                // Posted, never called here: cancellation can fire on a thread-pool timer, and Hide() off the UI
+                // thread throws RPC_E_WRONG_THREAD, which from a cancellation callback takes the process down.
                 using CancellationTokenRegistration reg = cancellationToken.Register(() =>
                     _dispatcherQueue.TryEnqueue(() =>
                     {
@@ -622,7 +537,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                         }
                         catch (Exception)
                         {
-                            // Already closed, or the window has gone: either way there is nothing left to hide.
+                            // Already closed, or the window has gone.
                         }
                     }));
                 ContentDialogResult result = await ModalHost.ShowAsync(
@@ -632,8 +547,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             }
             catch (Exception)
             {
-                // A dialog failure (e.g. no XamlRoot during teardown) must not hang the connect — treat as
-                // cancelled so the session fails with its own clear "no passcode entered" message.
+                // A dialog failure (no XamlRoot during teardown, say) must not hang the connect: treat it as
+                // cancelled.
                 tcs.TrySetResult(null);
             }
         });
@@ -647,10 +562,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// <see cref="IVideoPipelinePreparer"/>, implemented explicitly because it is a seam ConnectFlow calls,
-    /// not part of the page's own surface. Implemented by the page rather than by an adapter class because
-    /// the pipeline it creates is a page field with a page lifetime — an adapter would exist only to hold a
-    /// reference back here.
+    /// <see cref="IVideoPipelinePreparer"/>, the seam ConnectFlow calls. The pipeline is a page field with a page
+    /// lifetime.
     /// </summary>
     Task<PreparedVideo> IVideoPipelinePreparer.PrepareAsync(SessionConfig config, CancellationToken cancellationToken)
         => InitVideoPipelineAsync(config);
@@ -664,10 +577,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             .DisplayId.Value;
 
     /// <summary>
-    /// Tell the pipeline when the window lands on a different monitor, so the renderer re-reads whether the
-    /// display now showing the video is in HDR. Checked on every move and resize, since either can carry the
-    /// window across, but only a change of display reaches the pipeline, and that call only raises a flag the
-    /// decode worker picks up between frames.
+    /// Tell the pipeline when the window lands on a different monitor, so the renderer re-reads whether that
+    /// display is in HDR. The call only raises a flag the decode worker picks up between frames.
     /// </summary>
     private void OnAppWindowChanged(
         Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
@@ -709,14 +620,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         var panelNative = VideoPanel.As<ISwapChainPanelNative>();
         Marshal.ThrowExceptionForHR(panelNative.SetSwapChain(new IntPtr((long)_pipeline.SwapChainPointer)));
 
-        // The view-model can read the pipeline from here on; before this, IsReady is false and the diagnostics
-        // readout reports its empty state rather than zeroes that look like real measurements.
+        // From here the view-model can read the pipeline; before, the readout shows its empty state.
         _pipelineStats.Attach(_pipeline);
 
         AdapterText.Text = $"GPU: {_pipeline.ActiveAdapterDescription}";
 
-        // Keep the swap chain sized to the panel in physical pixels. These only publish values for the
-        // decode worker to pick up, so they never block this (UI) thread on GPU work.
+        // Keep the swap chain sized to the panel in physical pixels. These only publish values for the decode
+        // worker, so they never block the UI thread.
         VideoPanel.SizeChanged += OnVideoPanelSizeChanged;
         VideoPanel.CompositionScaleChanged += OnVideoPanelScaleChanged;
         UpdateSwapChainSize();
@@ -736,13 +646,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     // ---- status ----
 
     /// <summary>
-    /// A lifecycle change. What the overlay <em>says</em> about each one is the view-model's; what remains here
-    /// is the device half — the presenter, keep-display-awake, and the exit hint.
+    /// A lifecycle change. The wording is the view-model's; this does the presenter, keep-display-awake and the
+    /// exit hint.
     /// </summary>
     private void OnStatusChanged(SessionStatus status)
     {
-        // Published from the controller's background loop, so marshal before touching XAML.
-        // Every transition, so a connect that ends somewhere unexpected says where it went.
+        // Published from the controller's background loop, so marshal before touching XAML. Every transition
+        // is traced.
         _services.DiagnosticTrace?.Invoke($"status: {status.Lifecycle} (attempt {status.ReconnectAttempt}): {status.Detail}"
             + (status.Reason is null ? string.Empty : $" ({status.Reason})"));
 
@@ -750,8 +660,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             _viewModel.ApplyLifecycle(status);
 
-            // Who owns the pad follows the session being live: an edge pushed from here, not a bool the window
-            // polls this page for.
+            // The session being live decides who owns the pad.
             UpdateSessionScope(status.IsLive);
 
             switch (status.Lifecycle)
@@ -760,7 +669,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                     EnterImmersiveMode();
                     _ = ShowExitHintBriefly();
 
-                    // Once as the picture arrives, so they are discoverable, then they time out as usual.
+                    // Shown once as the picture arrives, then they time out as usual.
                     ShowTouchControls();
                     break;
 
@@ -768,6 +677,17 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                 case SessionLifecycle.Ended:
                     LeaveImmersiveMode();
                     _startModeApplied = false;
+
+                    // The console ended it: ask whether it is still awake, so the screen offers what will work.
+                    // Ends with the attempt, on a retry or on leaving.
+                    if (status.Lifecycle == SessionLifecycle.Ended
+                        && _console is { } ended
+                        && _connectCts is { } attempt)
+                    {
+                        _ = ConsoleEndCheck.WatchAsync(
+                            _services.ReachabilityProbe, ended, _viewModel.ReportConsoleAfterEnd, attempt.Token);
+                    }
+
                     break;
             }
 
@@ -783,15 +703,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
     private void HideStatus() => _viewModel.HideStatus();
 
-    /// <summary>
-    /// Take the connect composition off the picture, identity last.
-    ///
-    /// <para>
-    /// Identity last because it is the element the <c>ConnectedAnimation</c> carried here from the card: the
-    /// console's mark arrives first and leaves last, so the whole sequence reads as one object travelling
-    /// rather than two screens swapping.
-    /// </para>
-    /// </summary>
+    /// <summary>Take the connect composition off the picture, identity last.</summary>
     private void FadeOutStatusOverlay()
     {
         var fade = new Storyboard();
@@ -807,8 +719,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         Storyboard.SetTargetProperty(opacity, "Opacity");
         fade.Children.Add(opacity);
 
-        // Collapsed only once it is invisible: leaving it Visible at zero opacity would keep it in the hit
-        // test, and a transparent panel over a running game swallows the first click.
+        // Collapsed once invisible: left Visible at zero opacity it would swallow the first click over the game.
         fade.Completed += (_, _) =>
         {
             StatusOverlay.Visibility = Visibility.Collapsed;
@@ -818,16 +729,11 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         fade.Begin();
     }
 
-    /// <summary>
-    /// Project the whole view-model state onto the controls. One method rather than per-property handlers,
-    /// because the state arrives as one value and cannot be half-applied.
-    /// </summary>
+    /// <summary>Project the whole view-model state onto the controls.</summary>
     private void Render(SessionViewState s)
     {
-        // Faded rather than switched, on the way out only. The first decoded frame is the moment the player
-        // has been waiting for, and a hard cut from the connect composition to the picture throws away the
-        // one transition worth having. Opacity ONLY, which is exactly and only what Ripcord.Motion.xaml
-        // permits on the video layer, and skipped entirely when motion is off.
+        // Faded on the way out only, opacity only (all Ripcord.Motion.xaml permits on the video layer), and
+        // skipped when motion is off.
         if (!s.StatusVisible && StatusOverlay.Visibility == Visibility.Visible && AppMotion.Enabled)
         {
             FadeOutStatusOverlay();
@@ -839,7 +745,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         }
 
         StatusPlate.Visibility = Vis(s.StatusOverPicture);
-        // Said out loud when the headline changes: a new phase, a failure. Detail lines alone are progress chatter.
+        // Announced when the headline changes; detail lines alone are progress chatter.
         if (s.StatusVisible && StatusHeadline.Text != s.StatusHeadline)
         {
             Announcer.Announce(StatusHeadline, $"{s.StatusHeadline} {s.StatusDetail}", important: s.StatusActionsVisible);
@@ -852,8 +758,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         RenderTrail(s);
         StatusActions.Visibility = Vis(s.StatusActionsVisible);
 
-        // Which action leads: Try again after a failure, Back once the console ended the stream itself (most
-        // often a rest the player just chose). The accent marks the leader; InitialFocus follows it.
+        // Which action leads: Try again after a failure, Back once the console ended the stream itself. The accent
+        // marks the leader; InitialFocus follows it.
         RetryButton.Content = s.StatusRetryLabel;
         Style accent = (Style)Application.Current.Resources["AccentButtonStyle"];
         Style plain = (Style)Application.Current.Resources["DefaultButtonStyle"];
@@ -864,14 +770,11 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         ControllerConnectedText.Text = s.ConnectedControllers;
 
-        // Rung 1. Cheap enough to keep current unconditionally, unlike the panel below: it is two
-        // properties, and it has to be right the instant it becomes visible.
+        // Rung 1, kept current unconditionally: it has to be right the instant it becomes visible.
         ShowRung(HealthAlert, s.AlertVisible);
         if (s.AlertVisible)
         {
-            // The NOTICE, not the bare verdict: a verdict plus one clause saying what to do about it. Rung 1
-            // is the only rung most players will ever see, and "Losing packets on the network" on its own
-            // names a problem and offers nothing.
+            // The notice, not the bare verdict: the verdict plus what to do about it.
             if (AlertText.Text != s.Diagnostics.HealthNotice)
             {
                 Announcer.Announce(AlertText, s.Diagnostics.HealthNotice, important: true);
@@ -880,15 +783,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             AlertText.Text = s.Diagnostics.HealthNotice;
             RenderHealthDot(AlertDot, s.Diagnostics.HealthLevel);
 
-            // Named for the input actually in the player's hands. A pad gets neither pill: every route out
-            // of rung 1 is one a pad cannot walk, and naming one would be worse than saying nothing.
+            // Named for the input in the player's hands. A pad gets neither pill: it has no route out of rung 1.
             AlertKeyPill.Visibility = Vis(s.AlertHint == AlertHint.Key);
             AlertTapPill.Visibility = Vis(s.AlertHint == AlertHint.Tap);
         }
 
-        // The rung in the state is the one source of truth for how much of the HUD is up; nothing reads
-        // DiagnosticsPanel.Visibility for it.
-        // The decoded size is not known until the first frame, so placement cannot be settled at load.
+        // The rung in the state is the one source of truth for how much of the HUD is up. The decoded size is
+        // not known until the first frame, so placement cannot be settled at load.
         ApplyDiagnosticsPlacement();
 
         ShowRung(DiagnosticsSummary, s.Rung == DiagnosticsRung.Summary);
@@ -899,22 +800,18 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             RenderSummary(s.Diagnostics, s.StatusVisible);
         }
 
-        // The state is kept current twice a second regardless; assigning two dozen text properties on a
-        // collapsed panel is the part worth skipping.
+        // Skip assigning the text properties while the panel is collapsed.
         if (s.Rung == DiagnosticsRung.Full)
         {
             RenderDiagnostics(s.Diagnostics);
         }
     }
 
-    /// <summary>
-    /// Rung 2. Four numbers, and colour only where a reading has crossed its own threshold — the same grammar
-    /// the sparklines use, for the same reason: a row of four coloured numbers would say nothing.
-    /// </summary>
+    /// <summary>Rung 2: four numbers, coloured only where a reading has crossed its threshold.</summary>
     private void RenderSummary(SessionDiagnosticsState d, bool statusVisible)
     {
-        // The verdict goes while the status screen is up: "Reconnecting…" above "The stream has stopped" is two
-        // messages about one problem. The numbers and Details stay, since they are what help then.
+        // The verdict hides while the status screen is up, so one problem is not reported twice. The numbers and
+        // Details stay.
         SummaryHealth.Visibility = Vis(!statusVisible);
         SummaryHealthDivider.Visibility = Vis(!statusVisible);
 
@@ -928,8 +825,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         SummaryBitrateText.Text = d.HeroBitrate;
         SummaryLossText.Text = d.HeroLoss;
 
-        // Resolution and bitrate have no threshold of their own: the first is what was asked for and the
-        // second is a magnitude. Only frames and loss can be wrong by themselves.
+        // Resolution and bitrate have no threshold; only frames and loss can be wrong by themselves.
         ApplySeverity(SummaryFpsText, d.FramesSeverity);
         ApplySeverity(SummaryLossText, d.LossSeverity);
 
@@ -987,22 +883,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         RenderHealthDot(HealthDot, d.HealthLevel);
     }
 
-    /// <summary>
-    /// Rebuild the pill row, but only when the set has actually changed — this is the one part of the readout
-    /// that creates elements rather than assigning text, and doing it twice a second churns layout for no
-    /// visible difference. The view-model decides WHICH pills; this decides when redrawing is worth it.
-    /// </summary>
+    /// <summary>Rebuild the full panel's pill row when the set has changed.</summary>
     private void RenderCapabilityPills(SessionDiagnosticsState d)
         => RenderPills(CapabilityPills, d, ref _renderedPillSignature);
 
     /// <summary>
-    /// Rebuild a pill row, but only when the set has actually changed - these are otherwise reconstructed
-    /// twice a second for a row that changes about twice a session.
-    ///
-    /// <para>
-    /// The cached signature belongs to the TARGET, not to the page. Two rungs show the same pills, and one
-    /// shared cache would let whichever rendered first convince the other it was already up to date.
-    /// </para>
+    /// Rebuild a pill row, only when the set has changed. The cached signature belongs to the target: two rungs
+    /// show the same pills, and a shared cache would let one convince the other it was up to date.
     /// </summary>
     private static void RenderPills(ItemsControl target, SessionDiagnosticsState d, ref string cachedSignature)
     {
@@ -1018,8 +905,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             target.Items.Add(new Border
             {
-                // Application.Current.Resources, not this page's: the pill styles are shared, and a page's
-                // own dictionary does not see app-level ones.
+                // Application.Current.Resources, not this page's: the pill styles are app-level.
                 Style = (Style)Application.Current.Resources[
                     pill.Accent ? "RipcordAccentPillStyle" : "RipcordPillStyle"],
                 Margin = new Thickness(0, 0, 6, 0),
@@ -1034,10 +920,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// The DOT carries the verdict's colour, not the headline: coloured body text fails contrast in some themes
-    /// and reads as an error even when the verdict is "healthy". Theme brushes rather than hardcoded colours —
-    /// literals such as LimeGreen/Orange are wrong in light theme and invisible in high contrast — and looked up
-    /// defensively, so a missing key can never crash the overlay.
+    /// The dot carries the verdict's colour, not the headline. Theme brushes, looked up defensively so a missing
+    /// key cannot crash the overlay.
     /// </summary>
     private void RenderHealthDot(Shape dot, StreamHealthLevel level)
     {
@@ -1056,9 +940,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// A plotted metric's stroke. Neutral while the reading is inside its threshold, which is what makes a
-    /// coloured line worth looking at; resolved defensively, like the health dot, so a missing key leaves the
-    /// previous stroke rather than crashing the overlay or inventing a colour the design system does not own.
+    /// A plotted metric's stroke: neutral while the reading is inside its threshold. Null when the key is missing,
+    /// so the caller keeps the previous stroke.
     /// </summary>
     private static Brush? SeverityBrush(MetricSeverity severity)
     {
@@ -1074,15 +957,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             : null;
     }
 
-    /// <summary>
-    /// Put the console's identity where its card's mark sat.
-    ///
-    /// <para>
-    /// This is the whole of "connect is the card becoming the window rather than a new place you navigated
-    /// to": the ConnectedAnimation lands the card's mark up here, and finding the same mark and the same name
-    /// still on screen is what makes the transition read as continuous rather than as a jump.
-    /// </para>
-    /// </summary>
+    /// <summary>Put the console's mark and name where the connect animation lands the card's mark.</summary>
     private void ShowConnectIdentity()
     {
         if (_console is null)
@@ -1098,13 +973,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Light the trail as far as the connect has travelled.
-    ///
-    /// <para>
-    /// A terminal stage keeps the phase it failed in and stops there rather than dimming to nothing: where it
-    /// got to is the useful half of what went wrong, and a player who watched it stop at the second dash
-    /// already knows the console never came up.
-    /// </para>
+    /// Light the trail as far as the connect has travelled. A terminal stage keeps the phase it failed in.
     /// </summary>
     private void RenderTrail(SessionViewState s)
     {
@@ -1112,8 +981,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         StatusTrail.Visibility = Vis(hasPhase);
 
-        // Only when there is something in progress that the trail cannot describe. Both hidden at rest, so a
-        // terminal state does not leave a bar cycling under a message saying it stopped.
+        // The bar shows only for progress the trail cannot describe, and never at rest.
         StatusBusyBar.Visibility = Vis(s.StatusVisible && s.Phase is null && s.StatusBusy);
 
         if (!hasPhase)
@@ -1128,18 +996,14 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             _ => 3,
         };
 
-        // The console's own accent for the trail, resolved through AccentResources so high contrast drops it
-        // to a system brush rather than painting decorative colour where the palette forbids it. The wedge
-        // takes the ordinary foreground, set in the markup: it is the app's mark, not the console's. Looked up
-        // here, from the app's resources, it would take the Windows theme rather than this page's Dark: a black
-        // wedge on the connect screen in Light.
+        // The console's accent, through AccentResources so high contrast falls back to a system brush. The wedge's
+        // foreground is set in markup: looked up here it would take the Windows theme, not this page's Dark.
         ConsoleFamily family = ConsoleFamily.ForPlatformName(_console?.Platform);
         StatusTrail.Accent = AccentResources.Brush(family.Accent);
         StatusTrail.Reached = reached;
 
-        // Breathes while it waits; still once the screen is asking the player for something. And dimmed then,
-        // not reddened: design.md's failure is the mark dimming, because a console that went to rest mode is
-        // behaving normally.
+        // Breathes while it waits. Still and dimmed, not reddened, once the screen is asking the player for
+        // something (design.md).
         StatusTrail.Breathing = s.StatusBusy && !s.StatusActionsVisible;
         StatusTrail.Opacity = s.StatusActionsVisible ? 0.5 : 1.0;
     }
@@ -1149,13 +1013,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         => [DiagGroupStatus, DiagGroupTarget, DiagGroupMetrics, DiagGroupPipeline, DiagGroupDevice];
 
     /// <summary>
-    /// Turn the panel on its side when it is sitting in a letterbox bar: a bar is wide and short, so the column
-    /// becomes a row and the panel stops scrolling. In the pillarbox rail and the overlay it stays a tall narrow
-    /// column.
-    ///
-    /// <para>
-    /// A layout change rather than a second panel, because two copies of the markup would have to be kept in step.
-    /// </para>
+    /// Lay the panel out as a row when it sits in a letterbox bar, where it also stops scrolling. In the pillarbox
+    /// rail and the overlay it stays a tall narrow column.
     /// </summary>
     private void ApplyDiagnosticsLayout(bool sheet)
     {
@@ -1174,8 +1033,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             if (sheet)
             {
-                // Star-sized rather than auto: the groups hold wildly different amounts of text, and letting
-                // them size to content puts the sparklines in whatever width is left over.
+                // Star-sized, not auto: sized to content, the sparklines get whatever width is left over.
                 DiagnosticsBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 Grid.SetRow(group, 0);
                 Grid.SetColumn(group, index);
@@ -1194,13 +1052,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
-    /// Claim the pad for the console, or release it.
-    ///
-    /// <para>
-    /// Tied to the session actually being live rather than to this page existing: while "Connecting…" is on
-    /// screen the pad should still drive the interface, so someone can back out of a console that is not
-    /// answering.
-    /// </para>
+    /// Claim the pad for the console, or release it. Tied to the session being live, so the pad still drives the
+    /// interface while "Connecting…" is on screen.
     /// </summary>
     private void UpdateSessionScope(bool live)
     {
@@ -1210,15 +1063,12 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                 InputScopeKind.Session,
 
                 // Forwarding resumes when this scope is on top and stops when anything covers it. Setting
-                // SuspendInputForwarding also pushes one neutral frame to the console, which is what releases
-                // whatever was physically held at that moment — the combination that opened a dialog must not
-                // stay down inside the game underneath.
+                // SuspendInputForwarding also pushes one neutral frame, which releases whatever was physically held.
                 onActivated: () => SetForwarding(true),
                 onDeactivated: () => SetForwarding(false));
 
-            // Deliberately no focusRoot: a session has nothing to come back to. Uncovering a stream should
-            // resume forwarding and put keys back on the video surface, not restore a caret onto whichever
-            // HUD button happened to be focused when a dialog opened over it.
+            // No focusRoot: uncovering a stream resumes forwarding and puts keys back on the video surface, not on
+            // a HUD button.
 
             App.Input.Scopes.Push(_sessionScope);
             return;
@@ -1248,8 +1098,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Set once an HDR stream could not be drawn here, and kept for the rest of the page: every later connect asks
-    /// for SDR, so a GPU without the zero-copy path the HDR picture needs gets a picture rather than a blank one.
+    /// Set once an HDR stream could not be drawn here. Every later connect on this page asks for SDR.
     /// </summary>
     private bool _forceSdr;
 
@@ -1292,18 +1141,15 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private IShellNavigator Shell => _services.Shell;
 
     /// <summary>
-    /// Fullscreen with the chrome out of the way, and the display kept awake. A remote play stream is the whole
-    /// point of the window while it is running, and without the request the screen would blank mid-game,
-    /// because a gamepad is not "user activity" to Windows.
+    /// Fullscreen with the chrome out of the way, and the display kept awake: a gamepad is not user activity to
+    /// Windows, so the screen would otherwise blank mid-game.
     /// </summary>
     private void EnterImmersiveMode()
     {
         KeepDisplayAwake(true);
 
-        // "Full screen when a stream starts" is a start preference, applied once per connection. Streaming
-        // resumes after every reconnect too, and applying it then would override the player's own choice:
-        // someone who had pressed Esc for a window would be put back in full screen when the Wi-Fi came back.
-        // After the first time, the window stays in whatever mode the player has it.
+        // A start preference, applied once per connection: Streaming resumes after every reconnect, and applying
+        // it then would override the mode the player has chosen since.
         if (_settings.FullScreenOnConnect && !_enteredFullScreen && !_startModeApplied)
         {
             Shell.SetFullScreen(true);
@@ -1349,16 +1195,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             : EsContinuous);
     }
 
-    // DllImport rather than the source-generated LibraryImport: the latter emits unsafe marshalling code and so
-    // requires AllowUnsafeBlocks for the entire project, which is a poor trade for a single call taking and
-    // returning a uint. There is nothing to marshal here.
+    // DllImport, not LibraryImport, which would require AllowUnsafeBlocks for the whole project.
     [DllImport("kernel32.dll")]
     private static extern uint SetThreadExecutionState(uint esFlags);
 
     private Task ShowExitHintBriefly()
     {
-        // With no controller attached, the controller's gesture is no way out at all, and naming one pad's buttons
-        // for it would teach Xbox names to someone holding nothing.
+        // With no controller attached, the gesture is no way out: name Esc instead.
         if (_settings.ExitGesture == ExitGesture.None || !App.Input.PadAttached)
         {
             ExitHintText.Text = Strings.Session_PressEscToLeave;
@@ -1377,8 +1220,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Fade the hint out after a few seconds. Guarded because the page can be torn down while this is pending,
-    /// and touching XAML after unload would throw on a thread nobody is watching.
+    /// Hide the hint after a few seconds. Guarded: the page can be torn down while this is pending.
     /// </summary>
     private async Task HideExitHintAfterDelay()
     {
@@ -1409,17 +1251,12 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
     /// <summary>
     /// The session's own keys: Escape steps out, F11 toggles fullscreen, F3 toggles diagnostics. True when one
-    /// was handled.
-    ///
-    /// <para>
-    /// Declines while a popup or dialog is open, because Escape belongs to that first: the disconnect prompt is
-    /// a dialog, and this runs on a tunnelling handler at the window root, so it sees the key before the dialog.
-    /// </para>
+    /// was handled. Declines while a popup or dialog is open: this runs on a tunnelling handler at the window
+    /// root, so it sees Escape before the dialog does.
     /// </summary>
     private bool TryHandleReservedKey(Windows.System.VirtualKey key)
     {
-        // A tooltip is a popup too, and counting it would make Escape do nothing whenever the pointer rested on a
-        // HUD button long enough to show one. Only a popup that wants the key, a dialog or a flyout, declines.
+        // Tooltips are popups too and do not count: only a dialog or a flyout declines.
         if (XamlRoot is not null
             && VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is not ToolTip))
         {
@@ -1454,11 +1291,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         }
     }
 
-    /// <summary>
-    /// Escape steps back one level rather than ending everything at once: fullscreen → windowed → leave the
-    /// session. One Escape should not drop a live session, and "let me see the desktop for a moment without
-    /// disconnecting" is the more common intent.
-    /// </summary>
+    /// <summary>Escape steps back one level: fullscreen, then windowed, then leave the session.</summary>
     private void ExitAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
@@ -1512,21 +1345,15 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     {
         ShowStatus(Strings.Session_Connecting, Strings.Session_StartingNewSession, terminal: false);
 
-        // The whole attempt, not just the controller: StartSessionAsync builds a new video pipeline, stats timer,
-        // trace and cancellation source, and would overwrite the old ones while they still hold a D3D12 device, a
-        // decoder, a swap chain, an audio stream and a worker thread.
+        // The whole attempt, not just the controller: StartSessionAsync would overwrite a pipeline, timer, trace
+        // and cancellation source that still hold a device, a decoder, a swap chain and a worker thread.
         await TeardownAttemptAsync();
         await StartSessionAsync();
     }
 
     /// <summary>
-    /// Dismiss the stream layer. That unloads this page, which triggers Page_Unloaded and the async teardown.
-    ///
-    /// <para>
-    /// For a live session this first confirms (unless the user turned that off), letting them pick rest-vs-awake
-    /// for this disconnect. A non-live session — still connecting, or already failed — skips the prompt: there is
-    /// nothing to rest, and a second dialog on the way out of a failed connect is just friction.
-    /// </para>
+    /// Dismiss the stream layer, which unloads this page and starts the teardown. A live session first confirms
+    /// (unless that is turned off) and offers rest or awake; a non-live one skips the prompt.
     /// </summary>
     private async void LeaveSession()
     {
@@ -1542,24 +1369,21 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             _confirmingLeave = true;
 
-            // The prompt owns the pad while it is up. That is ModalHost's doing rather than this method's,
-            // and it is what stops presses leaking into the game behind it: the session's deactivation edge
-            // suspends forwarding and releases whatever is held, and the matching pop restores forwarding on
-            // every exit path — including "Stay connected", where the session keeps running.
+            // ModalHost gives the prompt the pad: the session scope's deactivation suspends forwarding and
+            // releases what is held, and the pop restores forwarding on every exit path.
             try
             {
                 var dialog = new DisconnectDialog(_settings.RestConsoleOnDisconnect) { XamlRoot = XamlRoot };
                 if (await ModalHost.ShowAsync(dialog) != ContentDialogResult.Primary)
                 {
-                    return; // "Stay connected" — the session keeps running
+                    return; // "Stay connected": the session keeps running
                 }
 
                 restMode = dialog.RestConsole;
             }
             catch (Exception)
             {
-                // A dialog that cannot show (e.g. torn-down XamlRoot) must not trap the user in the session.
-                // Fall through and leave using the standing default.
+                // A dialog that cannot show must not trap the user in the session: leave with the standing default.
             }
             finally
             {
@@ -1575,25 +1399,21 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         _leaving = true;
         _connectCts?.Cancel();
 
-        // The rest choice is made here, at disconnect, not frozen at connect — so push it to the live session
-        // before teardown reads it.
+        // The rest choice is made at disconnect, so push it to the live session before teardown reads it.
         if (_controller is not null)
         {
             _controller.RestConsoleOnDisconnect = restMode;
         }
 
         LeaveImmersiveMode();
-        // Hand the console and the rest-on-disconnect intent to the window so the consoles list can re-probe
-        // and, if we asked this console to rest, watch it settle.
+        // The window gets the console and the rest intent, so the consoles list can re-probe and watch it settle.
         Shell.CloseStream(_console?.Host, restMode);
     }
 
     // ---- input ----
 
     /// <summary>
-    /// A pad was attached or detached. The transport enum is mapped onto the portable one here because it lives
-    /// in the Windows-only input assembly; everything after that — the set, and what the label reads for none,
-    /// one or several — belongs to the view-model.
+    /// A pad was attached or detached. Maps the transport enum onto the portable one; the rest is the view-model's.
     /// </summary>
     private void OnConnectionChanged(ControllerConnectionEvent evt)
         => _viewModel.ApplyControllerConnection(
@@ -1609,12 +1429,11 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
     private void OnPadFrame(ControllerStateFrame frame)
     {
-        // To the console first: this is the only path a pad frame takes into _inputSource. Without it a stream
-        // receives the keyboard and the on-screen buttons and no controller at all.
+        // To the console first: this is the only path a pad frame takes into _inputSource.
         _padFrames.OnNext(frame);
 
-        // Runs on the input thread. The exit gesture is evaluated here rather than in MainWindow because
-        // MainWindow deliberately ignores the pad while a stream is capturing it.
+        // Runs on the input thread. The exit gesture is evaluated here because MainWindow ignores the pad while a
+        // stream is capturing it.
         bool exit = _exitDetector?.Update(frame, DateTimeOffset.UtcNow) == true;
         double progress = _exitDetector?.Progress ?? 0;
 
@@ -1629,8 +1448,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             ExitProgressBar.Value = progress;
             ExitProgressPanel.Visibility = progress is > 0 and < 1 ? Visibility.Visible : Visibility.Collapsed;
 
-            // The live pad readout is in Settings, beside the bindings it helps check. On the UI thread,
-            // nothing here reads the frame except the exit gesture above.
+            // Nothing else reads the frame on the UI thread; the live pad readout is in Settings.
         });
     }
 
@@ -1655,10 +1473,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         _pipeline.Resize(width, height);
         _pipeline.SetCompositionScale(scaleX, scaleY);
 
-        // Black until the first frame. The swap chain is premultiplied and its buffers start transparent, and
-        // a transparent panel shows the window under it, which Windows paints white in Light: uncleared, the
-        // connect screen goes white the moment this attaches. Queued after the resize, so the buffers it clears
-        // are the ones that will be shown. Once a picture has arrived each frame clears its own.
+        // Black until the first frame: the swap chain's buffers start transparent, and a transparent panel shows
+        // the window under it, white in Light. Queued after the resize so it clears the buffers that will be shown.
         if (!_viewModel.State.IsStreamLive)
         {
             _pipeline.RenderClear(0, 0, 0);
@@ -1668,22 +1484,16 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     // ---- diagnostics ----
 
     /// <summary>
-    /// Move focus off the on-screen chrome after it is used.
-    ///
-    /// <para>
-    /// Not required for key delivery — that is handled at the window root, independent of focus — but it
-    /// stops a button keeping a visible focus ring and being re-triggered by Enter. Only when keyboard input
-    /// is enabled: stealing focus otherwise would break Tab access to those buttons for someone who never wanted
-    /// keys sent to the console.
-    /// </para>
+    /// Move focus off the on-screen chrome after it is used, so a button does not keep a focus ring or get
+    /// re-triggered by Enter. Only when keyboard input is active; otherwise it would break Tab access to those
+    /// buttons. Key delivery does not depend on it.
     /// </summary>
     private void FocusStreamSurface()
     {
         if (_keyboardActive)
         {
-            // The one place Programmatic is right, and the exception to the rule everywhere else that focus
-            // must be visible: this takes focus so keystrokes reach the console, not so the user can see where
-            // they are. A focus visual drawn around the video would be a rectangle over the game.
+            // Programmatic, the one exception to visible focus: a focus visual here would be a rectangle over
+            // the game.
             Focus(FocusState.Programmatic);
         }
     }
@@ -1697,18 +1507,11 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private void StreamSurface_PointerMoved(object sender, PointerRoutedEventArgs e) => ShowTouchControls();
 
     /// <summary>
-    /// Reveal the on-screen controls and restart their idle timer.
-    ///
-    /// <para>
-    /// Summoned rather than permanent: the bar carries the only route to the PS button on hardware that has none,
-    /// so it has to be reachable — but it sits over the game, so it must not stay. Any pointer or touch activity
-    /// brings it back.
-    /// </para>
+    /// Reveal the on-screen controls and restart their idle timer. Any pointer or touch activity brings them back.
     /// </summary>
     private void ShowTouchControls()
     {
-        // Only over a live stream. Before one, the bar would sit under "Connecting" and "Couldn't connect"
-        // offering PS and Options to a console that is not listening.
+        // Only over a live stream: before one the console is not listening.
         if (!_viewModel.State.IsStreamLive)
         {
             return;
@@ -1727,8 +1530,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     {
         _touchControlsTimer?.Stop();
 
-        // Never hide mid-press: releasing a button the user is still holding would send a phantom release, and
-        // hiding the control they are touching is its own small betrayal.
+        // Never hide mid-press: releasing a button the user is still holding would send a phantom release.
         if (_virtualButtonsHeld != ControllerButtons.None)
         {
             ShowTouchControls();
@@ -1739,9 +1541,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Take the bar away because the stream went, releasing anything held on it first. Unlike the idle timeout this
-    /// does not wait for a press to end: there is no stream left for the press to reach, and a button left asserted
-    /// would be held in the next one.
+    /// Take the bar away because the stream went, releasing anything held on it first: a button left asserted
+    /// would be held in the next stream.
     /// </summary>
     private void HideTouchControls()
     {
@@ -1760,13 +1561,9 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Wire the console buttons' pointer events, and Click for everything that is not a pointer.
-    ///
-    /// <para>
-    /// Registered in code with <c>handledEventsToo: true</c>: WinUI's ButtonBase handles PointerPressed and
-    /// PointerReleased itself to drive its visual states, and marks them handled before any XAML-declared handler
-    /// runs, so handlers wired as XAML attributes never fire. XAML attribute syntax cannot opt into handled events.
-    /// </para>
+    /// Wire the console buttons' pointer events, and Click for everything that is not a pointer. Registered in
+    /// code with <c>handledEventsToo: true</c>: ButtonBase marks PointerPressed and PointerReleased handled before
+    /// any XAML-declared handler runs.
     /// </summary>
     private void WireConsoleButtons()
     {
@@ -1781,18 +1578,17 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             button.AddHandler(
                 PointerCaptureLostEvent, new PointerEventHandler(ConsoleButton_PointerReleased), handledEventsToo: true);
 
-            // And Click, for everything that isn't a pointer: Enter or Space, Narrator's Invoke, a pad's Accept.
-            // Pointer-only, these would do nothing from a keyboard or a screen reader.
+            // Click, for everything that isn't a pointer: Enter or Space, Narrator's Invoke, a pad's Accept.
             button.Click += ConsoleButton_Click;
 
-            // Nothing can be sent without an input source, so say so rather than offering a dead control.
+            // Nothing can be sent without an input source.
             button.IsEnabled = _inputSource is not null;
         }
     }
 
     /// <summary>
-    /// Press a console button from the bar with a pointer. Pointer events rather than Click, because a hold must
-    /// read as a hold — holding PS opens the console's power menu, and a Click handler can only ever express a tap.
+    /// Press a console button from the bar with a pointer. Pointer events, not Click, so a hold reads as a hold:
+    /// holding PS opens the console's power menu.
     /// </summary>
     private void ConsoleButton_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -1834,15 +1630,9 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Release a pointer-held console button, but never sooner than <see cref="ConsoleButtonTap"/> after it went
-    /// down.
-    ///
-    /// <para>
-    /// A mouse click is press and release a few tens of milliseconds apart, and a release sent at once could fall
-    /// between two input reports and never reach the console, so the PS button would need clicking twice. The
-    /// keyboard and screen-reader path holds a press for the same tap length. A real hold, for
-    /// the power menu, is longer than the floor and is released exactly when the pointer lets go.
-    /// </para>
+    /// Release a pointer-held console button, never sooner than <see cref="ConsoleButtonTap"/> after it went
+    /// down: a release sent at once could fall between two input reports and never reach the console. A longer
+    /// hold is released exactly when the pointer lets go.
     /// </summary>
     private async void ConsoleButton_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
@@ -1885,15 +1675,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
 
 
-    /// <summary>
-    /// Bound the diagnostics panel to the window so its body scrolls instead of overflowing.
-    ///
-    /// <para>
-    /// Applied from code because the panel is top-aligned: without a ceiling it simply grows past the bottom of the
-    /// window and the last rows are unreachable (on a 7-inch screen the power row is cut in half).
-    /// Stretching it instead would make it full height even when nearly empty.
-    /// </para>
-    /// </summary>
+    /// <summary>Re-bound the diagnostics panel to the window, so its body scrolls instead of overflowing.</summary>
     private void Page_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyDiagnosticsHeightLimit();
 
     /// <summary>
@@ -1905,32 +1687,23 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private void ApplyDiagnosticsHeightLimit() => ApplyDiagnosticsPlacement();
 
     /// <summary>
-    /// Put the instrument panel where the video isn't. The stream is 16:9 and the window usually is not, so there
-    /// is nearly always a bar that is already black, and claiming it costs the player no picture.
-    ///
-    /// <para>
-    /// <c>HudPlacement</c> decides where. In a pillarbox the panel is a rail: the tall narrow column, centred in
-    /// the pillar. In a letterbox it is a <see cref="DiagnosticsPlacement.Sheet"/>: turned on its side by
-    /// <see cref="ApplyDiagnosticsLayout"/>, stretched along the bottom and no taller than the bar. Otherwise it
-    /// overlays the picture's top-left corner. A panel the player has moved stays where they put it. The summary
-    /// strip is held to the picture's width.
-    /// </para>
+    /// Put the instrument panel where the video isn't. <c>HudPlacement</c> decides: a rail centred in a pillarbox,
+    /// a <see cref="DiagnosticsPlacement.Sheet"/> along the bottom of a letterbox (see
+    /// <see cref="ApplyDiagnosticsLayout"/>), otherwise an overlay on the picture's top-left corner. A panel the
+    /// player has moved stays where they put it. The summary strip is held to the picture's width.
     /// </summary>
     private void ApplyDiagnosticsPlacement()
     {
         SessionDiagnosticsState d = _viewModel.State.Diagnostics;
         HudLayout layout = HudPlacement.For(ActualWidth, ActualHeight, d.VideoWidth, d.VideoHeight);
 
-        // The panel is MaxWidth-constrained rather than fixed, so Width is NaN until it has been measured -
-        // and NaN propagates silently through Math.Max into a Thickness nobody can read.
+        // The panel is MaxWidth-constrained, not fixed, so it has no width until it has been measured.
         double panelWidth = DiagnosticsPanel.ActualWidth > 0
             ? DiagnosticsPanel.ActualWidth
             : DiagnosticsPanel.MaxWidth;
 
-        // **The summary strip belongs to the picture, not to the window.** Stretched the full width, a 16:9
-        // stream in a wide window would put a bar of instruments out over both pillarboxes - reading as
-        // chrome bolted to the window rather than as something measuring the thing above it. PillarWidth is
-        // one bar, so the picture is the viewport less two of them; with no pillarboxing that is the viewport.
+        // The summary strip is held to the picture's width. PillarWidth is one bar, so the picture is the
+        // viewport less two of them.
         double pictureWidth = ActualWidth - (layout.PillarWidth * 2);
         DiagnosticsSummary.MaxWidth = pictureWidth > 120 && double.IsFinite(pictureWidth)
             ? pictureWidth
@@ -1948,16 +1721,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         bool sheet = layout.Placement == DiagnosticsPlacement.Sheet;
         ApplyDiagnosticsLayout(sheet);
 
-        // Centre the panel in the pillar it is claiming rather than pinning it to the window edge: a rail
-        // hard against the bezel reads as something that fell off the side.
+        // Centre the rail in the pillar it claims, not against the window edge.
         double inset = layout.Placement == DiagnosticsPlacement.Rail && double.IsFinite(panelWidth)
             ? Math.Max(16, (layout.PillarWidth - panelWidth) / 2)
             : 16;
 
-        // A bar spans the width it was given, a rail keeps the width it was designed for. A sheet must not grow
-        // past the bar it sits in, or it quietly covers the picture, the one thing claiming dead space exists to
-        // avoid; anything else is bounded by the window, less its 16 px margins and a little room, so its body
-        // scrolls rather than running off the bottom.
+        // A sheet must not grow past the bar it sits in, or it covers the picture. Anything else is bounded by the
+        // window, so its body scrolls.
         Assign(DiagnosticsPanel, WidthProperty, double.NaN);
         Assign(DiagnosticsPanel, HeightProperty, double.NaN);
         Assign(DiagnosticsPanel, MaxWidthProperty, sheet ? double.PositiveInfinity : 400d);
@@ -1982,8 +1752,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     // ---- the movable panel ----
     //
     // The full panel goes where HudPlacement puts it until the player moves it: dragged by its header, resized from
-    // any edge, and kept from one stream to the next. "Put back", or a double-click on the
-    // header, returns it. Pointer only; nothing on the stream layer takes the pad, by design.
+    // any edge, and kept from one stream to the next. "Put back", or a double-click on the header, returns it.
+    // Pointer only: nothing on the stream layer takes the pad.
 
     // Where the player put it, or null for where it goes by itself.
     private PanelFrame? _panelFrame;
@@ -2174,12 +1944,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Open the session trace. One CSV per session, beside the F8 reports, recording every stats tick.
-    ///
-    /// <para>
-    /// The F8 report answers "what is wrong right now"; this answers "what happened over the last ten
-    /// minutes", which is the question a threshold needs answered.
-    /// </para>
+    /// Open the session trace: one CSV per session, beside the F8 reports, recording every stats tick.
     /// </summary>
     private void StartTrace()
     {
@@ -2195,17 +1960,16 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             _tracePreambleWritten = false;
             _tracePreambleWaits = 0;
 
-            // Say WHERE, for the same reason the F8 report does: on a handheld there is no other way to
-            // find it, and a trace nobody can locate is a trace nobody sends. Written from %LOCALAPPDATA%, so a
-            // screenshot of the HUD does not carry the Windows user name; see DiagnosticFiles.ForScreen.
+            // Show where it went. Written from %LOCALAPPDATA%, so a screenshot of the HUD does not carry the
+            // Windows user name (DiagnosticFiles.ForScreen).
             _tracePath = path;
             DiagnosticsSavedText.Text = $"tracing to: {ForScreen(path)}";
 
-            // The preamble is deliberately NOT written here - see WriteTracePreamble.
+            // The preamble is not written here: see WriteTracePreamble.
         }
         catch (Exception ex)
         {
-            // Same rule as the F8 report: a diagnostics action never takes a live session with it.
+            // A diagnostics action never takes a live session with it.
             _trace = null;
             Debug.WriteLine($"[Ripcord] session trace could not be started: {ex}");
         }
@@ -2215,19 +1979,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private const int TracePreambleMaxWaits = 40;
 
     /// <summary>
-    /// Write the preamble, once, as late as the adapter name allows.
-    ///
-    /// <para>
-    /// The preamble says what the trace is a trace of, and the GPU is the one piece of machine detail in it.
-    /// The adapter is only resolved when the decode pipeline initialises, on the first decoded frame;
-    /// <see cref="StartTrace"/> runs at the top of the connect, before there is a pipeline, so asking then
-    /// yields an empty string.
-    /// </para>
-    ///
-    /// <para>
-    /// So the preamble waits for a name, but not indefinitely: after <see cref="TracePreambleMaxWaits"/> rows
-    /// it is written regardless, so a session that fails before it ever decodes still gets a header.
-    /// </para>
+    /// Write the preamble, once, as late as the adapter name allows. The adapter is only resolved on the first
+    /// decoded frame, so the preamble waits for it, at most <see cref="TracePreambleMaxWaits"/> rows.
     /// </summary>
     private void WriteTracePreamble()
     {
@@ -2244,8 +1997,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                 return;
             }
 
-            // Said plainly rather than left blank: "not known" and "there is no GPU row at all" are
-            // different findings, and a reader months later cannot tell an empty field from a missing one.
+            // Said plainly, so a reader can tell an unknown adapter from a missing field.
             adapter = "unknown (no frame decoded)";
         }
 
@@ -2262,10 +2014,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         _trace.Flush();
     }
 
-    /// <summary>
-    /// One row. Flushed on a cadence rather than every line: a trace that loses its last second to a hard
-    /// kill is still useful, and a trace that costs a disk write twice a second on a handheld is not.
-    /// </summary>
+    /// <summary>Write one row. Flushed on a cadence, not every line.</summary>
     private void AppendTrace()
     {
         if (_trace is null || _viewModel.LastSample is not { } sample)
@@ -2275,8 +2024,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         try
         {
-            // Rows written before the header would be unreadable, so the preamble gates them. The wait is
-            // bounded (see WriteTracePreamble) and what it costs is the pre-connect all-zero rows.
+            // The preamble gates the rows; the wait is bounded (see WriteTracePreamble).
             WriteTracePreamble();
             if (!_tracePreambleWritten)
             {
@@ -2320,8 +2068,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
     /// <summary>
     /// Keep the newest <see cref="DiagnosticFiles.SessionTracesKept"/> traces and delete the rest, before a new one
-    /// is started. Every stream writes one, and nothing else removes them. Only this app's own trace files, by
-    /// their own name pattern, in its own state folder.
+    /// is started. Only this app's own trace files, by name pattern, in its own state folder.
     /// </summary>
     private void PruneOldTraces()
     {
@@ -2345,19 +2092,14 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         }
         catch (Exception ex)
         {
-            // Housekeeping. A trace that could not be pruned is no reason to lose the session or its new trace.
+            // Housekeeping: a failure here must not cost the session or its new trace.
             Debug.WriteLine($"[Ripcord] old session traces could not be pruned: {ex.Message}");
         }
     }
 
     /// <summary>
-    /// Write a plain-text snapshot of everything the overlay knows to the state directory.
-    ///
-    /// <para>
-    /// For machines with no development environment — a handheld, in practice — where the overlay can be
-    /// photographed but nothing can be attached to the process, ETW is impractical to collect, and
-    /// Debug.WriteLine goes nowhere. Plain text and self-contained, so it can be read anywhere and pasted whole.
-    /// </para>
+    /// Write a plain-text snapshot of everything the overlay knows to the state directory, for machines where
+    /// nothing can be attached to the process.
     /// </summary>
     private void SaveDiagnostics()
     {
@@ -2365,15 +2107,14 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             string directory = _services.Paths.StateDirectory;
 
-            // Timestamped rather than overwritten: comparing two runs is the usual reason to capture one, and a
-            // single rolling file makes that impossible.
+            // Timestamped, not overwritten, so two runs can be compared.
             string path = System.IO.Path.Combine(
                 directory,
                 $"diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
 
             File.WriteAllText(path, BuildDiagnosticsReport());
 
-            // Show WHERE it went. On a handheld there is no other way to find out.
+            // Show where it went.
             DiagnosticsSavedText.Text = _tracePath is null
                 ? $"saved: {ForScreen(path)}"
                 : $"saved: {ForScreen(path)}  ·  trace: {ForScreen(_tracePath)}";
@@ -2387,8 +2128,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// The saved diagnostics text. The report itself is composed in <see cref="SessionDiagnosticsReport"/>; what
-    /// this supplies is the handful of facts only a Windows front end can answer.
+    /// The saved diagnostics text, composed in <see cref="SessionDiagnosticsReport"/> from the facts only this
+    /// front end can supply.
     /// </summary>
     private string BuildDiagnosticsReport() => SessionDiagnosticsReport.Build(
         DateTimeOffset.Now,
@@ -2415,13 +2156,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     /// </summary>
     private void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        // The keys the session reserves, handled HERE rather than as accelerators on the page.
-        //
-        // A KeyboardAccelerator only fires while focus is inside its scope, and focus leaves this page as soon
-        // as the video is clicked -- SwapChainPanel is not focusable, and FocusStreamSurface only takes focus
-        // when keyboard input is enabled, which is off by default. As accelerators, Escape, F11 and F3 would work
-        // until the first click on the stream and be dead afterwards. Game input is routed here for the same
-        // reason.
+        // The session's reserved keys are handled here, not as accelerators: a KeyboardAccelerator only fires
+        // while focus is inside its scope, and focus leaves this page on the first click on the video.
         if (TryHandleReservedKey(e.Key))
         {
             e.Handled = true;
@@ -2433,29 +2169,22 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             return;
         }
 
-        // e.Handled suppresses further routing, which is what stops a bound key from ALSO triggering a menu
-        // mnemonic or the XAML focus engine while the stream has it.
+        // Handled stops a bound key from also triggering a menu mnemonic or the XAML focus engine.
         e.Handled = _inputSource.KeyDown((int)e.Key);
     }
 
 
     /// <summary>
-    /// Whether a text-entry control has focus.
-    ///
-    /// <para>
-    /// The key handlers sit on the window root so that delivery does not depend on focus, but that breadth cuts
-    /// both ways: without this check, a bound key such as W would be swallowed before a text box could see it, and
-    /// anything typed elsewhere in the window while a session page exists would silently go to the console instead
-    /// of into the field.
-    /// </para>
+    /// Whether a text-entry control has focus. The key handlers sit on the window root, so without this a bound
+    /// key typed into a field would go to the console instead.
     /// </summary>
     private bool TypingSomewhere()
         => FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or RichEditBox or AutoSuggestBox;
 
     private void OnPageKeyUp(object sender, KeyRoutedEventArgs e)
     {
-        // No typing guard on release: if a key went to the console on press, its release must reach the console
-        // too, or focus moving to a text box mid-press would leave that key held forever.
+        // No typing guard on release: a key that went to the console on press must be released there too, or it
+        // stays held.
         if (_inputSource is null)
         {
             return;
@@ -2471,7 +2200,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             _inputSource?.ReleaseAllKeys();
 
-            // Same reasoning as the keys: a virtual button held when focus left would stay asserted indefinitely.
+            // As for the keys: a virtual button held when focus left would stay asserted.
             _virtualButtonsHeld = ControllerButtons.None;
             _inputSource?.ReleaseVirtualButtons();
         }
@@ -2487,8 +2216,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     {
         _viewModel.ShowDiagnosticsDetail();
 
-        // Same reason as the touch toggle: the button would otherwise keep focus and swallow every
-        // subsequent Space before it reached the console.
+        // Hand focus back, or the button keeps it and swallows Space before it reaches the console.
         FocusStreamSurface();
     }
 
@@ -2502,22 +2230,19 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     {
         ToggleDiagnosticsPanel();
 
-        // Hand focus back, or the button keeps it and every subsequent Space re-toggles the panel instead of
-        // reaching the console.
+        // Hand focus back, or every subsequent Space re-toggles the panel instead of reaching the console.
         FocusStreamSurface();
     }
 
     /// <summary>
-    /// Show the HUD or hide it, at whatever rung it was last at. Never a step deeper — see
-    /// <see cref="SessionViewModel.ToggleDiagnostics"/> for why that matters.
+    /// Show the HUD or hide it, at whatever rung it was last at, never a step deeper (see
+    /// <see cref="SessionViewModel.ToggleDiagnostics"/>).
     /// </summary>
     private void ToggleDiagnosticsPanel()
     {
         _viewModel.ToggleDiagnostics();
 
-        // Catch it up in one pass: rendering is skipped while a rung is hidden, so without this it would show
-        // the last sample from before it was closed until the next tick. Render already ran for the text;
-        // the graph is the part it does not cover.
+        // Rendering is skipped while a rung is hidden, so catch the graph up now; Render already did the text.
         if (_viewModel.State.Rung == DiagnosticsRung.Full)
         {
             RenderGraph();
@@ -2525,33 +2250,19 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// One diagnostics sample.
-    ///
-    /// <para>
-    /// Deliberately does NOT require a live session: the GPU, decoder and decode-path rows are meaningful before
-    /// any session exists, and the panel is most needed while something is failing to connect.
-    /// </para>
-    ///
-    /// <para>
-    /// Rates, thresholds, wording and row selection live in <see cref="SessionViewModel.Sample"/>. What is left
-    /// here is reading the two live objects and redrawing the sparklines, which need a canvas.
-    /// </para>
+    /// One diagnostics sample. Does not require a live session: the GPU and decoder rows are meaningful before one
+    /// exists. Rates, thresholds and wording live in <see cref="SessionViewModel.Sample"/>; this reads the live
+    /// objects and redraws the sparklines.
     /// </summary>
     private void StatsTick(object? sender, object e)
     {
-        // SAMPLED whether or not the panel is showing; only the DRAWING is gated on visibility, further down in
-        // Render. With the sample gated, the health verdict could read "Not connected yet" beside a lifecycle of
-        // "Streaming" (composed before the session existed, never recomposed), and the sparklines would open
-        // empty, with no history of the thirty seconds before the overlay was opened.
-        //
-        // False means the sample was skipped — no pipeline, or too little time since the last one for a rate
-        // to mean anything — so there is nothing new to plot either.
-        // The connect gate needs the clock, not just reports. ConnectFlow reports only when something
-        // changes, so a stage that hangs reports once and then goes quiet, and a four-second stall would never
-        // promote its own line. Ticked before sampling, and unconditionally, because the connect sequence runs
-        // before there is any telemetry to sample.
+        // The connect gate needs the clock: ConnectFlow reports only on change, so a hung stage would never
+        // promote its own line. Ticked before sampling and unconditionally, since the connect runs before any
+        // telemetry.
         _viewModel.TickConnect();
 
+        // Sampled whether or not the panel is showing; only the drawing is gated on visibility. False means the
+        // sample was skipped (no pipeline, or too soon for a rate), so there is nothing new to plot.
         bool sampled = _viewModel.Sample(ReadTelemetry());
 
         if (sampled)
@@ -2584,9 +2295,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>
-    /// Plot the four series into the canvas. Each has its own full scale (they share no units), so the graph is
-    /// about shape over time rather than comparing absolute heights between lines — which is exactly the
-    /// question "is this steady or is it oscillating?".
+    /// Plot the four series. Each has its own full scale, so the graph shows shape over time, not relative heights.
     /// </summary>
     private void RenderGraph()
     {
@@ -2600,9 +2309,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             return;
         }
 
-        // Frame rate is scaled against the requested rate with headroom, so "at target" sits high but not
-        // clipped and a shortfall is immediately visible as a drop. The other three scales belong to the
-        // view-model, because each is derived from a threshold it already reasons about.
+        // Frame rate is scaled against the requested rate with headroom. The other scales are the view-model's.
         SessionDiagnosticsState d = _viewModel.State.Diagnostics;
 
         PlotSpark(FpsLine, FpsSpark, fps, _viewModel.FramesPlot, d.FramesSeverity);
@@ -2612,7 +2319,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         // Bitrate never carries a severity: there is no bitrate that is wrong by itself.
         PlotSpark(BitrateLine, BitrateSpark, bitrate, _viewModel.BitratePlot, MetricSeverity.Normal);
 
-        // Value and peak beside each line, because a sparkline shows shape and says nothing about magnitude.
+        // Value and peak beside each line: a sparkline shows shape, not magnitude.
         FpsValueText.Text = $"{fps.Latest:F0}";
         FpsPeakText.Text = $"{fps.Max():F0}";
         RttValueText.Text = $"{rtt.Latest:F1} ms";
@@ -2623,21 +2330,11 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         BitratePeakText.Text = $"{bitrate.Max():F1}";
     }
 
-    /// <summary>
-    /// Draw one series into its own small canvas.
-    ///
-    /// <para>
-    /// One canvas per metric rather than four series sharing one box. They have no common unit, so overlaying them
-    /// invites exactly the wrong comparison — a tall loss line looks worse than a tall frame-rate line — and no
-    /// line is identifiable. Each is labelled, scaled independently, and sits beside its own value and peak.
-    /// </para>
-    /// </summary>
+    /// <summary>Draw one series into its own canvas, scaled independently: the metrics share no unit.</summary>
     private static void PlotSpark(
         Polyline line, Canvas host, MetricHistory history, MetricPlot plot, MetricSeverity severity)
     {
-        // The stroke's colour is the reading, not the row's identity. Fixed per metric in markup, the loss
-        // line would be red at zero loss and the frames line green while frames collapsed - colour that
-        // looks like it means something and does not.
+        // The stroke's colour is the reading's severity, not the metric's identity.
         if (SeverityBrush(severity) is { } stroke)
         {
             line.Stroke = stroke;
@@ -2645,8 +2342,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         double fullScale = plot.FullScale;
 
-        // ActualWidth is 0 until the first layout pass, and these canvases are star-sized so there is no declared
-        // Width to fall back on — skip rather than draw a degenerate line at x=0.
+        // ActualWidth is 0 until the first layout pass and these canvases are star-sized, so skip until then.
         double width = host.ActualWidth;
         double height = host.ActualHeight > 0 ? host.ActualHeight : host.Height;
         if (width <= 0 || double.IsNaN(height) || height <= 0)
@@ -2657,8 +2353,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         var points = new PointCollection();
         double step = width / (history.Capacity - 1);
 
-        // Right-align the series so the newest sample is always at the right edge and the plot fills in
-        // leftwards as history accumulates, instead of the line sliding across the canvas as it fills.
+        // Right-aligned: the newest sample is at the right edge and the plot fills in leftwards.
         int offset = history.Capacity - history.Count;
 
         for (int i = 0; i < history.Count; i++)
@@ -2707,10 +2402,9 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         LeaveImmersiveMode();
 
-        // Not awaited HERE — blocking the UI thread on it freezes the window on exit and risks a
-        // deadlock, since session disposal awaits the control keep-alive task and joins the decode worker.
-        // The task is kept, not dropped: the window needs something to wait on when the app is closing
-        // mid-stream, or the process exits before the session is ended properly. See Teardown.
+        // Not awaited here: blocking the UI thread on it freezes the window and risks a deadlock, since session
+        // disposal awaits the control keep-alive task and joins the decode worker. The task is kept so a closing
+        // window can wait on it (see Teardown).
         Teardown = TeardownAsync();
     }
 
@@ -2730,8 +2424,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             _statsTimer = null;
         }
 
-        // Cancelled and dropped, not disposed: the attempt's flow may still be unwinding and registering on its
-        // token, and a cancelled source with no timer holds nothing worth releasing early.
+        // Cancelled and dropped, not disposed: the attempt's flow may still be registering on its token.
         _connectCts?.Cancel();
         _connectCts = null;
 

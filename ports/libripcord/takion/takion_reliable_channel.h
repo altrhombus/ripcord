@@ -1,17 +1,13 @@
 /*
  * libripcord - Takion transport: the reliable channel.
  *
- * Ported from Ripcord.Protocol.Halyard.Takion.TakionAssociation + TakionReliableChannel, combined into
- * one socket-facing object: drives the SCTP 4-way handshake (see takion_handshake.h) to ESTABLISHED,
- * then sends/receives DATA chunks with a minimal in-order-accept + fixed-interval-retransmit +
- * cumulative-SACK policy - "sufficient for a clean-LAN first picture" per
- * docs/protocol/ps5-remoteplay-v1-spec.md sec8.2, which explicitly declares RTO/window tuning
- * unspecified and unnecessary for that. No RTT estimation and no Karn's algorithm. GMAC sealing and
- * verification are the caller's, through takion_seal_fn / takion_verify_fn below.
+ * Drives the SCTP 4-way handshake (takion_handshake.h) to ESTABLISHED, then sends and receives DATA
+ * chunks with in-order accept, fixed-interval retransmit and cumulative SACK
+ * (docs/protocol/ps5-remoteplay-v1-spec.md sec8.2). No RTT estimation. GMAC sealing and verification
+ * are the caller's, through takion_seal_fn / takion_verify_fn below.
  *
- * Unlike the other Takion modules, which are pure byte codecs, this one does I/O: it reads and writes a
- * caller-owned UDP socket with sendto/recvfrom and takes its clock and sleep from platform/rc_platform.h
- * (rc_tick, rc_time_ms, rc_sleep_ms).
+ * This module does I/O: it reads and writes a caller-owned UDP socket with sendto/recvfrom and takes its
+ * clock and sleep from platform/rc_platform.h (rc_tick, rc_time_ms, rc_sleep_ms).
  */
 #ifndef TAKION_RELIABLE_CHANNEL_H
 #define TAKION_RELIABLE_CHANNEL_H
@@ -26,7 +22,7 @@
 #define TAKION_MAX_UNACKED 32
 #define TAKION_MAX_PACKET 1500
 #define TAKION_RETRANSMIT_INTERVAL_MS 300u
-#define TAKION_MAX_PAYLOAD_PER_CHUNK 1000 /* matches the .NET reference; fragments larger sends */
+#define TAKION_MAX_PAYLOAD_PER_CHUNK 1000 /* larger sends are fragmented */
 
 typedef struct {
     int in_use;
@@ -37,25 +33,17 @@ typedef struct {
 } takion_unacked_chunk;
 
 /*
- * Seals one outgoing packet in place - writes its keystream offset and GMAC tag. Supplied by the caller
- * rather than implemented here on purpose: this layer is pure transport and knows nothing about the
- * stream cipher (takion_control_sealer.h builds on stream/stream_packet_crypto.h for that). The
- * callback owns the keystream-offset counter, because control DATA and SACKs share one advancing sequence.
+ * Seals one outgoing packet in place: writes its keystream offset and GMAC tag. The callback owns the
+ * keystream-offset counter. See takion_control_sealer.h.
  */
 typedef void (*takion_seal_fn)(void *ctx, uint8_t *packet, size_t length);
 
-/*
- * Checks one INCOMING packet's authentication tag. Returns 1 if it is good. Supplied by the caller for
- * the same reason the sealer is: this layer knows nothing about the stream cipher.
- */
+/* Checks one incoming packet's authentication tag. Returns 1 if it is good. */
 typedef int (*takion_verify_fn)(void *ctx, const uint8_t *packet, size_t length);
 
 /*
- * ~49.6 KB (TAKION_MAX_UNACKED x TAKION_MAX_PACKET dominates). NEVER DECLARE ONE AS A LOCAL: libctru
- * gives a .3dsx's main thread a 32 KB stack by default, so an ordinary local overflows it in the
- * function prologue and data-aborts before the body runs. Real crash, real hardware, 2026-08-12 - and it
- * logged nothing at all, because the function never started. Use file scope, `static`, or the heap.
- * The 3DS and PS3 builds pass -Wframe-larger-than=8192, which turns a local into a compile-time warning.
+ * About 49.6 KB. Never declare one as a local: put it at file scope, make it `static`, or put it on
+ * the heap. A 3DS main thread has a 32 KB stack.
  */
 typedef struct {
     int sock;                      /* caller-owned, non-blocking, not connect()ed (we use sendto/recvfrom) */
@@ -76,9 +64,8 @@ typedef struct {
     unsigned long verify_dropped;
 
     /*
-     * Opt-in peer filtering; see takion_channel_connect_filtered. 0 reads datagrams from any source.
-     * `stray_dropped` counts datagrams from anyone but the peer that were taken off the socket and thrown
-     * away.
+     * Peer filtering; see takion_channel_connect_filtered. 0 reads datagrams from any source.
+     * `stray_dropped` counts datagrams from anyone but the peer that were dropped.
      */
     int filter_peer;
     unsigned long stray_dropped;
@@ -91,22 +78,18 @@ typedef struct {
  * retrying INIT and COOKIE_ECHO up to `max_attempts` times with `per_attempt_timeout_ms` between
  * attempts. Returns 1 on success (ch is ready for takion_channel_send/poll), 0 on failure/timeout.
  *
- * THIS BLOCKS for up to max_attempts x per_attempt_timeout_ms. In the real connect flow the TCP control
- * channel must keep answering HEARTBEAT_REQ the whole time or the console resets the session ~15-30 s
- * in; use takion_channel_connect_ticked() there.
+ * Blocks for up to max_attempts x per_attempt_timeout_ms. In a real connect flow the TCP control
+ * channel must keep answering HEARTBEAT_REQ meanwhile or the console resets the session; use
+ * takion_channel_connect_ticked() there.
  */
 int takion_channel_connect(takion_reliable_channel *ch, int sock, struct sockaddr_in peer,
                            unsigned max_attempts, unsigned per_attempt_timeout_ms);
 
 /* Called on every poll iteration while the handshake waits, so a single-threaded caller can service
- * something else - in practice the control channel's heartbeats. Must not block. */
+ * something else, in practice the control channel's heartbeats. Must not block. */
 typedef void (*takion_tick_fn)(void *ctx);
 
-/*
- * As above, but invokes `tick` (may be NULL) roughly every 20 ms while waiting. This is what makes a
- * single-threaded connect flow possible: the handshake keeps its own timing while the caller keeps the
- * control channel alive underneath it.
- */
+/* As takion_channel_connect, but invokes `tick` (may be NULL) roughly every 20 ms while waiting. */
 int takion_channel_connect_ticked(takion_reliable_channel *ch, int sock, struct sockaddr_in peer,
                                   unsigned max_attempts, unsigned per_attempt_timeout_ms,
                                   takion_tick_fn tick, void *tick_ctx);
@@ -114,11 +97,6 @@ int takion_channel_connect_ticked(takion_reliable_channel *ch, int sock, struct 
 /*
  * As takion_channel_connect_ticked, but `abort` (may be NULL) is asked after every tick and a non-zero
  * answer gives up at once, returning 0.
- *
- * Exists for ports/libripcord/client: the stream handshake's budget is the vendor's ~30 s per phase (cap55),
- * and without a way out a host that cancels, or a control session that dies underneath the wait, would
- * sit out the whole budget first. A tick cannot say "stop" by itself because takion_tick_fn returns
- * nothing, and changing that type would break every port that already passes one.
  */
 typedef int (*takion_abort_fn)(void *ctx);
 
@@ -128,17 +106,12 @@ int takion_channel_connect_abortable(takion_reliable_channel *ch, int sock, stru
                                      takion_abort_fn abort_fn, void *abort_ctx);
 
 /*
- * As takion_channel_connect_abortable, and from here on this channel reads ONLY datagrams whose source is
- * `peer` (address and port); anything else is taken off the socket and dropped, counted in
+ * As takion_channel_connect_abortable, and from here on this channel reads only datagrams whose source
+ * is `peer` (address and port); anything else is taken off the socket and dropped, counted in
  * `stray_dropped`.
  *
- * WHY, AND WHY OPT-IN. On the LAN the socket is a fresh one aimed at the console and nothing else writes to
- * it. On the rendezvous route it is the media socket: its port was advertised through the cloud, STUN
- * servers were asked from it (and may answer late), and it carries a senkusha association, then the
- * stream's own. .NET reads every datagram there with RemoteEndPoint.Equals(console) and skips the rest
- * (TakionAssociation, TakionReliableChannel, HalyardTakionStream.ReceiveLoopAsync). The LAN path is
- * hardware-validated on the PS3 and 3DS without it: with filtering off, every read below is the plain
- * recvfrom.
+ * For a socket other senders can reach, such as the rendezvous route's media socket. A fresh LAN socket
+ * does not need it.
  */
 int takion_channel_connect_filtered(takion_reliable_channel *ch, int sock, struct sockaddr_in peer,
                                     unsigned max_attempts, unsigned per_attempt_timeout_ms,
@@ -146,26 +119,18 @@ int takion_channel_connect_filtered(takion_reliable_channel *ch, int sock, struc
                                     takion_abort_fn abort_fn, void *abort_ctx);
 
 /*
- * Switches on GMAC sealing for everything sent from now on. Call immediately after the stream keys are
- * derived and BEFORE sending anything else.
+ * Switches on GMAC sealing for everything sent from now on, SACKs included. Call immediately after the
+ * stream keys are derived and before sending anything else.
  *
- * SACKs are sealed too, and forgetting that is a specific, well-documented failure: the console never
- * sees the acknowledgement of its STREAM_INFO and drops the session reporting "streaminfoack fail". A
- * retransmitted DATA chunk keeps the tag it was sealed with, because the stored packet is resent
- * verbatim - its keystream offset was reserved once, when it was built.
+ * A retransmitted DATA chunk is resent verbatim, with the tag and keystream offset it was sealed with.
  */
 void takion_channel_enable_sealing(takion_reliable_channel *ch, takion_seal_fn seal, void *seal_ctx);
 
 /*
- * Switches on authentication of INCOMING packets. Call alongside enable_sealing - a client that seals
- * without verifying is protected in one direction and credulous in the other, which is not what the
- * mechanism is for.
+ * Switches on authentication of incoming packets. Call alongside enable_sealing.
  *
- * `enforce` decides what a failure costs. 0 counts failures and delivers the packet anyway; 1 drops it.
- *
- * START AT 0 ON A NEW PLATFORM. Enforcing a check that has never been observed to pass turns every
- * mistake in the key schedule into a session that goes silent. Counting first produces a number ("0 of
- * 214 failed" or "214 of 214"); move to 1 once it says the mechanism is right.
+ * `enforce`: 0 counts failures and delivers the packet anyway; 1 drops it. Start at 0 on a new
+ * platform, and move to 1 once the count shows the check passing.
  */
 void takion_channel_enable_verification(takion_reliable_channel *ch, takion_verify_fn verify,
                                         void *verify_ctx, int enforce);
@@ -179,16 +144,13 @@ int takion_channel_send(takion_reliable_channel *ch, unsigned channel,
 
 /*
  * Waits for a reliable control message of `want_type` to arrive on `ch`, calling `tick` (may be NULL)
- * while it waits so a single-threaded caller can keep something else alive - in practice the Halyard
- * control channel, which the console resets a session over if its heartbeats go unanswered.
+ * while it waits.
  *
  * Returns 1 if the message arrived, 0 on timeout or channel error. Messages of other types are consumed
- * and discarded: this is a "wait for the reply to what I just sent" primitive, and the console
- * interleaves other traffic freely.
+ * and discarded.
  *
- * `out_message`/`out_length` (both may be NULL) hand back the matched message, which SESSION_REPLY's
- * caller needs - the reply carries the console's ECDH public key. The pointer aims into the channel's
- * own buffer and is valid until the next poll, exactly like takion_channel_poll's.
+ * `out_message`/`out_length` (both may be NULL) hand back the matched message. The pointer aims into the
+ * channel's own buffer and is valid until the next poll.
  */
 int takion_channel_await_control(takion_reliable_channel *ch, uint32_t want_type, unsigned timeout_ms,
                                  takion_tick_fn tick, void *tick_ctx,
@@ -197,9 +159,8 @@ int takion_channel_await_control(takion_reliable_channel *ch, uint32_t want_type
 /*
  * Services the channel: retransmits anything unacked past TAKION_RETRANSMIT_INTERVAL_MS, and processes
  * one pending incoming packet if there is one. Returns 1 and fills *out_channel, *out_message and
- * *out_length if a complete reliable message was just reassembled (valid until the next call - copy it
- * out before calling again), 0 if nothing completed this call (the common case - call this in a loop),
- * -1 on a socket error.
+ * *out_length if a complete reliable message was just reassembled (valid until the next call), 0 if
+ * nothing completed this call, -1 on a socket error. Call it in a loop.
  *
  * Takes a datagram off the socket only when the low nibble of its first byte is
  * TAKION_BASE_TYPE_CONTROL; any other is left queued for the socket's other reader.

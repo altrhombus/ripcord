@@ -1,26 +1,17 @@
 /*
  * ripcord-3ds - Takion transport probe.
  *
- * Drives just the SCTP handshake against a UDP host:port read from a small config file next to this
- * .3dsx, then sends one synthetic PROTOCOL_VERSION_REQUEST-shaped message and logs every reliable
- * message that arrives in the next 10 s. It opens no control session and runs no senkusha bring-up, both
- * of which a real session needs before the Takion INIT. The handshake and SACK/DATA behaviour it
- * exercises are the ones ports/libripcord/tests/takion_test.c checks against captured vectors.
+ * Drives the SCTP handshake against a UDP host:port read from a config file beside this .3dsx, sends
+ * one synthetic PROTOCOL_VERSION_REQUEST-shaped message and logs every reliable message that arrives in
+ * the next 10 s. It opens no control session and runs no senkusha bring-up.
  *
- * THIS PROGRAM CANNOT SUCCEED AGAINST A CONSOLE ON ITS OWN, and hardware confirmed it (2026-08-12): five
- * INITs to <console-ip>:9297 went unanswered. The console opens its UDP listeners only between
- * /sess/ctrl and the stream, so with no live session there is nothing listening to answer an INIT. The
- * default port compounds it: 9297 is the SENKUSHA port, one above the A/V stream port 9296
- * (HalyardStreamingSession.SenkushaPort, wire-confirmed).
+ * It cannot succeed against a console on its own: the console opens its UDP listeners only between
+ * /sess/ctrl and the stream. Use it against a peer you control (a host-side responder, a second 3DS).
+ * Testing Takion against a console needs the connect flow (source/connect/main.c).
  *
- * This program is for driving the transport against a peer you control (a host-side responder, a
- * second 3DS). Testing Takion against a console needs the connect flow (source/connect/main.c): hold the
- * control channel open past session-ready, run senkusha on 9297, then INIT the stream on 9296.
- *
- * takion.txt (next to this .3dsx, plain key=value text):
- *   host=192.168.1.42   (required)
- *   port=9297            (optional, default shown - see above; neither 9296 nor 9297 is open on a
- *                         console without a live session, so no value here makes this probe work)
+ * takion.txt (beside this .3dsx, key=value text):
+ *   host=192.168.1.42   required
+ *   port=9297           default; 9297 is the senkusha port, one above the A/V stream port 9296
  */
 #include "../net/rc_soc.h"
 #include "util/rc_log.h"
@@ -96,12 +87,8 @@ static int run_takion(const char *host, unsigned short port)
 {
     int sock;
     struct sockaddr_in peer;
-    /*
-     * static, NOT a local: this struct is 49.6 KB and libctru gives the whole main thread a 32 KB stack,
-     * so as an ordinary local it overflowed in this function's prologue - a data abort before the first
-     * rc_log line, which is exactly how it presented on hardware on 2026-08-12 (see HARDWARE-PROBES.md).
-     * Safe because this program drives exactly one channel and never re-enters.
-     */
+    /* static, not a local: this struct is 49.6 KB and the main thread's stack is 32 KB. Safe because
+     * this program drives one channel and never re-enters. */
     static takion_reliable_channel channel;
 
     sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -126,9 +113,8 @@ static int run_takion(const char *host, unsigned short port)
     rc_log("handshake ESTABLISHED - local tag 0x%08x, peer tag 0x%08x\n",
         (unsigned)channel.local_tag, (unsigned)channel.peer_tag);
 
-    /* A synthetic PROTOCOL_VERSION_REQUEST-shaped payload - not a protobuf encode
-     * (takion_control_proto.c is not linked into this program), just enough bytes to see whether
-     * anything on the other end answers on the reliable channel at all. */
+    /* A synthetic PROTOCOL_VERSION_REQUEST-shaped payload, not a protobuf encode: enough bytes to see
+     * whether the peer answers on the reliable channel. */
     {
         static const uint8_t probe_payload[4] = { 0x08, 0x11, 0x08, 0x09 };
         if (takion_channel_send(&channel, TAKION_CHANNEL_PROTOCOL_VERSION, probe_payload, sizeof(probe_payload)))

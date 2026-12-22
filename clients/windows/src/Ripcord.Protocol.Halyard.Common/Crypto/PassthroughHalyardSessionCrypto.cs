@@ -1,14 +1,8 @@
 namespace Ripcord.Protocol.Halyard.Common.Crypto;
 
 /// <summary>
-/// Identity implementation of the crypto seam: no key agreement, no encryption. Control field crypto and
-/// the streaminfo cipher copy bytes through unchanged; per-packet open/seal leave the payload as-is and do
-/// not compute a real tag. It lets the whole connect pipeline - transport, /sess framing, stream demux,
-/// input serialization - run end to end against captures and synthetic (already-plaintext) data without
-/// the real key derivation.
-///
-/// Against a real console this is rejected (the console's MAC/decrypt won't agree). Against replayed
-/// plaintext fixtures the pipeline works.
+/// Identity implementation of the crypto seam: no key agreement, no encryption, no real tag. For running
+/// the connect pipeline against plaintext fixtures; a real console rejects it.
 /// </summary>
 public sealed class PassthroughHalyardSessionCrypto : IHalyardSessionCrypto
 {
@@ -41,7 +35,7 @@ public sealed class PassthroughHalyardSessionCrypto : IHalyardSessionCrypto
         return true;
     }
 
-    // Payload is already plaintext in fixtures: opening succeeds and leaves it in place; sealing is a no-op.
+    // Opening succeeds and leaves the payload in place; sealing is a no-op.
     public bool TryOpenPacket(Span<byte> packet, in HalyardPacketLayout layout) => true;
 
     public void SealPacket(Span<byte> packet, in HalyardPacketLayout layout) { }

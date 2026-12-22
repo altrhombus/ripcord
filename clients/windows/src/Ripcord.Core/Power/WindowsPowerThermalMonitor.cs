@@ -5,29 +5,17 @@ using Ripcord.Core.Sessions;
 namespace Ripcord.Core.Power;
 
 /// <summary>
-/// Windows power state via <c>GetSystemPowerStatus</c>, polled on a timer.
-///
-/// <para>
-/// <b>Thermal state is not reported:</b> Windows exposes no reliable public API for "am I thermally
-/// throttling". Comparing current CPU MHz against maximum via <c>CallNtPowerInformation</c> is not a throttling
-/// signal: modern CPUs sit far below their maximum clock whenever they are idle, so it would report throttling
-/// on a static menu screen and needlessly halve stream quality. This monitor leaves
-/// <see cref="PowerState.ThermalThrottling"/> false and reports two signals that <em>are</em> detectable and
-/// actionable: the OS energy saver (explicit user intent to conserve) and a critical battery level.
-/// </para>
-///
-/// <para>
-/// P/Invoke rather than the WinRT <c>Windows.System.Power</c> projections so this can live in Core alongside
-/// the DPAPI protector and device-identity reader, keeping the assembly at a neutral <c>net10.0</c> target with
-/// no project references. Degrades to <see cref="UnknownPowerThermalMonitor"/> behaviour if the call fails.
-/// </para>
+/// Windows power state via <c>GetSystemPowerStatus</c>, polled on a timer. Thermal state is not reported:
+/// Windows exposes no reliable public API for it, and current CPU MHz against maximum is not a throttling
+/// signal. <see cref="PowerState.ThermalThrottling"/> stays false; the OS energy saver and a critical battery
+/// level are reported. P/Invoke, so Core stays a neutral <c>net10.0</c> assembly. Degrades to
+/// <see cref="UnknownPowerThermalMonitor"/> behaviour if the call fails.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed partial class WindowsPowerThermalMonitor : IPowerThermalMonitor
 {
     /// <summary>
-    /// Poll interval. Power transitions are human-scale events (plugging in, a battery threshold), so polling
-    /// often would burn wakeups — itself a battery cost — for no benefit.
+    /// Poll interval. Power transitions are human-scale events, so polling more often would only cost wakeups.
     /// </summary>
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(5);
 
@@ -62,8 +50,7 @@ public sealed partial class WindowsPowerThermalMonitor : IPowerThermalMonitor
 
         lock (_gate)
         {
-            // Only publish material transitions: the controller reacts to every report, and a battery
-            // percentage ticking 61 -> 60 is not a reason to re-evaluate stream quality.
+            // Only publish material transitions: the controller reacts to every report.
             if (!PowerThermalMonitor.IsMaterialChange(_current, read))
             {
                 _current = read; // keep the percentage fresh without notifying
@@ -136,13 +123,8 @@ public static class PowerThermalMonitor
 
     /// <summary>
     /// Whether a new reading differs enough to be worth publishing: a change of power source, energy-saver,
-    /// critical-battery or thermal state, or a battery percentage crossing a 10% boundary.
-    ///
-    /// <para>
-    /// Lives here rather than on the Windows implementation because it is entirely platform-independent — a
-    /// libupower or IOKit monitor wants exactly the same rule — and because consumers re-evaluate stream
-    /// quality on every report, so a battery reading ticking 61 to 60 must not trigger one.
-    /// </para>
+    /// critical-battery or thermal state, or a battery percentage crossing a 10% boundary. Consumers re-evaluate
+    /// stream quality on every report.
     /// </summary>
     public static bool IsMaterialChange(PowerState previous, PowerState current)
     {

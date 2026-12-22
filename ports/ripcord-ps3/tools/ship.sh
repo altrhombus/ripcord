@@ -2,12 +2,8 @@
 #
 # Build, verify, and only then upload.
 #
-# WHY THIS EXISTS. `make pkg` leaves the PREVIOUS package in place when it fails, and an upload does not
-# care. "No rule to make target" does not contain the word "error", so a grep for that word passes a
-# failed build, which then uploads, installs and runs the old binary.
-#
-# A build's success is its EXIT STATUS, and the thing uploaded has to be shown to contain the build that
-# was just made. Both are checked here.
+# `make pkg` leaves the previous package in place when it fails, so this checks the build's exit status
+# and that the package carries the build that was just made.
 set -e
 
 cd "$(dirname "$0")/.."
@@ -22,13 +18,9 @@ PKG=ripcord-ps3.gnpdrm.pkg
 
 make pkg                         # set -e: a non-zero exit stops here, before anything is uploaded
 
-# THE PACKAGE HAS TO PROVE IT CARRIES THE BUILD THAT WAS JUST MADE - see the note above. It says so in
-# its VERSION: the XMB title is the program's name, and the version is an NN.NN string whose digits ARE
-# the build. So the check reads the version.
-# [a-z]* tolerates the BUILD_ORIGIN suffix - "b35ci" as well as "b460". Without it the pattern needs a
-# quote straight after the digits, yields nothing for a CI build, and this script refuses to upload while
-# blaming a stale package. The digits are what the SFO version can be compared against; the suffix says
-# where the build came from and is deliberately not part of the comparison.
+# The package's version is an NN.NN string whose digits are the build number, so the check reads the
+# version. [a-z]* tolerates the BUILD_ORIGIN suffix ("b35ci" as well as "b460"), which is not part of
+# the comparison.
 BUILD_ID=$(sed -n 's/.*"b\([0-9]*\)[a-z]*".*/\1/p' build/rc_build_id.h)
 SFO_VER=$(strings build/pkg/PARAM.SFO | grep -oE '^[0-9][0-9]\.[0-9][0-9]$' | head -1)
 SFO_BUILD=$(printf '%s' "${SFO_VER}" | tr -d '.' | sed 's/^0*//')

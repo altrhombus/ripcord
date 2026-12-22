@@ -8,18 +8,16 @@ using Ripcord.Core.Net.Udp;
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// Reliable control-message delivery over an established Takion connection (spec §8). Runs on top of the
-/// handshake's verification tags and initial sequence numbers:
+/// Reliable control-message delivery over an established Takion connection (spec §8), using the handshake's
+/// verification tags and initial sequence numbers:
 /// <list type="bullet">
-///   <item><description><b>Send</b> — serialize a <c>ControlMessage</c>, fragment it across DATA chunks
-///   (ending bit on the last), assign consecutive TSNs starting at the local tag, transmit, and hold each in
-///   a retransmit queue until it is SACKed.</description></item>
-///   <item><description><b>Receive</b> — accept in-order DATA, cumulative-SACK it, reassemble fragments into
-///   whole messages, and expose them; drop/re-SACK out-of-order (minimal in-order delivery, sufficient on a
-///   clean LAN per §8.2).</description></item>
+///   <item><description><b>Send</b>: serialize a <c>ControlMessage</c>, fragment it across DATA chunks
+///   (ending bit on the last), assign consecutive TSNs starting at the local tag, transmit, and hold each
+///   for retransmission until it is SACKed.</description></item>
+///   <item><description><b>Receive</b>: accept in-order DATA, cumulative-SACK it and reassemble fragments
+///   into whole messages; drop and re-SACK out-of-order DATA (§8.2).</description></item>
 /// </list>
-/// One task owns the socket receive loop; a light timer drives retransmission. The caller reads delivered
-/// messages via <see cref="ReceiveMessageAsync"/>.
+/// The caller reads delivered messages via <see cref="ReceiveMessageAsync"/>.
 /// </summary>
 public sealed class TakionReliableChannel : IAsyncDisposable
 {
@@ -36,9 +34,8 @@ public sealed class TakionReliableChannel : IAsyncDisposable
     private readonly Lock _gate = new();
     private readonly SortedDictionary<uint, byte[]> _unacked = [];
 
-    // RTT estimation. Send timestamp per outstanding TSN; a TSN that gets retransmitted is struck from the
-    // set (Karn's algorithm) because we can no longer tell which transmission the SACK answers, and counting
-    // it would inflate the estimate by a whole retransmit interval.
+    // RTT estimation: a send timestamp per outstanding TSN. A retransmitted TSN is not sampled (Karn's
+    // algorithm).
     private readonly Dictionary<uint, long> _sendTimestamps = [];
     private readonly HashSet<uint> _retransmitted = [];
     private double _smoothedRttMs;
@@ -63,8 +60,8 @@ public sealed class TakionReliableChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Start the owned receive loop + retransmit loop (this channel reads the socket itself). Use when the
-    /// channel has the socket to itself; call once, after the handshake is established.
+    /// Starts the receive and retransmit loops, for a channel that has the socket to itself. Call once, after
+    /// the handshake is established.
     /// </summary>
     public void Start()
     {
@@ -74,8 +71,8 @@ public sealed class TakionReliableChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Start only the retransmit loop; the caller owns the socket and feeds control packets via
-    /// <see cref="HandlePacketAsync"/> (used when a single receive loop demultiplexes control vs A/V).
+    /// Starts only the retransmit loop. The caller owns the socket and feeds control packets via
+    /// <see cref="HandlePacketAsync"/>.
     /// </summary>
     public void StartFed()
     {
@@ -84,18 +81,15 @@ public sealed class TakionReliableChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Process one control packet (a SACK or a DATA chunk) received by the caller's loop. Never throws for a bad
-    /// packet: three receive loops feed this, and one of them carries the whole session's control and A/V, so an
-    /// exception escaping here would end the session. A bad packet is counted in <see cref="DroppedPacketCount"/>.
+    /// Processes one control packet (a SACK or a DATA chunk) received by the caller's loop. Never throws for a
+    /// bad packet; it is counted in <see cref="DroppedPacketCount"/>.
     /// </summary>
     public async Task HandlePacketAsync(ReadOnlyMemory<byte> packet, CancellationToken cancellationToken)
     {
         try
         {
-            // Our association only. The console echoes our tag in every packet after the handshake (spec, and our
-            // own captures), and the handshake already checks it; the C core and the engine check it here too.
-            // Inbound control DATA is not authenticated, so without this anyone who can reach the port could feed
-            // the reassembler.
+            // Our association only: the console echoes our tag in every packet. Inbound control DATA is not
+            // authenticated, so this check is what keeps other senders out of the reassembler.
             if (!TakionMessageHeader.TryParse(packet.Span, out var header) || header.VerificationTag != _localTag)
             {
                 Interlocked.Increment(ref _droppedPackets);
@@ -122,30 +116,21 @@ public sealed class TakionReliableChannel : IAsyncDisposable
     private long _droppedPackets;
 
     /// <summary>
-    /// Control packets dropped: not our association, or one that failed while being handled. Nonzero on a clean
-    /// LAN is worth a look.
+    /// Control packets dropped: not our association, or one that failed while being handled.
     /// </summary>
     public long DroppedPacketCount => Interlocked.Read(ref _droppedPackets);
 
-    /// <summary>Number of DATA chunks awaiting acknowledgement (diagnostics/tests).</summary>
+    /// <summary>DATA chunks awaiting acknowledgement.</summary>
     public int UnackedCount { get { lock (_gate) return _unacked.Count; } }
 
     /// <summary>
-    /// Smoothed round-trip time in milliseconds from control-DATA → SACK timings, or 0 before the first clean
-    /// sample. This is the real network RTT — the number a player experiences as input lag.
-    ///
-    /// <para>
-    /// Deliberately a <see cref="double"/>. As an integer it reads "0 ms" on a wired LAN, where the true value is
-    /// a few hundred microseconds, indistinguishable from "not implemented"; sub-millisecond resolution also
-    /// separates a 0.4 ms wired link from a 3 ms Wi-Fi link.
-    /// </para>
+    /// Smoothed round-trip time in milliseconds, from control DATA to SACK; 0 before the first clean sample.
+    /// Sub-millisecond on a wired LAN.
     /// </summary>
     public double RoundTripTimeMs { get { lock (_gate) return _smoothedRttMs; } }
 
     /// <summary>
-    /// How many clean RTT samples have been folded into the estimate. Exposed because "0 ms" is ambiguous
-    /// between a very fast link and a metric that is not being fed: a non-zero count settles that question
-    /// without a debugger.
+    /// Clean RTT samples folded into the estimate. Zero means <see cref="RoundTripTimeMs"/> is not yet fed.
     /// </summary>
     public long RoundTripSampleCount { get { lock (_gate) return _rttSampleCount; } }
 
@@ -153,9 +138,9 @@ public sealed class TakionReliableChannel : IAsyncDisposable
     private const double RttSmoothingAlpha = 0.125;
 
     /// <summary>
-    /// Install a per-packet sealer applied to outgoing control DATA (in place). Set after the stream key
-    /// agreement so subsequent control messages (STREAM_INFO_ACK, heartbeats) carry the required GMAC.
-    /// Messages sent before this (INIT/COOKIE/SESSION_REQUEST) go out unauthenticated, as the console expects.
+    /// Installs a sealer applied in place to every outgoing control packet, DATA and SACK. Call after the
+    /// stream key agreement; packets sent before it (INIT, COOKIE, SESSION_REQUEST) go out unauthenticated, as
+    /// the console expects.
     /// </summary>
     public void EnableSealing(Action<byte[]> sealer)
     {
@@ -165,7 +150,7 @@ public sealed class TakionReliableChannel : IAsyncDisposable
         }
     }
 
-    /// <summary>Send a control message reliably on <paramref name="channel"/>, fragmenting as needed.</summary>
+    /// <summary>Sends a control message reliably on <paramref name="channel"/>, fragmenting as needed.</summary>
     public async Task SendMessageAsync(ushort channel, ControlMessage message, CancellationToken cancellationToken)
     {
         byte[] body = message.ToByteArray();
@@ -181,9 +166,7 @@ public sealed class TakionReliableChannel : IAsyncDisposable
             {
                 tsn = _nextSendTsn++;
                 packet = TakionDataChunk.Build(_remoteTag, tsn, channel, body.AsSpan(offset, take), endOfMessage: end, firstFragment: first);
-                // Once the stream keys are up, the console requires control DATA to be GMAC-authenticated
-                // (keystream offset + tag written into the header); unauthenticated packets are dropped. Seal
-                // once here so retransmits resend the identical sealed bytes.
+                // Sealed once here, so a retransmit resends the identical sealed bytes.
                 _sealer?.Invoke(packet);
                 _unacked[tsn] = packet;
                 _sendTimestamps[tsn] = Stopwatch.GetTimestamp();
@@ -195,7 +178,7 @@ public sealed class TakionReliableChannel : IAsyncDisposable
         while (offset < body.Length);
     }
 
-    /// <summary>Await the next fully-reassembled inbound control message.</summary>
+    /// <summary>Awaits the next reassembled inbound control message.</summary>
     public ValueTask<ControlMessage> ReceiveMessageAsync(CancellationToken cancellationToken)
         => _inbound.Reader.ReadAsync(cancellationToken);
 
@@ -226,11 +209,8 @@ public sealed class TakionReliableChannel : IAsyncDisposable
         {
             long now = Stopwatch.GetTimestamp();
 
-            // Remove everything acknowledged up to and including the cumulative TSN. Every outstanding chunk is
-            // compared by serial number: the dictionary is ordered numerically, so across a TSN wrap the lowest
-            // key is not the oldest chunk, and stopping at the first key above the ack would leave 0xFFFFFFFF
-            // outstanding behind 0x00000000, resent every retransmit interval for the rest of the session.
-            // The C core and the Rust engine compare the same way.
+            // Remove everything acknowledged up to and including the cumulative TSN. Every outstanding chunk
+            // is compared by serial number: across a TSN wrap the dictionary's lowest key is not the oldest.
             List<uint>? acked = null;
             foreach (uint tsn in _unacked.Keys)
             {
@@ -249,9 +229,7 @@ public sealed class TakionReliableChannel : IAsyncDisposable
                 {
                     double sampleMs = (now - sentAt) * 1000.0 / Stopwatch.Frequency;
 
-                    // Seed from the first sample, then smooth. Note the seed test is on the sample count,
-                    // not on the value: a genuine sub-millisecond first sample would otherwise look like
-                    // "no estimate yet" forever and the EWMA would keep re-seeding.
+                    // Seed from the first sample, then smooth. The seed test is on the count, not the value.
                     _smoothedRttMs = _rttSampleCount == 0
                         ? sampleMs
                         : ((1 - RttSmoothingAlpha) * _smoothedRttMs) + (RttSmoothingAlpha * sampleMs);
@@ -282,9 +260,8 @@ public sealed class TakionReliableChannel : IAsyncDisposable
         {
             byte[]? complete = _reassembler.Accept(data);
 
-            // Delivered before the SACK goes out, not after. The TSN has already advanced, so if the SACK send
-            // throws the console retransmits and that copy is re-acked as old, never redelivered: a message
-            // handed on only after the SACK would be lost whenever that send failed.
+            // Deliver before sending the SACK: the TSN has already advanced, so a retransmitted copy is
+            // re-acked as old and never redelivered, and a failed SACK send would otherwise lose the message.
             if (complete is not null && TryParseControlMessage(complete, out ControlMessage? message))
             {
                 _inbound.Writer.TryWrite(message!);
@@ -303,9 +280,8 @@ public sealed class TakionReliableChannel : IAsyncDisposable
     }
 
     /// <summary>
-    /// Send a SACK, sealed once the stream keys are up. Like DATA, the console ignores an unauthenticated
-    /// SACK after key agreement — so without sealing here it never sees our ack of its STREAM_INFO and
-    /// eventually disconnects ("streaminfoack fail").
+    /// Sends a SACK, sealed once the stream keys are up. The console ignores an unauthenticated SACK after
+    /// key agreement.
     /// </summary>
     private Task SendSackAsync(uint cumulativeTsn, CancellationToken cancellationToken)
     {
@@ -327,18 +303,14 @@ public sealed class TakionReliableChannel : IAsyncDisposable
                 {
                     toResend = _unacked.Values.ToArray();
 
-                    // Mark these ineligible as RTT samples: once a chunk is sent twice, a later SACK can't be
-                    // attributed to a specific transmission, and treating it as one would bias RTT upward by
-                    // roughly a retransmit interval — exactly when an accurate RTT matters most.
+                    // Retransmitted chunks are no longer RTT samples (Karn).
                     foreach (uint tsn in _unacked.Keys)
                     {
                         _retransmitted.Add(tsn);
                     }
                 }
 
-                // Caught per packet: a catch around the loop would let one failed send end retransmission for the
-                // session, and anything lost after a moment with no route would never be resent. Still unacked,
-                // it goes again next time.
+                // Caught per packet, so one failed send does not end the loop. Still unacked, it goes again.
                 foreach (byte[] packet in toResend)
                 {
                     try

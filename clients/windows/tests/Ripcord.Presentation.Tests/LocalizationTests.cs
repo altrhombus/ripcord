@@ -9,21 +9,11 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// Structural guard on the portable layer's string catalogue.
-///
-/// <para>A key left in the resource file after its last use is dead weight a translator still pays for; a
-/// key used in code but missing from the file throws <see cref="MissingManifestResourceException"/> at run
-/// time, on whichever screen happens to reach it first. Neither shows up in a build.</para>
-///
-/// <para><b>What is deliberately not in the catalogue.</b> Three kinds of string stay hard-coded:</para>
-/// <list type="bullet">
-///   <item>Exception messages for programmer error — they are read in logs and bug reports by people
-///     diagnosing a fault, and translating them makes a stack trace less useful, not more.</item>
-///   <item>The diagnostics report — a technical dump the user copies into an issue for a maintainer to
-///     read. Its audience is the maintainer, so its language follows the maintainer.</item>
-///   <item>Protocol and product identifiers — <c>"Ps5"</c>, <c>"PS4"</c>, header names, wire tags. docs/protocol/README.md
-///     already requires these verbatim; a translated wire tag is a bug, not a courtesy.</item>
-/// </list>
+/// Structural guard on the portable layer's string catalogue: a key left in the resource file after its last
+/// use is dead weight, and a key used in code but missing from the file throws
+/// <see cref="MissingManifestResourceException"/> at run time. Deliberately not in the catalogue: exception
+/// messages for programmer error, the diagnostics report, and protocol and product identifiers (which
+/// docs/protocol/README.md requires verbatim).
 /// </summary>
 public class LocalizationTests
 {
@@ -63,11 +53,12 @@ public class LocalizationTests
     {
         HashSet<string> used = [];
 
-        // The app's code-behind reads this catalogue too, for the few strings no view-model owns (showcase review,
-        // R7), so its uses count and its keys must exist.
+        // The app's code-behind and the PlayStation backend read this catalogue too, so their uses count.
         string appRoot = Path.Combine(PresentationRoot().Parent!.FullName, "Ripcord.App");
+        string backendRoot = Path.Combine(PresentationRoot().Parent!.FullName, "Ripcord.Presentation.Halyard");
         IEnumerable<string> files = Directory.EnumerateFiles(PresentationRoot().FullName, "*.cs", SearchOption.AllDirectories)
-            .Concat(Directory.EnumerateFiles(appRoot, "*.cs", SearchOption.AllDirectories));
+            .Concat(Directory.EnumerateFiles(appRoot, "*.cs", SearchOption.AllDirectories))
+            .Concat(Directory.EnumerateFiles(backendRoot, "*.cs", SearchOption.AllDirectories));
 
         foreach (string file in files)
         {
@@ -125,8 +116,7 @@ public class LocalizationTests
             string name = data.Attribute("name")?.Value ?? "(unnamed)";
             if (string.IsNullOrWhiteSpace(data.Element("value")?.Value)) bad.Add($"{name}: empty value");
 
-            // A comment is what tells a translator the length limit, the surrounding screen, and which
-            // words are product names. Without it they are translating a fragment with no context.
+            // The comment gives a translator the length limit, the screen and the product names.
             if (string.IsNullOrWhiteSpace(data.Element("comment")?.Value)) bad.Add($"{name}: no translator comment");
         }
 
@@ -136,9 +126,7 @@ public class LocalizationTests
     }
 
     /// <summary>
-    /// The catalogue resolves at run time. Cheap, and it is the only check here that would notice the
-    /// resources failing to embed at all — a build-level mistake the other three cannot see, because they
-    /// read the <c>.resx</c> from disk rather than the assembly.
+    /// The catalogue resolves at run time. The only check here that would notice the resources failing to embed.
     /// </summary>
     [Fact]
     public void TheCatalogue_ResolvesFromTheAssembly()
@@ -155,11 +143,8 @@ public class LocalizationTests
 
     // ---- the XAML half -------------------------------------------------------------------------------
     //
-    // These check Ripcord.App's .resw even though this project tests Ripcord.Presentation. No test project
-    // targets the app - it is Windows-only and needs the C++ toolchain - and these checks read files from
-    // disk rather than touching a WinUI type, so they cost this suite nothing and would otherwise not exist
-    // anywhere. The failure they prevent is the one that does not show up in a build: an x:Uid whose entry
-    // was renamed resolves to nothing and the control simply renders empty.
+    // These check Ripcord.App's .resw from disk, because no test project targets the app. An x:Uid whose entry
+    // was renamed resolves to nothing and the control renders empty.
 
     private static DirectoryInfo AppRoot()
     {
@@ -212,8 +197,8 @@ public class LocalizationTests
     [Fact]
     public void EveryUid_HasAResourceEntry()
     {
-        // Split on the FIRST dot, not the last: an attached property carries one of its own, so
-        // "Page_Thing.AutomationProperties.Name" names the uid "Page_Thing" and not "Page_Thing.AutomationProperties".
+        // Split on the first dot, not the last: an attached property carries one of its own, so
+        // "Page_Thing.AutomationProperties.Name" names the uid "Page_Thing".
         HashSet<string> named = [.. ReswEntries().Keys.Select(k => k[..k.IndexOf('.')])];
         List<string> orphaned = [.. UidsInMarkup().Where(u => !named.Contains(u)).Order()];
 
@@ -226,9 +211,7 @@ public class LocalizationTests
 
     /// <summary>
     /// One x:Uid, one element. A uid applies every one of its entries to every element that carries it, so a
-    /// SettingsCard and the ComboBox inside it sharing "SettingsPage_VideoCodec" would both take its
-    /// <c>.Header</c>: the title prints twice, and at large text the second copy crushes the description into
-    /// a column one word wide.
+    /// shared uid prints a header twice.
     /// </summary>
     [Fact]
     public void NoUid_IsUsedTwiceInOneFile()
@@ -282,14 +265,8 @@ public class LocalizationTests
     }
 
     /// <summary>
-    /// Types that cannot carry an <c>x:Uid</c>, because MRT applies resources through
-    /// <c>FrameworkElement</c> and these do not derive from it.
-    ///
-    /// <para>A consistent catalogue does not catch this: every x:Uid can have an entry and every entry be
-    /// referenced while the app dies on launch with "Failed to assign to property
-    /// 'Microsoft.UI.Xaml.Window.Title'". A <c>Window</c> in WinUI 3 derives from <c>DependencyObject</c>,
-    /// so markup that moves its Title into the catalogue compiles, indexes into the PRI, and throws a
-    /// XamlParseException the first time it is loaded.</para>
+    /// Types that cannot carry an <c>x:Uid</c>, because MRT applies resources through <c>FrameworkElement</c>
+    /// and these do not derive from it. Such markup compiles and throws a XamlParseException when loaded.
     /// </summary>
     private static readonly string[] CannotCarryUid = ["Window", "Application", "ResourceDictionary"];
 

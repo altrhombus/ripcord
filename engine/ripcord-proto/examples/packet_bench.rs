@@ -1,10 +1,10 @@
-//! Per-packet stream crypto cost: the workload `clients/apple/RipcordKit/Diagnostics/
-//! PacketCryptoBenchmark.swift` runs through the C ABI, reproduced exactly so the figures compare.
+//! Per-packet stream crypto cost. The workload matches `clients/apple/RipcordKit/Diagnostics/
+//! PacketCryptoBenchmark.swift`, which runs through the C ABI, so the figures compare.
 //!
 //! Each iteration does what the demuxer does to every A/V packet: verify the 4-byte GMAC, then
 //! CTR-decrypt the payload. 256 distinct packets are sealed up front at keystream offsets 64 payloads
-//! apart. That spacing puts every packet in its own GMAC rotation window, so each one pays for a key
-//! derivation and a fresh authenticator: the worst case, and the same case the C figure measured.
+//! apart, so every packet is in its own GMAC rotation window and pays for a key derivation and a fresh
+//! authenticator: the worst case.
 //!
 //! `cargo run --release --example packet_bench [packets] [packet_bytes]`
 

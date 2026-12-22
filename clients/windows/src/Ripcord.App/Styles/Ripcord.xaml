@@ -1,23 +1,16 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    The app's shared visual vocabulary — the entry point, and nothing else.
+    The app's shared visual vocabulary: the entry point, and nothing else.
 
-    The pages take their card, chip, pill and text styles from here rather than declaring their own, so
-    there is one definition of each to be consistent with.
-
-    Five dictionaries rather than one, split by WHAT KIND OF DECISION each holds, because they get edited
-    for different reasons:
-
-      Tokens    values — spacing, icon sizes, radii, touch targets, the vendor accents. No appearance.
+      Tokens    values: spacing, icon sizes, radii, touch targets, the vendor accents. No appearance.
       Text      the type ramp. Roles BasedOn stock styles, no sizes, no margins.
-      Surfaces  the boxes, and the elevation rules about when a box is allowed to exist.
+      Surfaces  the boxes, and the elevation rules.
       Motion    durations and easings, aliased onto WinUI's own.
       Card      the console card's own material, and the only dictionary here with theme dictionaries.
 
-    Order matters within the merge: Surfaces resolves radius tokens from Tokens with StaticResource, and
-    StaticResource is a parse-time lookup, so a dictionary may only reference one merged before it. Order
-    matters outside it too — App.xaml merges this AFTER XamlControlsResources, since Text's roles are BasedOn
-    the stock text ramp.
+    Order matters: StaticResource is a parse-time lookup, so a dictionary may only reference one merged
+    before it (Surfaces resolves radius tokens from Tokens). App.xaml merges this after
+    XamlControlsResources, since Text's roles are BasedOn the stock text ramp.
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

@@ -18,8 +18,7 @@ fn fixed<const N: usize>(record: &[u8]) -> [u8; N] {
     out
 }
 
-/// One key pair per curve, made once: generating two per input spent most of each run on P-521 scalar
-/// multiplication, and the surface being fuzzed is the peer's point, not our own key.
+/// One key pair per curve, made once: the surface being fuzzed is the peer's point, not our own key.
 fn keys() -> &'static [(Curve, Vec<u8>, Vec<u8>)] {
     static KEYS: std::sync::OnceLock<Vec<(Curve, Vec<u8>, Vec<u8>)>> = std::sync::OnceLock::new();
     KEYS.get_or_init(|| {

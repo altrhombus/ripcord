@@ -1,21 +1,16 @@
-/* See rc_thermal.h - especially the note on the unconfirmed decoding. */
+/* See rc_thermal.h. */
 #include "rc_thermal.h"
 
 #include <ppu-lv2.h>
 #include <stddef.h>
 #include <stdint.h>
 
-/*
- * 383 is the temperature syscall. It is called through the raw lv2syscall2 macro rather than a PSL1GHT
- * wrapper because PSL1GHT does not wrap it - grep of ppu/include finds no temperature anywhere.
- */
+/* The temperature syscall. PSL1GHT has no wrapper for it, so it goes through the raw lv2syscall2 macro. */
 #define RC_SYSCALL_GET_TEMPERATURE 383
 
 /*
- * The lv2syscall macros DECLARE the argument registers, so they have to open a function rather than
- * appear in an expression - PSL1GHT's own wrappers all have this shape, and writing it as
- * `rc = lv2syscall2(...)` does not compile. The result comes back in p1, which return_to_user_prog
- * names.
+ * The lv2syscall macros declare the argument registers, so they must open a function and cannot appear
+ * in an expression. The result comes back in p1, which return_to_user_prog names.
  */
 LV2_SYSCALL rc_sys_get_temperature(u64 device, u64 word_ea)
 {
@@ -36,12 +31,8 @@ int rc_thermal_read(unsigned device, unsigned *celsius_x10, unsigned *raw)
         return 0;
 
     /*
-     * 8.8 fixed point in the top half - see the header for the two readings that settled it. The
-     * multiply happens before the shift so the fraction survives: 0x3FC3 * 10 / 256 is 638, not 630.
-     *
-     * A reading outside 0..127 C is refused rather than reported. It would mean the decoding is wrong,
-     * and a wrong number in a thermal log is worse than no number, because it is the kind of thing that
-     * gets quoted back later without its caveat.
+     * 8.8 fixed point in the top half. The multiply comes before the shift so the fraction survives:
+     * 0x3FC3 * 10 / 256 is 638, not 630. A reading outside 0..127 C is refused, not reported.
      */
     *raw = word;
     *celsius_x10 = (((word >> 16) & 0xffffu) * 10u) / 256u;

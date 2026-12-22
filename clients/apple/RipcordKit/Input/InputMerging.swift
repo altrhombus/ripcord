@@ -1,18 +1,15 @@
-// Keyboard play, button remapping, and several devices at once: ported from the dotnet client's
-// Ripcord.Core.Input (KeyboardInputTranslator, InputBindings, ControllerInputMerger). The rules are
-// theirs, kept exactly:
+// Keyboard play, button remapping, and several devices at once. The rules are the dotnet client's
+// Ripcord.Core.Input's:
 //
-//   - Opposing keys ADD: left and right held together centre the stick, instead of whichever key a set
-//     happened to enumerate last winning and reading as a stuck stick.
+//   - Opposing keys add: left and right held together centre the stick.
 //   - Diagonals are scaled onto the unit circle, so two keys are no faster than one.
 //   - Merging two devices ORs their buttons, keeps whichever stick is further from centre on each axis,
 //     and the larger trigger, so a person can swap pads mid-session without a dead moment.
 //   - Escape, F3 and F11 cannot be bound: the app needs them, and a bound Escape would make a full-screen
-//     stream inescapable on a keyboard-only Mac (InputBindings.ReservedKeys).
+//     stream inescapable on a keyboard-only Mac.
 //
-// Keys are GameController's GCKeyCode (HID usages), the Mac's equivalent of the Win32 virtual keys the
-// .NET defaults are written in. The touchpad click is an action with nowhere to go: the core has no
-// bit for it, because its code is unconfirmed (PadSnapshot.swift).
+// Keys are GameController's GCKeyCode (HID usages). The touchpad click is an action with nowhere to go:
+// the core has no bit for it, because its code is unconfirmed (PadSnapshot.swift).
 
 import GameController
 
@@ -60,8 +57,8 @@ public struct InputBindings: Sendable, Equatable {
 
     public static let reservedKeys: Set<GCKeyCode> = [.escape, .F3, .F11]
 
-    /// The .NET defaults (InputBindings.DefaultKeyboard): WASD for the left stick, arrows for the right,
-    /// TFGH for the d-pad, and the face buttons on Space/E/Q/R where a right hand reaches them.
+    /// The defaults: WASD for the left stick, arrows for the right, TFGH for the d-pad, and the face
+    /// buttons on Space/E/Q/R where a right hand reaches them.
     public static let defaultKeyboard: [GCKeyCode: InputAction] = [
         .keyW: .leftStickUp, .keyS: .leftStickDown, .keyA: .leftStickLeft, .keyD: .leftStickRight,
         .upArrow: .rightStickUp, .downArrow: .rightStickDown, .leftArrow: .rightStickLeft, .rightArrow: .rightStickRight,
@@ -125,7 +122,7 @@ public struct KeyboardTranslator: Sendable {
 }
 
 public enum PadMerge {
-    /// ControllerInputMerger.Merge.
+    /// Two pads as one: buttons ORed, the stick further from centre on each axis, the larger trigger.
     public static func merge(_ a: PadSnapshot, _ b: PadSnapshot) -> PadSnapshot {
         var m = PadSnapshot()
         m.buttons = a.buttons.union(b.buttons)
@@ -141,7 +138,7 @@ public enum PadMerge {
         snapshots.dropFirst().reduce(snapshots.first) { partial, next in partial.map { merge($0, next) } }
     }
 
-    /// ControllerInputMerger.ApplyRemap: each pressed button presses its remap target instead.
+    /// Each pressed button presses its remap target instead.
     public static func applyRemap(_ s: PadSnapshot, _ remap: [PadButtons: PadButtons]) -> PadSnapshot {
         guard !remap.isEmpty else { return s }
         var out = s

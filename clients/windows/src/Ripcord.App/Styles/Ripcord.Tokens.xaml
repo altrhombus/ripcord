@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    Values, not appearances. Nothing in this file styles anything — it is the vocabulary the other
-    dictionaries and the pages spend.
+    Values, not appearances: the vocabulary the other dictionaries and the pages spend. One name, one
+    value.
 
-    Why tokens rather than literals: one name, one value, spent from many places - so a size can be reviewed
-    once rather than found by grep. Ripcord does not scale its own text (Windows does that, and the app's
-    job is to honour it rather than compete with it), so the indirection is for consistency and not for
-    being reachable by a scale factor.
-
-    Consumers should use ThemeResource for anything that can change at runtime and StaticResource only for
-    values that genuinely cannot.
+    Consumers use ThemeResource for anything that can change at runtime and StaticResource only for values
+    that cannot.
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -17,23 +12,13 @@
     xmlns:ui="using:Windows.UI">
 
     <!--
-        ================================================================================================
-        Spacing — a 4 px scale
+        Spacing: a 4 px scale. Each step exists twice, as an x:Double for Spacing/Width and as a Thickness
+        for Margin/Padding. Uniform Thicknesses only.
 
-        XAML cannot do arithmetic, so each step exists twice: as an x:Double for Spacing/Width, and as a
-        Thickness for Margin/Padding. Uniform Thicknesses only; an asymmetric one is a layout decision, not
-        a token, and belongs at the site that needs it.
+        The rule: vertical rhythm comes from a container's Spacing, never from a Margin on a text style.
 
-        THE RULE: vertical rhythm comes from a container's Spacing, never from a Margin on a text style.
-        A margin baked into a style is invisible at the call site and cannot be overridden without
-        redeclaring the style, which is how an app ends up with two section-header styles differing only
-        in their bottom margin — a difference nobody chose. Space between siblings belongs to whatever is
-        arranging them.
-
-        Deliberately absent: 6, 10 and 14. They are off-grid, and blessing them as tokens would make the
-        scale decorative. A page that spends one writes it as a literal, and moving it to a real step is a
-        visible change, not a rename.
-        ================================================================================================
+        6, 10 and 14 are absent on purpose: they are off-grid. A page that spends one writes it as a
+        literal.
     -->
     <x:Double x:Key="RipcordSpacingXXS">2</x:Double>
     <x:Double x:Key="RipcordSpacingXS">4</x:Double>
@@ -45,8 +30,7 @@
 
     <!--
         The page frame: every chrome page's content sits in one centred column this wide, inside 24 of page
-        padding, with its title at the column's top-left. One number, because a page with its own width or
-        alignment makes the title jump on navigation.
+        padding, with its title at the column's top-left.
     -->
     <x:Double x:Key="RipcordPageColumnWidth">820</x:Double>
 
@@ -62,22 +46,14 @@
     <Thickness x:Key="RipcordInsetXXL">32</Thickness>
 
     <!--
-        ================================================================================================
-        Icon sizes
+        Icon sizes. A FontIcon's FontSize is one of these five. No TextBlock sets a FontSize: text goes
+        through the type ramp in Ripcord.Text.xaml.
 
-        A FontIcon's FontSize is one of these five. No TextBlock sets a FontSize at all, because text goes
-        through the type ramp in Ripcord.Text.xaml, so these are the app's only font-size values.
-
-        Sized by RELATIONSHIP, which is what makes the set closed: an icon is either sitting in a line of
-        text (and takes that text's size) or standing alone (and takes a size of its own).
-
-          Caption  12 — inline with caption text: the About page's pills, the HDR checklist
-          Body     14 — inline with body text: the About rows, a card's overflow glyph
-          Action   16 — beside a button's own label, which is body-sized; slightly larger on purpose, and
-                        the one place a two-pixel difference is deliberate rather than drift
-          Standing 18 — alone beside a paragraph: the About info mark, the touch controls
-          Hero     24 — the add tile and first run's controller step, where the glyph IS the content
-        ================================================================================================
+          Caption  12: inline with caption text (the About page's pills, the HDR checklist)
+          Body     14: inline with body text (the About rows, a card's overflow glyph)
+          Action   16: beside a button's own label
+          Standing 18: alone beside a paragraph (the About info mark, the touch controls)
+          Hero     24: the add tile and first run's controller step
     -->
     <x:Double x:Key="RipcordIconSizeCaption">12</x:Double>
     <x:Double x:Key="RipcordIconSizeBody">14</x:Double>
@@ -86,26 +62,13 @@
     <x:Double x:Key="RipcordIconSizeHero">24</x:Double>
 
     <!--
-        ================================================================================================
-        Corner radii
+        Corner radii of Ripcord's own surfaces.
 
-        The radii of Ripcord's own surfaces, named so the next surface picks from the set rather than
-        inventing another value.
-
-        Three rules that go with them:
-
-        1. NEVER override ControlCornerRadius or OverlayCornerRadius. Stock controls keep the system's
-           radii — a button that is rounder here than everywhere else in Windows reads as a foreign app,
-           and these tokens are for Ripcord's own surfaces only.
-        2. A nested surface's radius must not exceed its parent's minus the padding between them, or the
-           inner corner visibly crosses the outer one. This is why the set is graded rather than uniform.
-        3. A CAPSULE IS NOT A MEMBER OF THIS SET, and must not be tokenised into it. Where a radius is half
-           the element's own height - the 4px headroom bar in SessionPage, the step dash, the connect trail -
-           it is a shape, not a pick from this vocabulary, and it stays a literal at the site that needs it.
-           The set above is graded specifically so a nested corner cannot cross its parent's; a value chosen
-           from an element's own height has nothing to do with nesting, and filing it here would make the
-           grading meaningless. This is why the headroom bar's CornerRadius="2" is a literal.
-        ================================================================================================
+        1. Never override ControlCornerRadius or OverlayCornerRadius. Stock controls keep the system's
+           radii.
+        2. A nested surface's radius must not exceed its parent's minus the padding between them.
+        3. A capsule is not a member of this set. A radius that is half the element's own height (the 4px
+           headroom bar in SessionPage, the step dash, the connect trail) stays a literal at its site.
     -->
     <CornerRadius x:Key="RipcordTagCornerRadius">4</CornerRadius>
     <CornerRadius x:Key="RipcordCardCornerRadius">8</CornerRadius>
@@ -113,62 +76,34 @@
     <CornerRadius x:Key="RipcordPanelCornerRadius">12</CornerRadius>
     <CornerRadius x:Key="RipcordHeroCornerRadius">16</CornerRadius>
     <!--
-        ================================================================================================
-        Touch targets
+        Touch targets. 48 is the minimum in app chrome. It is a hit area, not a visual size, so it is
+        applied as MinWidth/MinHeight on controls with a transparent background.
 
-        48 is the minimum a finger can hit reliably in app chrome, and it is the number every platform
-        guideline converges on. It is a HIT AREA, not a visual size: a 32px glyph inside a 48px transparent
-        button looks identical and is twice as easy to hit, which is why several of these are applied as
-        MinWidth/MinHeight on a control whose background is transparent rather than as a redesign.
+        40 is the compact case, only where a container's own height caps it: the 48-tall title bar.
 
-        40 is the compact case, used only where a container's own height caps it — the title bar is 48 tall,
-        so a 48 button fills it edge to edge with no breathing room. Stated as its own token rather than
-        written as a bare 40 somewhere, so the deviation is visible and countable.
-
-        Over video the touch bar's buttons are at least 56×52, larger because there is no chrome around them
-        to aim by and a mis-hit interrupts a game.
-        ================================================================================================
+        Over video the touch bar's buttons are at least 56×52.
     -->
     <x:Double x:Key="RipcordTouchTarget">48</x:Double>
     <x:Double x:Key="RipcordTouchTargetCompact">40</x:Double>
 
     <!--
         The strip along the bottom of a stream that belongs to the touch bar, reserved whether or not the
-        bar is showing.
-
-        A RESERVATION, not a control size, which is why it is here with the touch targets rather than on
-        TouchControls itself. 52px buttons plus 8 padding plus a border plus its 20px lift; the number is
-        the space the bar needs when it appears, and the HUD is kept out of it permanently.
-
-        Permanently, because the bar times out after four seconds. A row that collapsed when it went away
-        would bounce rung 1 and rung 2 down and back every time somebody moved the mouse - which is how the
-        bar is summoned on a desktop, so this is not a handheld-only concern. 90px of unused edge on a
-        machine that never summons it is the cheaper of the two.
+        bar is showing, so the HUD does not move when the bar comes and goes: 52px buttons plus 8 padding
+        plus a border plus its 20px lift.
     -->
     <x:Double x:Key="RipcordTouchShelfHeight">90</x:Double>
 
 
     <!--
-        ================================================================================================
-        Vendor accents
+        Vendor accents: the three dash colours of the Ripcord mark, one per console vendor (blue
+        PlayStation, green Xbox, red Nintendo). brand/README.md is the source of truth for the values and
+        the mapping.
 
-        The three dash colours of the Ripcord mark, one per console vendor — blue PlayStation, green Xbox,
-        red Nintendo. See brand/README.md, which is the source of truth for both the values and the mapping.
+        These are Ripcord's own values, not sampled from any console maker's brand guide, and must never be
+        "corrected" toward an official one.
 
-        These are Ripcord's own values, chosen to read as "three platforms". They are NOT sampled from any
-        console maker's brand guide, and must never be "corrected" toward an official one — the association
-        is descriptive, the same latitude NOTICE takes with the word "PS5", and it only holds while the
-        values stay ours.
-
-        Fixed in both themes on purpose: they are brand identity, not chrome, and both remain legible
-        against Mica in light and dark. They are used for marks and low-opacity washes only, never as a text
-        or an icon-on-fill colour, so they carry no contrast requirement of their own — which is also why
-        colour is never the sole carrier of meaning anywhere it appears.
-
-        In high contrast they must go away entirely: HC does not permit decorative colour outside the system
-        palette. That is enforced in code rather than here, because a resource dictionary cannot read the
-        setting — see AppEffects.
-        ================================================================================================
+        Fixed in both themes. Used for marks and low-opacity washes only, never as a text or icon-on-fill
+        colour. In high contrast they go away entirely, which is enforced in code (AppEffects).
     -->
     <ui:Color x:Key="RipcordPlayStationAccentColor">#2D7DF6</ui:Color>
     <ui:Color x:Key="RipcordXboxAccentColor">#2FBF5B</ui:Color>

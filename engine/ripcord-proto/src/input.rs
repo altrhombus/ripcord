@@ -1,7 +1,4 @@
-//! Controller input up the stream socket: the STATE and HISTORY packets. Ported from
-//! `HalyardInputPacketWriter.cs`, which carries the provenance (spec 6.3, re-derived from cap48 by
-//! correlating a scripted input sequence), and `ports/libripcord/input/halyard_input.c` with the cadence from
-//! `halyard_client_policy.c`. Where they differ this follows .NET, except where noted in `engine/README.md`.
+//! Controller input up the stream socket: the STATE and HISTORY packets (spec 6.3).
 //!
 //! Both packets share a 12-byte header: type (6 state, 1 history), a per-type big-endian sequence, a
 //! zero, then the keystream offset and tag the sealer writes ([`crate::takion::sealer::Sealer::seal_input`]).
@@ -23,17 +20,17 @@ pub const HEADER_LENGTH: usize = 0x0c;
 pub const STATE_PAYLOAD: usize = 0x1c;
 pub const TYPE_HISTORY: u8 = 0x01;
 pub const TYPE_STATE: u8 = 0x06;
-/// The longest history payload; cap48 shows none longer.
+/// The longest history payload; no captured one is longer.
 pub const HISTORY_LIMIT: usize = 100;
-/// State goes out on this fixed period, changed or not (cap48).
+/// State goes out on this fixed period, changed or not.
 pub const STATE_INTERVAL_US: u64 = 15_000;
-/// An unchanged history packet is sent again on this period (cap48).
+/// An unchanged history packet is sent again on this period.
 pub const HISTORY_REPEAT_US: u64 = 200_000;
 
 const STATE_LEAD_BYTE: u8 = 0xa0; // [0x00], every captured state packet
 const STATE_TAIL_BYTE: u8 = 0xca; // [0x1b], 98% of them; meaning unknown, and not to be "corrected"
 const SENSOR_REST: u16 = 0x7fff;
-const RESTING_ORIENTATION: u32 = 0; // a packed quaternion cap48 could not settle; a fixed value is allowed
+const RESTING_ORIENTATION: u32 = 0; // a packed quaternion, not settled from captures; a fixed value is allowed
 const PRESSED_CODE_BIAS: u8 = 0x20;
 const L2_CODE: u8 = 0x86;
 const R2_CODE: u8 = 0x87;
@@ -56,12 +53,11 @@ pub const CREATE: u32 = 1 << 13;
 pub const PS: u32 = 1 << 14;
 pub const L3: u32 = 1 << 15;
 pub const R3: u32 = 1 << 16;
-/// The touchpad click, code 0x91: `rp_input_labels`' timed L3, R3, PS, touchpad-click sequence shows it twice
-/// (spec §6.3, note 2). The C core has no bit for it.
+/// The touchpad click, code 0x91 (spec §6.3, note 2).
 pub const TOUCHPAD: u32 = 1 << 17;
 
-/// (bit, code, press folded into the code). .NET's order, which decides the order of simultaneous
-/// events. Every code is from timed presses (spec §6.3).
+/// (bit, code, press folded into the code). The order decides the order of simultaneous events. Every
+/// code is from timed presses (spec §6.3).
 const BUTTONS: [(u32, u8, bool); 16] = [
     (CROSS, 0x88, false),
     (CIRCLE, 0x89, false),
@@ -81,8 +77,8 @@ const BUTTONS: [(u32, u8, bool); 16] = [
     (TOUCHPAD, 0x91, true),
 ];
 
-/// One controller snapshot, wire-facing. Sticks are s16 with left and up negative (cap48: full up drove
-/// left-Y to -32767). Triggers are levels; the L2/R2 bits stand in for a zero level.
+/// One controller snapshot, wire-facing. Sticks are s16 with left and up negative (full up drives left-Y
+/// to -32767). Triggers are levels; the L2/R2 bits stand in for a zero level.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub buttons: u32,

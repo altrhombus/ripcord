@@ -18,21 +18,18 @@ using Windows.ApplicationModel.DataTransfer;
 namespace Ripcord_App.Pages;
 
 /// <summary>
-/// Identity, provenance, and environment facts. The device table is deliberately the things you would otherwise
-/// ask a user to go and find when diagnosing a report: Windows build, runtime, GPU, whether hardware decoding is
-/// available, and where the config lives — with a button that puts the lot on the clipboard, because a report
-/// that has to be assembled by hand usually arrives without half of it.
+/// Identity, provenance and environment facts: what a bug report needs (Windows build, runtime, GPU, hardware
+/// decoding, where the config lives), with a button that copies them to the clipboard.
 /// </summary>
 public sealed partial class AboutPage : Page
 {
-    // Segoe Fluent Icons: CheckMark, Warning, Remove. Escaped rather than pasted so the file stays plain ASCII.
+    // Segoe Fluent Icons: CheckMark, Warning, Remove. Escaped so the file stays plain ASCII.
     private const string CheckGlyph = "\uE73E";
     private const string WarningGlyph = "\uE7BA";
     private const string AbsentGlyph = "\uE738";
 
     /// <summary>
-    /// The rendered device facts, in display order, kept so "Copy details" reproduces exactly what is on screen
-    /// rather than re-deriving it (and re-running the GPU probe).
+    /// The rendered device facts, in display order. "Copy details" copies these without re-running the probes.
     /// </summary>
     private readonly List<(string Label, string Value)> _details = [];
 
@@ -53,8 +50,7 @@ public sealed partial class AboutPage : Page
         WindowsText.Text = DescribeWindows();
         Record("Windows", WindowsText.Text);
 
-        // Lowercased: the enum renders "X64", and every other place a user meets this — the build output, the
-        // publish folder, Task Manager — spells it "x64".
+        // Lowercased: the enum renders "X64" where everything else says "x64".
         string architecture = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
         RuntimeText.Text = $".NET {Environment.Version} · {architecture}";
         Record("Runtime", RuntimeText.Text);
@@ -67,13 +63,13 @@ public sealed partial class AboutPage : Page
 
         try
         {
-            // Shown in its environment-variable form: the expanded path carries the Windows account name, and
-            // About is the page people screenshot into issues (showcase review, R4). Open uses the real path.
+            // Shown in environment-variable form: the expanded path carries the Windows account name. Open uses
+            // the real path.
             ConfigPathText.Text = WithoutUserProfile(_paths.ConfigDirectory);
         }
         catch (Exception ex)
         {
-            // Nothing here is worth taking the page down for — the folder is a convenience, not the point.
+            // The folder is a convenience: never take the page down for it.
             Debug.WriteLine($"[Ripcord] config path unavailable: {ex.Message}");
             ConfigPathText.Text = Strings.About_Unavailable;
             OpenConfigButton.IsEnabled = false;
@@ -81,13 +77,15 @@ public sealed partial class AboutPage : Page
 
         Record("Settings folder", ConfigPathText.Text);
 
-        // The graphics probes create and destroy a D3D12 device per adapter, which is far too much work to do on
-        // the UI thread while the page is being shown. Those rows read "Checking…" until this lands.
+        // The graphics probes create a D3D12 device per adapter: too much work for the UI thread. The rows read
+        // "Checking…" until this lands.
         _ = ProbeGraphicsAsync();
         _ = ProbeControllersAsync();
     }
 
-    /// <summary>Fill the Xbox controllers row: is GameInput's runtime installed? Native work, so off the UI thread.</summary>
+    /// <summary>
+    /// Fills the Xbox controllers row: whether GameInput's runtime is installed. Probed off the UI thread.
+    /// </summary>
     private async Task ProbeControllersAsync()
     {
         bool available = await Task.Run(Ripcord.Input.GameInputControllerSource.IsRuntimeAvailable);
@@ -105,9 +103,7 @@ public sealed partial class AboutPage : Page
         }
     }
 
-    /// <summary>
-    /// Fill the Graphics, Video decoding and HEVC rows from the native capability queries, off the UI thread.
-    /// </summary>
+    /// <summary>Fills the Graphics, Video decoding and HEVC rows from the native capability queries.</summary>
     private async Task ProbeGraphicsAsync()
     {
         GraphicsProbe probe = await RunGraphicsProbeAsync();
@@ -117,7 +113,7 @@ public sealed partial class AboutPage : Page
 
         if (probe.Failure is { } failure)
         {
-            // A failed probe is itself a diagnostic, so say so rather than quietly reporting "not available".
+            // A failed probe is itself a diagnostic: report it, not "not available".
             SetPill(DecodePill, DecodePillIcon, DecodePillText, PillTone.Caution, Strings.About_CouldntCheck);
             DecodeNoteText.Text = failure;
             DecodeNoteText.Visibility = Visibility.Visible;
@@ -147,7 +143,7 @@ public sealed partial class AboutPage : Page
         }
         else
         {
-            // Not a fault: HEVC is an option and H.264 is the default, so this is neutral, not a caution.
+            // Not a fault: HEVC is optional and H.264 is the default, so the pill is neutral.
             SetPill(HevcPill, HevcPillIcon, HevcPillText, PillTone.Neutral, Strings.About_NotInstalled);
             Record("HEVC", "not installed");
         }
@@ -156,8 +152,8 @@ public sealed partial class AboutPage : Page
     private readonly record struct GraphicsProbe(string Graphics, bool HardwareDecode, bool Hevc, string? Failure);
 
     /// <summary>
-    /// Ask the shared capability probe, which is the only thing in the app allowed to touch the native queries
-    /// — and which marshals them off this thread, because doing otherwise kills the process outright.
+    /// Asks the shared capability probe, the only owner of the native queries. It marshals them off this thread;
+    /// running them on it kills the process.
     /// </summary>
     private static async Task<GraphicsProbe> RunGraphicsProbeAsync()
     {
@@ -181,8 +177,8 @@ public sealed partial class AboutPage : Page
     }
 
     /// <summary>
-    /// Name the adapter a stream would actually run on — the decode-capable one driving a display, which is what
-    /// the Automatic GPU preference resolves to — and count the others rather than listing every adapter equally.
+    /// Names the adapter a stream would run on (the decode-capable one driving a display, as the Automatic GPU
+    /// preference resolves) and counts the others.
     /// </summary>
     private static string DescribeAdapters(IReadOnlyList<VideoAdapterOption> adapters)
     {
@@ -199,9 +195,7 @@ public sealed partial class AboutPage : Page
 
         VideoAdapterOption adapter = adapters[chosen < 0 ? 0 : chosen];
 
-        // Deliberately not reporting DedicatedVideoMemory: on the integrated GPU most of these machines stream
-        // from, it is a carve-out of system RAM and reads as "this GPU has half a gigabyte", which is both
-        // alarming and irrelevant to whether a stream will decode.
+        // DedicatedVideoMemory is not reported: on an integrated GPU it is a carve-out of system RAM and misleads.
         var text = new StringBuilder(adapter.Description);
 
         int others = adapters.Count - 1;
@@ -227,9 +221,8 @@ public sealed partial class AboutPage : Page
     }
 
     /// <summary>
-    /// A Windows version string worth pasting into a bug report: the marketing version (25H2) and the full build
-    /// with its update revision, neither of which <see cref="Environment.OSVersion"/> gives on its own — it
-    /// reports the build but leaves the revision at zero.
+    /// The Windows version for a bug report: the marketing version (25H2) and the full build with its update
+    /// revision, which <see cref="Environment.OSVersion"/> leaves at zero.
     /// </summary>
     private static string DescribeWindows()
     {
@@ -269,10 +262,8 @@ public sealed partial class AboutPage : Page
     }
 
     /// <summary>
-    /// Colour a status pill from the system fill palette. The brushes are resolved in code because the tone is
-    /// only known once the probe finishes; a theme change while this page is open would leave the colours stale
-    /// until the next navigation, which is an acceptable trade for one pill per fact in the markup rather than
-    /// one per fact per outcome.
+    /// Colours a status pill from the system fill palette. The brushes are resolved in code, so a theme change
+    /// while the page is open leaves them stale until the next navigation.
     /// </summary>
     private static void SetPill(Border pill, FontIcon icon, TextBlock label, PillTone tone, string text)
     {
@@ -298,20 +289,14 @@ public sealed partial class AboutPage : Page
         label.Text = text;
     }
 
-    /// <summary>A theme brush by key, or null if the platform does not define it — never a throw over styling.</summary>
+    /// <summary>A theme brush by key, or null if the platform does not define it.</summary>
     private static Brush? LookupBrush(string key)
         => Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null;
 
     /// <summary>
-    /// Collapse this machine's profile directories to their environment-variable form.
-    ///
-    /// <para>This button exists to be pasted into a public issue, and the "Settings folder" row is
-    /// <c>%LocalAppData%\Ripcord</c> expanded — which on Windows contains the reader's Windows account name.
-    /// The row on screen is collapsed too, since a screenshot publishes it just as well; its Open button reads
-    /// the real path, not the label.</para>
-    ///
-    /// <para>Applied to every row rather than to that one, so a later row carrying a path is covered too.
-    /// Longest prefix first, since LocalApplicationData sits underneath UserProfile.</para>
+    /// Collapses this machine's profile directories to their environment-variable form: the expanded path carries
+    /// the Windows account name, and these details are screenshotted and pasted into public issues. Applied to
+    /// every row. Longest prefix first, since LocalApplicationData sits under UserProfile.
     /// </summary>
     private static string WithoutUserProfile(string value)
     {
@@ -337,10 +322,7 @@ public sealed partial class AboutPage : Page
         return value;
     }
 
-    /// <summary>
-    /// Add or update a fact by label, keeping insertion order, so the clipboard text and the table agree even
-    /// though the graphics rows are filled in asynchronously.
-    /// </summary>
+    /// <summary>Adds or updates a fact by label, keeping insertion order, so the copied text matches the table.</summary>
     private void Record(string label, string value)
     {
         int existing = _details.FindIndex(detail => detail.Label == label);
@@ -354,9 +336,7 @@ public sealed partial class AboutPage : Page
         }
     }
 
-    /// <summary>
-    /// Put the device table on the clipboard as plain text, ready to paste into an issue.
-    /// </summary>
+    /// <summary>Puts the device table on the clipboard as plain text.</summary>
     private async void OnCopyDetailsClick(object sender, RoutedEventArgs e)
     {
         try
@@ -403,8 +383,7 @@ public sealed partial class AboutPage : Page
                          ?? assembly.GetName().Version?.ToString()
                          ?? "development build";
 
-        // Trim any SourceLink commit suffix ("1.0.0+9b4938…"): it is noise in a short chip, and the version
-        // itself is what identifies the build in a report.
+        // Trim any SourceLink commit suffix ("1.0.0+9b4938…").
         int plus = version.IndexOf('+');
         return plus > 0 ? version[..plus] : version;
     }

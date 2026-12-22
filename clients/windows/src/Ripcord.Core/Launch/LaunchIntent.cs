@@ -13,13 +13,11 @@ public enum LaunchAction
     PlayLast,
 }
 
-/// <summary>
-/// The parsed command line.
-/// </summary>
+/// <summary>The parsed command line.</summary>
 /// <param name="Action">What to do.</param>
 /// <param name="Target">
 /// For <see cref="LaunchAction.Play"/>, the console's name or id as the caller wrote it. Matching is the
-/// caller's job, not this type's — see <see cref="LaunchIntent.Matches"/>.
+/// caller's job; see <see cref="LaunchIntent.Matches"/>.
 /// </param>
 public readonly record struct LaunchIntent(LaunchAction Action, string? Target)
 {
@@ -27,18 +25,7 @@ public readonly record struct LaunchIntent(LaunchAction Action, string? Target)
     public static LaunchIntent Shell => new(LaunchAction.Shell, null);
 
     /// <summary>
-    /// Parse the arguments the shell handed us.
-    ///
-    /// <para>
-    /// In Core rather than the app because it is pure string work: everything here is decided without a
-    /// window, a console, or a network, so unattended startup can be tested without launching the app.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>An unrecognised argument opens the shell rather than failing.</b> Arguments arrive from shortcuts,
-    /// launchers and jump lists that the app did not write and cannot fix; a typo in one should cost a
-    /// player one extra press, not an error dialog.
-    /// </para>
+    /// Parse the arguments the shell handed us. An unrecognised argument opens the shell; parsing never fails.
     /// </summary>
     /// <param name="args">The arguments, excluding the executable path.</param>
     public static LaunchIntent Parse(IReadOnlyList<string>? args)
@@ -62,16 +49,14 @@ public readonly record struct LaunchIntent(LaunchAction Action, string? Target)
                 continue;
             }
 
-            // Both spellings, because a shortcut written by hand is as likely to use one as the other and
-            // neither is worth being strict about.
+            // Both spellings: "--play=name" and "--play name".
             string? value = arg.Contains('=', StringComparison.Ordinal)
                 ? arg[(arg.IndexOf('=', StringComparison.Ordinal) + 1)..]
                 : i + 1 < args.Count ? args[i + 1] : null;
 
             value = value?.Trim().Trim('"');
 
-            // "--play" with nothing after it is a shortcut somebody half-wrote. The shell is the honest
-            // answer: it shows them every console, which is what they were reaching for.
+            // "--play" with nothing after it opens the shell.
             return string.IsNullOrWhiteSpace(value)
                 ? Shell
                 : new LaunchIntent(LaunchAction.Play, value);
@@ -81,13 +66,8 @@ public readonly record struct LaunchIntent(LaunchAction Action, string? Target)
     }
 
     /// <summary>
-    /// Whether a console with this name and id is the one asked for.
-    ///
-    /// <para>
-    /// Name first because that is what a person types into a shortcut, and id as well because a name can be
-    /// changed after the shortcut was written. Case-insensitive and trimmed: this is matching something a
-    /// human typed, not a protocol field.
-    /// </para>
+    /// Whether a console with this name and id is the one asked for. Either may match, case-insensitive and
+    /// trimmed.
     /// </summary>
     public bool Matches(string? name, string? id)
     {
@@ -105,8 +85,7 @@ public readonly record struct LaunchIntent(LaunchAction Action, string? Target)
 
     private static bool Is(string arg, string flag)
     {
-        // Leading "/" as well as "-" and "--": a Windows shortcut written by someone used to cmd will use it,
-        // and refusing that spelling buys nothing.
+        // Leading "/" as well as "-" and "--".
         string normalised = arg.TrimStart('/', '-');
         string bare = flag.TrimStart('-');
 

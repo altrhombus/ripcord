@@ -5,16 +5,7 @@ using Xunit;
 
 namespace Ripcord.Protocol.Halyard.Tests;
 
-/// <summary>
-/// Paired-console persistence. Deliberately mirrors <see cref="SettingsStoreTests"/> next door, because the two
-/// stores are structural twins — same temp-file write, same fall-back-rather-than-throw read.
-///
-/// <para>
-/// These tests exist because every behaviour covered
-/// here fails <em>silently and destructively</em>: the visible symptom of any of them regressing is "all my
-/// consoles are gone, please pair again", with nothing in a log to say why.
-/// </para>
-/// </summary>
+/// <summary>Paired-console persistence. A regression here loses every pairing with nothing in a log.</summary>
 public class PairedConsoleStoreTests : IDisposable
 {
     private readonly string _dir;
@@ -74,16 +65,14 @@ public class PairedConsoleStoreTests : IDisposable
     [Fact]
     public void EncodeBlob_MarksTheValueAsProtected()
     {
-        // The prefix is how a post-encryption blob is told apart from a pre-encryption hex one. If it ever stops
-        // being written, the decode path reads ciphertext as hex and every pairing silently becomes unusable.
+        // The prefix tells an encrypted blob from a legacy hex one.
         Assert.StartsWith(PairedConsoleBlob.ProtectedPrefix, NewStore().EncodeBlob([9, 9, 9]));
     }
 
     [Fact]
     public void LegacyPlaintextHexBlob_StillDecodes()
     {
-        // The upgrade path: a consoles.json written before credentials were encrypted stored bare hex under a
-        // different property name. Both halves have to keep working or an upgrading user loses every pairing.
+        // A consoles.json from before credentials were encrypted stored bare hex under a different property name.
         File.WriteAllText(ConsolesJson, """
             [
               {
@@ -105,8 +94,7 @@ public class PairedConsoleStoreTests : IDisposable
     [Fact]
     public void DecodeBlob_Garbage_ReturnsNullRatherThanThrowing()
     {
-        // "Not decryptable" has to surface as "not paired", which the session reports cleanly, rather than as an
-        // exception mid-connect.
+        // An undecodable blob reads as not paired, not as an exception mid-connect.
         Assert.Null(NewStore().DecodeBlob("not-hex-and-not-base64-!!"));
     }
 
@@ -136,9 +124,7 @@ public class PairedConsoleStoreTests : IDisposable
     [Fact]
     public void MissingOptionalMetadata_LoadsRatherThanFailing()
     {
-        // The back-compat discipline the record's own comment insists on: every field added after the original
-        // five is optional, so an old file deserializes with them simply absent. A required field here would make
-        // every already-paired console vanish on upgrade.
+        // Fields added after the original five are optional, so an old file still deserializes.
         File.WriteAllText(ConsolesJson, """
             [{"Id":"10.0.0.7","Name":"PlayStation 5","Host":"10.0.0.7","Platform":"Ps5","CredentialBlob":"dpapi:AQID"}]
             """);
@@ -167,8 +153,7 @@ public class PairedConsoleStoreTests : IDisposable
     [Fact]
     public void Upsert_SameConsoleAtANewAddress_ReplacesRatherThanDuplicating()
     {
-        // The DHCP case. Matching on host alone — which is what this did before host-ids were stored — silently
-        // duplicated a console every time its lease moved.
+        // The DHCP case: matching on host alone would duplicate a console each time its lease moved.
         var store = NewStore();
         store.Upsert(Console("host-id-abc", "10.0.0.7"));
         store.Upsert(Console("host-id-abc", "10.0.0.9"));
@@ -192,8 +177,7 @@ public class PairedConsoleStoreTests : IDisposable
     [Fact]
     public void Upsert_AnExistingConsole_KeepsItsPlaceInTheList()
     {
-        // Every connect stamps LastConnectedUtc through Upsert, and the consoles page lists in stored order.
-        // Remove-and-append moved the console just used to the bottom of the list after every connect.
+        // The consoles page lists in stored order, so an upsert must keep the console's place.
         var store = NewStore();
         store.Upsert(Console("host-id-abc", "10.0.0.7"));
         store.Upsert(Console("host-id-def", "10.0.0.8"));
@@ -232,6 +216,92 @@ public class PairedConsoleStoreTests : IDisposable
         List<PairedConsole> loaded = store.Load();
         Assert.Equal(["10.0.0.7", "host-id-def"], loaded.Select(c => c.Id));
         Assert.Equal("dpapi:AQID", loaded[0].CredentialBlob);
+    }
+
+    // ---- Update: one field, from the record as stored now ---------------------------------------------
+
+    [Fact]
+    public void Update_ChangesOneFieldAndKeepsWhatChangedSince()
+    {
+        // The card's copy dates from when the list was shown; since then a session rolled the credential forward.
+        var store = NewStore();
+        PairedConsole shown = Console("host-id", "10.0.0.7", store.EncodeBlob([1, 1, 1]));
+        store.Upsert(shown);
+        store.Upsert(shown with { CredentialBlob = store.EncodeBlob([2, 2, 2]) });
+
+        store.Update(shown.Id, stored => stored with { Nickname = "Den" });
+
+        PairedConsole loaded = Assert.Single(NewStore().Load());
+        Assert.Equal("Den", loaded.Nickname);
+        Assert.Equal([2, 2, 2], store.DecodeBlob(loaded.CredentialBlob));
+    }
+
+    [Fact]
+    public void Update_AConsoleNoLongerStored_IsNotAddedBack()
+    {
+        var store = NewStore();
+        store.Upsert(Console("kept", "10.0.0.7"));
+
+        List<PairedConsole> after = store.Update("forgotten", stored => stored with { Nickname = "Back?" });
+
+        Assert.Equal("kept", Assert.Single(after).Id);
+        Assert.Equal("kept", Assert.Single(NewStore().Load()).Id);
+    }
+
+    [Fact]
+    public void Update_KeepsTheConsolesPlace()
+    {
+        var store = NewStore();
+        store.Upsert(Console("a", "10.0.0.1"));
+        store.Upsert(Console("b", "10.0.0.2"));
+        store.Upsert(Console("c", "10.0.0.3"));
+
+        store.Update("b", stored => stored with { Host = "10.0.0.9" });
+
+        Assert.Equal(["a", "b", "c"], NewStore().Load().Select(c => c.Id));
+        Assert.Equal("10.0.0.9", NewStore().Load()[1].Host);
+    }
+
+    [Fact]
+    public void InMemoryStore_UpdateBehavesTheSame()
+    {
+        var store = new InMemoryPairedConsoleStore();
+        store.Upsert(Console("a", "10.0.0.1", "one"));
+        store.Upsert(Console("a", "10.0.0.1", "two"));
+
+        store.Update("a", stored => stored with { Nickname = "Den" });
+        store.Update("gone", stored => stored with { Nickname = "Back?" });
+
+        PairedConsole only = Assert.Single(store.Load());
+        Assert.Equal(("Den", "two"), (only.Nickname, only.CredentialBlob));
+    }
+
+    // ---- the session's credential write-back ------------------------------------------------------------
+
+    [Fact]
+    public async Task CredentialStore_SaveReplacesOnlyTheCredential()
+    {
+        var store = NewStore();
+        store.Upsert(Console("host-id", "10.0.0.7", store.EncodeBlob([1])) with { Nickname = "Den", LastConnectedUtc = DateTimeOffset.UnixEpoch });
+        var credentials = new PairedConsoleCredentialStore(store);
+
+        // Keyed as LoadAsync keys it: the id, or the host.
+        await credentials.SaveAsync("10.0.0.7", [9, 9], CancellationToken.None);
+
+        PairedConsole loaded = Assert.Single(NewStore().Load());
+        Assert.Equal(("Den", DateTimeOffset.UnixEpoch), (loaded.Nickname, loaded.LastConnectedUtc));
+        Assert.Equal([9, 9], await credentials.LoadAsync("host-id", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task CredentialStore_SaveForAConsoleNotStored_AddsNothing()
+    {
+        var store = NewStore();
+        var credentials = new PairedConsoleCredentialStore(store);
+
+        await credentials.SaveAsync("forgotten", [9], CancellationToken.None);
+
+        Assert.Empty(NewStore().Load());
     }
 
     [Fact]
@@ -296,7 +366,7 @@ public class PairedConsoleStoreTests : IDisposable
     [Fact]
     public async Task Upsert_FromManyThreadsAtOnce_KeepsEveryConsole()
     {
-        // The reachability monitor upserts its consoles in parallel; unserialised, writers lost each other's work.
+        // The reachability monitor upserts its consoles in parallel.
         var store = NewStore();
 
         await Task.WhenAll(Enumerable.Range(0, 12).Select(i =>
@@ -335,9 +405,7 @@ public class PairedConsoleStoreTests : IDisposable
     [Fact]
     public void Save_IsAtomic_SoNoTempFileIsLeftBehind()
     {
-        // Writes go to a temp file and are moved into place, so an interrupted write cannot leave a truncated
-        // consoles.json that loses every pairing. If the move ever stopped happening, the real file would go
-        // stale while a .tmp accumulated beside it.
+        // Writes go to a temp file and are moved into place, so an interrupted write cannot truncate consoles.json.
         NewStore().Upsert(Console("host-id", "10.0.0.7"));
 
         Assert.True(File.Exists(ConsolesJson));

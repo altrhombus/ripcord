@@ -17,10 +17,9 @@ internal readonly record struct V2ControlHandshakeResult(
 
 /// <summary>
 /// Drives the v2 control-plane handshake over a control channel (spec §4): <c>/sess/init</c> (RP-Pubkey/RP-Hmac)
-/// → establish the GCM control plane + the launchSpec M → <c>/sess/init2</c> (RP-VerifyKey) → GCM
+/// → establish the GCM control plane and the launchSpec M → <c>/sess/init2</c> (RP-VerifyKey) → GCM
 /// <c>/sess/ctrl</c> → decrypt the response. Each message is a fresh connection (the console closes between
-/// them), so the per-connection GCM counter is 0 throughout. Separate from the session so it is testable
-/// against a mock console without the stream plane.
+/// them), so the per-connection GCM counter is 0 throughout.
 /// </summary>
 internal static class HalyardV2ControlHandshake
 {
@@ -54,7 +53,7 @@ internal static class HalyardV2ControlHandshake
         if (!HalyardV2Control.TryEstablish(initResponse, k16, crypto, out string? establishProblem))
             return V2ControlHandshakeResult.Fail(establishProblem!);
 
-        // The launchSpec cipher (M) is the v1 control KDF over (RP-Nonce, companion); set up CryptStreaminfo.
+        // The launchSpec cipher (M) is the v1 control KDF over (RP-Nonce, companion).
         HalyardControlKeyMaterial? material = HalyardStreamingSession.ControlKeyMaterial(
             initResponse.Header(SessProtocol.HeaderNonce), companion, platform, out string? materialProblem);
         if (material is null)

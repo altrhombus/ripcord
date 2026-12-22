@@ -1,4 +1,4 @@
-/* See halyard_input.h for the wire format and where every field came from. */
+/* See halyard_input.h for the wire format. */
 
 #include "halyard_input.h"
 
@@ -10,47 +10,43 @@
 #define RESTING_ORIENTATION 0u  /* packing is [I]; the spec permits a fixed value */
 
 /*
- * Button code map, spec 6.3, table derived from cap48's scripted sequence. Codes 0x80-0x8b use the
- * 3-byte form with a trailing 0xff/0x00 state byte; 0x8c-0x90 use the 2-byte form with the press folded
- * into the code as +0x20. The whole observed code space is 0x80-0x90 and nothing else appeared.
+ * Button code map, spec 6.3. Codes 0x80-0x8b use the 3-byte form with a trailing 0xff/0x00 state byte;
+ * 0x8c-0x90 use the 2-byte form with the press folded into the code as +0x20. The whole observed code
+ * space is 0x80-0x90.
  *
- * cap48 can't order D-pad up/down (both were pressed during a stretch of misbehaving input); the timed
- * presses in rp_input_v2 settle them (spec 6.3, note 1).
+ * D-pad up and down were settled by timed presses (spec 6.3, note 1).
  */
 #define PRESSED_CODE_BIAS 0x20u
 
 static const struct { uint32_t flag; uint8_t code; int state_in_code; } kButtonMap[] = {
-    { HALYARD_PAD_CROSS,      0x88u, 0 },   /* t=77.1s */
-    { HALYARD_PAD_CIRCLE,     0x89u, 0 },   /* t=78.9s */
-    { HALYARD_PAD_SQUARE,     0x8au, 0 },   /* t=80.9s */
-    { HALYARD_PAD_TRIANGLE,   0x8bu, 0 },   /* t=82.4s */
-    { HALYARD_PAD_DPAD_UP,    0x80u, 0 },   /* rp_input_v2, timed */
-    { HALYARD_PAD_DPAD_DOWN,  0x81u, 0 },   /* rp_input_v2, timed */
-    { HALYARD_PAD_DPAD_LEFT,  0x82u, 0 },   /* t=87.8s */
-    { HALYARD_PAD_DPAD_RIGHT, 0x83u, 0 },   /* t=89.1s */
-    { HALYARD_PAD_L1,         0x84u, 0 },   /* t=91.4s */
-    { HALYARD_PAD_R1,         0x85u, 0 },   /* t=92.5s */
-    { HALYARD_PAD_OPTIONS,    0x8cu, 1 },   /* t=119.6s */
-    { HALYARD_PAD_CREATE,     0x8du, 1 },   /* t=124.0s */
-    { HALYARD_PAD_PS,         0x8eu, 1 },   /* t=0.0s - opened the session */
-    { HALYARD_PAD_L3,         0x8fu, 1 },   /* t=114.5s */
-    { HALYARD_PAD_R3,         0x90u, 1 },   /* t=115.8s */
+    { HALYARD_PAD_CROSS,      0x88u, 0 },
+    { HALYARD_PAD_CIRCLE,     0x89u, 0 },
+    { HALYARD_PAD_SQUARE,     0x8au, 0 },
+    { HALYARD_PAD_TRIANGLE,   0x8bu, 0 },
+    { HALYARD_PAD_DPAD_UP,    0x80u, 0 },
+    { HALYARD_PAD_DPAD_DOWN,  0x81u, 0 },
+    { HALYARD_PAD_DPAD_LEFT,  0x82u, 0 },
+    { HALYARD_PAD_DPAD_RIGHT, 0x83u, 0 },
+    { HALYARD_PAD_L1,         0x84u, 0 },
+    { HALYARD_PAD_R1,         0x85u, 0 },
+    { HALYARD_PAD_OPTIONS,    0x8cu, 1 },
+    { HALYARD_PAD_CREATE,     0x8du, 1 },
+    { HALYARD_PAD_PS,         0x8eu, 1 },
+    { HALYARD_PAD_L3,         0x8fu, 1 },
+    { HALYARD_PAD_R3,         0x90u, 1 },
 };
 #define BUTTON_MAP_COUNT (sizeof(kButtonMap) / sizeof(kButtonMap[0]))
 
 /*
- * L2 AND R2 ARE NOT IN THAT TABLE. Every other three-byte code carries 0x00 or 0xff and nothing else;
- * 0x86 and 0x87 carry a LEVEL (cap48: 57 and 52 distinct values for them across one session). They are
- * diffed on their level, not as bits, so a half-squeezed trigger is not sent as 0xff.
+ * L2 and R2 are not in that table. Every other three-byte code carries 0x00 or 0xff and nothing else;
+ * 0x86 and 0x87 carry a level. They are diffed on their level, not as bits, so a half-squeezed trigger
+ * is not sent as 0xff.
  */
 #define L2_CODE 0x86u
 #define R2_CODE 0x87u
 
-/*
- * A front end with digital shoulders sets the BIT and leaves the level zero; one with analog shoulders
- * sets the level. This resolves the two into the one thing the wire wants, so neither kind of caller has
- * to know which it is.
- */
+/* A front end with digital shoulders sets the bit and leaves the level zero; one with analog shoulders
+ * sets the level. This resolves the two into the level the wire wants. */
 static uint8_t trigger_level(uint8_t level, uint32_t buttons, uint32_t flag)
 {
     if (level != 0u)
@@ -85,10 +81,10 @@ size_t halyard_input_build_state_payload(const halyard_input_state *state, uint8
     buf[0x00] = STATE_LEAD_BYTE;
 
     /*
-     * Six u16 LE motion fields: three gyro then three accelerometer, the split established in cap48 by
-     * their resting medians (gyro rests at exactly 0x7fff, accelerometer off-centre under gravity).
-     * halyard_input_state carries no motion, and the spec is explicit that a pad without a sensor may send
-     * the resting values - so all six go out neutral rather than zero, which would be a real reading.
+     * Six u16 LE motion fields: three gyro then three accelerometer (gyro rests at exactly 0x7fff,
+     * accelerometer off-centre under gravity). halyard_input_state carries no motion, and the spec permits
+     * a pad without a sensor to send the resting values, so all six go out neutral. Zero would be a real
+     * reading.
      */
     write_u16_le(buf + 0x01, SENSOR_REST);
     write_u16_le(buf + 0x03, SENSOR_REST);
@@ -97,7 +93,7 @@ size_t halyard_input_build_state_payload(const halyard_input_state *state, uint8
     write_u16_le(buf + 0x09, SENSOR_REST);
     write_u16_le(buf + 0x0b, SENSOR_REST);
 
-    /* Orientation: a 30-bit packed quaternion whose exact layout cap48 could not settle. Fixed value. */
+    /* Orientation: a 30-bit packed quaternion whose exact layout is not settled. Fixed value. */
     buf[0x0d] = (uint8_t)RESTING_ORIENTATION;
     buf[0x0e] = (uint8_t)(RESTING_ORIENTATION >> 8);
     buf[0x0f] = (uint8_t)(RESTING_ORIENTATION >> 16);
@@ -109,8 +105,8 @@ size_t halyard_input_build_state_payload(const halyard_input_state *state, uint8
     write_s16_be(buf + 0x15, state->right_x);
     write_s16_be(buf + 0x17, state->right_y);
 
-    /* [0x19]/[0x1a] stay zero. [0x1b] is 0xca in 98% of captured packets and its meaning is unknown -
-     * the spec warns explicitly against "correcting" it to 1 without a capture that says so. */
+    /* [0x19]/[0x1a] stay zero. [0x1b] is 0xca in 98% of captured packets and its meaning is unknown: the
+     * spec warns against "correcting" it to 1 without a capture that says so. */
     buf[0x1b] = STATE_TAIL_BYTE;
     return HALYARD_INPUT_STATE_PAYLOAD;
 }
@@ -163,9 +159,7 @@ size_t halyard_input_build_history_payload(halyard_input_writer *w,
     if (w == NULL || state == NULL || buf == NULL)
         return 0;
 
-    /* First frame ever: nothing to diff against, and reporting every unpressed button as a release would
-     * be noise. The state packet carries the analog picture; buttons start reporting on their first
-     * actual transition. */
+    /* First frame ever: nothing to diff against. Buttons start reporting on their first transition. */
     if (!w->have_previous)
         return 0;
 
@@ -206,10 +200,7 @@ size_t halyard_input_build_history_payload(halyard_input_writer *w,
         fresh = 1;
     }
 
-    /*
-     * The triggers after the buttons. Nothing depends on the order between two events in the same
-     * frame; doing them last only keeps it deterministic.
-     */
+    /* The triggers after the buttons. The order within a frame matters only for determinism. */
     {
         uint8_t l2 = trigger_level(state->left_trigger, state->buttons, HALYARD_PAD_L2);
         uint8_t r2 = trigger_level(state->right_trigger, state->buttons, HALYARD_PAD_R2);
@@ -237,7 +228,7 @@ size_t halyard_input_build_history_payload(halyard_input_writer *w,
     if (!fresh)
         return 0;
 
-    /* The whole list, newest first - including events already sent, which is the point. */
+    /* The whole list, newest first, including events already sent. */
     return halyard_input_repeat_history_payload(w, buf, buf_size);
 }
 
@@ -248,7 +239,7 @@ size_t halyard_input_write_header(uint8_t type, uint16_t sequence, uint8_t *buf,
 
     memset(buf, 0, HALYARD_INPUT_HEADER_LENGTH);
     buf[0] = type;
-    /* Sequence is BIG-endian, unlike the little-endian CTR counter this same packet's crypto uses. */
+    /* Sequence is big-endian, unlike the little-endian CTR counter this packet's crypto uses. */
     buf[1] = (uint8_t)(sequence >> 8);
     buf[2] = (uint8_t)sequence;
     /* [3] zero; [4..7] keystream offset and [8..11] tag are the sealer's. */

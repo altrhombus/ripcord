@@ -1,10 +1,9 @@
-// The lab's account commands: the cloud tier from a terminal, the counterpart of ProtocolLab's signin and
-// friends. The refresh token goes where the app's does, the Keychain, under the app's service name, so a
-// sign-in here is a sign-in there.
+// The lab's account commands: the cloud tier from a terminal. The refresh token goes where the app's does,
+// the Keychain, under the app's service name, so a sign-in here is a sign-in there.
 //
-// Sign-in from a terminal works the way the .NET lab's does: the URL is printed, the person signs in in any
-// browser, and pastes back the address the browser ends on (Sony's redirect page, whose URL carries the
-// code). The app does the same inside its own web view (RipcordKit/Cloud/WebSignIn.swift).
+// Sign-in from a terminal: the URL is printed, the person signs in in any browser, and pastes back the
+// address the browser ends on (Sony's redirect page, whose URL carries the code). The app does the same
+// inside its own web view (RipcordKit/Cloud/WebSignIn.swift).
 
 import Dispatch
 import Foundation

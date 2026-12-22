@@ -3,19 +3,12 @@ using Ripcord.Core.Sessions;
 using Ripcord.Core.Settings;
 using Ripcord.Presentation.Sessions;
 using Ripcord.Presentation.Threading;
+using Ripcord.Presentation.Resources;
 using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The streaming surface's wording and arithmetic.
-///
-/// <para>
-/// Every case here is otherwise observable only by connecting to a real console with a real GPU and watching
-/// the overlay — which is to say, not observable in any repeatable sense. Several of them encode faults found
-/// that way.
-/// </para>
-/// </summary>
+/// <summary>The streaming surface's wording and arithmetic.</summary>
 public class SessionViewModelTests
 {
     private static readonly RipcordSettings Defaults = new()
@@ -89,8 +82,7 @@ public class SessionViewModelTests
     [Fact]
     public void ShowStatus_Terminal_StopsBusyAndOffersActions()
     {
-        // Terminal means the session will not leave this state on its own, so a spinner would be a lie and the
-        // user needs something to press.
+        // Terminal means the session will not leave this state by itself: no spinner, and something to press.
         (SessionViewModel vm, _, _) = Build();
 
         vm.ShowStatus("Video setup failed", "No device.", terminal: true);
@@ -114,8 +106,7 @@ public class SessionViewModelTests
     [Fact]
     public void ApplyLifecycle_EndedByTheConsole_SaysSoPlainly_AndLeadsBack()
     {
-        // A power-menu rest: the screen must not print the console's own reason as its sentence, nor lead with a
-        // retry that would wake the console the player has just put to sleep.
+        // A power-menu rest: no console reason as the sentence, and no leading retry that would wake the console.
         (SessionViewModel vm, _, _) = Build();
         vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Streaming, "Streaming"));
 
@@ -128,10 +119,47 @@ public class SessionViewModelTests
     }
 
     [Fact]
+    public void EndedByTheConsole_OffersWhatWillWork_AsTheConsoleAnswers()
+    {
+        // The offer follows the console's answer: awake, connect again; resting, wake and play; silent, try again.
+        (SessionViewModel vm, _, _) = Build();
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Streaming, "Streaming"));
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Ended, "The console ended the session: Server shutting down"));
+
+        Assert.Equal(Strings.Session_ConsoleEndedChecking, vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_ConnectAgain, vm.State.StatusRetryLabel);
+
+        vm.ReportConsoleAfterEnd(true);
+        Assert.Equal(Strings.Session_ConsoleEndedAwake, vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_ConnectAgain, vm.State.StatusRetryLabel);
+
+        vm.ReportConsoleAfterEnd(false);
+        Assert.Equal(Strings.Session_ConsoleEndedResting, vm.State.StatusDetail);
+        Assert.Equal(Strings.Console_WakeAndPlay, vm.State.StatusRetryLabel);
+
+        vm.ReportConsoleAfterEnd(null);
+        Assert.Equal(Strings.Session_ConsoleEndedSilent, vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_TryAgain, vm.State.StatusRetryLabel);
+        Assert.True(vm.State.StatusLeadsBack);
+    }
+
+    [Fact]
+    public void AnAnswerAfterTheEndedScreenHasGone_ChangesNothing()
+    {
+        // The check outlives the screen. Its late answer must not rewrite a new connect's status.
+        (SessionViewModel vm, _, _) = Build();
+        vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Ended, "ended"));
+        vm.ShowStatus("Connecting…", "Starting a new session…", terminal: false);
+
+        vm.ReportConsoleAfterEnd(true);
+
+        Assert.Equal("Starting a new session…", vm.State.StatusDetail);
+        Assert.Equal(Strings.Session_TryAgain, vm.State.StatusRetryLabel);
+    }
+
+    [Fact]
     public void ApplyLifecycle_ReconnectingWithTheNetworkGone_SaysSo_AndKeepsTheSocketWordsSmall()
     {
-        // A dropped Wi-Fi must not read "Connection failed. Retrying in 2s… (opening the control connection: A
-        // socket operation was attempted to an unreachable host.)".
         (SessionViewModel vm, _, _) = Build();
         const string raw = "opening the control connection: A socket operation was attempted to an unreachable host.";
 
@@ -158,8 +186,7 @@ public class SessionViewModelTests
     [Fact]
     public void StatusOverPicture_OnlyOnceAStreamHasShownOne()
     {
-        // The first connect is over black and needs no plate; a reconnect is over the game's last frame and does
-        // (the reconnect text is hard to read over the frozen stream).
+        // The first connect is over black and needs no plate. A reconnect is over the game's last frame and does.
         (SessionViewModel vm, _, _) = Build();
 
         vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Connecting, "Connecting"));
@@ -201,8 +228,7 @@ public class SessionViewModelTests
     [Fact]
     public void ApplyLifecycle_Degraded_ReportsQuietlyAndKeepsTheStreamLive()
     {
-        // Most stalls recover in under a second. Flashing a frightening overlay over a picture that is about to
-        // come back — and dropping out of immersive mode with it — is worse than saying nothing loudly.
+        // Most stalls recover in under a second, so no overlay and no drop out of immersive mode.
         (SessionViewModel vm, _, _) = Build();
         vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Streaming, "Streaming"));
 
@@ -242,9 +268,7 @@ public class SessionViewModelTests
     [Fact]
     public void Sample_TwiceInQuickSuccession_SkipsTheSecond()
     {
-        // The bug this pins: a DispatcherTimer that has been delayed fires again almost immediately afterwards,
-        // and dividing a burst of frames by a ~37 ms gap reported 1610 fps — impossible, and it poisoned the
-        // 30-second PEAK permanently, because a maximum never decays.
+        // A delayed timer fires again almost at once, and a burst over that gap reads as an impossible rate.
         (SessionViewModel vm, FakePipeline pipeline, TestClock clock) = Build();
 
         pipeline.Snapshot = new VideoPipelineSnapshot(0, 0, 0, 0, 2);
@@ -266,7 +290,7 @@ public class SessionViewModelTests
     [Fact]
     public void Sample_AfterASkippedInterval_MeasuresFromTheLastGoodSample()
     {
-        // Skipping rather than clamping is the point: the frames are still counted, just over an honest window.
+        // Skipped, not clamped: the frames are still counted, over an honest window.
         (SessionViewModel vm, FakePipeline pipeline, TestClock clock) = Build();
 
         pipeline.Snapshot = new VideoPipelineSnapshot(0, 0, 0, 0, 2);
@@ -276,7 +300,7 @@ public class SessionViewModelTests
         pipeline.Snapshot = new VideoPipelineSnapshot(60, 60, 0, 0, 2);
         vm.Sample(Live());
 
-        // One full second after the LAST GOOD sample, 60 frames total: 60 fps, not 1621 and not 62.
+        // One full second after the last good sample, 60 frames total: 60 fps, not 1621 and not 62.
         clock.Advance(TimeSpan.FromMilliseconds(963));
         pipeline.Snapshot = new VideoPipelineSnapshot(60, 60, 0, 0, 2);
         vm.Sample(Live());
@@ -300,9 +324,7 @@ public class SessionViewModelTests
     [Fact]
     public void Decoder_ReportingFramesButNoGeometry_SaysSoRatherThanWaiting()
     {
-        // These are different faults with the same symptom. Frames decoding with no reported size renders a
-        // BLACK SCREEN while every other counter looks healthy, so it must not hide behind a word that means
-        // "wait a moment".
+        // Frames decoding with no reported size is a black screen, not a wait, and must say so.
         (SessionViewModel vm, FakePipeline pipeline, _) = Build();
         pipeline.Snapshot = new VideoPipelineSnapshot(
             DecodedFrames: 120, PresentedFrames: 120, QueueDepth: 0, PipelineLatencyMs: 8, DecodeMode: 2,
@@ -333,9 +355,7 @@ public class SessionViewModelTests
     [Fact]
     public void Pills_HdrOutput_IsTheOnlyThingThatLightsTheHdrPill()
     {
-        // The fault this pins: a previous version substring-matched the decoder description for "PQ", which is
-        // present whenever the STREAM is PQ — so the HDR pill lit while the driver was tone-mapping to SDR on an
-        // SDR display, claiming a capability that was not in effect.
+        // A PQ stream does not light the pill. Only HDR output does.
         (SessionViewModel vm, FakePipeline pipeline, _) = Build();
         pipeline.Snapshot = new VideoPipelineSnapshot(
             DecodedFrames: 60, PresentedFrames: 60, QueueDepth: 0, PipelineLatencyMs: 8, DecodeMode: 2,
@@ -379,8 +399,7 @@ public class SessionViewModelTests
     [Fact]
     public void Pills_AreTheSameInstanceWhileTheSetIsUnchanged()
     {
-        // Not a micro-optimisation: a fresh list every tick makes record equality fail every tick, so the state
-        // would report a change — and every binding would re-evaluate — twice a second, forever.
+        // A fresh list every tick would fail record equality and report a state change every tick.
         (SessionViewModel vm, FakePipeline pipeline, TestClock clock) = Build();
         var snapshot = new VideoPipelineSnapshot(
             DecodedFrames: 60, PresentedFrames: 60, QueueDepth: 0, PipelineLatencyMs: 8, DecodeMode: 2,
@@ -402,7 +421,6 @@ public class SessionViewModelTests
     [Fact]
     public void Adaptive_WhenTheTargetMatchesTheRequest_SaysNothing()
     {
-        // "adaptive: exactly what you configured", twice a second, is noise.
         (SessionViewModel vm, FakePipeline pipeline, _) = Build();
         pipeline.Snapshot = new VideoPipelineSnapshot(60, 60, 0, 8, 2, DecodedWidth: 1920, DecodedHeight: 1080);
 
@@ -455,8 +473,7 @@ public class SessionViewModelTests
     [Fact]
     public void Health_WithNoSession_DoesNotJudgeAStreamThatHasNotStarted()
     {
-        // The assessor's inputs are all zero without a session, and "frame rate is below target" is a misleading
-        // thing to say about a stream that has not started.
+        // The assessor's inputs are all zero without a session.
         (SessionViewModel vm, FakePipeline pipeline, _) = Build();
         pipeline.Snapshot = new VideoPipelineSnapshot(0, 0, 0, 0, 0);
 
@@ -468,10 +485,6 @@ public class SessionViewModelTests
     [Fact]
     public void TraceSample_CarriesTheVerdictForItsOwnNumbers_NotThePreviousTicks()
     {
-        // The bug this pins was invisible on screen and fatal in analysis: the trace row was built from the
-        // PREVIOUS tick's verdict, so a row logging catastrophic loss carried the health of the calm sample
-        // half a second earlier. Every conclusion drawn by correlating the health column against any other
-        // column was off by one row, and nothing about the file said so.
         (SessionViewModel vm, FakePipeline pipeline, TestClock clock) = Build();
 
         pipeline.Snapshot = new VideoPipelineSnapshot(0, 0, 0, 0, 2);
@@ -483,8 +496,7 @@ public class SessionViewModelTests
         vm.Sample(Live(lossRatio: 0));
         Assert.Equal(StreamHealthLevel.Healthy, vm.LastSample!.HealthLevel);
 
-        // Then loss well past the critical threshold, in the very next sample. The row that RECORDS that loss
-        // has to be the row that judges it.
+        // Then loss well past the critical threshold in the next sample. The row that records it must judge it.
         clock.Advance(TimeSpan.FromMilliseconds(500));
         pipeline.Snapshot = new VideoPipelineSnapshot(60, 60, 0, 0, 2);
         vm.Sample(Live(lossRatio: 0.25));
@@ -496,7 +508,7 @@ public class SessionViewModelTests
     [Fact]
     public void Histories_AreNotRecordedWithoutASession()
     {
-        // Otherwise the 30-second peaks open every session already poisoned with zeroes.
+        // Otherwise the 30-second peaks open every session with zeroes.
         (SessionViewModel vm, FakePipeline pipeline, _) = Build();
         pipeline.Snapshot = new VideoPipelineSnapshot(0, 0, 0, 0, 0);
 
@@ -518,8 +530,7 @@ public class SessionViewModelTests
     [Fact]
     public void Controllers_ReportEngineTransportAndId()
     {
-        // All three, because the connection event carries all three, and discarding any makes a hardware test
-        // inconclusive.
+        // All three, because the connection event carries all three.
         (SessionViewModel vm, _, _) = Build();
 
         vm.ApplyControllerConnection("pad-1", connected: true, ControllerLink.Bluetooth, "GameInput");
@@ -530,7 +541,7 @@ public class SessionViewModelTests
     [Fact]
     public void Controllers_AreTrackedAsASet()
     {
-        // Every engine runs at once and several pads can be attached; "last event wins" hid all but one.
+        // Every engine runs at once and several pads can be attached.
         (SessionViewModel vm, _, _) = Build();
 
         vm.ApplyControllerConnection("pad-1", connected: true, ControllerLink.Usb, "GameInput");
@@ -546,9 +557,8 @@ public class SessionViewModelTests
     // ---- rung 1: the notice over a running game ------------------------------------------------
 
     /// <summary>
-    /// Run a live stream for <paramref name="seconds"/>, sampling every half second the way the real stats
-    /// timer does, presenting a healthy 60 fps throughout. Frames have to keep arriving or the verdict is
-    /// about the missing picture rather than about the loss, which is what these cases are testing.
+    /// Runs a live stream for <paramref name="seconds"/>, sampling every half second at a healthy 60 fps, so the
+    /// verdict is about the loss and not about a missing picture.
     /// </summary>
     private static void Stream(
         SessionViewModel vm, FakePipeline pipeline, TestClock clock, double seconds, double lossRatio)
@@ -583,7 +593,7 @@ public class SessionViewModelTests
         vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Streaming, "Streaming"));
         Stream(vm, pipeline, clock, seconds: 10, lossRatio: 0);
 
-        // Two seconds of loss - exactly the blip the design refuses to raise a banner for.
+        // Two seconds of loss: a blip.
         Stream(vm, pipeline, clock, seconds: 2, lossRatio: 0.05);
 
         Assert.Equal(StreamHealthLevel.Warning, vm.State.Diagnostics.HealthLevel);
@@ -600,7 +610,7 @@ public class SessionViewModelTests
 
         Assert.True(vm.State.AlertVisible);
 
-        // It says what the panel says, rather than inventing a second vocabulary for the same situation.
+        // It says what the panel says.
         Assert.Equal(StreamHealthLevel.Warning, vm.State.Diagnostics.HealthLevel);
         Assert.False(string.IsNullOrWhiteSpace(vm.State.Diagnostics.Health));
     }
@@ -613,8 +623,7 @@ public class SessionViewModelTests
         Stream(vm, pipeline, clock, seconds: 8, lossRatio: 0.05);
         Assert.True(vm.State.AlertVisible);
 
-        // The overlay is a stronger statement about the same situation. Two notices about one problem read
-        // as two problems.
+        // The overlay is the stronger statement about the same situation.
         vm.ShowStatus("Reconnecting…", "Lost the console", terminal: false);
 
         Assert.True(vm.State.StatusVisible);
@@ -647,8 +656,6 @@ public class SessionViewModelTests
         vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Streaming, "Streaming"));
         Stream(vm, pipeline, clock, seconds: 4, lossRatio: 0);
 
-        // The bug this replaces: loss drew red at zero loss and frames drew green while collapsing, so no
-        // stroke colour on the panel carried any information at all.
         Assert.Equal(MetricSeverity.Normal, vm.State.Diagnostics.LossSeverity);
         Assert.Equal(MetricSeverity.Normal, vm.State.Diagnostics.LatencySeverity);
         Assert.Equal(MetricSeverity.Normal, vm.State.Diagnostics.FramesSeverity);
@@ -663,8 +670,7 @@ public class SessionViewModelTests
     [InlineData(0.40, MetricSeverity.Critical)]
     public void LossWearsTheAssessorsOwnThresholds(double lossRatio, MetricSeverity expected)
     {
-        // Deliberately the assessor's constants rather than numbers restated here: the row and the verdict
-        // have to agree, and two copies of a threshold is how they stop agreeing.
+        // The assessor's own constants, so the row and the verdict cannot disagree.
         (SessionViewModel vm, FakePipeline pipeline, TestClock clock) = Build();
         vm.ApplyLifecycle(new SessionStatus(SessionLifecycle.Streaming, "Streaming"));
         Stream(vm, pipeline, clock, seconds: 2, lossRatio: lossRatio);
@@ -717,25 +723,22 @@ public class SessionViewModelTests
     {
         (SessionViewModel vm, _, _) = Build();
 
-        // Loss and latency are scaled so full scale IS the warn threshold, so the rule sits along the
-        // ceiling and "touching the top" reads as "this is now a problem".
+        // Loss and latency are scaled so full scale is the warn threshold.
         Assert.Equal(1, SessionViewModel.LossPlot.WarnFraction);
         Assert.Equal(1, SessionViewModel.LatencyPlot.WarnFraction);
 
-        // Frames is the one plot whose threshold is not its ceiling: it is scaled with headroom so a stream
-        // at target is not drawn clipped, which puts the shortfall rule partway down.
+        // Frames is scaled with headroom, so its shortfall rule sits partway down.
         Assert.NotNull(vm.FramesPlot.WarnFraction);
         Assert.InRange(vm.FramesPlot.WarnFraction!.Value, 0.6, 0.65);
 
-        // Bitrate has no threshold to draw, because there is no bitrate that is wrong by itself.
+        // Bitrate has no threshold to draw.
         Assert.Null(vm.BitratePlot.WarnFraction);
     }
 
     [Fact]
     public void ScalesAreFixedRatherThanDerivedFromTheSamples()
     {
-        // An auto-scaled axis makes a calm stream and a broken one look identical, so the scale must not
-        // move when the data does.
+        // The scale must not move when the data does.
         (SessionViewModel vm, FakePipeline pipeline, TestClock clock) = Build();
         double before = vm.FramesPlot.FullScale;
 
@@ -750,8 +753,7 @@ public class SessionViewModelTests
     [Fact]
     public void TheKeyNeverRevealsMoreThanItHid()
     {
-        // The interaction this design exists to prevent: press to open, press again expecting to close, and
-        // get MORE of the game covered instead. A cycle does that; a toggle cannot.
+        // A toggle, not a cycle: a second press never covers more of the game.
         (SessionViewModel vm, _, _) = Build(Defaults with { ShowDiagnosticsOverlay = false });
 
         vm.ToggleDiagnostics();
@@ -773,7 +775,6 @@ public class SessionViewModelTests
         vm.ToggleDiagnostics();
         Assert.Equal(DiagnosticsRung.Hidden, vm.State.Rung);
 
-        // Returning where you were is the whole reason the key is a toggle rather than a cycle.
         vm.ToggleDiagnostics();
         Assert.Equal(DiagnosticsRung.Full, vm.State.Rung);
     }
@@ -808,8 +809,7 @@ public class SessionViewModelTests
     [Fact]
     public void ChangingTheSettingMidSessionDoesNotOpenThePanelOverTheGame()
     {
-        // The setting is "how much is up when a stream starts". Having a panel appear over a running game
-        // because another window's toggle moved would be a surprise, and the key is one press away anyway.
+        // The setting is how much is up when a stream starts.
         (SessionViewModel vm, _, _) = Build(Defaults with { ShowDiagnosticsOverlay = false });
         Assert.Equal(DiagnosticsRung.Hidden, vm.State.Rung);
 
@@ -833,9 +833,7 @@ public class SessionViewModelTests
     [Fact]
     public void AConnectStageCarriesItsPhaseToTheTrail()
     {
-        // The stage goes through ConnectGate now, so it does not reach the screen the instant it is
-        // reported - it has to outlive the dwell. That is the point of the gate: a warm connect reports
-        // three stages inside a second, and showing each one produces a flicker nobody can read.
+        // The stage goes through ConnectGate, so it reaches the screen only after outliving the dwell.
         (SessionViewModel vm, _, TestClock clock) = Build();
 
         vm.ShowConnectStage(new ConnectStage("Waking", "standby", Terminal: false, ConnectPhase.Waking));
@@ -850,8 +848,7 @@ public class SessionViewModelTests
     [Fact]
     public void AConnectStageOvertakenBeforeItCouldBeReadNeverReachesTheScreen()
     {
-        // The warm-connect case the gate exists for: three stages inside a second. Only the last is worth
-        // showing, because the first two were gone before anyone could read them.
+        // Three stages inside a second: only the last is shown.
         (SessionViewModel vm, _, TestClock clock) = Build();
 
         vm.ShowConnectStage(new ConnectStage("Preparing", "video", Terminal: false, ConnectPhase.Preparing));
@@ -867,8 +864,6 @@ public class SessionViewModelTests
     [Fact]
     public void AConnectOffersNoEscapeUntilItHasRunLongEnoughToFeelStuck()
     {
-        // Offered on entry it is the ceremony this screen was rebuilt to avoid, and it invites abandoning a
-        // connect that was about to succeed.
         (SessionViewModel vm, _, TestClock clock) = Build();
 
         vm.ResetConnect();
@@ -887,9 +882,7 @@ public class SessionViewModelTests
     [Fact]
     public void TheControllersFailureIsNotPaintedOverByTheLastConnectStage()
     {
-        // The flow's last stage stays in the gate after the controller takes over, and the tick must not hand it
-        // back when its headline differs from the screen's. Otherwise a cancelled passcode prompt shows "Couldn't
-        // connect" for half a second and then "Connecting to your console" for good.
+        // The flow's last stage stays in the gate after the controller takes over. The tick must not hand it back.
         (SessionViewModel vm, _, TestClock clock) = Build();
 
         vm.ResetConnect();
@@ -911,7 +904,7 @@ public class SessionViewModelTests
     [Fact]
     public void AFailedConnectOffersItsOwnActionsRatherThanTheEscape()
     {
-        // A terminal stage brings retry and leave with it. A third way out beside them is noise.
+        // A terminal stage brings retry and leave with it.
         (SessionViewModel vm, _, TestClock clock) = Build();
 
         vm.ResetConnect();
@@ -926,8 +919,7 @@ public class SessionViewModelTests
     [Fact]
     public void ATerminalStageNeverWaits()
     {
-        // A failure carries the reason and brings the retry actions with it. Nothing about it is worth
-        // delaying, and a player looking at a stalled connect should not wait out a dwell to be told.
+        // A failure carries the reason and the retry actions, and is not delayed by the dwell.
         (SessionViewModel vm, _, _) = Build();
 
         vm.ShowConnectStage(new ConnectStage("Could not reach it", "no reply", Terminal: true, ConnectPhase.Connecting));
@@ -938,9 +930,7 @@ public class SessionViewModelTests
     [Fact]
     public void AReconnect_IsTheHandshakeAgain_NotWhereverTheTrailLastStopped()
     {
-        // One composition for connect and reconnect (showcase plan, part 3): a reconnect keeps the trail, at the
-        // handshake's dash, rather than dropping to a bar. It must not keep its old position, which would claim
-        // progress that belongs to a sequence that already finished.
+        // A reconnect keeps the trail at the handshake's dash, not at its old position.
         (SessionViewModel vm, _, TestClock clock) = Build();
         vm.ShowConnectStage(new ConnectStage("Waking", "standby", Terminal: false, ConnectPhase.Waking));
         clock.Advance(ConnectGate.Dwell);

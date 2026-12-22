@@ -1,7 +1,7 @@
 # Ripcord documentation
 
-Not sure which file you want? Start here. Ripcord's documents are split by *the question each one answers*,
-not by topic, so several cover the same subject from different angles.
+Start here to find the right file. Ripcord's documents are split by the question each one answers, not by
+topic, so several cover the same subject from different angles.
 
 ## Which document answers which question
 
@@ -21,35 +21,34 @@ not by topic, so several cover the same subject from different angles.
 | How do I build and test the Rust engine, and where does it differ from .NET and C? | [`engine/README.md`](../engine/README.md) |
 | What did the engine's measurement runs show? | [`engine/BRINGUP.md`](../engine/BRINGUP.md) |
 | **What is left to do?** | [`ROADMAP.md`](../ROADMAP.md) |
-| **What happened, and when?** | [`journal.md`](journal.md) |
 | **What are the sources behind each part of the spec?** | [`protocol-research-log.md`](protocol-research-log.md) |
 | How does the PS5 Remote Play protocol actually work? | [`protocol/`](protocol/) |
 | How does the v2 control plane (the PS5's GCM scheme) work, and how far is it implemented? | [`protocol/ps5-v2-control-plane.md`](protocol/ps5-v2-control-plane.md) |
 | In what order would I build a client from the spec? | [`protocol/IMPLEMENTATION.md`](protocol/IMPLEMENTATION.md) |
+| My client gets this far and then fails; what does that symptom usually mean? | [`protocol/failure-signatures.md`](protocol/failure-signatures.md) |
+| The dotnet client or a build fails in a way I half recognise; what does that symptom usually mean? | [`failure-signatures.md`](failure-signatures.md) |
 | How would a console port pair through a desktop? (design, for review) | [`port-pairing.md`](port-pairing.md) |
+| How should adding, linking and reaching a console work, wherever it is? (design, agreed, being built) | [`console-flow.md`](console-flow.md) |
 | What is the portable C core the console ports share? | [`ports/libripcord/README.md`](../ports/libripcord/README.md) |
 | How do I build or run a console port? | [The console ports](#the-console-ports), below |
 | How do I contribute, and what must I attest to? | [`CONTRIBUTING.md`](../CONTRIBUTING.md) |
 
-### The three that are easily confused
+### Where each kind of record goes
 
-`ROADMAP.md`, `journal.md` and `protocol-research-log.md` all look like running logs, but they are not
-interchangeable:
-
-- **`ROADMAP.md` is what's left to do:** the 1.0 path on one screen, then the backlog. Finished work leaves it
-  for the journal, which is how it stays short enough to read in one sitting.
-- **`journal.md` is the dated engineering record.** What was tried, what broke, what the fix was. It is a
-  *record*, not a reference: where it states a protocol fact, [`protocol/`](protocol/) is authoritative and
-  the journal may be out of date.
-- **`protocol-research-log.md` is the provenance record.** One row per capture, analysis or reference,
-  what it informed, and which spec section it fed. It is evidence, not narrative.
+- **A protocol finding:** its spec in [`protocol/`](protocol/), with its marker and date.
+- **A derivation:** [`protocol-research-log.md`](protocol-research-log.md), one row per capture, analysis or
+  reference, what it informed, and which spec section it fed.
+- **A symptom and its cause:** the failure-signature tables
+  ([`protocol/failure-signatures.md`](protocol/failure-signatures.md),
+  [`failure-signatures.md`](failure-signatures.md)).
+- **Open work:** [`ROADMAP.md`](../ROADMAP.md).
+- **Landed work:** the commit message.
 
 ### The console ports
 
-`ports/` is documented in its own tree, not here: a port's setup is inseparable from its toolchain, and a
-second copy under `docs/` would go stale the first time a devkit moved.
-[`architecture.md`](architecture.md) has the layering and the rule about what may be shared with `clients/`;
-these answer "what is it, and how do I build it".
+`ports/` is documented in its own tree, not here: a port's setup depends on its toolchain, and a second copy
+under `docs/` would go stale. [`architecture.md`](architecture.md) has the layering and the rule about what
+may be shared with `clients/`; these answer "what is it, and how do I build it".
 
 | Document | Answers |
 |---|---|
@@ -66,33 +65,33 @@ these answer "what is it, and how do I build it".
 
 ## What is deliberately not here
 
-`docs/protocol/captures/` — the "captures folder" — is gitignored and never published. It holds raw packet
+`docs/protocol/captures/`, the "captures folder", is gitignored and never published. It holds raw packet
 captures, the working lab notebook with unredacted values, vendor↔ours name mappings, and
 provenance-audit findings. Documents in the published tree cite it by filename so the trail is followable
 by anyone who has their own captures, but its contents do not ship.
 
-**Don't cite commit hashes in these documents.** A hash that no longer resolves looks checkable and isn't,
-which is worse than no citation. Cite a date and a document section instead, and let `git log` find the
-change.
+**Don't cite commit hashes in these documents.** A hash that no longer resolves looks checkable and isn't.
+Cite a date and a document section instead, and let `git log` find the change. The repository was recreated
+on 2026-11-17 with rewritten history, so hashes and pull request numbers from before then point at nothing.
 
-**`README.md` states no test counts.** They went stale twice, so the test run is the source:
+**`README.md` states no test counts.** They go stale, so the test run is the source:
 
 ```
 dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
 dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
 ```
 
-The published documents are written to stand alone without it. Values tied to a particular console,
-account or session are redacted to stable placeholders; public IPv4 addresses are replaced with
-[RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) documentation addresses. Two conventions alongside that
-are easy to miss. **Private addresses are never taken from a real network either:** where a test or an
+The published documents are written to stand alone without the captures folder. Values tied to a particular
+console, account or session are redacted to stable placeholders; public IPv4 addresses are replaced with
+[RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) documentation addresses. Two more conventions apply.
+**Private addresses are never taken from a real network either:** where a test or an
 example needs one, it comes from a synthetic LAN (`10.0.0.0/24`, `172.31.0.0/24` or `192.168.1.0/24`), or
 from an allowlist entry that says why not. And the one IPv6 endpoint value is replaced with a synthetic ULA
 rather than an RFC 3849 documentation address, because what the socket hands you is a ULA and the form is the
 interoperability fact. `PublishedTreeSweepTests` enforces the address rule in every spelling the protocol
 uses (dotted, the Host header's padded columns, and byte arrays), and the leak guard below checks each commit
 against the real values themselves. A value in the published tree that identifies real hardware or a real
-account is a bug — please report it as one, privately, per [`SECURITY.md`](../SECURITY.md).
+account is a bug: report it as one, privately, per [`SECURITY.md`](../SECURITY.md).
 
 ## Redaction placeholders
 
@@ -132,7 +131,8 @@ know, and it runs only where the captures folder exists, which is the owner's ma
   value, never the value.
 - **Turning it on** is one command in a clone that has the captures folder: `git config core.hooksPath .githooks`.
   `git commit --no-verify` skips the commit-time checks, and the push check still runs.
-  `check.py --history` checks every local branch and tag by hand. `tools/leak-guard/test_check.py` tests the
+  `check.py --history` checks every local branch and tag by hand. GitHub keeps every pull request's commits
+  reachable, so that scan does not cover what is published. `tools/leak-guard/test_check.py` tests the
   checker against a synthetic captures folder, and CI runs it, since CI has no real one.
 - **When a refusal is wrong**, for a synthetic fixture that happens to match or a server address you mean
   to cite, record an exception: `python3 tools/leak-guard/check.py --allow CATEGORY VALUE "reason"`. It goes in
@@ -146,7 +146,6 @@ know, and it runs only where the captures folder exists, which is the owner's ma
 docs/
   README.md                    this file
   architecture.md              how the code is arranged
-  journal.md                   the dated engineering record
   protocol-research-log.md     provenance: the sources behind each spec
   protocol/                    the wire-protocol specification
     README.md                  spec index and provenance
@@ -157,5 +156,5 @@ docs/
     captures/                  CAPTURES FOLDER — gitignored, never published
 ```
 
-Port documentation is **not** under `docs/` — it lives beside each port in `ports/*/`; see
+Port documentation is not under `docs/`. It lives beside each port in `ports/*/`; see
 [The console ports](#the-console-ports) for why.

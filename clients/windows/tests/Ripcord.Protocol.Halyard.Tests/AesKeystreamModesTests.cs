@@ -4,9 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Anchors the CFB128 / OFB / CTR keystream modes against the public NIST SP 800-38A Appendix F test
-/// vectors for AES-128. Establishing that our modes match the standard means the higher protocol layers
-/// that build on them (control field crypto, streaminfo, per-packet cipher) rest on verified primitives.
+/// The CFB128, OFB and CTR keystream modes against the public NIST SP 800-38A Appendix F test vectors for
+/// AES-128.
 /// </summary>
 public class AesKeystreamModesTests
 {
@@ -39,12 +38,11 @@ public class AesKeystreamModesTests
     [Fact]
     public void Cfb128_HandlesPartialFinalBlock()
     {
-        // A partial (8-byte) final segment must be a stream XOR of the truncated keystream — the case the
-        // control field cipher hits for RP-OSType ("Win10.0\0").
+        // A partial (8-byte) final segment is a stream XOR of the truncated keystream.
         var partial = Plaintext.AsSpan(0, 8).ToArray();
         var ct = AesKeystreamModes.Cfb128(Key, Iv, partial, encrypt: true);
         Assert.Equal(8, ct.Length);
-        // First 8 bytes of the full-block ciphertext must match (feedback only changes after a full block).
+        // The first 8 bytes match the full-block ciphertext: feedback only changes after a full block.
         var full = AesKeystreamModes.Cfb128(Key, Iv, Plaintext, encrypt: true);
         Assert.Equal(Hex.String(full.AsSpan(0, 8)), Hex.String(ct));
         Assert.Equal(Hex.String(partial), Hex.String(AesKeystreamModes.Cfb128(Key, Iv, ct, encrypt: false)));
@@ -68,7 +66,7 @@ public class AesKeystreamModesTests
     [Fact]
     public void Ctr_MatchesNistVector()
     {
-        // SP 800-38A F.5.1 (CTR-AES128.Encrypt) — initial counter block below.
+        // SP 800-38A F.5.1 (CTR-AES128.Encrypt), initial counter block below.
         var counter = Hex.Bytes("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff");
         var expected = Hex.Bytes(
             "874d6191b620e3261bef6864990db6ce" +

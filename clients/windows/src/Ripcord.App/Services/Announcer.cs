@@ -4,13 +4,8 @@ using Microsoft.UI.Xaml.Automation.Peers;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// Says a change out loud to a screen reader. Connect progress, a failure, a pairing result and a health alert
-/// all change text on screen, which Narrator does not read out by itself.
-///
-/// <para>
-/// A UI Automation notification rather than a live region: a live region needs the app to raise its change event
-/// anyway, and a notification carries the words, so what is heard is exactly what changed.
-/// </para>
+/// Says a change out loud to a screen reader, as a UI Automation notification. Narrator does not read changed
+/// on-screen text by itself.
 /// </summary>
 internal static class Announcer
 {
@@ -37,7 +32,7 @@ internal static class Announcer
         }
         catch (Exception)
         {
-            // An element with no peer, or no screen reader listening: nothing to say, and nothing worth failing.
+            // An element with no peer, or no screen reader listening.
         }
     }
 }

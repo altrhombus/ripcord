@@ -1,15 +1,13 @@
-// The three waiting shapes the cloud tier needs, and nothing more: a value that arrives once (the .NET side's
-// TaskCompletionSource), a queue of values read in order (its Channel<T>), and "this, or give up after that
-// long" (its WaitAsync(TimeSpan)).
+// The three waiting shapes the cloud tier needs: a value that arrives once, a queue of values read in
+// order, and "this, or give up after that long".
 //
-// Written here rather than borrowed from a package because the rules forbid one, and because each is small
-// enough to read whole. Both waiters are cancellation-aware: a Task that is cancelled while waiting is
-// resumed with CancellationError at once, and its continuation removed, so a timeout (which cancels the
-// losing child) never leaves a continuation behind.
+// Both waiters are cancellation-aware: a Task that is cancelled while waiting is resumed with
+// CancellationError at once, and its continuation removed, so a timeout (which cancels the losing child)
+// never leaves a continuation behind.
 
 import Synchronization
 
-/// Raised by `withTimeout` when the deadline passes first. The .NET side's TimeoutException.
+/// Raised by `withTimeout` when the deadline passes first.
 public struct TimeoutError: Error, Sendable, CustomStringConvertible {
     public let after: Duration
     public var description: String { "timed out after \(after)" }
@@ -32,7 +30,7 @@ func withTimeout<T: Sendable>(_ duration: Duration,
 }
 
 /// A value that is set once and awaited by anyone. The first `succeed` or `fail` wins; later ones report
-/// false, which is what the .NET code's TrySetResult is used for (a repeated OFFER must not replace the first).
+/// false.
 final class OneShot<Value: Sendable>: Sendable {
     private struct State {
         var outcome: Result<Value, any Error>?
@@ -94,8 +92,8 @@ final class OneShot<Value: Sendable>: Sendable {
     }
 }
 
-/// An unbounded queue read in order: the .NET side's `Channel.CreateUnbounded`. Values posted before anyone
-/// reads are kept; a reader that arrives first waits.
+/// An unbounded queue read in order. Values posted before anyone reads are kept; a reader that arrives
+/// first waits.
 final class Mailbox<Value: Sendable>: Sendable {
     private struct State {
         var buffer: [Value] = []

@@ -1,6 +1,4 @@
-//! GMAC sealing of outgoing Takion packets, and verification of incoming control packets. Ported from
-//! `ports/libripcord/takion/takion_control_sealer.c`; the offsets and rules match
-//! `HalyardV1SessionCrypto.cs`, which records the capture evidence for each.
+//! GMAC sealing of outgoing Takion packets, and verification of incoming control packets.
 //!
 //! One keystream offset is shared by control DATA, SACKs, loss reports and input packets: a byte count, each
 //! packet advancing it by its length rounded up to 16. A second counter would repeat a position, and a
@@ -9,7 +7,7 @@
 //! | Packet | Keystream offset | Tag | AAD zeroes |
 //! |---|---|---|---|
 //! | control | 9 | 5 | tag and keystream offset [V] |
-//! | loss report | 11 | 7 | tag and keystream offset [V] |
+//! | loss report | 11 | 7 | tag and keystream offset [X], as control |
 //! | input | 4 | 8 | tag only, and the payload is CTR-encrypted first |
 //!
 //! Under the v2 control plane ([`Sealer::set_layout`]) the loss report is the 23-byte form (keystream
@@ -39,9 +37,7 @@ impl Sealer {
         Self { crypto: PacketCrypto::new(aes_key, base_iv), keystream_offset: 0, layout: PacketLayout::V1 }
     }
 
-    /// Where the loss report and input keep their fields from now on. The .NET client's v2 path sealed
-    /// v2 sessions' loss reports and input at the v1 places, or (its loss report being 15 bytes, its input
-    /// header 12) not at all.
+    /// Where the loss report and input keep their fields from now on.
     pub fn set_layout(&mut self, layout: PacketLayout) {
         self.layout = layout;
     }
@@ -77,9 +73,9 @@ impl Sealer {
         self.seal_at(packet, CONTROL_TAG_OFFSET, CONTROL_KEYSTREAM_OFFSET_AT);
     }
 
-    /// A loss report. Under v2 one shorter than the 23-byte form is left alone, as .NET's v2 sealer leaves a
-    /// 15-byte report; the engine builds a v2 session's with [`loss_report_v2`]. Under v1 the rule is the C
-    /// core's and .NET's, unchanged, which `ripcord-diff` holds byte for byte.
+    /// A loss report. Under v2 one shorter than the 23-byte form is left alone; the engine builds a v2
+    /// session's with [`loss_report_v2`]. Under v1 the rule is the C core's, which `ripcord-diff` holds
+    /// byte for byte.
     pub fn seal_loss_report(&mut self, packet: &mut [u8]) {
         let l = self.layout;
         if l == PacketLayout::V2 && packet.len() < l.loss_report_length() {
@@ -89,10 +85,10 @@ impl Sealer {
     }
 
     /// A controller-input packet: encrypts `packet[payload_offset..]` with AES-CTR, then seals the
-    /// ciphertext with the tag-only AAD rule. A plaintext payload is faithfully decrypted by the console
-    /// into noise, having passed authentication. Under v2 a payload offset inside the header is refused,
-    /// since encrypting it would overwrite the tag. Under v1 the rule is the C core's and .NET's, unchanged,
-    /// which `ripcord-diff` holds byte for byte; the engine's own writer never passes such an offset.
+    /// ciphertext with the tag-only AAD rule. A plaintext payload passes authentication and the console
+    /// decrypts it into noise. Under v2 a payload offset inside the header is refused, since encrypting it
+    /// would overwrite the tag. Under v1 the rule is the C core's, which `ripcord-diff` holds byte for
+    /// byte; the engine's own writer never passes such an offset.
     pub fn seal_input(&mut self, packet: &mut [u8], payload_offset: usize) {
         let l = self.layout;
         let refused = match l {
@@ -151,12 +147,11 @@ pub fn loss_report(received: u64, lost: u64) -> [u8; LOSS_REPORT_SIZE] {
     p
 }
 
-/// The v2 loss report's 23 bytes, from our own captures (the lab notebook's `session8` map, and the
-/// vendor client's v2 sessions): base type 5, a u16 sequence at 1 [W], a u16 90 kHz timestamp at 3 [W], a
-/// u32 at 5 that only climbs and a u32 at 9 that counts per interval [W], two unread bytes at 13, then the
-/// tag at 15 and keystream offset at 19 the sealer fills. What the two counters count is [X]: they are
-/// written here as the session's cumulative lost units and this interval's received units, the closest
-/// reading of their behaviour, and saturate rather than wrap.
+/// The v2 loss report's 23 bytes, from our own captures: base type 5, a u16 sequence at 1 [W], a u16
+/// 90 kHz timestamp at 3 [W], a u32 at 5 that only climbs and a u32 at 9 that counts per interval [W],
+/// two unread bytes at 13, then the tag at 15 and keystream offset at 19 the sealer fills. What the two
+/// counters count is [X]: they are written here as the session's cumulative lost units and this
+/// interval's received units, the closest reading of their behaviour, and saturate rather than wrap.
 pub fn loss_report_v2(sequence: u16, timestamp_90khz: u16, cumulative_lost: u64, received: u64) -> [u8; 23] {
     let mut p = [0u8; 23];
     p[0] = 0x05;

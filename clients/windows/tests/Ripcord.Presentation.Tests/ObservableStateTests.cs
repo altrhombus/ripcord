@@ -5,11 +5,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The contract every view-model in this layer inherits. Worth testing directly rather than only through a
-/// concrete view-model: a fault here shows up as a stale binding in one page and a missing update in another,
-/// which is the hardest kind of bug to attribute.
-/// </summary>
+/// <summary>The contract every view-model in this layer inherits.</summary>
 public class ObservableStateTests
 {
     private sealed record Snapshot(string Label, int Count);
@@ -44,8 +40,7 @@ public class ObservableStateTests
     [Fact]
     public void State_IsComposedLazily_SoASubclassCanFinishConstructing()
     {
-        // Compose() must not run during the base constructor: a subclass's fields are not assigned yet at that
-        // point, so an eager compose would read defaults and, worse, would do it only for the first value.
+        // Compose() must not run during the base constructor: a subclass's fields are not assigned yet.
         var subject = NewSubject();
         Assert.Equal(0, subject.ComposeCount);
 
@@ -57,8 +52,7 @@ public class ObservableStateTests
     [Fact]
     public void Mutate_OnTheUiThread_IsSynchronous_SoACallerSeesItsOwnWrite()
     {
-        // The property the IsOnUiThread fast path exists for. An event handler that calls a setter and then reads
-        // the state on the next line must not observe the old value.
+        // A handler that calls a setter and then reads the state on the next line must see the new value.
         var subject = NewSubject();
 
         subject.SetLabel("changed");
@@ -69,8 +63,7 @@ public class ObservableStateTests
     [Fact]
     public void Mutate_RaisesPropertyChangedForStateOnly()
     {
-        // XAML binds nested paths through this one property, so it is the only name that may ever be raised —
-        // and raising a leaf name instead would silently fail to refresh anything.
+        // XAML binds nested paths through this one property, so it is the only name that may be raised.
         var subject = NewSubject();
         _ = subject.State;
         var raised = new List<string?>();
@@ -103,9 +96,7 @@ public class ObservableStateTests
     [Fact]
     public void Mutate_ThatChangesNothing_NotifiesNobody()
     {
-        // Record value equality is what makes this free. Without it, every idempotent setter and every Refresh()
-        // would churn bindings, and the fix would be an early-return guard in each setter — which is the
-        // per-property bookkeeping this design exists to delete.
+        // Record value equality makes an idempotent setter or Refresh() raise nothing.
         var subject = NewSubject();
         _ = subject.State;
         int notifications = 0;
@@ -120,8 +111,7 @@ public class ObservableStateTests
     [Fact]
     public void State_IsReplacedWholesale_NotPatched()
     {
-        // The core guarantee: a half-updated state is unrepresentable, so the "card reads Offline above a
-        // Connect button" failure class cannot occur however many fields a future Compose() derives.
+        // A half-updated state is unrepresentable.
         var subject = NewSubject();
         Snapshot before = subject.State;
 
@@ -141,7 +131,7 @@ public class ObservableStateTests
 
         subject.SetLabel("changed");
 
-        // Nothing applied yet — it is queued, exactly as a background discovery callback would be.
+        // Nothing applied yet: it is queued.
         Assert.Equal("initial", subject.State.Label);
         Assert.Single(dispatcher.Pending);
 

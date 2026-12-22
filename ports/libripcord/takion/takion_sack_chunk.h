@@ -1,14 +1,11 @@
 /*
  * libripcord - Takion transport: the SACK chunk.
  *
- * Ported from Ripcord.Protocol.Halyard.Takion.TakionSackChunk - real SCTP's SACK chunk (RFC 4960),
- * unmodified. This port only ever builds the cumulative-only form (no gap-ack or duplicate-TSN blocks),
- * matching "minimal in-order + timeout-retransmit of DATA/SACK is sufficient" for a clean LAN
- * (docs/protocol/ps5-remoteplay-v1-spec.md sec8.2) - gap/dup blocks were never observed on a clean-LAN
- * capture either. Parsing tolerates a peer sending them (skips over the bytes, reports the counts) since
- * nothing about receiving a SACK should assume the sender made the same simplifying choice.
+ * SCTP's SACK chunk (RFC 4960), unmodified. This port builds only the cumulative-only form (no gap-ack
+ * or duplicate-TSN blocks; docs/protocol/ps5-remoteplay-v1-spec.md sec8.2). Parsing tolerates a peer
+ * sending them: it skips the blocks and reports the counts.
  *
- * WIRE FORMAT, confirmed byte-for-byte against two captured SACK chunks in tests/takion_test.c:
+ * Wire format:
  *   offset 0, 1 byte : chunk type = TAKION_CHUNK_SACK (0x03)
  *   offset 1, 1 byte : flags, always 0
  *   offset 2, 2 bytes: chunk length, big-endian, = 4 + the value length below
@@ -37,9 +34,8 @@ typedef struct {
 size_t takion_sack_build(uint32_t cumulative_tsn_ack, uint32_t a_rwnd, uint8_t *buf, size_t buf_size);
 
 /*
- * Parses a SACK chunk of any shape (cumulative-only or with gap/dup blocks - this port does not
- * interpret the individual blocks, only reports how many were present). Returns 1 and fills *out on
- * success, 0 if data is not a well-formed SACK chunk.
+ * Parses a SACK chunk, with or without gap/dup blocks; the blocks are counted, not interpreted. Returns
+ * 1 and fills *out on success, 0 if data is not a well-formed SACK chunk.
  */
 int takion_sack_parse(const uint8_t *data, size_t length, takion_sack_info *out);
 

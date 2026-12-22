@@ -4,14 +4,12 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Parsing the console's signaling out of the push channel — the inbound half of the WAN rendezvous.
+/// Parsing the console's signaling out of the push channel, the inbound half of the WAN rendezvous.
 ///
 /// <para>
-/// The structure these assert against was recovered by decoding the push WebSocket (cap66/cap67, PS5 and PS4
-/// connects captured through a forced transparent proxy). The frames here are synthetic and carry only
-/// placeholder addresses — the real captured frames drive <see cref="LiveSignalingVectorTests"/> from the
-/// captures folder instead — but the envelope shape (push notification → <c>sessionMessage.payload</c> →
-/// <c>ver=1.0, type=text, body=&lt;JSON&gt;</c> → <c>connRequest</c>) is exactly what was observed.
+/// The frames are synthetic and carry placeholder addresses; captured frames drive
+/// <see cref="LiveSignalingVectorTests"/>. The envelope shape is as observed: push notification →
+/// <c>sessionMessage.payload</c> → <c>ver=1.0, type=text, body=&lt;JSON&gt;</c> → <c>connRequest</c>.
 /// </para>
 /// </summary>
 public class HalyardSignalingMessageTests
@@ -26,10 +24,9 @@ public class HalyardSignalingMessageTests
            + "\"sessionMessage\":{\"channel\":\"remote_play:1\","
            + "\"payload\":\"ver=1.0, type=text, body=" + innerBody + "\"}}}}";
 
-    // Inner bodies are written with \" so that, once embedded in the payload string and the whole frame is
-    // parsed as JSON, the payload value contains a real JSON document — exactly the double-nesting the
-    // captured frames use. Addresses are placeholder (TEST-NET / RFC 1918); the skey/hashedId are arbitrary
-    // valid-length base64.
+    // Inner bodies are written with \" so the payload value, once the frame is parsed as JSON, contains a JSON
+    // document: the double nesting the wire uses. Addresses are placeholders (TEST-NET / RFC 1918); the
+    // skey/hashedId are arbitrary valid-length base64.
     private static string ConsoleOffer => Frame("PROSPERO",
         "{\\\"action\\\":\\\"OFFER\\\",\\\"reqId\\\":1,\\\"error\\\":0,\\\"connRequest\\\":{\\\"sid\\\":16531,\\\"peerSid\\\":0,"
         + "\\\"skey\\\":\\\"3DlNoSVIIrMt0LZJUsljaQ==\\\",\\\"natType\\\":2,\\\"candidate\\\":["
@@ -58,8 +55,7 @@ public class HalyardSignalingMessageTests
     [Fact]
     public void RecoversTheSkeyAndHashedId()
     {
-        // These are populated in the console's OFFER (16B / 20B), unlike the zeros our own OFFER sends — which
-        // is the difference this decode surfaced and the send side will have to match.
+        // These are populated in the console's OFFER (16B / 20B), unlike the zeros our own OFFER sends.
         HalyardSignalingMessage msg = HalyardSignalingMessage.TryParse(ConsoleOffer)!;
 
         Assert.NotNull(msg.SessionKey);
@@ -71,8 +67,7 @@ public class HalyardSignalingMessageTests
     [Fact]
     public void OurOwnEchoedOfferIsNotMistakenForTheConsoles()
     {
-        // The push channel notifies us about our own posted messages too. Acting on those as if they were the
-        // console's candidates would point the transport back at ourselves.
+        // The push channel notifies us of our own posted messages too. They are not the console's candidates.
         string ownOffer = ConsoleOffer.Replace("\"platform\":\"PROSPERO\"", "\"platform\":\"REMOTE_PLAY\"");
 
         HalyardSignalingMessage msg = HalyardSignalingMessage.TryParse(ownOffer)!;
@@ -100,8 +95,7 @@ public class HalyardSignalingMessageTests
     [InlineData("remotePlaySession:created")]
     public void NonSignalingNotificationsAreNotSignalingMessages(string dataType)
     {
-        // Most push frames are presence/membership notifications. They must parse to null, not throw and not be
-        // mistaken for a signaling message.
+        // Most push frames are presence/membership notifications. They parse to null without throwing.
         string frame = Frame("PROSPERO", "{}", dataType);
 
         Assert.Null(HalyardSignalingMessage.TryParse(frame));
@@ -110,8 +104,7 @@ public class HalyardSignalingMessageTests
     [Fact]
     public void StunCandidateFromPs4IsParsed()
     {
-        // The PS4 OFFER additionally advertised a STUN candidate; an unfamiliar/extra type must come through
-        // rather than being dropped or throwing.
+        // The PS4 OFFER also advertises a STUN candidate; an unfamiliar or extra type comes through.
         string ps4 = Frame("PS4",
             "{\\\"action\\\":\\\"OFFER\\\",\\\"reqId\\\":1,\\\"error\\\":0,\\\"connRequest\\\":{\\\"sid\\\":1,\\\"peerSid\\\":0,"
             + "\\\"skey\\\":\\\"3DlNoSVIIrMt0LZJUsljaQ==\\\",\\\"natType\\\":2,\\\"candidate\\\":["
@@ -128,11 +121,9 @@ public class HalyardSignalingMessageTests
     [Fact]
     public void ConsoleAccept_WithTheVendorsMalformedLocalPeerAddr_IsStillParsed()
     {
-        // The console's ACCEPT carries `"localPeerAddr":,` -- a key with no value, which is not valid JSON.
-        // JsonDocument threw on it, TryParse caught JsonException and returned null, and the ACCEPT was
-        // discarded as "not a signaling frame". So it was never acknowledged, the console waited for a RESULT
-        // that never came, and every live account pairing ended in its TERMINATE. Ripcord writes this exact
-        // malformation itself when it sends an ACCEPT, so it has to be able to read it back.
+        // The console's ACCEPT carries `"localPeerAddr":,`, a key with no value, which is not valid JSON. It
+        // must still parse: a discarded ACCEPT is never acknowledged, and the console ends the pairing with a
+        // TERMINATE. Ripcord writes the same malformation when it sends an ACCEPT.
         string accept = Frame("PROSPERO",
             "{\\\"action\\\":\\\"ACCEPT\\\",\\\"reqId\\\":14,\\\"error\\\":0,\\\"connRequest\\\":{\\\"sid\\\":24043,"
             + "\\\"peerSid\\\":1,\\\"skey\\\":\\\"3DlNoSVIIrMt0LZJUsljaQ==\\\",\\\"natType\\\":0,\\\"candidate\\\":["
@@ -153,8 +144,7 @@ public class HalyardSignalingMessageTests
     [Fact]
     public void ConsoleAccept_ExpectsAResult_AndAnAckDoesNot()
     {
-        // Five mitmproxy captures of the vendor client show it acknowledging the console's ACCEPT every time,
-        // and never acknowledging a RESULT. Ripcord acked only the OFFER.
+        // The vendor client acknowledges the console's ACCEPT every time, and never a RESULT.
         string accept = Frame("PROSPERO",
             "{\\\"action\\\":\\\"ACCEPT\\\",\\\"reqId\\\":14,\\\"error\\\":0,\\\"connRequest\\\":{\\\"sid\\\":24043,"
             + "\\\"peerSid\\\":1,\\\"localPeerAddr\\\":,\\\"localHashedId\\\":\\\"\\\"}}");
@@ -173,8 +163,7 @@ public class HalyardSignalingMessageTests
     [InlineData("not json")]
     [InlineData("{}")]
     [InlineData("{\"dataType\":\"psn:sessionManager:sys:rps:sessionMessage:created\"}")]
-    // Well-formed JSON with an element of the wrong kind. TryParse returns null for these; an
-    // InvalidOperationException escaping it would lose the frame silently.
+    // Well-formed JSON with an element of the wrong kind: TryParse returns null and does not throw.
     [InlineData("[1,2,3]")]
     [InlineData("{\"dataType\":\"psn:sessionManager:sys:rps:sessionMessage:created\",\"body\":[]}")]
     [InlineData("{\"dataType\":\"psn:sessionManager:sys:rps:sessionMessage:created\",\"body\":{\"data\":{\"sessionMessage\":{\"channel\":\"remote_play:1\",\"payload\":42}}}}")]

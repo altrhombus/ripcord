@@ -8,12 +8,12 @@ using Ripcord_App.Services;
 namespace Ripcord_App.Controls;
 
 /// <summary>
-/// The full Ripcord mark — the play wedge and its three trailing dashes. See the XAML for its provenance in
-/// <c>brand/ripcord-mark-ondark.svg</c> and for why this is not <see cref="FamilyMark"/>.
+/// The full Ripcord mark: the play wedge and its three trailing dashes, from
+/// <c>brand/ripcord-mark-ondark.svg</c>. Distinct from <see cref="FamilyMark"/>.
 /// </summary>
 public sealed partial class RipcordMark : UserControl
 {
-    // The dashes' own brushes, the three vendors' accents, kept to put back when a contrast theme goes off.
+    // The dashes' own brushes (the three vendors' accents), restored when a contrast theme goes off.
     private readonly Brush[] _trailAccents;
 
     public RipcordMark()
@@ -30,9 +30,8 @@ public sealed partial class RipcordMark : UserControl
     }
 
     /// <summary>
-    /// In a contrast theme the dashes take the wedge's colour, so the mark is shape alone, as the app icon is
-    /// there. The accents are brand colours with no contrast variant, so without this the mark keeps its green,
-    /// blue and red under High Contrast.
+    /// In a contrast theme the dashes take the wedge's colour, since the brand accents have no contrast
+    /// variant.
     /// </summary>
     private void ApplyContrast()
     {
@@ -43,14 +42,8 @@ public sealed partial class RipcordMark : UserControl
     }
 
     /// <summary>
-    /// The wedge's colour. Supplied by the caller in markup so it can be a <c>ThemeResource</c> and follow
-    /// the theme — <c>brand/README.md</c> gives white on dark grounds and near-black on light, which is what
-    /// the ordinary foreground brush already resolves to.
-    ///
-    /// <para>
-    /// No default, for the reason <see cref="FamilyMark.Accent"/> has none: a brush resolved in code here
-    /// would freeze at whichever theme happened to be current when the control loaded.
-    /// </para>
+    /// The wedge's colour. No default: the caller supplies it in markup as a <c>ThemeResource</c> so it
+    /// follows the theme (<c>brand/README.md</c>: white on dark grounds, near-black on light).
     /// </summary>
     public Brush WedgeFill
     {
@@ -65,8 +58,8 @@ public sealed partial class RipcordMark : UserControl
         new PropertyMetadata(null));
 
     /// <summary>
-    /// Hides the parts ahead of an <see cref="Assemble"/> that has to wait for the page to load. Otherwise the
-    /// finished mark paints first, vanishes when the assembly starts, and comes back: a flicker.
+    /// Hides the parts ahead of an <see cref="Assemble"/> that waits for the page to load, so the finished
+    /// mark does not paint first and flicker.
     /// </summary>
     public void HideUntilAssembled()
     {
@@ -82,15 +75,9 @@ public sealed partial class RipcordMark : UserControl
     }
 
     /// <summary>
-    /// Build the mark in front of the player: the wedge first, then the trail streaming out behind it, one dash
-    /// at a time. The full mark assembling is design.md's celebration ("the wedge, then the trail"), and Welcome
-    /// does it too.
-    ///
-    /// <para>
-    /// About 0.6 s from the motion tokens: each part enters in RipcordDurationStateChange on RipcordEaseEnter,
-    /// the dashes staggered by half that. With Windows' animation effects off it does nothing, and the mark
-    /// is simply there.
-    /// </para>
+    /// Animates the mark assembling: the wedge first, then the trail one dash at a time (design.md's
+    /// celebration). Each part enters in RipcordDurationStateChange on RipcordEaseEnter, the dashes staggered
+    /// by half that. Does nothing with Windows' animation effects off.
     /// </summary>
     public void Assemble()
     {
@@ -114,10 +101,14 @@ public sealed partial class RipcordMark : UserControl
         board.Begin();
     }
 
-    private static void Enter(
+    /// <summary>
+    /// One part entering: hidden until <paramref name="begin"/>, then fading in as it slides <paramref name="from"/>
+    /// to its place. Shared with the card's arrival in ConsolesPage.
+    /// </summary>
+    internal static void Enter(
         Storyboard board, UIElement part, TranslateTransform shift, double from, TimeSpan begin, TimeSpan length, KeySpline ease)
     {
-        // Hidden until its turn, so a staggered part is not sitting there finished while it waits.
+        // Hidden until its turn.
         part.Opacity = 0;
 
         board.Children.Add(Animate(part, "Opacity", 0, 1, begin, length, ease));

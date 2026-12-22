@@ -1,22 +1,12 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    The Ripcord mark: a play wedge with three trailing dashes, one per console family.
-
-    Distinct from FamilyMark, and the distinction matters. FamilyMark is the CONSOLE badge - the trail alone,
-    in one vendor's accent - and its own XAML says the wedge is left out deliberately, because the wedge is
-    the app's identity and stamping the full logo on every console card would say the wrong thing. This is
-    that full logo, for the places that are about Ripcord rather than about a console: first run, the empty
-    console list, and the pairing celebration.
+    The Ripcord mark: a play wedge with three trailing dashes, one per console family. This is the full
+    logo, for the places that are about Ripcord and not a console: first run, the empty console list and
+    the pairing celebration. FamilyMark is the console badge.
 
     Geometry is brand/ripcord-mark-ondark.svg exactly, placed with the transform generate-assets.ps1 applies
-    when it composes the tile - the mark is drawn in a 64-unit box, scaled to 72% and centred, which is what
-    keeps it surviving an adaptive-icon crop. Do not re-draw it by eye; brand/*.svg is the source of truth and
-    generate-assets.ps1 renders from the same files.
-
-    The dashes are uneven and right-aligned BECAUSE OF their relationship to the wedge - brand/README.md is
-    explicit that a tidy trio reads as a fast-forward button and that the raggedness belongs on the outside
-    edge. Laid out any other way both reasons are gone and the middle segment is 70% wider than the first for
-    a reason nobody can recover. Do not tidy the lengths.
+    when it composes the tile: drawn in a 64-unit box, scaled to 72% and centred. brand/*.svg is the source
+    of truth. The dashes are uneven and right-aligned as brand/README.md requires. Do not tidy the lengths.
 -->
 <UserControl
     x:Class="Ripcord_App.Controls.RipcordMark"
@@ -26,10 +16,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
 
-    <!--
-        Decorative: every surface that uses this states the app's name in words beside it, and a screen
-        reader announcing the logo as well would only add a second voice saying "Ripcord".
-    -->
+    <!--  Decorative: every surface that uses this states the app's name in words beside it.  -->
     <Viewbox
         AutomationProperties.AccessibilityView="Raw"
         Stretch="Uniform">
@@ -43,15 +30,12 @@
             </Canvas.RenderTransform>
 
             <!--
-                The wedge, in the app's own colour rather than a vendor's. Set by the caller so it can be a
-                ThemeResource and track the theme: brand/README.md gives #FFFFFF on dark grounds and #17191D
-                on light, which is what the ordinary foreground brush already resolves to.
+                The wedge, in the app's own colour. Set by the caller as a ThemeResource so it tracks the
+                theme: brand/README.md gives #FFFFFF on dark grounds and #17191D on light.
             -->
             <!--
-                Filled, with no stroke. The outline is the mark's triangle grown by 3 with its corners
-                rounded at 3, which is the shape a 6px round-joined stroke gives, drawn once. A stroke in
-                the fill's brush would paint the band where the two overlap twice, and where that brush is
-                translucent (the light theme) the mark would wear a dark outline.
+                Filled, with no stroke: the outline is the mark's triangle grown by 3 with its corners rounded
+                at 3. A stroke in a translucent fill brush (the light theme) would show as a dark outline.
             -->
             <Path
                 x:Name="WedgePart"

@@ -22,19 +22,15 @@
          needed to consume a native C++/WinRT component from a modern .NET SDK-style project. -->
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.2.0" />
     <!--
-      Only under MSBuild.exe. The C++ build tasks are full-framework (GetOutOfDateItems wants
-      Microsoft.Build.Utilities.CanonicalTrackedOutputFiles), so the dotnet CLI cannot execute a vcxproj at
-      all - keeping the reference unconditional makes `dotnet build`/`dotnet run` of the app fail outright
-      rather than reuse the native DLLs an earlier msbuild produced. Dropping it on Core costs build
-      ordering, which is exactly the trade the documented workflow already assumes ("once the native interop
-      DLLs exist"); the target below turns the resulting failure mode into a readable error.
+      Only under MSBuild.exe: the C++ build tasks are full-framework, so the dotnet CLI cannot build a
+      vcxproj. Under the CLI the native DLLs must already exist; the target below reports it when they
+      do not.
     -->
     <ProjectReference Include="..\Ripcord.Media.Interop\Ripcord.Media.Interop.vcxproj"
                       Condition="'$(MSBuildRuntimeType)' != 'Core'">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
-      <!-- This project is AnyCPU, so without SetPlatform the C++ reference inherits nothing usable and
-           MSBuild falls back to the vcxproj's first configuration - Win32, which the project does not
-           define (MSB8013). Pin it to the architecture this build resolved. -->
+      <!-- This project is AnyCPU, so without SetPlatform MSBuild falls back to the vcxproj's first
+           configuration, Win32, which the project does not define (MSB8013). -->
       <SetPlatform>Platform=$(RipcordNativePlatform)</SetPlatform>
     </ProjectReference>
     <Reference Include="Ripcord.Media.Interop">
@@ -43,9 +39,8 @@
     </Reference>
   </ItemGroup>
 
-  <!-- Under the dotnet CLI nothing builds the C++ project first (see the ProjectReference above), so a
-       missing winmd would otherwise surface as a wall of CS0246 "type or namespace not found" errors on the
-       generated projections rather than the one fact that matters. -->
+  <!-- Under the dotnet CLI nothing builds the C++ project first, and a missing winmd would otherwise
+       surface as CS0246 errors on the generated projections. -->
   <Target Name="EnsureMediaInteropBuilt" BeforeTargets="ResolveAssemblyReferences"
           Condition="'$(MSBuildRuntimeType)' == 'Core'">
     <Error Condition="!Exists('$(RipcordNativeInteropDir)Ripcord.Media.Interop\Ripcord.winmd')"
@@ -53,14 +48,11 @@
   </Target>
 
   <!--
-    The winmd Reference above only carries type metadata for the compiler - the native
-    implementation DLL still needs to end up next to the final app's exe, or activation fails at
-    runtime. A <None CopyToOutputDirectory=...> item was tried first, but ResolveAssemblyReferences
-    scans None/Content items for candidate assemblies and tried to load the native DLL as managed
-    metadata (MSB3246 "bad image"), which also broke CsWinRT's own codegen. A post-build Copy
-    target avoids the item pipeline entirely. This only reaches Ripcord.Media's own output folder,
-    not transitively into consumers - see the matching target in Ripcord.App.csproj, which is
-    where it actually needs to land.
+    The winmd Reference carries only type metadata; the native DLL must end up next to the app's exe, or
+    activation fails at runtime. A post-build Copy, not a <None CopyToOutputDirectory> item:
+    ResolveAssemblyReferences tries to load such an item as managed metadata (MSB3246), which also breaks
+    CsWinRT's codegen. This reaches only Ripcord.Media's own output folder; Ripcord.App.csproj has the
+    matching target.
   -->
   <Target Name="CopyMediaInteropNativeDll" AfterTargets="Build">
     <Copy

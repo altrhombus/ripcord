@@ -5,31 +5,22 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Discovery;
 
 /// <summary>
-/// How a registration request reaches the console.
+/// How a registration request reaches the console. The PIN route opens TCP 9295 to a console it can already
+/// see; the account route arrives through the cloud rendezvous and the console serves the identical HTTP over
+/// UDP 9303. The request layout, the body crypto and the response parse are shared above this seam.
 ///
 /// <para>
-/// Two of these exist because the two pairing routes reach the console differently: the PIN route opens TCP
-/// 9295 to a console it can already see, while the account route arrives through the cloud rendezvous and the
-/// console serves the identical HTTP over UDP 9303 instead. Everything above this seam — the request layout,
-/// the body crypto, the response parse — is shared.
-/// </para>
-///
-/// <para>
-/// The transport builds the request rather than being handed it, because the <c>HOST</c> header carries the
-/// <em>client's own</em> address and only the transport knows what that is. The console validates it as a
-/// plain dotted quad and refuses otherwise, which is a 403 that looks exactly like a crypto failure.
+/// The transport builds the request because the <c>HOST</c> header carries the client's own address, which
+/// only the transport knows. The console validates it as a plain dotted quad and refuses otherwise, with a 403
+/// that looks exactly like a crypto failure.
 /// </para>
 /// </summary>
 public interface IHalyardRegistrationTransport
 {
     /// <summary>
-    /// Get the transport ready before the caller finishes negotiating, if it needs to be.
-    ///
-    /// <para>
-    /// A protocol requirement, not an optimisation: on the account route the side that opens the association
-    /// is the side that may open a connection on it, and the console starts its own the instant our ACCEPT
-    /// reaches it. The TCP route has nothing to prepare.
-    /// </para>
+    /// Get the transport ready before the caller finishes negotiating, if it needs to be. Required on the
+    /// account route: the side that opens the association is the side that may open a connection on it, and the
+    /// console starts its own the instant our ACCEPT reaches it. The TCP route has nothing to prepare.
     /// </summary>
     Task PrepareAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -40,9 +31,7 @@ public interface IHalyardRegistrationTransport
         HalyardRegistrationRequest request, byte[] encryptedBody, CancellationToken cancellationToken);
 }
 
-/// <summary>
-/// The PIN route's transport: plain HTTP/1.1 over TCP 9295 to a directly-reachable console.
-/// </summary>
+/// <summary>The PIN route's transport: plain HTTP/1.1 over TCP 9295 to a directly-reachable console.</summary>
 public sealed class HalyardTcpRegistrationTransport : IHalyardRegistrationTransport
 {
     public async Task<byte[]> ExchangeAsync(
@@ -52,9 +41,9 @@ public sealed class HalyardTcpRegistrationTransport : IHalyardRegistrationTransp
         await client.ConnectAsync(request.ConsoleHost, HalyardRegistrationMessage.Port, cancellationToken)
             .ConfigureAwait(false);
 
-        // The console-confirmed HOST header is the CLIENT's own LAN address, known only after connect. A
-        // dual-stack socket reports it in IPv4-mapped-IPv6 form ("::ffff:1.2.3.4"); the console validates
-        // HOST as a plain dotted-quad and 403s otherwise, so normalise to IPv4.
+        // The HOST header is the client's own LAN address, known only after connect. A dual-stack socket
+        // reports it in IPv4-mapped-IPv6 form ("::ffff:1.2.3.4"); the console validates HOST as a plain
+        // dotted quad and 403s otherwise, so normalise to IPv4.
         IPAddress? local = (client.Client.LocalEndPoint as IPEndPoint)?.Address;
         if (local is not null && local.IsIPv4MappedToIPv6)
         {

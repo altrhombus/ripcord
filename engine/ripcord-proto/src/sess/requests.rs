@@ -1,6 +1,5 @@
-//! The /sess/init and /sess/ctrl requests, and RP-Nonce from the init reply. Ported from the request
-//! builders in `ports/libripcord/session/halyard_control_session.c` and `HalyardStreamingSession.cs`;
-//! `rendezvous-control.kat` compares both requests byte for byte with the .NET session's.
+//! The /sess/init and /sess/ctrl requests, and RP-Nonce from the init reply. `rendezvous-control.kat`
+//! checks both requests byte for byte.
 
 use super::fields;
 use super::http::{self, Request, Response};
@@ -18,17 +17,17 @@ pub enum ConnectionPath {
 /// How the requests address the console.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Addressing {
-    /// The Host header. [`padded_host`] is .NET's form on both routes and the captured client's; a LAN
-    /// console also accepts the plain address, which the C core sends there.
+    /// The Host header. [`padded_host`] is the captured client's form on both routes; a LAN console also
+    /// accepts the plain address.
     pub host_header: String,
-    /// "Rp-Version" is .NET's spelling on /sess/init, as the captured client sends it; the C core's LAN
-    /// path sends "RP-Version", also accepted. /sess/ctrl always sends "RP-Version".
+    /// "Rp-Version" is the captured client's spelling on /sess/init; a LAN console also accepts
+    /// "RP-Version". /sess/ctrl always sends "RP-Version".
     pub init_version_header: &'static str,
     pub connection_path: ConnectionPath,
 }
 
 impl Addressing {
-    /// .NET's defaults: the padded Host and "Rp-Version".
+    /// The defaults: the padded Host and "Rp-Version".
     pub fn new(address: [u8; 4], port: u16, connection_path: ConnectionPath) -> Self {
         Self { host_header: padded_host(address, port), init_version_header: "Rp-Version", connection_path }
     }
@@ -59,8 +58,7 @@ pub enum InitError {
         status: u16,
         reason: Option<String>,
     },
-    /// No RP-Nonce, or not 16 bytes of strict base64. A hard failure, as in C: .NET carries on to an
-    /// unauthenticated /sess/ctrl.
+    /// No RP-Nonce, or not 16 bytes of strict base64. A hard failure.
     NoNonce,
     /// This family's interop constants are not in this engine (built without `interop-constants`, or a
     /// bundle without the PS4 tables).
@@ -93,8 +91,8 @@ pub fn open_init(
 pub struct CtrlFields<'a> {
     pub registration_key: &'a [u8],
     pub device_id: &'a [u8],
-    /// RP-OSType's `Win<major>.<minor>`. The console validates it; the C core defaults to 10.0, and .NET
-    /// sends the running Windows version. A host that is not Windows should send 10.0.
+    /// RP-OSType's `Win<major>.<minor>`. The console validates it. A host that is not Windows should send
+    /// 10.0.
     pub os_major: i32,
     pub os_minor: i32,
     pub start_bitrate_kbps: i32,

@@ -10,8 +10,7 @@
 //! | loss report | 7, 11; 15 bytes | 15, 19; 23 bytes [V] |
 //! | input | 8, 4, 12 | 16, 12, 20 [V] |
 //!
-//! The .NET client's v2 path kept the v1 offsets for A/V receive, sent the 15-byte loss report, and wrote
-//! input with the v1 header: three defects the engine avoids by asking this type, never a constant.
+//! Callers ask this type for an offset and never use a constant.
 
 /// The packet layout a session runs: v1 unless the session runs the v2 control plane.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

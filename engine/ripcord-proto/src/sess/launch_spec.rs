@@ -1,8 +1,6 @@
 //! The launch spec: the JSON the console reads the session's configuration from, including the
-//! handshake key that authenticates the ECDH exchange. Ported from
-//! `ports/libripcord/session/halyard_launch_spec.c`; `control-proto.kat`'s `launchspec` lines compare it byte for
-//! byte with the .NET output. It is sent encrypted with the streaminfo cipher and base64'd, inside
-//! SESSION_REQUEST.
+//! handshake key that authenticates the ECDH exchange. `control-proto.kat`'s `launchspec` lines check it
+//! byte for byte. It is sent encrypted with the streaminfo cipher and base64'd, inside SESSION_REQUEST.
 
 use crate::base64;
 
@@ -18,7 +16,7 @@ pub struct Params {
     /// network.rtt; 0 when senkusha produced no sample.
     pub rtt_ms: i32,
     pub hevc: bool,
-    /// "HDR" is an inference on the .NET side, never observed.
+    /// "HDR" is an inference, never observed.
     pub hdr: bool,
 }
 

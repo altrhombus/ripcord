@@ -3,14 +3,9 @@ using Ripcord.Core.Security;
 namespace Ripcord.Core.Consoles;
 
 /// <summary>
-/// In-memory paired-console store for tests and for hosts that do not persist. The counterpart to
-/// <see cref="Settings.InMemorySettingsStore"/>.
-///
-/// <para>
-/// Uses a real <see cref="ICredentialProtector"/> — <see cref="PlaintextCredentialProtector"/> by default — so
-/// the encode/decode round trip still runs. That matters: a fake that skipped wrapping entirely would let a test
-/// pass while the production path stored something the production path could not read back.
-/// </para>
+/// In-memory paired-console store for tests and for hosts that do not persist. Uses a real
+/// <see cref="ICredentialProtector"/> (<see cref="PlaintextCredentialProtector"/> by default), so the
+/// encode/decode round trip still runs.
 /// </summary>
 public sealed class InMemoryPairedConsoleStore : IPairedConsoleStore
 {
@@ -34,8 +29,7 @@ public sealed class InMemoryPairedConsoleStore : IPairedConsoleStore
 
     public bool CanSaveCredentials => _protector is not UnavailableCredentialProtector;
 
-    // A copy, not the backing list: callers mutate what Load() returns (Upsert and Remove both do), and handing
-    // out the live list would let a caller edit stored state without a Save.
+    // A copy, not the backing list: callers mutate what Load() returns.
     public List<PairedConsole> Load() => [.. _consoles];
 
     public void Save(List<PairedConsole> consoles)
@@ -51,6 +45,18 @@ public sealed class InMemoryPairedConsoleStore : IPairedConsoleStore
         var list = Load();
         PairedConsoleStore.ReplaceInPlace(list, console);
         Save(list);
+        return list;
+    }
+
+    public List<PairedConsole> Update(string id, Func<PairedConsole, PairedConsole> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        var list = Load();
+        if (PairedConsoleStore.ApplyUpdate(list, id, change))
+        {
+            Save(list);
+        }
+
         return list;
     }
 

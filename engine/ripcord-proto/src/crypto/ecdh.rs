@@ -1,9 +1,8 @@
-//! The key-agreement seam (spec sec 5.2). Ported from `ports/libripcord/crypto/rc_ecdh.h`'s contract.
+//! The key-agreement seam (spec sec 5.2).
 //!
-//! Curve arithmetic is the one primitive this project declines to own, and the engine plan prefers the
-//! operating system's implementation where there is one. So this is a trait: the host supplies CryptoKit
-//! on Apple platforms and CNG on Windows, and [`RustCryptoEcdh`] serves Linux, Android and the test suite.
-//! Every backend has to pass the same .NET vectors on its own platform before it is used there.
+//! A trait: the host supplies CryptoKit on Apple platforms and CNG on Windows, and [`RustCryptoEcdh`]
+//! serves Linux, Android and the test suite. Every backend has to pass the same vectors on its own
+//! platform before it is used there.
 //!
 //! The contract, for every backend:
 //! - Public keys are uncompressed SEC1 (`0x04 || X || Y`): 65 bytes on P-256, 133 on P-521.
@@ -44,8 +43,7 @@ impl Curve {
         self.secret_length()
     }
 
-    /// How a received peer key is classified: the wire carries no curve id, and the .NET side also
-    /// decides from the length alone.
+    /// How a received peer key is classified: the wire carries no curve id, so the length alone decides.
     pub fn for_public_key_length(length: usize) -> Option<Curve> {
         match length {
             65 => Some(Curve::P256),

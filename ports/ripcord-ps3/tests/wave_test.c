@@ -1,27 +1,18 @@
 /*
  * ripcord-ps3 - the background's twelve colours, checked without waiting a year.
  *
- * The shell takes its colour from the month, so eleven twelfths of the design is invisible on any given
- * day, and SHELL-DESIGN.md's own plan for checking it was to move the console's clock twelve times. The
- * properties the design depends on are asserted here instead:
+ * The shell takes its colour from the month. The properties the design depends on are asserted here:
  *
- *   IT IS A BACKGROUND. Every month's wave has to stay dark. What gets measured is the NINETY-NINTH
- *   PERCENTILE rather than the single brightest pixel, because the motes are points of light by design
- *   and are meant to be the brightest thing in the picture. The percentile is the ribbons where all
- *   three cross, which is the ambient level the cards have to sit on top of.
+ *   It is a background. Every month's wave stays dark. The measure is the 99th percentile of
+ *   luminance, not the single brightest pixel, because the motes are meant to be the brightest thing
+ *   in the picture.
  *
- *   THE ACCENT HAS TO CARRY SMALL TEXT. It sets the family tag on a card, the rule under the wordmark
- *   and the value in a settings row, all at the body size on the card's near-black fill. Contrast is
- *   measured the way WCAG defines it, against that fill rather than against the wave.
+ *   The accent carries small text. Contrast is measured the way WCAG defines it, against the card's
+ *   near-black fill, not against the wave.
  *
- *   THE TWELVE COVER THE WHEEL. No two months are the same colour, and the largest gap left in the
- *   ring of hues is not so wide that the year lives in one corner of it. The table deliberately does
- *   NOT make consecutive months differ (December and January are both blue, because winter is) or
- *   opposite halves differ (January and July are eighteen degrees apart because the table calls July
- *   "high summer, and the COLDEST blue"), so neither is asserted.
- *
- * WHAT THIS CANNOT DO is tell you the colours are NICE. It can tell you they are dark, legible and
- * distinct, which is every property the design states in prose.
+ *   The twelve cover the wheel. No two months are the same colour, and the largest gap left in the
+ *   ring of hues is bounded. The table does not make consecutive or opposite months differ, so neither
+ *   is asserted.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,16 +22,12 @@
 
 #include "rc_wave.h"
 
-/* The card's fill, from draw_card in rc_shell.c - what the accent's text is actually read against. */
+/* The card's fill, from draw_card in rc_shell.c: what the accent's text is read against. */
 #define CARD_FILL_R 0x0E
 #define CARD_FILL_G 0x12
 #define CARD_FILL_B 0x18
 
-/*
- * rc_wave logs the month it chose, so a photograph of a colour can be matched to a decision. Nothing
- * here wants that on stdout among the table, so it is swallowed - which also keeps this test from
- * dragging in the real logger and the file handling under it.
- */
+/* rc_wave logs the month it chose. Swallowed here, which also keeps the real logger out of this test. */
 void rc_log(const char *fmt, ...);
 void rc_log(const char *fmt, ...)
 {
@@ -131,11 +118,7 @@ int main(void)
         static double lum[W * H];
         int i;
 
-        /*
-         * The month is chosen from the clock, so the test sets the clock - TZ-independent, because
-         * rc_wave_open reads localtime and a machine running this in another zone must get the same
-         * answer. Noon on the 15th is nowhere near a boundary in any zone on earth.
-         */
+        /* The month is chosen from the clock, so the test sets the month itself. */
         rc_wave_test_set_month(month);
         rc_wave_open();
 
@@ -159,15 +142,9 @@ int main(void)
         printf("  %-10s  %.3f    #%06X   #%06X   %5.2f:1              %3.0f\n",
                rc_wave_month(), ambient, peak, accent, ratio, accent_hue[month]);
 
-        /*
-         * 0.16 is generous for an ambient level: past it the background starts competing with the cards
-         * for being the brightest thing on the screen, which is the one thing a background must not do.
-         */
+        /* 0.16 is generous for an ambient level: past it the background competes with the cards. */
         check(ambient < 0.16, "the wave's ambient level stays a background");
-        /*
-         * 4.5:1 is WCAG AA for body text, which is exactly what the family tag on a card and the values
-         * in a settings row are.
-         */
+        /* 4.5:1 is WCAG AA for body text. */
         check(ratio >= 4.5, "the accent carries small text on a card");
     }
 
@@ -196,7 +173,8 @@ int main(void)
         printf("\n  closest any two months come: %.0f degrees\n", closest);
         printf("  widest gap left in the ring:  %.0f degrees\n\n", widest);
 
-        /* No two months may be the same colour - that would be a table entry buying nothing. */
+        /* No two months may be the same colour. */
+
         check(closest >= 8.0, "no two months are the same colour");
         /* And the twelve must not all live in one corner of the wheel. */
         check(widest <= 120.0, "the year covers the wheel rather than one corner of it");

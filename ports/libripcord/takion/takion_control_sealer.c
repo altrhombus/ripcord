@@ -26,11 +26,8 @@ static void seal_at(takion_control_sealer *sealer, uint8_t *packet, size_t lengt
     if (length < (size_t)(keystream_offset_at + 4u))
         return;
 
-    /*
-     * ONE COUNTER FOR EVERY OUTGOING SEALED PACKET, whatever its shape. See the header: control DATA,
-     * SACKs, the loss report and (in seal_input below) controller input share this sequence precisely
-     * so that no position - and therefore no GMAC nonce - is ever spent twice.
-     */
+    /* One counter for every outgoing sealed packet, whatever its shape, so no GMAC nonce is spent twice.
+     * See the header. */
     keystream_offset = sealer->keystream_offset;
     remainder = length % 16u;
     aligned = length + ((remainder == 0u) ? 0u : (16u - remainder));
@@ -50,8 +47,8 @@ void takion_control_sealer_seal_loss_report(takion_control_sealer *sealer, uint8
             TAKION_LOSS_REPORT_TAG_OFFSET, TAKION_LOSS_REPORT_KEYSTREAM_OFFSET_AT);
 }
 
-/* See the header. Separate from seal_at because input differs in all three of the things seal_at
- * fixes: where the fields live, what the AAD zeroes, and whether the payload is encrypted at all. */
+/* See the header. Input differs from seal_at in where the fields live, what the AAD zeroes, and whether
+ * the payload is encrypted. */
 void takion_control_sealer_seal_input(takion_control_sealer *sealer, uint8_t *packet, size_t length,
                                       size_t payload_offset)
 {
@@ -74,7 +71,7 @@ void takion_control_sealer_seal_input(takion_control_sealer *sealer, uint8_t *pa
     packet[TAKION_INPUT_KEYSTREAM_OFFSET_AT + 2u] = (uint8_t)(keystream_offset >> 8);
     packet[TAKION_INPUT_KEYSTREAM_OFFSET_AT + 3u] = (uint8_t)keystream_offset;
 
-    /* ENCRYPT, THEN SEAL. The order is the whole point - see the header. */
+    /* Encrypt, then seal: the tag is computed over the ciphertext. */
     stream_packet_crypto_crypt_payload(&sealer->crypto, keystream_offset,
                                        packet + payload_offset, length - payload_offset);
     (void)stream_packet_crypto_seal(&sealer->crypto, keystream_offset, packet, length,
@@ -87,8 +84,7 @@ void takion_control_sealer_seal(void *ctx, uint8_t *packet, size_t length)
 
     if (sealer == NULL || !sealer->enabled || packet == NULL)
         return;
-    /* Too short to carry the fields this writes. Leaving it unsealed is the honest outcome - writing
-     * past the end to satisfy an offset would be worse than an unauthenticated packet. */
+    /* seal_at leaves a packet too short to carry the fields unsealed; it never writes past the end. */
     seal_at(sealer, packet, length, TAKION_CONTROL_TAG_OFFSET, TAKION_CONTROL_KEYSTREAM_OFFSET_AT);
 }
 
@@ -123,7 +119,7 @@ int takion_control_verifier_check(void *ctx, const uint8_t *packet, size_t lengt
         return 0;
     }
 
-    /* The sender's position, as the sender states it. See the header: the tag is what makes this safe. */
+    /* The sender's position, as the sender states it. The tag is what makes this safe (see the header). */
     keystream_offset = ((uint64_t)packet[TAKION_CONTROL_KEYSTREAM_OFFSET_AT + 0u] << 24)
             | ((uint64_t)packet[TAKION_CONTROL_KEYSTREAM_OFFSET_AT + 1u] << 16)
             | ((uint64_t)packet[TAKION_CONTROL_KEYSTREAM_OFFSET_AT + 2u] << 8)
@@ -152,8 +148,7 @@ size_t takion_loss_report_build(unsigned long received, unsigned long lost,
     if (buf == NULL || buf_size < TAKION_LOSS_REPORT_SIZE)
         return 0u;
 
-    /* Saturate. See the header: a u16 cannot carry more, and an interval that busy is a reporting
-     * problem rather than a reason to report a small number. */
+    /* Saturate: a u16 cannot carry more. */
     r = (received > 65535ul) ? 65535u : (unsigned)received;
     l = (lost > 65535ul) ? 65535u : (unsigned)lost;
 

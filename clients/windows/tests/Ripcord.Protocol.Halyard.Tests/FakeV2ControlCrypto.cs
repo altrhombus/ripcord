@@ -5,10 +5,9 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// A deterministic AEAD double matching <see cref="IHalyardV2ControlCrypto"/>'s shape: ciphertext equals the
-/// plaintext (same length), the 16-byte "tag" binds the AAD + counter, and open reverses seal. It does not
-/// distinguish the two directions — it stands in for the GCM envelope so the RPCS framing/message tests exercise
-/// those layers rather than AES-GCM (whose bytes are KAT'd in the V2 control + stream tests).
+/// A deterministic AEAD double for <see cref="IHalyardV2ControlCrypto"/>: ciphertext equals the plaintext,
+/// the 16-byte "tag" binds the AAD and counter, and open reverses seal. It does not distinguish the two
+/// directions.
 /// </summary>
 internal sealed class FakeV2ControlCrypto : IHalyardV2ControlCrypto
 {

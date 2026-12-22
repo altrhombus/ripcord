@@ -9,8 +9,7 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// The v2 RPCS loop driver (<see cref="HalyardRpcsLoop"/>): it sends the probe report up front, keepalives on a
 /// cadence, surfaces each decoded incoming message, and ends on teardown or a closed connection. Driven over a
-/// mock <see cref="IHalyardRpcsTransport"/> with the shared GCM double, so incoming frames sealed by a matching
-/// channel decode exactly as they would on the wire — the schedule behaviour, not AES-GCM.
+/// mock <see cref="IHalyardRpcsTransport"/> with the shared GCM double.
 /// </summary>
 public class V2RpcsLoopTests
 {

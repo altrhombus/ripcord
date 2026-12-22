@@ -6,8 +6,7 @@ namespace Ripcord.Input.Hid;
 
 /// <summary>
 /// Minimal user-mode HID access (SetupAPI enumeration + CreateFile/ReadFile) for reading a specific
-/// controller's raw input reports — the path Windows.Gaming.Input can't give us (it hides the DualSense's PS
-/// button, touchpad, etc.). Same technique as DS4Windows/hidapi. Windows-only.
+/// controller's raw input reports, which Windows.Gaming.Input does not expose. Windows-only.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class HidInterop
@@ -42,8 +41,8 @@ internal static class HidInterop
         public ushort VersionNumber;
     }
 
-    // HIDP_CAPS is 64 bytes (5 leading USHORTs, then Reserved[17] + 10 trailing count fields). We only need
-    // the first few, so declare those and reserve the full size — no unsafe/fixed buffer required.
+    // HIDP_CAPS is 64 bytes (5 leading USHORTs, then Reserved[17] + 10 trailing count fields). Only the first
+    // few are declared; Size reserves the rest.
     [StructLayout(LayoutKind.Sequential, Size = 64)]
     private struct HIDP_CAPS
     {

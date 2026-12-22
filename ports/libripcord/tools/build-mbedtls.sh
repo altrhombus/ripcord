@@ -1,31 +1,22 @@
 #!/bin/sh
 #
-# libripcord - build the Mbed TLS ECP/MPI layer, for the host or a cross target, and nothing else.
+# libripcord: build the Mbed TLS ECP/MPI layer, for the host or a cross target, and nothing else.
 #
-# WHY THIS EXISTS. ports/libripcord/crypto/rc_ecdh.c delegates one primitive - ECDH over P-256/P-521 - to
-# Mbed TLS (rc_ecdh.h says why). devkitPro packages that library for the 3DS as `3ds-mbedtls`.
-# vitasdk packages no equivalent (its vdpm list has openssl and libsodium; libsodium is
-# Curve25519/Ed25519 and cannot do the NIST curves at all), so a build without a packaged one makes its
-# own with this script.
+# ports/libripcord/crypto/rc_ecdh.c delegates ECDH over P-256/P-521 to Mbed TLS (rc_ecdh.h says why).
+# A build without a packaged library makes its own with this script. Mbed TLS is not vendored: the
+# source is fetched from a pinned, hash-verified upstream release at build time into a gitignored
+# directory.
 #
-# WHAT IT DOES NOT DO: vendor Mbed TLS into this repository. The source is fetched from a pinned,
-# hash-verified upstream release at build time and the result lands in a gitignored directory - the same
-# reasoning that keeps the interop constants generated rather than copied. A checked-in third-party
-# crypto tree would be a maintenance and provenance liability nobody asked for.
-#
-# VERSION IS PINNED TO MATCH THE 3DS. devkitPro ships 2.28.8; anything else would mean two ports running
-# different curve code behind one seam, and 3.x moved struct fields behind accessors, so rc_ecdh.c would
-# need a second code path.
+# The version is pinned to 2.28.8 to match devkitPro's 3ds-mbedtls. 3.x moved struct fields behind
+# accessors, so rc_ecdh.c would need a second code path.
 #
 #     PREFIX=<dir> ./build-mbedtls.sh                       cross-build for the Vita (the default)
-#     PREFIX=<dir> CROSS= ./build-mbedtls.sh                 build for THIS machine, for the host tests
+#     PREFIX=<dir> CROSS= ./build-mbedtls.sh                 build for this machine, for the host tests
 #     PREFIX=<dir> CROSS=arm-none-eabi- ./build-mbedtls.sh   some other toolchain
 #
-# It lives in ports/libripcord/tools because more than one build wants it: the host test suite, whose ecdh_test
-# otherwise skips on any machine without libmbedtls-dev installed and whose Makefile runs this
-# automatically with CROSS= (empty); the PS3 port, built by hand with CROSS=powerpc64-ps3-elf- (its
-# Makefile gives the command); and a Vita build, which has no packaged mbedtls and is not in this tree.
-# The 3DS does not need it.
+# Callers: the host test suite, whose Makefile runs this with CROSS= (empty); the PS3 port, built by
+# hand with CROSS=powerpc64-ps3-elf- (its Makefile gives the command); and a Vita build, which is not
+# in this tree. The 3DS does not need it.
 
 set -eu
 
@@ -33,18 +24,15 @@ VERSION=2.28.8
 SHA256=4fef7de0d8d542510d726d643350acb3cdb9dc76ad45611b59c9aa08372b4213
 URL="https://codeload.github.com/Mbed-TLS/mbedtls/tar.gz/refs/tags/v${VERSION}"
 
-# The default names vitasdk's triple. Every caller in this tree sets CROSS explicitly - the host suite
-# passes CROSS= (empty), the PS3 build passes its own prefix - so none depends on this default.
+# The default names vitasdk's triple. Every caller in this tree sets CROSS explicitly.
 CROSS="${CROSS-arm-vita-eabi-}"   # CROSS= (empty) means the host compiler, not the default
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 PREFIX="${PREFIX:?set PREFIX to where the library should be installed}"
 WORK="$PREFIX/src"
 CONFIG="$TOOLS/ripcord-mbedtls-config.h"
 
-# Exactly the translation units the ECP/MPI layer needs. Established by compiling and linking
-# rc_ecdh.c against them, not by reading the upstream Makefile: bignum (mbedtls_mpi_*), ecp +
-# ecp_curves (mbedtls_ecp_*), platform_util (mbedtls_platform_zeroize) and constant_time (the
-# side-channel-hardened helpers the other two call).
+# The translation units the ECP/MPI layer needs: bignum (mbedtls_mpi_*), ecp + ecp_curves
+# (mbedtls_ecp_*), platform_util (mbedtls_platform_zeroize) and constant_time (helpers the others call).
 MODULES="bignum ecp ecp_curves platform_util constant_time"
 
 if [ -f "$PREFIX/lib/libmbedcrypto.a" ] && [ "$PREFIX/lib/libmbedcrypto.a" -nt "$CONFIG" ]; then
@@ -64,8 +52,7 @@ if [ ! -f "$TARBALL" ]; then
     mv "$TARBALL.part" "$TARBALL"
 fi
 
-# Verify BEFORE extracting. This is a cryptography library being pulled over a network into a build
-# that derives session keys; an unverified tarball would make the pin decorative.
+# Verify before extracting.
 echo "mbedtls: verifying"
 ACTUAL=$(sha256sum "$TARBALL" | cut -d' ' -f1)
 if [ "$ACTUAL" != "$SHA256" ]; then
@@ -92,8 +79,8 @@ done
 rm -f "$PREFIX/lib/libmbedcrypto.a"
 "${CROSS}ar" rcs "$PREFIX/lib/libmbedcrypto.a" $OBJS
 
-# Headers: rc_ecdh.c includes <mbedtls/ecp.h> and friends, so the tree has to be reachable. They are
-# small, and copying them keeps the include path independent of where the source was unpacked.
+# Headers: rc_ecdh.c includes <mbedtls/ecp.h> and friends. Copying them keeps the include path
+# independent of where the source was unpacked.
 rm -rf "$PREFIX/include"
 mkdir -p "$PREFIX/include"
 cp -r "$SRC/include/mbedtls" "$PREFIX/include/"

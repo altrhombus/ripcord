@@ -1,14 +1,12 @@
-/* See halyard_account_regist_flow.h - especially on which half of account pairing is here. */
+/* See halyard_account_regist_flow.h. */
 #include "halyard_account_regist_flow.h"
 
 #include "../platform/rc_platform.h"
 
 #include <string.h>
 
-/*
- * The request is the head plus at most HALYARD_ACCOUNT_REGIST_MAX_BODY; the reply is the pairing record
- * behind a short head. Statics rather than stack, for the same handhelds halyard_regist_flow.c serves.
- */
+/* The request is the head plus at most HALYARD_ACCOUNT_REGIST_MAX_BODY; the reply is the pairing record
+ * behind a short head. Statics, so nothing is allocated. */
 static uint8_t s_request[HALYARD_ACCOUNT_REGIST_MAX_BODY + 512];
 static uint8_t s_response[HALYARD_ACCOUNT_REGIST_MAX_RECORD + 512];
 
@@ -16,10 +14,7 @@ int halyard_account_regist_generate_key_material(uint8_t data1[16], uint8_t data
 {
     if (data1 == NULL || data2 == NULL)
         return 0;
-    /*
-     * Fresh per `commands` call, and two independent draws: .NET's GenerateEphemeralKeyMaterial makes
-     * two, and a key equal to its own material would be a pointless weakness to invent.
-     */
+    /* Fresh per `commands` call, and two independent draws. */
     if (!rc_random_bytes(data1, 16) || !rc_random_bytes(data2, 16)) {
         memset(data1, 0, 16);
         memset(data2, 0, 16);
@@ -55,7 +50,7 @@ int halyard_account_regist_run(const halyard_account_regist_params *params,
     if (!halyard_registration_available())
         return finish(out, HALYARD_ACCOUNT_REGIST_ERR_NO_TABLES);
 
-    /* Both fresh, for the reason halyard_regist_flow.c gives: reuse hands an observer related keys. */
+    /* Both fresh: reuse hands an observer related keys. */
     if (!rc_random_bytes(context, sizeof(context)) || !rc_random_bytes(material, sizeof(material)))
         return finish(out, HALYARD_ACCOUNT_REGIST_ERR_NO_RANDOM);
 

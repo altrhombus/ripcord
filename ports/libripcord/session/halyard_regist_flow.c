@@ -1,4 +1,4 @@
-/* See halyard_regist_flow.h - especially on why every failure here has a name. */
+/* See halyard_regist_flow.h. */
 #include "halyard_regist_flow.h"
 
 #include "halyard_control_arm.h"
@@ -11,11 +11,8 @@
 
 #include <unistd.h>
 
-/*
- * The request is the 0x1e0 context plus an encrypted field of a couple of hundred bytes; the reply is
- * the pairing record, which is smaller still. Both are bounded and small, so they are stack-free
- * statics rather than allocations - a handheld or a console with no heap to spare gets the same code.
- */
+/* The request is the 0x1e0 context plus an encrypted field of a couple of hundred bytes; the reply is
+ * the pairing record, which is smaller still. Statics, so nothing is allocated. */
 static uint8_t s_request[HALYARD_REGISTRATION_CONTEXT_LENGTH + 512];
 static uint8_t s_response[1024];
 
@@ -31,7 +28,7 @@ const char *halyard_regist_status_text(halyard_regist_status status)
     case HALYARD_REGIST_ERR_NO_REPLY:     return "the console did not answer";
     case HALYARD_REGIST_ERR_MALFORMED:    return "the console's answer was not understood";
     case HALYARD_REGIST_ERR_REFUSED:      return "the console refused the registration";
-    case HALYARD_REGIST_ERR_BAD_RECORD:   return "wrong PIN, or the console changed its mind";
+    case HALYARD_REGIST_ERR_BAD_RECORD:   return "the console's answer was not a pairing record";
     default:                              return "registration failed";
     }
 }
@@ -63,11 +60,8 @@ int halyard_regist_run(const halyard_regist_params *params, halyard_regist_resul
     if (!halyard_registration_available())
         return finish(out, HALYARD_REGIST_ERR_NO_TABLES);
 
-    /*
-     * THE CONTEXT AND THE MATERIAL ARE BOTH FRESHLY RANDOM AND BOTH MATTER. The context selects the
-     * table entry the key comes from and carries the material; the material derives the field IV.
-     * Reusing either across registrations would hand an observer two ciphertexts under related keys.
-     */
+    /* The context and the material are both freshly random. The context selects the table entry the key
+     * comes from and carries the material; the material derives the field IV. Never reuse either. */
     if (!rc_random_bytes(context, sizeof(context)) || !rc_random_bytes(material, sizeof(material)))
         return finish(out, HALYARD_REGIST_ERR_NO_RANDOM);
 
@@ -75,7 +69,7 @@ int halyard_regist_run(const halyard_regist_params *params, halyard_regist_resul
         || !halyard_registration_scatter(wrapped, context, sizeof(context)))
         return finish(out, HALYARD_REGIST_ERR_NO_TABLES);
 
-    /* The key is derived AFTER the material is scattered in: it reads the context as it will be sent. */
+    /* The key is derived after the material is scattered in: it reads the context as it will be sent. */
     if (!halyard_registration_field_init(&field, params->is_ps5, context, sizeof(context),
                                          params->passcode, material))
         return finish(out, HALYARD_REGIST_ERR_NO_TABLES);
@@ -93,12 +87,8 @@ int halyard_regist_run(const halyard_regist_params *params, halyard_regist_resul
     halyard_control_field_encrypt(&field, HALYARD_REGISTRATION_FIELD_COUNTER,
                                   s_request + sizeof(context), s_request + sizeof(context), field_len);
 
-    /*
-     * ARM THE CONSOLE FIRST. Not optional and not a courtesy: a POST from a client the console has not
-     * just heard from is refused with 80108bff, and a byte-perfect request rejected for a
-     * reason that says nothing is the worst kind of failure to debug. Recorded either way, because
-     * "the probe went unanswered" is the first thing worth knowing when the POST is then refused.
-     */
+    /* Arm the console first, as the vendor does. [X] Whether a POST without the probe is refused, with
+     * 80108bff, has not been isolated on hardware. Whether the probe was answered is recorded either way. */
     out->saw_search_reply = halyard_control_arm_probe(params->host, params->is_ps5);
 
     {
@@ -120,11 +110,8 @@ int halyard_regist_run(const halyard_regist_params *params, halyard_regist_resul
         return finish(out, HALYARD_REGIST_ERR_SEND);
     }
 
-    /*
-     * READ UNTIL THE PEER CLOSES. The request says "Connection: close", so the console's own close is
-     * the end of the message - there is no content length to trust on the way back, and stopping at the
-     * first short read would truncate a record that arrived in two segments.
-     */
+    /* Read until the peer closes. The request says "Connection: close", so the console's close is the end
+     * of the message: there is no content length to trust. */
     {
         size_t total = 0;
         uint64_t deadline = rc_time_ms() + 5000u;
@@ -156,11 +143,8 @@ int halyard_regist_run(const halyard_regist_params *params, halyard_regist_resul
             if (out->http_status < 200 || out->http_status > 299)
                 return finish(out, HALYARD_REGIST_ERR_REFUSED);
 
-            /*
-             * The SAME key decrypts the reply. A wrong PIN does not fail here loudly - it produces
-             * plausible-looking bytes that are not a pairing record, which is why the status for that
-             * says "wrong PIN" rather than "malformed".
-             */
+            /* The same key decrypts the reply. A wrong PIN does not reach here: the console refuses it with
+             * 403 and 80108b09. */
             if (resp_len == 0 || resp_len > sizeof(s_response))
                 return finish(out, HALYARD_REGIST_ERR_BAD_RECORD);
             {

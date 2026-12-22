@@ -3,10 +3,11 @@ using Ripcord.Presentation.Resources;
 
 namespace Ripcord.Presentation.Pairing;
 
-/// <summary>Whether this build can pair through the signed-in account at all, and if not, what to say.</summary>
+/// <summary>Whether this build can pair through the signed-in account, and if not, what to say.</summary>
+/// <param name="Available">True when the route can be offered.</param>
 /// <param name="Detail">
-/// Shown to the user verbatim when unavailable. Names what is missing — the interop constants, or the account
-/// credential this build was made without — because both are answerable by the person reading it.
+/// Shown to the user verbatim when unavailable. Names what is missing: the interop constants, or the account
+/// credential this build was made without.
 /// </param>
 public sealed record AccountPairingAvailability(bool Available, string Detail);
 
@@ -15,72 +16,51 @@ public sealed record AccountPairingAvailability(bool Available, string Detail);
 /// should be told to talk to.
 /// </summary>
 /// <param name="Host">
-/// The console's address on this network. The registration exchange itself is still a direct one — the account
-/// route removes the code, not the need to reach the console.
+/// The console's address on this network, or null for a console that didn't answer here. The registration
+/// exchange is still a direct one, but the console's own OFFER says where to reach it: with no host, pairing aims
+/// only at what the console offers, as an internet connect does (docs/console-flow.md, step 4).
 /// </param>
 /// <param name="AccountId">The signed-in account's id.</param>
 /// <param name="CloudDeviceId">
-/// The console's id in the account's own console list. Required, and the reason a hand-typed address cannot
-/// take this route: the account service is asked to deliver something to *this* console, and only its cloud id
-/// names it.
+/// The console's id in the account's own console list. Required: only the cloud id names the console to the
+/// account service, so a hand-typed address cannot take this route.
 /// </param>
 public sealed record AccountPairingRequest(
-    string Host,
+    string? Host,
     string AccountId,
     string CloudDeviceId,
     ConsoleFamily Family);
 
 /// <summary>
-/// Pairing a console through the signed-in account, with no code read off the console's screen.
-///
-/// <para>
-/// <b>A separate seam from <see cref="IConsoleRegistrar"/>, deliberately.</b> The two routes share a result
-/// type and nothing else: this one needs the account tier — a token, the cloud, and a live push connection the
-/// console publishes to — while the code route is a purely local exchange that must keep working in a build
-/// with no account credential at all. Folding them into one interface would give the local route a cloud
-/// dependency it does not have, which is the same argument that keeps the wake coordinator's two halves apart.
-/// </para>
-///
-/// <para>
-/// The result type is <see cref="ConsoleRegistrationResult"/> because what comes back is the same thing: a
-/// pairing record, in plaintext, for the store to encrypt. Where it came from is this seam's business, not the
-/// flow's.
-/// </para>
+/// Pairs a console through the signed-in account, with no code read off the console's screen. Separate from
+/// <see cref="IConsoleRegistrar"/>, the local code route, which must work in a build with no account
+/// credential. Both return a <see cref="ConsoleRegistrationResult"/>: a pairing record, in plaintext, for the
+/// store to encrypt.
 /// </summary>
 public interface IAccountConsolePairing
 {
     /// <summary>
-    /// Whether this <em>build and machine</em> could pair through an account — the constants are present and
-    /// there is a credential to reach the account service with.
-    ///
-    /// <para>
-    /// Deliberately not an answer about the current user: whether someone is signed in, and whether the console
-    /// in front of them is in their account's list, both change while a flow is open, and the flow already
-    /// knows both. Keeping them out means this answer can be asked once, synchronously, before the affordance
-    /// is offered — it reads files, like its counterpart on <see cref="IConsoleRegistrar"/>.
-    /// </para>
+    /// Whether this build and machine could pair through an account: the constants are present and there is a
+    /// credential to reach the account service with. Says nothing about the current user or console.
+    /// Synchronous; it reads files.
     /// </summary>
     AccountPairingAvailability CheckAvailability(ConsoleFamily family);
 
     /// <summary>
-    /// Run the account pairing. Like the code route, an ordinary refusal — a console that never answers, a
-    /// token that expired — is a result with <c>Succeeded: false</c> and a reason rather than an exception,
-    /// though callers still guard, because a cloud call can always surprise them.
+    /// Runs the account pairing. An ordinary refusal (a console that never answers, an expired token) is a
+    /// result with <c>Succeeded: false</c> and a reason, not an exception. Callers still guard against a throw.
     /// </summary>
     Task<ConsoleRegistrationResult> PairAsync(AccountPairingRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// The null object for a build with no account credential — or a front end that composed no account tier.
-/// Mirrors <c>UnavailableAccountSession</c>: the graph says the capability is absent once, so no surface has to
-/// null-check before asking, and "you cannot pair this way" is a state the UI renders rather than a branch it
-/// takes.
+/// The null object for a build with no account credential, or a front end that composed no account tier.
 /// </summary>
 public sealed class UnavailableAccountPairing : IAccountConsolePairing
 {
     /// <param name="detail">
-    /// Why it is unavailable, in the user's terms. Defaulted to the reason that is true of a build made without
-    /// the OAuth credential, which is the only way this type is reached in practice.
+    /// Why it is unavailable, in the user's terms. Defaults to the reason for a build made without the OAuth
+    /// credential.
     /// </param>
     public UnavailableAccountPairing(string? detail = null)
         => Detail = detail ?? Strings.Pairing_NoSignInUseCode;

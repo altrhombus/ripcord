@@ -15,14 +15,8 @@ using Windows.System;
 namespace Ripcord_App.Pages;
 
 /// <summary>
-/// One row of the rebinding list.
-///
-/// <para>
-/// Notifying on purpose: the row's keys change on every rebind, and rebuilding the collection instead
-/// destroys the item containers, which destroys focus. Focus at that moment is on the Change button of the
-/// row just edited, so a wholesale refresh would throw the user back to the top of the page after every
-/// binding. This is the exception the app's state rule already carves out for collections.
-/// </para>
+/// One row of the rebinding list. It notifies, because rebuilding the collection on a rebind would destroy the
+/// item containers and with them focus.
 /// </summary>
 public sealed class KeyBindingRow(InputAction action, string actionName, string keyNames) : INotifyPropertyChanged
 {
@@ -50,38 +44,17 @@ public sealed class KeyBindingRow(InputAction action, string actionName, string 
         }
     }
 
-    /// <summary>
-    /// What a screen reader says for the row's button. Twenty-six identical "Change" buttons are useless
-    /// without it, and the visible label cannot carry the action name without making every row shout.
-    /// </summary>
+    /// <summary>The automation name of the row's Change button: the action and its keys.</summary>
     public string ChangeButtonName => string.Format(CultureInfo.CurrentCulture, Strings.KeyBindings_ChangeButtonName, ActionName, KeyNames);
 }
 
 /// <summary>
-/// Rebinds keys by capturing a keypress.
-///
-/// <para>
-/// Capture rather than a dropdown of key names: it is faster, needs no exhaustive key list, and binds keys
-/// nobody thought to offer.
-/// </para>
-///
-/// <para>
-/// <b>Why this is a page and not a dialog.</b> A <c>ContentDialog</c> reserves Escape (close) and Enter (the
-/// default button), and capture-by-keypress wants every key. Enter is a <em>default binding here</em> — Start —
-/// and in a dialog a stray Enter while capture was not armed would press the default button. A page reserves
-/// nothing.
-/// </para>
-///
-/// <para>
-/// Changes save as they are made, as everywhere else in Settings; there is no OK button.
-/// </para>
+/// Rebinds keys by capturing a keypress. A page, not a dialog: a <c>ContentDialog</c> reserves Escape and Enter,
+/// and capture wants every key (Enter is a default binding here, Start). Changes save as they are made.
 /// </summary>
 public sealed partial class KeyBindingsPage : Page
 {
-    /// <summary>
-    /// Actions offered for rebinding, in the order a person would look for them. Axis directions are included
-    /// because on a keyboard they ARE the sticks.
-    /// </summary>
+    /// <summary>Actions offered for rebinding, grouped, in display order. Stick directions are included.</summary>
     private static readonly (string Heading, InputAction[] Actions)[] Rebindable =
     [
         (Strings.KeyBindings_GroupSticks,
@@ -113,8 +86,7 @@ public sealed partial class KeyBindingsPage : Page
         Refresh();
         BuildGroups();
 
-        // Capture must see the key before anything else does. On a page nothing else wants these keys, but
-        // arming still has to beat the list's own arrow-key navigation, so the preview stage is still right.
+        // The preview stage, so capture sees the key before the list's own arrow-key navigation.
         PreviewKeyDown += OnPreviewKeyDown;
     }
 
@@ -150,8 +122,7 @@ public sealed partial class KeyBindingsPage : Page
         e.Handled = true;
         int key = (int)e.Key;
 
-        // Backspace unbinds. Consequence, accepted deliberately: Backspace cannot itself be bound here, since
-        // the clear gesture has to win. Core still permits it, so a config file may bind it.
+        // Backspace unbinds, so it cannot itself be bound here. Core still permits it, so a config file may bind it.
         if (e.Key == VirtualKey.Back)
         {
             _bindings = _bindings.WithoutAction(_capturing);
@@ -161,14 +132,13 @@ public sealed partial class KeyBindingsPage : Page
 
         if (!InputBindings.IsBindable(key))
         {
-            // Reserved or unrecognised: say so and stay armed, rather than silently doing nothing.
+            // Reserved or unrecognised: say so and stay armed.
             CaptureBar.Message = string.Format(CultureInfo.CurrentCulture, Strings.KeyBindings_Reserved, KeyName(key));
             CaptureBar.Severity = InfoBarSeverity.Warning;
             return;
         }
 
-        // One key drives one action, so binding a key already in use moves it. Warn, because the previous
-        // action silently losing its key is exactly the kind of thing a user discovers mid-game.
+        // One key drives one action, so binding a key already in use moves it. Warn about the action that lost it.
         string? stolenFrom = _bindings.Keyboard.TryGetValue(key, out InputAction previous) && previous != _capturing
             ? previous.DisplayName()
             : null;
@@ -201,19 +171,12 @@ public sealed partial class KeyBindingsPage : Page
         CaptureBar.IsOpen = true;
     }
 
-    /// <summary>
-    /// Persist. Every edit, immediately — the page has no OK button, so an unsaved edit would be one the user
-    /// has no way to commit and every reason to think already applied.
-    /// </summary>
+    /// <summary>Persists the bindings. Called on every edit: the page has no OK button.</summary>
     private void Commit() => _viewModel.SetInputBindings(_bindings);
 
     /// <summary>
-    /// Bring the displayed keys back in line with <see cref="_bindings"/>.
-    ///
-    /// <para>
-    /// Rows are built once and then UPDATED, never rebuilt: clearing the collection destroys the item
-    /// containers and with them focus, which is why KeyBindingRow notifies.
-    /// </para>
+    /// Brings the displayed keys in line with <see cref="_bindings"/>. Rows are built once and then updated, never
+    /// rebuilt, so focus survives.
     /// </summary>
     private void Refresh()
     {
@@ -269,8 +232,7 @@ public sealed partial class KeyBindingsPage : Page
     }
 
     /// <summary>
-    /// A readable name for a virtual-key code. The VirtualKey enum's own names are mostly right but a handful
-    /// read badly to a user ("Number1" for the 1 key), so those are spelled out.
+    /// A readable name for a virtual-key code, spelling out the ones whose enum names read badly ("Number1").
     /// </summary>
     private static string KeyName(int key) => (VirtualKey)key switch
     {

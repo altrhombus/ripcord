@@ -1,10 +1,8 @@
 /*
- * libripcord - the 9303 socket pump. See halyard_dgram_channel.h; the reference is
- * HalyardDatagramControlChannel.cs.
+ * libripcord - the 9303 socket pump. See halyard_dgram_channel.h.
  *
- * Separate from the association for the reason rc_stun_client.c is separate from rc_stun.c: this is the
- * only file of the transport that touches a socket, the clock or the CSPRNG, so the fuzz link can take
- * the association without dragging in an entropy source the host deliberately does not provide.
+ * The only file of the transport that touches a socket, the clock or the CSPRNG, so the fuzz link can
+ * take the association without an entropy source.
  */
 #include "halyard_dgram_channel.h"
 
@@ -17,7 +15,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 
-/* Sleep between empty non-blocking reads; small against every window here (see rc_stun_client.c). */
+/* Sleep between empty non-blocking reads; small against every window here. */
 #define POLL_INTERVAL_MS 5u
 
 /* How many waiting datagrams one poll() feeds before returning to its caller. */
@@ -35,10 +33,8 @@ static int udp_send(void *ctx, const uint8_t *datagram, size_t length)
 }
 
 /*
- * A failing recvfrom is reported as "nothing yet", not as a transport failure, for the reason
- * rc_stun_client.c gives: which errno a non-blocking read with no data reports is exactly what the ports
- * disagree about, and misreading "nothing yet" as fatal would kill every stage instantly. The cost of the
- * conservative reading is a stage timeout, never a wrong answer.
+ * A failing recvfrom is reported as "nothing yet", not as a transport failure: the ports disagree on
+ * which errno a non-blocking read with no data reports. The cost is a stage timeout, never a wrong answer.
  */
 static long udp_receive(void *ctx, uint8_t *buffer, size_t capacity)
 {
@@ -79,10 +75,7 @@ static void on_send(void *ctx, const uint8_t *datagram, size_t length)
         channel->send_failed = 1;
 }
 
-/*
- * Every event is named in the log, always. A silent stall on this transport is what cost the first live
- * runs their diagnosis; an association that reports what it ignored turns one into evidence.
- */
+/* Every event is named in the log, always. */
 static void on_event(void *ctx, const halyard_dgram_event *event)
 {
     halyard_dgram_channel *channel = (halyard_dgram_channel *)ctx;
@@ -228,8 +221,8 @@ static int goal_reached(halyard_dgram_channel *channel, pump_goal goal)
 }
 
 /*
- * PumpUntilAsync: feed datagrams until `goal`, re-sending via `quiet` whenever one receive window passes
- * with nothing. Quiet is normal during a hole-punch, so only the stage deadline ends it.
+ * Feeds datagrams until `goal`, re-sending via `quiet` whenever one receive window passes with nothing.
+ * Quiet is normal during a hole-punch, so only the stage deadline ends it.
  */
 static halyard_dgram_channel_status pump(halyard_dgram_channel *channel, pump_goal goal, quiet_action quiet,
                                          const char *timeout_message)
@@ -288,8 +281,8 @@ halyard_dgram_channel_status halyard_dgram_channel_establish(halyard_dgram_chann
     if (channel == NULL)
         return HALYARD_DGRAM_CHANNEL_BAD_ARGUMENT;
 
-    /* ListenForPeerAsync: only when configured to, and only if nothing has happened yet. Something arriving
-     * in the window is fed first - for an Init, that makes us the responder - and then we do not open. */
+    /* Listen first: only when configured to, and only if nothing has happened yet. Something arriving in
+     * the window is fed first (for an Init, that makes us the responder) and then we do not open. */
     if (channel->options.listen_before_opening_ms > 0 && channel->assoc.phase == HALYARD_DGRAM_PHASE_IDLE) {
         uint64_t start = rc_time_ms();
         long n = wait_datagram(channel, channel->options.listen_before_opening_ms, start,
@@ -365,8 +358,8 @@ halyard_dgram_channel_status halyard_dgram_channel_receive_bytes(halyard_dgram_c
         return HALYARD_DGRAM_CHANNEL_BAD_ARGUMENT;
     *out_length = 0;
 
-    /* Per call, as .NET's ReceiveBytesAsync keeps its own flag: a Close that arrived earlier - routinely the
-     * teardown of the PREVIOUS connection, landing while the next one opened - is not this one's end. */
+    /* Per call: a Close that arrived earlier, routinely the teardown of the previous connection landing
+     * while the next one opened, is not this one's end. */
     channel->saw_close = 0;
     status = pump(channel, UNTIL_DATA_OR_CLOSE, QUIET_NOTHING, "The console sent nothing on the control connection.");
     if (status != HALYARD_DGRAM_CHANNEL_OK)
@@ -442,7 +435,7 @@ halyard_dgram_channel_status halyard_dgram_channel_poll(halyard_dgram_channel *c
     if (channel == NULL)
         return HALYARD_DGRAM_CHANNEL_BAD_ARGUMENT;
 
-    /* *out_closed reports a Close seen during THIS poll, for the reason receive_bytes gives. */
+    /* *out_closed reports a Close seen during this poll, for the reason receive_bytes gives. */
     channel->saw_close = 0;
     for (i = 0; i < POLL_BATCH; i++) {
         long n = channel->transport.receive(channel->transport.ctx, channel->receive_buffer,

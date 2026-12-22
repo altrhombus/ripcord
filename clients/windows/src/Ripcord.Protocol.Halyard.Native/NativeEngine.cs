@@ -15,7 +15,7 @@ namespace Ripcord.Protocol.Halyard.Native;
 public static unsafe class NativeEngine
 {
     /// <summary>The ABI version the bindings were generated against (ripcord-ffi's RIPCORD_API_VERSION).</summary>
-    public const uint ExpectedApiVersion = 8;
+    public const uint ExpectedApiVersion = 9;
 
     private static readonly Lazy<string?> Problem = new(Check);
 

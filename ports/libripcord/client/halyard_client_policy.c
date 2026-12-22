@@ -83,10 +83,7 @@ int halyard_client_idr_due(halyard_client_idr_latch *latch, uint64_t now_ms)
 {
     if (latch == NULL || !latch->awaiting)
         return 0;
-    /*
-     * The first request is never throttled. The PS3 keeps its last-request time at 0 and relies on the
-     * clock being far from 0, which holds for its epoch and not for every clock rc_time_ms() may use.
-     */
+    /* The first request is never throttled, whatever the clock's epoch. */
     if (latch->requested_once && now_ms - latch->last_request_ms < (uint64_t)HALYARD_CLIENT_IDR_MIN_MS)
         return 0;
     latch->requested_once = 1;

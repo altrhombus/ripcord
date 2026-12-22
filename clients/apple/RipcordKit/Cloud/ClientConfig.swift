@@ -1,20 +1,12 @@
-// The OAuth client identity Ripcord authenticates as, and where it comes from. Ported from
-// HalyardClientConfig.cs, HalyardClientConfigFile.cs and HalyardBundledClient.cs.
+// The OAuth client identity Ripcord authenticates as, and where it comes from. `NOTICE` describes the
+// bundled credential.
 //
-// WHAT THE BUNDLED CREDENTIAL IS. It is the vendor desktop client's own client id and secret, recovered from
-// this project's own capture of its own traffic (NOTICE, which argues
-// it on its own grounds). It is an access credential, not a protocol value: a LAN session works without it.
-// It is generic, tied to no account or console.
-//
-// ONE FILE. The Mac reads the same committed file the .NET build embeds,
+// One file. The Mac reads the same committed file the dotnet client embeds,
 // clients/windows/src/Ripcord.Cloud.Halyard/Data/halyard-oauth-client.json, copied into the app bundle's resources at build
-// time. There is no second copy in the tree, and nothing in Swift source holds its value: it is only ever
-// read from that file. A build that omits it (the Mac's equivalent of -p:BundleOAuthClient=false) simply has
-// no resource, and every account surface then says sign-in is unavailable.
+// time. Nothing in Swift source holds its value. A build that omits it has no resource, and every account
+// surface then says sign-in is unavailable.
 //
-// PRECEDENCE, as .NET: the environment, then client.json in the configuration directory, then the bundled
-// file. The bundle is last on purpose, so anyone with their own registered client can override what shipped
-// without rebuilding.
+// Precedence: the environment, then client.json in the configuration directory, then the bundled file.
 
 import Foundation
 
@@ -33,7 +25,7 @@ public struct ClientConfig: Sendable, Equatable {
     }
 
     /// The redirect the account web flow sends the code to. The credential is registered against this exact
-    /// URL, so it is not ours to choose; it is recorded in docs/protocol/ps5-cloud-session-api.md.
+    /// URL (docs/protocol/ps5-cloud-session-api.md).
     public static let defaultRedirectURI = "https://remoteplay.dl.playstation.net/remoteplay/redirect"
 
     /// Identifies the client as a desktop app in the authorize and token calls. A required wire value.
@@ -51,8 +43,7 @@ public struct ClientConfig: Sendable, Equatable {
     /// No credential, the standard redirect and scopes: what a build without the bundle resolves to.
     public static let unconfigured = ClientConfig(clientID: "", clientSecret: "")
 
-    /// Whether sign-in is possible at all. Asked before any surface offers it, so the failure is a sentence
-    /// up front rather than a 401 after the user has typed a password.
+    /// Whether sign-in is possible at all. Asked before any surface offers it.
     public var isConfigured: Bool {
         !clientID.isBlank && !clientSecret.isBlank && !redirectURI.isBlank
     }
@@ -78,13 +69,13 @@ public enum ClientCredentialSource: Sendable, Equatable {
 public enum ClientConfigLoader {
     public static let fileName = "client.json"
 
-    /// The bundled file's name in the app's resources. It is the committed file's own name, because it IS
-    /// the committed file, copied there by a build phase.
+    /// The bundled file's name in the app's resources: the committed file's own name, copied there by a
+    /// build phase.
     public static let bundledResourceName = "halyard-oauth-client"
     public static let bundledResourceExtension = "json"
 
-    /// `~/Library/Application Support/Ripcord`, which is where the .NET DefaultPlatformPaths puts the
-    /// configuration directory on macOS, so a `client.json` placed for one is found by the other.
+    /// `~/Library/Application Support/Ripcord`, the configuration directory the dotnet client also uses on
+    /// macOS, so a `client.json` placed for one is found by the other.
     public static var defaultConfigDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Ripcord", directoryHint: .isDirectory)
@@ -92,10 +83,8 @@ public enum ClientConfigLoader {
 
     /// The bundled credential in `bundle`'s resources, or nil when this build omitted it.
     ///
-    /// `RIPCORD_OMIT_OAUTH_CLIENT` (a Swift compilation condition) makes this nil whatever the bundle holds.
-    /// The build phase is the real switch; this is a second one, because an incremental build does not
-    /// delete a resource an earlier build copied, and the edition that must not carry the credential is the
-    /// one where a stale copy would matter.
+    /// `RIPCORD_OMIT_OAUTH_CLIENT` (a Swift compilation condition) makes this nil whatever the bundle holds:
+    /// an incremental build does not delete a resource an earlier build copied.
     public static func bundledCredentialURL(in bundle: Bundle = .main) -> URL? {
         #if RIPCORD_OMIT_OAUTH_CLIENT
         return nil
@@ -107,8 +96,7 @@ public enum ClientConfigLoader {
     /// Environment, then `client.json`, then the bundled file, then nothing.
     ///
     /// - Parameter bundledCredential: the bundled file. Defaults to the app bundle's copy. A command-line
-    ///   tool, which has no resources, passes the committed file's path in the checkout instead: the same
-    ///   one file, read where it lives.
+    ///   tool, which has no resources, passes the committed file's path in the checkout instead.
     public static func load(environment: [String: String] = ProcessInfo.processInfo.environment,
                             configDirectory: URL = defaultConfigDirectory,
                             bundledCredential: URL? = bundledCredentialURL()) -> (config: ClientConfig, source: ClientCredentialSource) {
@@ -122,8 +110,8 @@ public enum ClientConfigLoader {
             return bundled.isConfigured ? (bundled, .bundled(bundledCredential)) : (.unconfigured, .none)
         }
 
-        // As .NET: a client.json that exists is authoritative, even when it is malformed or empty. It does
-        // not fall through to the bundle, because a user who wrote one meant to replace what shipped.
+        // A client.json that exists is authoritative, even when it is malformed or empty. It does not fall
+        // through to the bundle.
         guard let data = try? Data(contentsOf: file),
               let persisted = try? JSONDecoder().decode(PersistedClientConfig.self, from: data) else {
             return (.unconfigured, .configFile(file))
@@ -134,8 +122,7 @@ public enum ClientConfigLoader {
     }
 
     /// Reads a bundled credential file. Anything short of both values present is "unconfigured", never half
-    /// a credential: an id with no secret would pass a nil check and fail at the token endpoint with a 401
-    /// that says nothing about the cause.
+    /// a credential.
     public static func readBundled(at url: URL) -> ClientConfig {
         guard let data = try? Data(contentsOf: url),
               let parsed = try? JSONDecoder().decode(PersistedClientConfig.self, from: data),
@@ -161,7 +148,7 @@ public enum ClientConfigLoader {
         return file
     }
 
-    /// The shape of both files: `client.json` and the bundled one. Keys are the .NET JsonPropertyName values.
+    /// The shape of both files: `client.json` and the bundled one.
     private struct PersistedClientConfig: Codable {
         var clientId: String?
         var clientSecret: String?
@@ -170,6 +157,6 @@ public enum ClientConfigLoader {
 }
 
 extension String {
-    /// `string.IsNullOrWhiteSpace`, for a non-optional.
+    /// Empty, or whitespace only.
     var isBlank: Bool { allSatisfy(\.isWhitespace) }
 }

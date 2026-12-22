@@ -46,8 +46,8 @@ static unsafe class Checks
     }
 
     /// <summary>
-    /// engine-plan.md rule 4: compare the library's view of every crossing struct with ours. The list is
-    /// NativeEngine's, the same check the dotnet client makes before it uses the engine.
+    /// engine-plan.md rule 4: compare the library's view of every crossing struct with ours, using
+    /// NativeEngine's list.
     /// </summary>
     public static int Layout()
     {
@@ -148,9 +148,9 @@ static unsafe class Checks
         ((Collected)GCHandle.FromIntPtr((nint)user).Target!).Losses.Add((first, last));
 
     /// <summary>
-    /// The demuxer hosted from .NET: <c>[UnmanagedCallersOnly]</c> statics with a GCHandle as
-    /// the user pointer. The packets are sealed by the managed engine, so this is also a differential
-    /// check of the native demuxer's crypto seam against the managed crypto.
+    /// The demuxer hosted from .NET: <c>[UnmanagedCallersOnly]</c> statics with a GCHandle as the user pointer.
+    /// The packets are sealed by the managed engine, so this also checks the native demuxer's crypto against
+    /// the managed crypto.
     /// </summary>
     public static int DemuxThroughCallbacks()
     {
@@ -224,8 +224,7 @@ static unsafe class Checks
 
     /// <summary>
     /// The platform's key agreement (CNG on Windows) through the engine, against session-crypto.kat, and
-    /// against RustCrypto on the same vectors: engine-plan.md's condition for using a backend on its
-    /// platform. Skips when the vectors have not been generated.
+    /// against RustCrypto on the same vectors. Skips when the vectors have not been generated.
     /// </summary>
     public static int PlatformKeyAgreement()
     {
@@ -289,7 +288,7 @@ static unsafe class ClientCheck
     static void OnInfo(void* user, RipcordStreamInfo* info) => Of(user).Info = (info->width, info->height);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    static void OnVideo(void* user, byte* data, nuint length, bool keyframe) => Of(user).Video++;
+    static void OnVideo(void* user, byte* data, nuint length, bool keyframe, uint ageUs) => Of(user).Video++;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static void OnStats(void* user, RipcordClientStats* stats) => Of(user).Stats++;
@@ -375,8 +374,9 @@ static unsafe class ClientCheck
 
             RipcordClientStage stage;
             NativeMethods.ripcord_client_connect(client, &stage);
-            if (stage != RipcordClientStage.StreamReady)
-                f += fail($"connect reached {stage}, not StreamReady");
+            // "STREAM_READY or later": on a busy machine the console's first frame can land before connect returns.
+            if (stage is not (RipcordClientStage.StreamReady or RipcordClientStage.Streaming))
+                f += fail($"connect reached {stage}, not StreamReady or later");
             var alive = true;
             var clock = Stopwatch.StartNew();
             while (alive && clock.Elapsed < TimeSpan.FromSeconds(10))

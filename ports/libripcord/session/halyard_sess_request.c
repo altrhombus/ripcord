@@ -37,9 +37,8 @@ int halyard_sess_request_add_header(halyard_sess_request *req, const char *name,
 }
 
 /* Appends formatted text at *offset, clamping the write pointer to buf_size so an already-overflowed
- * offset never forms a pointer past one-past-the-end of buf - forming (let alone using) such a pointer
- * is undefined behaviour even when the accompanying size argument is 0. Returns 0 on a formatting
- * error; overflow itself is reported by the final offset check in the caller, not here. */
+ * offset never forms a pointer past one-past-the-end of buf. Returns 0 on a formatting error; overflow
+ * is reported by the final offset check in the caller. */
 static int append(char *buf, size_t buf_size, size_t *offset, const char *fmt, ...)
 {
     va_list args;
@@ -84,8 +83,7 @@ static const char *find_header_end(const char *data, size_t length)
     return NULL;
 }
 
-/* Reads the header block's Content-Length, or 0 if absent - every exchange this port makes sends
- * Content-Length: 0, but a console's own response is not this port's to assume. */
+/* Reads the header block's Content-Length, or 0 if absent. */
 static int read_content_length(const char *headers_start, const char *header_end)
 {
     const char *line = headers_start;

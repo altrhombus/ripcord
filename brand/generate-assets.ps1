@@ -288,11 +288,9 @@ foreach ($asset in $square) {
     Write-Host "  $($asset.Name)  $($asset.Size)x$($asset.Size)"
 }
 
-# The wide tile and the splash are the lockup on a transparent field rather than a stretched tile: Windows
-# draws them against a colour of its own, and a second rounded rectangle inside that reads as a sticker.
-# Both use the white-word cut. The wide tile sits on the tile colour, which is the accent for a transparent
-# BackgroundColor; the splash sits on the SplashScreen BackgroundColor the manifest pins to the ground's
-# dark end. Either way the ground behind the word is dark, and neither follows the light/dark theme.
+# The wide tile and the splash are the lockup on a transparent field, in the white-word cut: Windows draws
+# them against a colour of its own. The wide tile sits on the tile colour, the splash on the SplashScreen
+# BackgroundColor the manifest pins to the ground's dark end, and neither follows the light/dark theme.
 # The width leaves at least one blue dash of clear space on every side.
 Convert-SvgToPng -Svg 'ripcord-lockup-ondark.svg' -CanvasWidth 620 -CanvasHeight 300 -ArtSize 440 -Wide `
     -Out (Join-Path $assetsDir 'Wide310x150Logo.scale-200.png')

@@ -1,4 +1,4 @@
-//! Every LAN command, run exactly as the binary runs it, against consoles on loopback: the engine's scripted
+//! Every LAN command, run as the binary runs it, against consoles on loopback: the engine's scripted
 //! LAN console (`ripcord-net`'s `LoopbackConsole`) for pairing and connect, and a small SRCH/WAKEUP
 //! responder here for discovery and wake, which the scripted console does not serve. Nothing leaves the
 //! machine: every port is on 127.0.0.1 and the arm probe's broadcast is off.

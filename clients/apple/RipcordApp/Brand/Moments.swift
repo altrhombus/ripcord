@@ -1,5 +1,5 @@
 // The three moments DESIGN.md gives identity to, as views: the connect overlay (the launch), the pairing
-// celebration, and the stream capsule. Each has a preview, which is where step 5 prototyped them.
+// celebration, and the stream capsule. Each has a preview.
 
 import SwiftUI
 import RipcordKit

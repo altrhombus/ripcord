@@ -5,9 +5,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The ETW provider. An EventSource with a malformed event definition fails <em>silently</em> — the provider
-/// simply emits nothing, and you find out when a capture you needed turns out to be empty. These tests attach a
-/// listener and assert events actually arrive, which is the only way to know the definitions are valid.
+/// The ETW provider. A malformed event definition makes the provider emit nothing without an error, so these
+/// tests attach a listener and assert that events arrive.
 /// </summary>
 public class RipcordEventSourceTests
 {
@@ -56,8 +55,8 @@ public class RipcordEventSourceTests
     [Fact]
     public void ProviderIsWellFormed()
     {
-        // EventSource validates its own definitions when constructed under this switch; a duplicate event id or
-        // a WriteEvent argument mismatch shows up here rather than as silent nothing at capture time.
+        // Under this switch EventSource validates its definitions when constructed: a duplicate event id or a
+        // WriteEvent argument mismatch fails here.
         Exception? failure = Record.Exception(() =>
         {
             using var listener = new Listener();
@@ -115,8 +114,7 @@ public class RipcordEventSourceTests
     [Fact]
     public void FrameEvents_AreOffUnlessTheFramesKeywordIsRequested()
     {
-        // The whole point of putting per-frame events behind a keyword: at 60 fps, capturing them
-        // unconditionally would itself be a performance problem.
+        // Per-frame events sit behind a keyword so they are not captured by default.
         using var listener = new Listener(EventLevel.Verbose, RipcordEventSource.Keywords.Session);
 
         RipcordEventSource.Log.FrameDecoded(4096, isKeyFrame: true);
@@ -143,7 +141,7 @@ public class RipcordEventSourceTests
     [Fact]
     public void LoggingWithNoListener_IsHarmless()
     {
-        // The common case in production: nothing attached, so every call must be a cheap no-op that cannot throw.
+        // Nothing attached: every call must be a cheap no-op that cannot throw.
         RipcordEventSource.Log.SessionStateChanged("Idle", "no listener attached");
         RipcordEventSource.Log.FrameDecoded(1, false);
         RipcordEventSource.Log.NetworkSample(0, 0, 0, 0);

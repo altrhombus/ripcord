@@ -16,8 +16,7 @@ int fec_reed_solomon_build_matrix(int k, int m, uint8_t *out)
     for (i = 0; i < m; i++) {
         for (j = 0; j < k; j++) {
             uint8_t inv;
-            /* i < m <= m+j always, so i ^ (m+j) is never zero - the inverse always exists. See the
-             * header's provenance comment for why this is the well-definedness argument, not a guess. */
+            /* i < m <= m+j always, so i ^ (m+j) is never zero and the inverse always exists. */
             if (!fec_galois_inverse((uint8_t)(i ^ (m + j)), &inv))
                 return 0;
             out[i * k + j] = inv;
@@ -128,14 +127,9 @@ int fec_reed_solomon_recover_source(uint8_t *units, size_t coded_length, int k, 
     int rows[FEC_MAX_TOTAL_UNITS];
     int e = 0, row_count = 0;
     /*
-     * static, NOT locals. Two 64x64 matrices are 8 KB, and a .3dsx main thread has a 32 KB stack in total,
-     * several frames deep inside the demux flush path. The Takion probe's 49.6 KB local data-aborted on
-     * real hardware for the same reason (see takion_reliable_channel.h), and the 3DS build passes
-     * -Wframe-larger-than=8192.
-     *
-     * THE TRADE: this makes recovery non-reentrant. Only one call may run at a time in the whole
-     * process, whichever demux it serves; two threads recovering at once race on these matrices. A
-     * caller that needs that must serialise its calls.
+     * Static, not locals: two 64x64 matrices are 8 KB, too much for a console port's stack. This makes
+     * recovery non-reentrant: only one call may run at a time in the whole process, whichever demux it
+     * serves. A caller that needs more must serialise its calls.
      */
     static uint8_t cauchy[MAX_MATRIX];
     static uint8_t inverse[MAX_MATRIX];

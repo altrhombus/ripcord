@@ -2,8 +2,8 @@ namespace Ripcord.Core.Input;
 
 /// <summary>One pad's reading from a poll: which device it came from, and its state.</summary>
 /// <param name="DeviceId">
-/// Stable for as long as the device stays connected, and never reused within a process: a pad that is
-/// unplugged and plugged back in comes back under a new id, which is what makes it a new connection.
+/// Stable while the device stays connected, and never reused within a process: a pad that is unplugged and
+/// plugged back in comes back under a new id.
 /// </param>
 public readonly record struct GamepadReading(ulong DeviceId, ControllerStateFrame Frame);
 
@@ -15,19 +15,9 @@ public sealed record GamepadSetUpdate(
     ControllerStateFrame? Merged);
 
 /// <summary>
-/// Turns a poll of every connected gamepad into connection changes and one merged frame.
-///
-/// <para>
-/// <b>One engine merges its own pads rather than publishing a frame per pad.</b> The composite above keeps
-/// the latest frame per engine, not per device, so two pads publishing through one engine would overwrite each
-/// other: a button held on one would read as released every time the other reported. The merge rule here is
-/// the one the composite uses between engines.
-/// </para>
-///
-/// <para>
-/// Pure and single-threaded: the caller polls from one timer, so there is no lock. It lives in Core rather than
-/// beside the GameInput engine so the platform-neutral test suite can reach it.
-/// </para>
+/// Turns a poll of every connected gamepad into connection changes and one merged frame. An engine merges its
+/// own pads because the layer above keeps the latest frame per engine, not per device. Pure and
+/// single-threaded: the caller polls from one timer.
 /// </summary>
 public sealed class GamepadSet
 {
@@ -46,8 +36,7 @@ public sealed class GamepadSet
         {
             if (!seen.Add(reading.DeviceId))
             {
-                // The same device twice in one poll is a reader bug, but merging it twice would be a no-op anyway
-                // (OR and further-from-centre are idempotent), so it is skipped rather than thrown on.
+                // The same device twice in one poll: merging it again would be a no-op, so it is skipped.
                 continue;
             }
 

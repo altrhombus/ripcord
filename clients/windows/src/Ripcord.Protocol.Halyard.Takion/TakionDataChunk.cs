@@ -3,8 +3,8 @@ using System.Buffers.Binary;
 namespace Ripcord.Protocol.Halyard.Takion;
 
 /// <summary>
-/// A Takion reliable DATA chunk carrying (a fragment of) a control-plane <c>ControlMessage</c> protobuf
-/// (spec §8). Layout, pinned by parsing captured DATA packets against the generated schema:
+/// A Takion reliable DATA chunk carrying a control-plane <c>ControlMessage</c> protobuf or a fragment of one
+/// (spec §8). Layout:
 /// <code>
 /// [13-byte Takion header] [DATA chunk]
 ///   chunk: off 0   u8   type = 0x00 (DATA)
@@ -14,15 +14,14 @@ namespace Ripcord.Protocol.Halyard.Takion;
 ///                 off 4..5 u16  channel (a stream id; client uses per-class channels, server uses 0)
 ///                 off 6..  reserved, then payload
 /// </code>
-/// The payload offset depends on whether the chunk is the <b>first</b> fragment of a message: the first (or
-/// only) fragment reserves 3 bytes so its payload starts at offset <b>9</b>; a continuation fragment reserves
-/// 2 bytes so its payload starts at offset <b>8</b> (wire-confirmed on a fragmented SESSION_REQUEST). The
-/// end-of-message flag marks the last fragment; "first" is positional, so <see cref="TakionMessageReassembler"/>
-/// tracks it from its own state.
+/// The first (or only) fragment of a message reserves 3 bytes, so its payload starts at offset 9; a
+/// continuation fragment reserves 2, so its payload starts at offset 8 (wire-confirmed on a fragmented
+/// SESSION_REQUEST). The end-of-message flag marks the last fragment. "First" is positional, tracked by
+/// <see cref="TakionMessageReassembler"/>.
 /// </summary>
 public static class TakionDataChunk
 {
-    /// <summary>Chunk flags: bit 0 (0x01) is the SCTP "ending" bit - set on the last (or only) fragment.</summary>
+    /// <summary>Chunk flags: bit 0 (0x01) is the SCTP "ending" bit, set on the last (or only) fragment.</summary>
     public const byte EndOfMessageFlag = 0x01;
     public const int SeqOffset = 0;
     public const int ChannelOffset = 4;
@@ -40,9 +39,9 @@ public static class TakionDataChunk
     public const ushort ChannelProtocolVersion = 0x0015;
 
     /// <summary>
-    /// Build a full DATA packet carrying <paramref name="payload"/> (a whole ControlMessage protobuf, or a
-    /// fragment of one). <paramref name="endOfMessage"/> sets the ending bit (false for a non-final fragment);
-    /// <paramref name="firstFragment"/> selects the 3-byte (first/only) vs 2-byte (continuation) reserved region.
+    /// Builds a full DATA packet carrying <paramref name="payload"/>, a whole ControlMessage protobuf or a
+    /// fragment of one. <paramref name="endOfMessage"/> sets the ending bit; <paramref name="firstFragment"/>
+    /// selects the 3-byte (first/only) or 2-byte (continuation) reserved region.
     /// </summary>
     public static byte[] Build(
         uint verificationTag,
@@ -83,14 +82,13 @@ public static class TakionDataChunk
     {
         /// <summary>
         /// Whether the value is long enough to be a first fragment. <see cref="TryParse"/> accepts anything long
-        /// enough for a continuation (8 bytes), because which a fragment is depends on reassembly state it can't
-        /// see; a first fragment needs one byte more. The reassembler drops one that is short.
+        /// enough for a continuation (8 bytes); a first fragment needs one byte more.
         /// </summary>
         public bool HasFirstPayload => Value.Length >= FirstFragmentOffset;
 
         /// <summary>
-        /// Payload when this is the first/only fragment of a message (offset 9); empty when the value is too short
-        /// for one. Empty rather than a throw, so a short DATA chunk from anyone cannot end the receive loop.
+        /// Payload when this is the first/only fragment of a message (offset 9); empty, not a throw, when the
+        /// value is too short for one.
         /// </summary>
         public ReadOnlyMemory<byte> FirstPayload
             => HasFirstPayload ? Value[FirstFragmentOffset..] : ReadOnlyMemory<byte>.Empty;
@@ -98,11 +96,11 @@ public static class TakionDataChunk
         /// <summary>Payload when this is a continuation fragment (offset 8).</summary>
         public ReadOnlyMemory<byte> ContinuationPayload => Value[ContinuationOffset..];
 
-        /// <summary>Convenience for callers dealing only in single-chunk messages (same as <see cref="FirstPayload"/>).</summary>
+        /// <summary>Same as <see cref="FirstPayload"/>, for single-chunk messages.</summary>
         public ReadOnlyMemory<byte> Payload => FirstPayload;
     }
 
-    /// <summary>Parse a DATA packet. Returns false if the packet is not a well-formed DATA chunk.</summary>
+    /// <summary>Parses a DATA packet. Returns false if it is not a well-formed DATA chunk.</summary>
     public static bool TryParse(ReadOnlyMemory<byte> packet, out Parsed parsed)
     {
         parsed = default;

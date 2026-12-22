@@ -35,8 +35,9 @@ Does not work, or is not done:
 ## Installing
 
 The `ps3-v1.1` package is built, and is published once it has run on a console. Until then, build the
-`.pkg` from this directory (see Building). Copy `ripcord-ps3.pkg` to `/dev_hdd0/packages/` over FTP (webMAN MOD's FTP server is enough), then
-install it from the XMB package manager. It installs to `/dev_hdd0/game/RIPC00003/`.
+`.pkg` from this directory (see Building). Copy `ripcord-ps3.pkg` to `/dev_hdd0/packages/` over FTP (webMAN
+MOD's FTP server is enough), then install it from the XMB package manager. It installs to
+`/dev_hdd0/game/RIPC00003/`.
 
 Installing replaces `USRDIR`, so back up `pairing.txt` first if the console is paired, or it has to be paired
 again. An install that fails with `80028f21` usually means the installed title is in an inconsistent state:
@@ -97,13 +98,14 @@ Ripcord is Apache-2.0 and its ports hold a permissive-only line: mbedtls (Apache
 - **The decoder base is openh264.** Its `LICENSE` was read directly: two clauses, no endorsement clause, so
   BSD-2-Clause, which is Apache-2.0-compatible without qualification. CABAC (`DECODE.md` §2) ruled out writing
   the entropy decoder ourselves.
-- **ffmpeg as a development tool is fine**, and this project uses it that way: `mvdreplay`'s own comment cites
-  `ffmpeg -i video.264` for ground truth. The constraint is only on what gets linked into a shipped client.
+- **ffmpeg as a development tool is fine**, and this project uses it that way: the 3DS port's `mvdreplay`
+  cites `ffmpeg -i video.264` in its own comment for ground truth. The constraint is only on what gets linked
+  into a shipped client.
 
 ### Shipped notices: the reasoning behind `NOTICE`
 
-`NOTICE` records the inventory, the two licence elections and what ships in the package. The reasoning is here
-so that file stays short enough to read in full.
+The repository `NOTICE` records the inventory, the two licence elections and what ships in the package. The
+reasoning is here so that file stays short enough to read in full.
 
 - **Why the elections are written down.** Mbed TLS and FreeType are each dual-licensed, and the arms are not
   interchangeable: Ripcord is distributed under Apache-2.0, and GPLv2 is not compatible with it. A build that
@@ -115,8 +117,7 @@ so that file stays short enough to read in full.
   joining the two invites the wrong conclusion.
 - **Why PSL1GHT's and FreeType's texts come from the generator, not the toolchain.** The ps3dev prebuilt
   archive ships no licence file for any component this port links (the whole unpacked toolchain has exactly
-  one, for a library this port does not link). The generator originally looked under `$PS3DEV` and emitted
-  nothing when it found none, which was every build. MIT's notice requirement and the FTL's disclaimer are
+  one, for a library this port does not link). MIT's notice requirement and the FTL's disclaimer are
   unconditional, so what satisfies them cannot depend on an optional file. zlib asks nothing of a binary
   distribution and is included as a courtesy when a licence file is available, which at present it is not.
 - **The FTL asks for two things, and a binary triggers both.** Section 2 asks for a credit. Section 1
@@ -126,10 +127,8 @@ so that file stays short enough to read in full.
   who downloads a `.pkg` is what is inside the `.pkg`.
 - **Why the `.self` is not published.** A `.self` is a bare executable with no container: it links every
   component statically and carries no notice text, so publishing one means publishing the notices beside it and
-  depending on the downloader to take both files. An earlier revision shipped a `.self` in CI artifacts with no
-  notices file, on the reasoning that the notices travel inside the package; that is true of the package, not
-  of the `.self` beside it. It remains a local build product, what `ps3load` loads, and anyone who wants one
-  builds it.
+  depending on the downloader to take both files. The notices travel inside the package, not beside a `.self`.
+  It remains a local build product, what `ps3load` loads, and anyone who wants one builds it.
 - **Whose obligations these are.** This project publishes `ripcord-ps3` packages itself, on every CI run and on
   tagged releases, so the notice obligations are its own. They apply equally to anyone who builds and publishes
   their own package.

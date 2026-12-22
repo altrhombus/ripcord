@@ -3,16 +3,14 @@
 **The question this answers: what does each of Ripcord's own screens look like when it's finished, and how
 will we know?**
 
-Written 2026-10-09, after the visual audit of 2026-10-08 and the fixes it led to. [`design.md`](design.md)
-holds the rules; this file turns them into screens, sizes and checks. When a part of this lands, what it
-decided moves into `design.md` and the part here is marked done.
+Written 2026-10-09, after the visual audit of 2026-10-08. [`design.md`](design.md) holds the rules; this file
+turns them into screens, sizes and checks. When a part lands, what it decided moves into `design.md` and the
+part here is marked done. All eight parts are done (2026-10-09).
 
 ## The brief
 
-A premier Windows 11 Fluent interface, and an experience that's intuitive, consistent and delightful, that
-feels at home to a Windows 11 user and to an Xbox or PlayStation player, with a keyboard or a pad.
-
-Ripcord is a stop on the way to a game. Most visits are a few seconds long. So:
+A premier Windows 11 Fluent interface that feels at home to a Windows 11 user and to an Xbox or PlayStation
+player, with a keyboard or a pad. Ripcord is a stop on the way to a game, and most visits last a few seconds.
 
 - **The fast path is the product.** Launch, one press, playing. Every screen answers "what do I press?"
   before anything else: focus is already on that thing, and with a pad the hint bar names the button.
@@ -20,7 +18,7 @@ Ripcord is a stop on the way to a game. Most visits are a few seconds long. So:
   model, keyboard conventions), and a console's legibility where the screen is ours: big, focusable targets,
   A to go and B to go back on every screen, readable from the couch.
 - **Consistent.** One page frame, one way to say "this launches something" (the wedge), one way to say
-  everything else (the stock accent button). A player learns the app once.
+  everything else (the stock accent button).
 - **Delight in small doses.** Short motion that never stands between the player and the press, and is gone
   entirely when Windows' animation effects are off. Personality in the three rooms `design.md` names (first
   run, a successful pair, the wake wait) and nowhere else.
@@ -36,16 +34,15 @@ Ripcord is a stop on the way to a game. Most visits are a few seconds long. So:
 7. [Leftovers](#7-leftovers).
 8. [The showcase review](#8-the-showcase-review): the acceptance pass.
 
-Each part is its own commit series on `design/showcase`, checked against its "done when" before the next
-starts.
+Each part was its own commit series on `design/showcase`, checked against its "done when" before the next
+started.
 
 ## 1. The frame
 
 **Done 2026-10-09.** What it decided is in `design.md`: [the frame](design.md#the-frame).
 
 **Window.** A minimum size of 640 × 480 effective pixels, through the presenter's preferred minimum. Below
-that the hero's play mark was cut off, the one thing the page exists for (audit item 3). 640 is also where the
-grid drops to one column, so the two rules meet.
+that the hero's play mark was cut off (audit item 3). 640 is also where the grid drops to one column.
 
 **One page geometry.** Every chrome page uses the same frame:
 
@@ -63,16 +60,14 @@ cut off at 640 × 480; Add a console shows one Back.
 
 **Done 2026-10-09.** What it decided is in `design.md`: [Home](design.md#home).
 
-**The hero (one console).** Today it's a fixed 520 × 176 card at every window size: a small strip in a large
-window and clipped in a small one.
+**The hero (one console).** It replaces a fixed 520 × 176 card, which was a small strip in a large window and
+clipped in a small one.
 
 - **Width** is half the page, held between 440 and 880. **Height** keeps the card's proportion (about 2.9 : 1),
   plus the text-size allowance `CardMetrics` already adds. The wedge stays 35% of the card at every size, so the
   diagonal's angle never changes.
 - **Text steps up the platform's type ramp, not by scaling.** The name is Title below 720 px of card and Title
-  Large above it; the status line is Body rather than Caption on the big card. A card twice as wide with the
-  same small text reads as empty, and stepping the ramp at breakpoints is how Fluent pages respond to space.
-  (Decision A.)
+  Large above it; the status line is Body rather than Caption on the big card. (Decision A.)
 - **Placement:** centred, sitting a little above the middle of the space under the title, with "Add another
   console" 16 px beneath the card rather than at the window's bottom edge.
 - **What the card says:** the name, the family ("PS5" with its mark, drawn large enough to read on the hero),
@@ -95,10 +90,8 @@ centred; at 225% text nothing is cut; with a console paired, launch → playing 
 
 **Done 2026-10-09.** What it decided is in `design.md`: [connect](design.md#connect-no-ceremony).
 
-Today the wake wait and the connect are two different compositions (audit C2): a dim headline that reads as
-disabled, a still mark, and a headline that changes to say nothing new; then a different layout for connect.
-
-**One composition for all of them**, as `design.md` says:
+The wake wait and the connect were two different compositions (audit C2). **One composition for all of
+them**, as `design.md` says:
 
 - The console's identity at top-left (mark and name), where the card's mark lands.
 - Low-left: one headline, one detail line, the trail. The headline uses the same style in every state, and is
@@ -107,11 +100,13 @@ disabled, a still mark, and a headline that changes to say nothing new; then a d
   The handshake: the third. The current dash breathes (a slow opacity pulse, about 1.2 s) so a long wait looks
   alive. With animation effects off it's lit and still.
 - **One headline per phase.** "Waking your console…" stays put; it doesn't become "Waiting for the console to
-  wake…" after seven seconds. If the wait runs long, one line is added, once: a console in rest mode can take a little longer. No figure: a wake over the internet has taken more than forty seconds, and a number the wait overruns is a broken promise (owner, 2026-10-09).
+  wake…" after seven seconds. If the wait runs long, one line is added, once: a console in rest mode can take
+  a little longer. No figure: a wake over the internet has taken more than forty seconds, and a number the
+  wait overruns is a broken promise (owner, 2026-10-09).
 - **Reconnect** is the same screen over the frozen frame, on the acrylic plate (done 2026-10-09).
 - **Failure:** the mark dims, verdict first, then what to do, then the buttons. No red.
-- **The way out:** B, Esc, or the link. It reads "Back to consoles" while connecting. While reconnecting,
-  `design.md` says "Stop trying" and the app says "Back to consoles". (Decision C: "Stop trying".)
+- **The way out:** B, Esc, or the link. It reads "Back to consoles" while connecting and "Stop trying" while
+  reconnecting. (Decision C.)
 
 **Done when:** a wake from rest, a connect, a Wi-Fi drop and a failure are screenshots of one layout; the wait
 visibly moves; reduced motion leaves it still and readable.
@@ -124,8 +119,7 @@ visibly moves; reduced motion leaves it still and readable.
 allows a wedge (a launch): first run's primary action and the celebration's "Play now". Focus is the system
 ring, like the card; pressed is the card's press. In High Contrast it's a system button with the play mark.
 
-**Welcome** (Setup's first step) is the barest screen in the app today: a title, an 88 px mark at the top-left,
-a paragraph, and stock buttons at the window's corner. It becomes the identity room:
+**Welcome** (Setup's first step) becomes the identity room:
 
 - Centred. **The mark assembles** (the wedge, then the three dashes in turn, about 600 ms all told), then the
   wordmark beside it, then one sentence. (Decision B.)
@@ -134,9 +128,9 @@ a paragraph, and stock buttons at the window's corner. It becomes the identity r
 
 **The other setup steps and Add a console** keep their content and take the frame from part 1.
 
-**Paired.** The mark assembles (in the step, not at hero size: owner, 2026-10-09), then "Paired." (with the period). The name field stays a
-flourish. "Play now" is a `WedgeButton` and focused; "Done" is its peer, not a save button, because the
-console is already on disk.
+**Paired.** The mark assembles (in the step, not at hero size: owner, 2026-10-09), then "Paired." (with the
+period). The name field stays a flourish. "Play now" is a `WedgeButton` and focused; "Done" is its peer, not a
+save button, because the console is already on disk.
 
 **The empty home** (setup skipped, nothing paired) borrows Welcome's composition without the assembly: mark,
 one sentence, one primary action. That's a task screen, so it stays without the wordmark, as decided on
@@ -150,9 +144,9 @@ as shape alone.
 
 **Done 2026-10-09.** What it decided is in `design.md`: [motion](design.md#motion).
 
-`Ripcord.Motion.xaml` defines three durations (83, 150 and 250 ms) and two easings, and the review of
-2026-10-05 found nothing using them. Every animation in the app takes its timing from these, and every one is
-gated on `AppMotion.Enabled`.
+`Ripcord.Motion.xaml` defined three durations (83, 150 and 250 ms) and two easings, and nothing used them
+(review of 2026-10-05). Every animation in the app takes its timing from these, and every one is gated on
+`AppMotion.Enabled`.
 
 | Where | What | Token |
 |---|---|---|
@@ -174,14 +168,13 @@ every screen works and nothing moves.
 
 **Done 2026-10-09.** What it decided is in `design.md`: [pad and keyboard](design.md#pad-and-keyboard).
 
-- **The hint bar says what A does here.** Today it's always "A Select · B Back · Y Options". On a console card
-  it should be "A Play" (or "A Wake & play"); on a toggle, "A Toggle"; on a text field, "A Type". Only the verb
+- **The hint bar says what A does here.** It was always "A Select · B Back · Y Options". On a console card
+  it is "A Play" (or "A Wake & play"); on a toggle, "A Toggle"; on a text field, "A Type". Only the verb
   changes; the bar's shape doesn't.
-- **The first press is never lost.** Focus is placed on arrival on every page (mostly done); the remaining
-  case is a pad press right after the window regains focus.
-- **Sounds, maybe.** WinUI can play the system's navigation sounds (`ElementSoundPlayer`), which is what makes
-  the Xbox shell feel like a console. On while a pad is in use and off for the mouse is the console
-  convention. (Decision D: try it.)
+- **The first press is never lost.** Focus is placed on arrival on every page; the last case was a pad press
+  right after the window regains focus.
+- **Sounds.** WinUI can play the system's navigation sounds (`ElementSoundPlayer`), as the Xbox shell does. On
+  while a pad is in use and off for the mouse is the console convention. (Decision D: tried, and kept.)
 - **Keyboard:** Ctrl+, opens Settings, F11 toggles full screen, Esc steps back a level, and Tab order follows
   the reading order on every page. Nothing new, but it gets checked.
 
@@ -192,14 +185,13 @@ on each focused control.
 
 **Done 2026-10-09.**
 
-- **Rung 3 on 16:10** (audit C6): the letterbox bars are 60 px, too small for the sheet. A compact one-row
-  sheet that fits a 60 px bar, so the overlay stays the 16:9-only case. *Drafted differently,* rising out of
-  the bar, and reverted: it covered too much picture (owner, on a stream). *Instead* the panel keeps the overlay
-  on the left and the player can move and resize it; see `design.md`.
+- **Rung 3 on 16:10** (audit C6): the letterbox bars are 60 px, too small for the sheet. The plan was a compact
+  one-row sheet that fits a 60 px bar, so the overlay stays the 16:9-only case. A draft that rose out of the
+  bar was reverted: it covered too much picture (owner, on a stream). *Instead* the panel keeps the overlay on
+  the left and the player can move and resize it; see `design.md`.
 - **The High Contrast app icon:** contrast-qualified tile assets for the Store build, and a runtime icon swap
   for the zip build. *Done.*
-- **The title-bar buttons at 200%** (audit S1): compare against the WinUI Gallery before touching it.
-  *Settled:* a known WinUI bug
+- **The title-bar buttons at 200%** (audit S1): *Settled:* a known WinUI bug
   ([microsoft-ui-xaml#10344](https://github.com/microsoft/microsoft-ui-xaml/issues/10344)), left until a
   Windows App SDK release fixes it.
 
@@ -225,8 +217,8 @@ screen.
 Asked of the owner and answered on 2026-10-09:
 
 - **A. The hero's text steps up with the card** (Title to Title Large): **yes.** The alternative was a bigger
-  card with the same text, which is what `design.md`'s "Windows owns text size" reads as literally. Stepping
-  the platform's own ramp at breakpoints is responsive layout, not a second text-size setting.
+  card with the same text. Stepping the platform's own ramp at breakpoints is responsive layout, not a second
+  text-size setting.
 - **B. Welcome gets the wordmark: yes, on Welcome and About.** The 2026-09-24 decision keeps it off the empty
   home, a task screen; Welcome is the one introduction, and About, which already carried it, is the page about
   Ripcord itself (amended after the showcase review).
@@ -238,6 +230,6 @@ Asked of the owner and answered on 2026-10-09:
 Asked during the showcase review and answered the same day:
 
 - **E. Home sits in the page column.** Its title was at a different place for one, three and no consoles, and
-  never where the other pages put theirs. Now the hero grows with the window up to the column's width, the grid
-  fills the column from its left edge (two cards a row), and the empty state is centred in it. The other options
-  were a wider gallery for the grid alone, or leaving Home as the one page that isn't a column.
+  never where the other pages put theirs. The hero grows with the window up to the column's width, the grid
+  fills the column from its left edge (two cards a row), and the empty state is centred in it. The other
+  options were a wider gallery for the grid alone, or leaving Home as the one page that isn't a column.

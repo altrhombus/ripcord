@@ -1,7 +1,7 @@
 // Everything ripcord-lab prints goes through an IdentifierRedactor, so a hardware run's output is already safe
-// to paste into the journal: console names, addresses, account ids, MACs and keys come out as the placeholders
+// to paste into a record: console names, addresses, account ids, MACs and keys come out as the placeholders
 // docs/README.md lists. --show-identifiers prints them raw, for debugging on your own machine. The sign-in URL
-// is raw either way, since it is for opening, not for a record. The counterpart of ProtocolLab's LabOutput.
+// is raw either way, since it is for opening, not for a record.
 
 import Foundation
 import RipcordKit

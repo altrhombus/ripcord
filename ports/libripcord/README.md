@@ -1,23 +1,22 @@
 # libripcord — the portable protocol core
 
-The PS5 Remote Play protocol in portable C99, shared by every Ripcord port. The macOS client used it until
-2026-09-26, when it moved to the Rust engine. No console SDK, no platform headers, no `#ifdef` naming a target.
+The PS5 Remote Play protocol in portable C99, shared by every Ripcord port. No console SDK, no platform
+headers, no `#ifdef` naming a target.
 
-**Its scope, from 2026-09-25.** [`docs/engine-plan.md`](../../docs/engine-plan.md) gives the first-class
-clients a Rust engine that presents this core's contract (`client/halyard_client.h`). This is now **the
-console ports' core**: it keeps its tests, its fuzz harnesses and its CI job, and it takes fixes and the
-protocol work a port needs, but it no longer promises parity with the first-class clients. Until the Rust
-engine reaches parity it is also the other implementation that engine is differentially tested against. It
-is retired when the last port moves off it or is retired.
+It is the console ports' core. The first-class clients run the Rust engine
+([`docs/engine-plan.md`](../../docs/engine-plan.md)), which presents this core's contract
+(`client/halyard_client.h`). This core keeps its tests, its fuzz harnesses and its CI job, and takes fixes and
+the protocol work a port needs. It does not promise parity with the first-class clients, and it is retired
+when the last port moves off it or is retired.
 
-It lived at `ports/common` until 2026-09-24, and older records use that name. It moved to the top level
-when the macOS client (see [`docs/macos-plan.md`](../../docs/macos-plan.md)) chose it as its protocol core,
-because a first-class client depending on a folder called "ports" misdescribes both.
+The Rust engine is the reference implementation: it writes the known-answer vectors this core checks itself
+against, and `engine/ripcord-diff` tests the engine differentially against this core.
 
-This is not a library anyone designed. It is what was left over when the [3DS
-port](../ripcord-3ds) — written as a single-platform tree — was audited for a second target: **71 of
-its 88 source files referenced no operating system at all.** The entire coupling was three libctru
-calls in three files, plus sockets. Extracting it was mostly `git mv`.
+Older records call it `ports/common`, its path until 2026-09-24. The macOS client
+([`docs/macos-plan.md`](../../docs/macos-plan.md)) used it until 2026-09-26, when it moved to the Rust engine.
+
+It was extracted from the [3DS port](../ripcord-3ds), where 71 of 88 source files referenced no operating
+system. The coupling was three libctru calls in three files, plus sockets.
 
 ## What's here
 
@@ -42,22 +41,21 @@ tests/      the host-side known-answer suite (4,702 assertions on 2026-09-25), p
 tools/      gen_constants.py, udp_link_test_sender.py, build-mbedtls.sh + its minimal config
 ```
 
-Dependency direction matches the .NET side's: `halyard/` depends on `crypto/`, never the reverse, and
-`crypto/` knows nothing about PlayStation. `discovery/` and `net/` answer network questions rather than
-protocol ones and depend on neither.
+Dependency direction matches the dotnet client's: `halyard/` depends on `crypto/`, never the reverse, and
+`crypto/` knows nothing about PlayStation. `discovery/` and `net/` answer network questions, not protocol
+ones, and depend on neither.
 
 ## The seam
 
-[`platform/rc_platform.h`](platform/rc_platform.h) is the complete list of what this core asks of an
-OS: a monotonic millisecond clock, a sleep, a high-resolution tick, and a CSPRNG. Sockets are *not* in
-it — they are called as plain BSD names, which was expected to need a ~12-call seam on Vita and turned
-out not to: vitasdk ships POSIX socket headers whose names also link. The header records what that does
-and does not settle.
+[`platform/rc_platform.h`](platform/rc_platform.h) is the complete list of what this core asks of an OS: a
+monotonic millisecond clock, a sleep, a high-resolution tick, and a CSPRNG. Sockets are not in it. They are
+called as plain BSD names, and vitasdk ships POSIX socket headers whose names also link. The header records
+what that does and does not settle.
 
-The rule is: **nothing goes in that header that only one platform needs.** A seam earns its place by
-having at least two real implementations. Anything a single port wants belongs in that port's tree,
-reached through a callback the port installs — which is how the media path works, and why decode/audio/
-present are absent from the seam despite being the largest platform surface any port has.
+The rule: nothing goes in that header that only one platform needs. A seam earns its place by having at least
+two real implementations. Anything a single port wants belongs in that port's tree, reached through a callback
+the port installs. That is how the media path works, and why decode, audio and present are absent from the
+seam.
 
 Three implementations have been written. Two are in this tree:
 
@@ -67,19 +65,18 @@ Three implementations have been written. Two are in this tree:
 | `tests/rc_platform_host.c` | plain POSIX, for the host tests |
 | *`rc_platform_vita.c`, on the Vita branch* | vitasdk — compiles and links; never run |
 
-Several of the findings recorded below came from the third — that sockets need no seam, that `inet_aton`
-is a BSD extension rather than C99 — so the evidence for this header's shape is real even though the file
-is not here yet. It arrives when that port does.
+The third is not in this tree and arrives when that port does. Two findings below came from it: sockets need
+no seam, and `inet_aton` is a BSD extension, not C99.
 
-The host one is not decoration. A header with one caller and one implementation is indirection, not a
-seam; the host build is what notices when a "portable" file quietly grows a dependency on a console.
+The host implementation is what makes this a seam: the host build notices when a "portable" file grows a
+dependency on a console.
 
 ## Building and testing
 
 No console, no cross-compiler, just a C compiler:
 
 ```sh
-# 1. Generate the known-answer vectors from the .NET implementation (from the repo root)
+# 1. Generate the known-answer vectors from the Rust engine (from the repo root)
 cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
 
 # 2. Run them
@@ -93,39 +90,37 @@ make -C ports/libripcord/tests fuzz-replay                 # any compiler, ASan+
 make -C ports/libripcord/tests fuzz-run FUZZ_CC=clang      # needs a clang with libFuzzer
 ```
 
-`make compile` exists because the runners stop at the socket boundary, which used to leave
-`net/rc_tcp.c`, `session/halyard_control_session.c`, `takion/takion_reliable_channel.c` and parts of
-`util/` compiled by the cross-compiler and by nothing else — the set where a platform assumption hides.
-Adding it immediately found two: `inet_aton` is a BSD extension rather than C99 (and
-vitasdk's documented helper is `sceNetInetPton` instead), and `clock_gettime` needs an explicit
-`_POSIX_C_SOURCE` under strict `-std=c99`.
+`make compile` exists because the runners stop at the socket boundary. Without it `net/rc_tcp.c`,
+`session/halyard_control_session.c`, `takion/takion_reliable_channel.c` and parts of `util/` were compiled
+only by the cross-compiler, and that is the set where a platform assumption hides. It found two: `inet_aton`
+is a BSD extension, not C99 (vitasdk's documented helper is `sceNetInetPton`), and `clock_gettime` needs an
+explicit `_POSIX_C_SOURCE` under strict `-std=c99`.
 
 The ECDH backend needs no package installed. `rc_ecdh.c` delegates P-256/P-521 to Mbed TLS (see
-`crypto/rc_ecdh.h` for why), and `tools/build-mbedtls.sh` cross-builds **only its ECP/MPI layer** — five
-translation units — from a pinned, SHA-256-verified 2.28.8 release into a gitignored directory. Nothing
-third-party is vendored into this tree, on the same reasoning that keeps the interop constants generated
-rather than copied.
+`crypto/rc_ecdh.h` for why), and `tools/build-mbedtls.sh` builds only its ECP/MPI layer, five translation
+units, from a pinned, SHA-256-verified 2.28.8 release into a gitignored directory. Nothing third-party is
+vendored into this tree, on the same reasoning that keeps the interop constants generated, not copied.
 
-That is the default (`ECDH_BACKEND=local`). `ECDH_BACKEND=mbedtls` links a system `libmbedcrypto`
-instead, and `ECDH_BACKEND=none` skips the ECDH cases and exits 0. Before the local build existed,
-`ecdh_test` skipped on any machine without `libmbedtls-dev`, so the curve agreement and the derived stream
-keys quietly went unchecked where nobody would notice. "Any machine with a C compiler and nothing else
-installed" is now true rather than aspirational.
+| `ECDH_BACKEND` | Effect |
+|---|---|
+| `local` (default) | Builds the pinned ECP/MPI layer as above |
+| `mbedtls` | Links a system `libmbedcrypto` |
+| `none` | Skips the ECDH cases; `ecdh_test` reports a skip and exits 0 |
 
-**A build can supply its own backend instead.** Defining `RC_ECDH_EXTERNAL_BACKEND` compiles only the
-backend-neutral half of `rc_ecdh.c`, and the build provides the five backend entry points itself. The macOS
-client did this with CryptoKit, checked by running this tree's `tests/ecdh_test.c` against it, until it moved
-to the Rust engine on 2026-09-26; the seam stays for any port whose platform has its own implementation.
+A build can supply its own backend. Defining `RC_ECDH_EXTERNAL_BACKEND` compiles only the backend-neutral
+half of `rc_ecdh.c`, and the build provides the five backend entry points itself. The macOS client did this
+with CryptoKit, checked by running this tree's `tests/ecdh_test.c` against it. The seam stays for any port
+whose platform has its own implementation.
 
-The version is pinned to 2.28.8 because that is what devkitPro packages as `3ds-mbedtls`: one version,
-one `rc_ecdh.c`, two ports.
+The version is pinned to 2.28.8 because that is what devkitPro packages as `3ds-mbedtls`: one version, one
+`rc_ecdh.c`, two ports.
 
 ## Fuzzing
 
 This core parses bytes from the LAN and from a console, much of it before anything is authenticated:
-discovery replies from whatever answers a broadcast, the Takion handshake, SACK, DATA and reassembly,
-and the stream headers. It is C, so a length it trusts is a memory-safety bug rather than an exception.
-`tests/fuzz/` has one harness per surface:
+discovery replies from whatever answers a broadcast, the Takion handshake, SACK, DATA and reassembly, and the
+stream headers. It is C, so a length it trusts is a memory-safety bug. `tests/fuzz/` has one harness per
+surface:
 
 | Harness | Reaches |
 |---|---|
@@ -158,6 +153,6 @@ the same reasoning.
 
 ## Not part of `Ripcord.slnx`
 
-`dotnet build` cannot build this and never will. Sharing a repository with Ripcord buys shared specs,
-shared constants and shared test vectors; it does not mean sharing a build system with cross-compilers
-for other CPUs and other operating systems.
+`dotnet build` cannot build this and never will. Sharing a repository with Ripcord buys shared specs, shared
+constants and shared test vectors. It does not mean sharing a build system with cross-compilers for other
+CPUs and other operating systems.

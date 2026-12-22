@@ -5,27 +5,15 @@ using Ripcord.Core.Platform;
 namespace Ripcord.Cloud.Halyard;
 
 /// <summary>
-/// Where the OAuth client credential comes from at runtime.
+/// Where the OAuth client credential comes from at runtime. Three sources, in strict precedence: the
+/// environment, then a <c>client.json</c> in the platform config directory, then whatever this build bundled
+/// (<see cref="HalyardBundledClient"/>). Absent all three, the result is
+/// <see cref="HalyardClientConfig.Unconfigured"/>, which is what a <c>-p:BundleOAuthClient=false</c> build gets;
+/// LAN play needs none of it.
 ///
 /// <para>
-/// Three sources, in strict precedence: the environment, then a <c>client.json</c> in the platform config
-/// directory, then whatever this build bundled (<see cref="HalyardBundledClient"/>). The environment is for the
-/// console harness and a developer shell and wins outright, so a variable set for one command overrides
-/// everything. The file is for an installed app — it is how a user with their own registered client points the
-/// shipped binary at it without rebuilding. The bundle is the fallback that makes sign-in work out of the box.
-/// </para>
-///
-/// <para>
-/// Absent all three, the result is <see cref="HalyardClientConfig.Unconfigured"/>, which reports
-/// <see cref="HalyardClientConfig.IsConfigured"/> false and makes every account surface say so. That is what a
-/// <c>-p:BundleOAuthClient=false</c> build gets, and it is not a failure state — LAN play needs none of it.
-/// </para>
-///
-/// <para>
-/// <b><c>client.json</c> holds a secret and is never committed</b> (it is in <c>.gitignore</c>). It is not
-/// encrypted at rest, unlike the refresh token next door in <c>account.json</c>: this one authenticates an
-/// application rather than a person, and the bundled copy ships in every build, so encrypting it would be
-/// theatre.
+/// <c>client.json</c> holds a secret and is never committed (it is in <c>.gitignore</c>). It is not encrypted at
+/// rest: it authenticates an application, not a person, and the bundled copy ships in every build.
 /// </para>
 /// </summary>
 public static partial class HalyardClientConfigFile
@@ -42,14 +30,8 @@ public static partial class HalyardClientConfigFile
     private partial class ClientConfigContext : JsonSerializerContext;
 
     /// <summary>
-    /// Load the credential: environment, then <c>client.json</c>, then whatever this build bundled, then
-    /// nothing.
-    ///
-    /// <para>
-    /// The bundled credential is deliberately <em>last</em>. Anyone who has their own registered client — or
-    /// who is testing against a different one — must be able to override what shipped without rebuilding, and
-    /// a bundle that won the lookup would make that impossible.
-    /// </para>
+    /// Load the credential: environment, then <c>client.json</c>, then whatever this build bundled, then nothing.
+    /// The bundle is last, so an override wins without a rebuild.
     /// </summary>
     public static HalyardClientConfig Load(IPlatformPaths? paths = null)
     {
@@ -85,15 +67,13 @@ public static partial class HalyardClientConfigFile
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // A malformed credential file means "not configured", which every surface already renders. Throwing
-            // here would take down startup over a file the user may not know exists.
+            // A malformed credential file means "not configured"; it must not throw at startup.
             return HalyardClientConfig.Unconfigured;
         }
     }
 
     /// <summary>
-    /// Write a credential, for a settings surface that lets the user supply one. Returns the path written, so
-    /// the surface can tell the user where it went.
+    /// Write a credential, for a settings surface that lets the user supply one. Returns the path written.
     /// </summary>
     public static string Save(HalyardClientConfig config, IPlatformPaths? paths = null)
     {

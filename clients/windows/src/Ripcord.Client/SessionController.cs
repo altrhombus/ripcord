@@ -8,19 +8,13 @@ using Ripcord.Core.Sessions;
 namespace Ripcord.Client;
 
 /// <summary>
-/// Owns a streaming session's whole life: connect, watch, degrade, reconnect, tear down. It is what assigns
-/// <see cref="SessionState.Degraded"/> and <see cref="SessionState.Reconnecting"/>, so a Wi-Fi blip does not
-/// end a session permanently.
-///
-/// <para>
-/// Everything external is injected (session factory, sink, input, power, clock, delay), so the entire policy —
-/// including backoff timing and stall handling — is unit-testable without a console, a GPU, or a real delay.
-/// </para>
+/// Owns a streaming session's whole life: connect, watch, degrade, reconnect, tear down. It assigns
+/// <see cref="SessionState.Degraded"/> and <see cref="SessionState.Reconnecting"/>.
 ///
 /// <para>
 /// Threading: <see cref="StartAsync"/> launches one background loop. All state transitions happen on that loop
-/// or under <see cref="_gate"/>; <see cref="Status"/> observers are notified from whichever thread caused the
-/// change, so a UI consumer must marshal to its own dispatcher (the app layer does this).
+/// or under <see cref="_gate"/>. <see cref="Status"/> observers are notified from whichever thread caused the
+/// change, so a UI consumer must marshal to its own dispatcher.
 /// </para>
 /// </summary>
 public sealed class SessionController : IAsyncDisposable
@@ -54,19 +48,9 @@ public sealed class SessionController : IAsyncDisposable
     private SessionStatistics? _lastStats;
 
     /// <param name="sessionFactory">
-    /// Opens a session, once per connect attempt including reconnects.
-    ///
-    /// <para>
-    /// Asynchronous because a session reached through the account rendezvous is a cloud round trip that takes
-    /// tens of seconds before there is anything to hand back. The token is the connect's own, so a user who
-    /// leaves the page mid-rendezvous cancels it rather than waiting it out.
-    /// </para>
-    ///
-    /// <para>
-    /// Whatever it returns is disposed by this controller and must own everything it needs: a route that holds
-    /// extra machinery open (an association, a push channel) hands back a session that disposes them with
-    /// itself.
-    /// </para>
+    /// Opens a session, once per connect attempt including reconnects. The token is the connect's own, so
+    /// cancelling it abandons the attempt. The controller disposes what it returns, so the session must own
+    /// everything it holds open (an association, a push channel) and dispose it with itself.
     /// </param>
     public SessionController(
         Func<CancellationToken, Task<IStreamingSession>> sessionFactory,
@@ -100,9 +84,8 @@ public sealed class SessionController : IAsyncDisposable
     public SessionStatistics? LastStatistics => _lastStats;
 
     /// <summary>
-    /// Whether the session should ask the console to rest when it ends. The app sets this from the disconnect
-    /// prompt just before tearing down; it forwards to the live session and is remembered so a later session
-    /// (reconnect) inherits the choice rather than reverting to the connect-time default.
+    /// Whether the session asks the console to rest when it ends. Forwarded to the live session and remembered,
+    /// so a reconnected session inherits the choice.
     /// </summary>
     public bool RestConsoleOnDisconnect
     {
@@ -130,17 +113,14 @@ public sealed class SessionController : IAsyncDisposable
 
     /// <summary>
     /// Set by <see cref="StopAsync"/>, the one disconnect a person asks for. Only that teardown may rest the
-    /// console: the others replace a stalled or dropped session, and resting on those would let a flapping
-    /// connection with the setting on put the console to sleep between reconnect attempts. The C core and the
-    /// Rust engine rest only on a disconnect a person asked for.
+    /// console; the others replace a stalled or dropped session.
     /// </summary>
     private volatile bool _stopRequested;
 
     /// <summary>
-    /// While true, controller frames are dropped instead of forwarded to the console. Used when an in-app
-    /// overlay — the disconnect prompt — takes the pad, so button presses drive the dialog rather than leaking
-    /// into the game behind it. Setting it true also sends one neutral frame, so a gesture that was being held
-    /// when the overlay opened (the exit combo) is released on the console rather than left stuck down.
+    /// While true, controller frames are dropped instead of forwarded to the console, for when an in-app overlay
+    /// takes the pad. Setting it true also sends one neutral frame, so a gesture held when the overlay opened is
+    /// released on the console.
     /// </summary>
     public bool SuspendInputForwarding
     {
@@ -174,8 +154,8 @@ public sealed class SessionController : IAsyncDisposable
     private int _inputSuspended;
 
     /// <summary>
-    /// How many statistics samples have arrived this session. Lets the UI distinguish "RTT is genuinely near
-    /// zero" from "the RTT metric is not being fed", which an integer millisecond reading could not.
+    /// How many statistics samples have arrived this session. Lets the UI tell a near-zero RTT from an RTT
+    /// metric that is not being fed.
     /// </summary>
     public long StatisticsSampleCount => _statsSampleCount;
 
@@ -207,14 +187,9 @@ public sealed class SessionController : IAsyncDisposable
     }
 
     /// <summary>
-    /// What the adaptive controller thinks the quality should be, or null with no live session.
-    ///
-    /// <para>
-    /// This is a <em>recommendation</em>, and only partly actionable mid-session: the bitrate does reach the
-    /// console via CONNECTION_QUALITY, but that message has no resolution or frame-rate field — those are fixed
-    /// by the launchSpec at session start and can only change on a reconnect. So a recommended resolution below
-    /// what is being received is expected, not a failure to apply it.
-    /// </para>
+    /// What the adaptive controller thinks the quality should be, or null with no live session. A recommendation:
+    /// the bitrate reaches the console via CONNECTION_QUALITY, but resolution and frame rate are fixed by the
+    /// launchSpec at session start and change only on a reconnect.
     /// </summary>
     public BitrateDecision? RecommendedQuality
     {
@@ -305,16 +280,13 @@ public sealed class SessionController : IAsyncDisposable
     }
 
     /// <summary>
-    /// The lifecycle loop: connect, then watch until the session ends, then decide whether to reconnect.
-    /// Structured as one loop rather than event callbacks so the order of transitions is obvious and testable.
+    /// The lifecycle loop: connect, watch until the session ends, then decide whether to reconnect.
     /// </summary>
     private async Task RunAsync(CancellationToken cancellationToken)
     {
         int attempt = 0;
 
-        // Why the last attempt stopped, carried into the next one, so a reconnect attempt's status says what
-        // failed for the whole of the attempt and not only during the backoff before it. With early backoffs
-        // of a second or two, a reason shown only then would flicker past.
+        // Why the last attempt stopped, so the next attempt's status can say what failed.
         string? lastReason = null;
 
         // Whether this controller has streamed at all. Until it has, a retry is still the first connect: it says
@@ -366,9 +338,8 @@ public sealed class SessionController : IAsyncDisposable
                         break;
                     }
 
-                    // The console ended it on purpose: no reconnect, and above all no wake. Every reconnect wakes the
-                    // console first (WakeBeforeRetry), so a console rested from its own menu, or by its own timer,
-                    // would be woken straight back up.
+                    // The console ended it on purpose: no reconnect and no wake. Every reconnect wakes the console
+                    // first (WakeBeforeRetry), which would undo a rest the console chose.
                     if (endKind == SessionEndKind.EndedByConsole
                         || (endKind == SessionEndKind.Unknown && IsEndedByConsole(endReason)))
                     {
@@ -376,13 +347,8 @@ public sealed class SessionController : IAsyncDisposable
                         return;
                     }
 
-                    // Only a session that LASTED resets the budget.
-                    //
-                    // Resetting on connect would make MaxReconnectAttempts unreachable in the one case that
-                    // needs it. A console on its way into rest mode completes the handshake and drops it
-                    // immediately, so every attempt would count as a success, the budget would reset every
-                    // time, and the loop would run forever (observed on hardware: the console went back to
-                    // sleep and the client reconnected indefinitely).
+                    // Only a session that lasted resets the budget. A console entering rest mode completes the
+                    // handshake and drops it at once, so resetting on connect would loop forever.
                     if (_clock() - streamingSince >= _options.MinimumHealthySession)
                     {
                         attempt = 1;
@@ -400,8 +366,7 @@ public sealed class SessionController : IAsyncDisposable
                         return;
                     }
 
-                    // Backoff on a flap too. Reconnecting instantly into a console that is shutting down
-                    // makes a tight loop rather than a slow one.
+                    // Back off on a flap too, so a console that is shutting down is not retried in a tight loop.
                     lastReason = endReason ?? "The stream dropped as soon as it started.";
 
                     TimeSpan flapBackoff = BackoffFor(attempt);
@@ -425,8 +390,8 @@ public sealed class SessionController : IAsyncDisposable
 
                 await TeardownSessionAsync().ConfigureAwait(false);
 
-                // Retrying an unretryable failure just burns time and hides the real problem. A console that ended
-                // the session while it was starting has answered, too: retrying would wake it to ask again.
+                // An unretryable failure is not retried. Nor is a console that ended the session while it was
+                // starting: retrying would wake it to ask again.
                 if (!outcome.Retryable || outcome.EndedByConsole)
                 {
                     Transition(SessionLifecycle.Failed, outcome.Detail);
@@ -483,15 +448,14 @@ public sealed class SessionController : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            // The loop must never fault silently: that would leave the UI showing "Connecting…" forever.
+            // The loop must never fault silently, or the UI would show "Connecting…" forever.
             Transition(SessionLifecycle.Failed, $"Unexpected error: {ex.Message}");
         }
     }
 
     /// <summary>
-    /// Exponential backoff for a given attempt, capped at <see cref="SessionControllerOptions.MaxBackoff"/>.
-    /// Deterministic (no jitter) so the policy stays testable, and public so a UI can show the user how long
-    /// the next attempt is away rather than leaving them guessing.
+    /// Exponential backoff for an attempt, capped at <see cref="SessionControllerOptions.MaxBackoff"/>.
+    /// Deterministic, with no jitter.
     /// </summary>
     public TimeSpan BackoffFor(int attempt)
     {
@@ -500,8 +464,8 @@ public sealed class SessionController : IAsyncDisposable
     }
 
     /// <summary>
-    /// The token a live session was opened with, armed to cancel if the attempt overran and disarmed once it
-    /// succeeded. Held here because the session outlives the attempt and this must outlive the session.
+    /// The token a live session was opened with: armed to cancel if the attempt overruns, disarmed once it
+    /// succeeds. Disposed after the session, which outlives the attempt.
     /// </summary>
     private CancellationTokenSource? _attemptLifetime;
 
@@ -509,25 +473,14 @@ public sealed class SessionController : IAsyncDisposable
     /// One connect attempt, with a deadline it cannot exceed.
     ///
     /// <para>
-    /// <b>Why the deadline exists.</b> <see cref="SessionControllerOptions.MaxReconnectAttempts"/> bounds how
-    /// many attempts there are and says nothing about one that never returns, which is a window reading
-    /// "Connecting…" indefinitely.
+    /// The deadline cancels the attempt; it does not just stop waiting for it. An account-route attempt left
+    /// running stays joined to its cloud session, and a cloud session nobody is in makes a console refuse every
+    /// later connection until it is restarted.
     /// </para>
     ///
     /// <para>
-    /// <b>Why it is armed and disarmed rather than simply waited out.</b> Stopping the wait
-    /// (<c>Task.WaitAsync</c>) leaves the attempt running, and an account-route attempt that is still running
-    /// is still <em>joined to its cloud session</em>, which it leaves only on its own teardown path. A cloud
-    /// session nobody is in is the half-open-session state that makes a console refuse every later connection
-    /// until it is restarted. Cancelling is the only ending that releases what the attempt holds.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>And why it cannot simply be a cancelling token.</b> The session keeps the token it was opened with
-    /// for its whole lifetime — <c>HalyardAccountPairing</c> links its connection lifetime to it and the push
-    /// loop runs until that is cancelled — so a token that cancelled itself two minutes in would tear down a
-    /// working stream at the two-minute mark. Hence: armed for the attempt, disarmed the moment it succeeds,
-    /// and disposed with the session rather than with the attempt.
+    /// The session keeps the token it was opened with for its whole lifetime, so the deadline is armed for the
+    /// attempt, disarmed the moment it succeeds, and disposed with the session.
     /// </para>
     /// </summary>
     private async Task<ConnectOutcome> ConnectWithinDeadlineAsync(CancellationToken cancellationToken)
@@ -562,9 +515,8 @@ public sealed class SessionController : IAsyncDisposable
             return outcome;
         }
 
-        // Disarm, then check: the timer can fire between the attempt reporting success and this line. A
-        // session opened on an already-cancelled token is not a session, and reporting it as connected would
-        // hand the loop something that is about to fall over.
+        // Disarm, then check: the timer can fire between the attempt reporting success and this line, and a
+        // session opened on a cancelled token is not connected.
         attemptLifetime.CancelAfter(Timeout.InfiniteTimeSpan);
 
         if (attemptLifetime.IsCancellationRequested)
@@ -586,8 +538,8 @@ public sealed class SessionController : IAsyncDisposable
 
     private readonly record struct ConnectOutcome(bool Connected, bool Retryable, string Detail, bool EndedByConsole = false);
 
-    // The armed deadline, so a hold can pause it. All four under _deadlineGate, which is its own lock because a
-    // hold is taken and released on the UI thread and must not contend with anything else here.
+    // The armed deadline, so a hold can pause it. All four under _deadlineGate, its own lock because a hold is
+    // taken and released on the UI thread and must not contend with anything else here.
     private readonly Lock _deadlineGate = new();
     private CancellationTokenSource? _deadlineCts;
     private TimeSpan _deadlineLeft;
@@ -598,11 +550,9 @@ public sealed class SessionController : IAsyncDisposable
     private static readonly TimeSpan DeadlineFloorAfterHold = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Stop the connect attempt's deadline while a person is answering it, the login passcode prompt being the
-    /// case. The time spent on the prompt is theirs, not the console's, and counting it would end an attempt under
-    /// a prompt left open: the deadline would cancel it and the controller would reconnect. Disposing the
-    /// returned hold restarts the deadline with what was left, and never less than a short floor. A no-op when
-    /// no attempt is armed. Safe from any thread.
+    /// Pause the connect attempt's deadline while a person is answering it, the login passcode prompt being the
+    /// case. Disposing the returned hold restarts the deadline with what was left, and never less than a short
+    /// floor. A no-op when no attempt is armed. Safe from any thread.
     /// </summary>
     public IDisposable HoldConnectDeadline()
     {
@@ -705,13 +655,9 @@ public sealed class SessionController : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            // Retryable: opening a session reaches the network, so this covers a rendezvous that timed out or a
-            // console that was busy -- transient things worth another attempt.
-            //
-            // Except an explicit refusal. The account route registers its session here, and a console that answers
-            // 401 or 403 has said no; retrying it twice, with a wake through PlayStation Network before each, spends
-            // over a minute before the same answer is shown. Only those two codes:
-            // the rest of this path's failures, a rendezvous that never completed among them, do clear on a retry.
+            // Retryable: opening a session reaches the network, and a rendezvous that timed out or a busy console
+            // can clear. Except an explicit refusal: on the account route a console that answers 401 or 403 has
+            // said no. Only those two codes.
             bool refused = ex.Message.Contains("(HTTP 403", StringComparison.OrdinalIgnoreCase)
                 || ex.Message.Contains("(HTTP 401", StringComparison.OrdinalIgnoreCase);
 
@@ -771,9 +717,8 @@ public sealed class SessionController : IAsyncDisposable
                || endReason.StartsWith("The console closed the control connection", StringComparison.Ordinal));
 
     /// <summary>
-    /// Whether a handshake failure is worth retrying. Conservative: retry unless the reason clearly indicates a
-    /// problem repetition cannot fix (missing pairing, rejected credentials). A misclassified transient failure
-    /// costs one wasted retry; a misclassified permanent one costs the user a minute of false hope.
+    /// Whether a handshake failure is worth retrying: yes, unless the reason clearly names a problem repetition
+    /// cannot fix (missing pairing, rejected credentials).
     /// </summary>
     private static bool IsRetryable(string reason)
     {
@@ -782,18 +727,16 @@ public sealed class SessionController : IAsyncDisposable
             "not paired", "registration", "registkey", "credential", "unauthor",
             "rejected (403", "rejected (401", "control secrets",
 
-            // The session's own wording is "/sess/init rejected (HTTP 403, …)", which the two above do not match;
-            // without these a console refusing the session is retried with a wake before each.
+            // The session's own wording is "/sess/init rejected (HTTP 403, …)", which the two above do not match.
             // [X]: whether a console still waking can answer 403 is unchecked.
             "rejected (http 403", "rejected (http 401",
 
             // A pairing with no companion key can't derive the control key however often it is tried.
             "pair the console again",
 
-            // The login passcode: cancelled, impossible to enter here, or wrong too many times. Asking again just
-            // asks the person the same question, and a cancel retried is a prompt that comes straight back.
-            // "Accepted the passcode but didn't start a session" is deliberately not here: that one does clear
-            // on a reconnect.
+            // The login passcode: cancelled, impossible to enter here, or wrong too many times.
+            // "Accepted the passcode but didn't start a session" is deliberately not here: it clears on a
+            // reconnect.
             "sign-in cancelled", "no passcode entry is available", "rejected the passcode",
         ];
 
@@ -808,10 +751,7 @@ public sealed class SessionController : IAsyncDisposable
         return true;
     }
 
-    /// <summary>
-    /// Route media and input, and stamp frame arrivals for the watchdog. The controller sits between session and
-    /// pipeline precisely so it can observe liveness without depending on the render stack.
-    /// </summary>
+    /// <summary>Route media and input, and stamp frame arrivals for the watchdog.</summary>
     private void Subscribe(IStreamingSession session)
     {
         _videoSub = session.VideoFrames.Subscribe(new Sink<EncodedVideoFrame>(frame =>
@@ -839,7 +779,7 @@ public sealed class SessionController : IAsyncDisposable
         {
             _inputSub = _controllerInput.Subscribe(new Sink<ControllerStateFrame>(frame =>
             {
-                // Dropped, not queued, while an overlay owns the pad — see SuspendInputForwarding.
+                // Dropped, not queued, while an overlay owns the pad (SuspendInputForwarding).
                 if (Volatile.Read(ref _inputSuspended) == 0)
                 {
                     session.InputSink.SubmitControllerState(frame);
@@ -847,25 +787,17 @@ public sealed class SessionController : IAsyncDisposable
             }));
         }
 
-        // Hand the session's rate controller the device's power/thermal state, and keep it current, so quality
-        // differs between mains power and a throttling handheld.
+        // Give the session's rate controller the device's power and thermal state, and keep it current.
         session.BandwidthController.ReportThermalPowerState(_power.Current);
         _power.Changed += OnPowerChanged;
 
-        // Close the resynchronisation loop: the decoder decides it cannot catch up, the session asks the
-        // console for a fresh IDR. The controller is the only place that knows about both.
+        // When the decoder cannot catch up, the session asks the console for a fresh IDR.
         _pipeline.KeyFrameRequested += OnKeyFrameRequested;
     }
 
     /// <summary>
-    /// Emit a trace event when the bandwidth controller's decision changes.
-    ///
-    /// <para>
-    /// Deliberately here rather than inside the controller itself: Ripcord.Core has no project references at
-    /// all, and that is worth protecting — it is the assembly a second front end links, and the whole reason the
-    /// core builds and tests away from Windows. One trace call is not worth giving it a dependency, so the
-    /// observability layer observes instead.
-    /// </para>
+    /// Emit a trace event when the bandwidth controller's decision changes. Traced here because Ripcord.Core has
+    /// no project references.
     /// </summary>
     private void TraceQualityChanges(IStreamingSession session)
     {
@@ -964,8 +896,8 @@ public sealed class SessionController : IAsyncDisposable
     }
 
     /// <summary>
-    /// Watch a live session. Returns when it needs replacing — either the session closed itself, or video has
-    /// been absent long enough that reconnecting is the better bet.
+    /// Watch a live session. Returns when it needs replacing: the session closed itself, or video has been absent
+    /// past the reconnect threshold.
     /// </summary>
     private async Task WatchSessionAsync(CancellationToken cancellationToken)
     {
@@ -995,13 +927,9 @@ public sealed class SessionController : IAsyncDisposable
 
             double sinceFrame = SinceLastFrameOrConnectMs();
 
-            // A stalled PICTURE is not the same as a stalled SESSION. A completely static scene — a pause menu with
-            // no animation — gives the encoder nothing to send, so frames legitimately stop while the console is
-            // healthy and still talking to us. Escalating on frames alone would show "Video has stopped" and then
-            // tear down a perfectly good session because the user paused their game.
-            //
-            // Console activity is the discriminator: our own loss-report loop is timer-driven and keeps producing
-            // statistics regardless, so only inbound datagrams prove the far end is alive.
+            // A stalled picture is not a stalled session: a static scene gives the encoder nothing to send while
+            // the console is healthy. Only inbound datagrams prove the far end is alive; our own loss-report loop
+            // is timer-driven and produces statistics regardless.
             double? sinceConsole = session.MillisecondsSinceConsoleActivity;
             bool consoleStillTalking =
                 sinceConsole is double quiet && quiet < _options.StallTimeout.TotalMilliseconds;
@@ -1009,11 +937,7 @@ public sealed class SessionController : IAsyncDisposable
             if (consoleStillTalking)
             {
                 // Healthy but idle. Recover the lifecycle if a previous dip had degraded it, then keep watching.
-                //
-                // CONTINUE, not return: returning exits this watchdog loop, which is precisely how the outer
-                // session loop is told to replace the session — so an early `return` here would cause the
-                // reconnect it is written to prevent. The two exits differ by one keyword and mean opposite
-                // things.
+                // Must be continue, not return: returning tells the outer loop to replace the session.
                 if (Lifecycle == SessionLifecycle.Degraded)
                 {
                     Transition(SessionLifecycle.Streaming, "Connected.");
@@ -1024,7 +948,7 @@ public sealed class SessionController : IAsyncDisposable
 
             if (sinceFrame >= _options.ReconnectAfterStall.TotalMilliseconds)
             {
-                // Long enough that this is not a dropped IDR — replace the session.
+                // Too long for a dropped IDR: replace the session.
                 return;
             }
 
@@ -1037,15 +961,15 @@ public sealed class SessionController : IAsyncDisposable
             }
             else if (Lifecycle == SessionLifecycle.Degraded)
             {
-                // Recovered without a reconnect, which is the common case for a brief dip.
+                // Recovered without a reconnect.
                 Transition(SessionLifecycle.Streaming, "Connected.");
             }
         }
     }
 
     /// <summary>
-    /// Time to measure a stall against: since the last frame, or — before any frame has arrived — since the
-    /// handshake, so a session that connects but never delivers video is still caught.
+    /// Time to measure a stall against: since the last frame or, before any frame, since the handshake, so a
+    /// session that connects but never delivers video is still caught.
     /// </summary>
     private double SinceLastFrameOrConnectMs()
     {
@@ -1074,17 +998,15 @@ public sealed class SessionController : IAsyncDisposable
 
         if (session is not null)
         {
-            // Rest only on a person's stop, and then as they last chose: a replacement session is seeded from the
-            // connect-time config, so the choice is applied here rather than trusted to have reached it. Any
-            // other teardown is on the way to a reconnect.
+            // Rest only on a person's stop, and then as they last chose. A replacement session is seeded from the
+            // connect-time config, so the choice is applied here.
             session.RestConsoleOnDisconnect = _stopRequested && _restConsoleOnDisconnect;
 
             try { await session.DisposeAsync().ConfigureAwait(false); }
             catch (Exception) { /* teardown races are not worth failing a reconnect over */ }
         }
 
-        // The disarmed deadline, which the session has been holding. Disposed after it rather than before:
-        // the session's own teardown may still be using the token it was opened with.
+        // The disarmed deadline. Disposed after the session, whose teardown may still use the token.
         CancellationTokenSource? lifetime = _attemptLifetime;
         _attemptLifetime = null;
         lifetime?.Dispose();
@@ -1097,9 +1019,7 @@ public sealed class SessionController : IAsyncDisposable
         var status = new SessionStatus(lifecycle, detail, attempt, nextRetry, reason);
         CurrentStatus = status;
 
-        // Trace every transition. A reconnect storm or a stall/recover cycle is invisible in an instantaneous UI
-        // but obvious in a capture timeline. The reason goes in the trace beside the detail; only the screen
-        // shows it apart from the sentence.
+        // Trace every transition, with the reason beside the detail.
         string traced = reason is null ? detail : $"{detail} ({reason})";
         RipcordEventSource.Log.SessionStateChanged(lifecycle.ToString(), traced);
         if (lifecycle == SessionLifecycle.Failed)

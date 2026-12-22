@@ -9,9 +9,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// End-to-end FEC through the demuxer: a frame is transmitted as source units (each <c>[2-byte size-ext][slice]</c>
-/// padded to a common size) plus Cauchy-RS parity units. Dropping a source unit but delivering enough parity must
-/// reconstruct the exact original frame — and NOT fire a loss/IDR request. Uses passthrough crypto.
+/// FEC through the demuxer: a frame is sent as source units (each <c>[2-byte size-ext][slice]</c> padded to
+/// a common size) plus Cauchy-RS parity units. Dropping a source unit but delivering enough parity must
+/// reconstruct the exact original frame and raise no loss/IDR request. Uses passthrough crypto.
 /// </summary>
 public class HalyardStreamDemuxerFecTests
 {
@@ -35,7 +35,7 @@ public class HalyardStreamDemuxerFecTests
         const int source = 3, fec = 2, padded = 44, total = source + fec; // 4-aligned, not 16-aligned
         int[] sliceLen = { 40, 30, 20 };
 
-        // Build the frame at its coded length: each source unit = [2-byte ext][slice][zero pad], then compute parity.
+        // The frame at its coded length: each source unit = [2-byte ext][slice][zero pad], then parity.
         var buf = new byte[total * padded];
         var slices = new byte[source][];
         for (int u = 0; u < source; u++)
@@ -60,8 +60,8 @@ public class HalyardStreamDemuxerFecTests
 
         int DataSize(int u) => 2 + sliceLen[u];
 
-        // Deliver source unit 0 first (fixes the padded size), DROP source unit 1, deliver source unit 2,
-        // then both parity units (full padded size each).
+        // Deliver source unit 0 (fixes the padded size), drop source unit 1, deliver source unit 2, then
+        // both parity units at the full padded size.
         demuxer.Ingest(VideoPacket(0, 0, total, fec, buf.AsSpan(0 * padded, DataSize(0))));
         demuxer.Ingest(VideoPacket(0, 2, total, fec, buf.AsSpan(2 * padded, DataSize(2))));
         demuxer.Ingest(VideoPacket(0, source + 0, total, fec, buf.AsSpan((source + 0) * padded, padded)));

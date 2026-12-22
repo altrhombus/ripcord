@@ -10,8 +10,8 @@ use std::os::raw::{c_char, c_int, c_long};
 use std::sync::{Mutex, MutexGuard};
 
 /// The C core is single-threaded by contract: `fec_reed_solomon_recover_source` keeps its matrices in
-/// `static` buffers (a 32 KB console stack is why), so two test threads recovering at once corrupt each other. The
-/// first run of these tests found exactly that. Every call into the C core holds this lock.
+/// `static` buffers, so two test threads recovering at once corrupt each other. Every call into the C
+/// core holds this lock.
 static C_CORE: Mutex<()> = Mutex::new(());
 
 fn c_core() -> MutexGuard<'static, ()> {

@@ -4,15 +4,8 @@ using Ripcord.Presentation.Resources;
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
-/// One console found on the network, as the add flow shows it. Everything here comes off the discovery reply
-/// (host-id, host-name, host-type, system version), so the list answers "which of these is yours?" with more
-/// than an address.
-///
-/// <para>
-/// A plain record rather than an <see cref="ObservableState{T}"/> view-model, because it has no mutable state:
-/// a console that changes is a new result rather than an edit to this one. Built through <see cref="From"/> so
-/// the derived strings are computed once instead of on every binding read.
-/// </para>
+/// One console found on the network, as the add flow shows it, from the discovery reply (host-id, host-name,
+/// host-type, system version). Immutable; build it with <see cref="From"/>.
 /// </summary>
 public sealed record DiscoveredConsoleCard(
     DiscoveredConsole Console,
@@ -23,9 +16,22 @@ public sealed record DiscoveredConsoleCard(
     string StatusLabel,
     StatusTone StatusTone,
     AccentRole Accent,
-    string AutomationName)
+    string AutomationName,
+    bool OnAccount = false,
+    Ripcord.Core.Consoles.PairedConsole? Added = null)
 {
-    public static DiscoveredConsoleCard From(DiscoveredConsole console)
+    /// <summary>
+    /// Already one of the player's consoles. Picking it goes to its card instead of pairing it again
+    /// (docs/console-flow.md, "The add page is one list").
+    /// </summary>
+    public bool IsAdded => Added is not null;
+
+    /// <summary>Builds the card for a discovered console.</summary>
+    /// <param name="console">The discovery result.</param>
+    /// <param name="onAccount">The signed-in account lists it too, so the row says it is in both places.</param>
+    /// <param name="added">The stored console it already is, if any.</param>
+    public static DiscoveredConsoleCard From(
+        DiscoveredConsole console, bool onAccount = false, Ripcord.Core.Consoles.PairedConsole? added = null)
     {
         ArgumentNullException.ThrowIfNull(console);
 
@@ -35,13 +41,20 @@ public sealed record DiscoveredConsoleCard(
         // The name the console broadcasts, falling back to its address if it broadcast nothing useful.
         string displayName = string.IsNullOrWhiteSpace(console.DisplayName) ? address : console.DisplayName;
 
+        // Each row says where the console was found.
+        string where = onAccount ? Strings.Discovered_HereAndOnAccount : Strings.Discovered_OnThisNetwork;
         string details = console.SystemVersion is { Length: > 0 } version
-            ? $"{family.ShortName} · {address} · System {version}"
-            : $"{family.ShortName} · {address}";
+            ? $"{where} · {family.ShortName} · {address} · System {version}"
+            : $"{where} · {family.ShortName} · {address}";
 
-        // A resting console is a perfectly good thing to pair with, so this is a statement of fact rather than a
-        // warning — but it is worth saying, because the console has to be awake to show a link code.
-        string statusLabel = console.IsAwake ? Strings.Discovered_Ready : Strings.Discovered_InRestMode;
+        // A resting console can be paired, but it must be awake to show a link code. An added one says only
+        // that it is added.
+        string statusLabel = added is not null
+            ? Strings.Discovered_Added
+            : console.IsAwake ? Strings.Discovered_Ready : Strings.Discovered_InRestMode;
+        StatusTone tone = added is not null
+            ? StatusTone.Neutral
+            : console.IsAwake ? StatusTone.Positive : StatusTone.Caution;
 
         return new DiscoveredConsoleCard(
             Console: console,
@@ -50,10 +63,12 @@ public sealed record DiscoveredConsoleCard(
             Address: address,
             Details: details,
             StatusLabel: statusLabel,
-            StatusTone: console.IsAwake ? StatusTone.Positive : StatusTone.Caution,
+            StatusTone: tone,
             Accent: family.Accent,
 
-            // Composed so a screen reader announces the whole card as one phrase, not four fragments.
-            AutomationName: $"{displayName}, {details}, {statusLabel}");
+            // One phrase for a screen reader.
+            AutomationName: $"{displayName}, {details}, {statusLabel}",
+            OnAccount: onAccount,
+            Added: added);
     }
 }

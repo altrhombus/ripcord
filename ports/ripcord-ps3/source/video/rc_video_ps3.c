@@ -12,23 +12,13 @@
 
 #define RC_VIDEO_BUFFERS 2
 
-/*
- * The RSX command buffer and the IO region it is mapped through.
- *
- * THE IO SIZE MUST BE A WHOLE NUMBER OF MEGABYTES, and the alignment must be 1 MB too. rsx.h: "a 1
- * MB-aligned IO buffer allocated in main memory, which size is a multiple of one megabyte". b80 passed
- * 512 KB; rsxInit answered 0x802100FF and the screen stayed black.
- *
- * Kept as an explicit multiple rather than a bare hex constant so the constraint is visible at the place
- * someone would change it.
- */
+/* The RSX IO region must be 1 MB-aligned and a whole number of megabytes (rsx.h), or rsxInit refuses. */
 #define RC_VIDEO_MB      (1024u * 1024u)
 
-/* The host buffer is allocated once at the largest size any attempt below asks for, so the sweep does
- * not have to reallocate - and every attempt's IO size must fit inside it. */
+/* The host buffer, allocated once. Every attempt's IO size in the sweep below must fit inside it. */
 #define RC_VIDEO_IO_MAX  (2u * RC_VIDEO_MB)
 
-/* The RSX scaler's staging buffer, sized for the largest source this port will ever be handed. */
+/* The RSX scaler's staging buffer, sized for the largest source this port is handed. */
 #define RC_VIDEO_STAGE_W     1920u
 #define RC_VIDEO_STAGE_H     1088u
 #define RC_VIDEO_STAGE_BYTES (RC_VIDEO_STAGE_W * RC_VIDEO_STAGE_H * 4u)
@@ -37,21 +27,12 @@ static gcmContextData *s_context;
 static void *s_host_addr;
 
 /*
- * THE STAGING BUFFER FOR THE RSX SCALER, and the reason the picture cannot simply be blitted from where
- * the decoder left it: rsxAddressToOffset answers for RSX-addressable memory, and the decoder's output
- * is ordinary main memory. So the picture is put here 1:1 first - no conversion, no scale, which is a
- * straight DMA - and the RSX 2D engine does the scaling out of it.
+ * The staging buffer for the RSX scaler. The 2D engine reads only RSX-addressable memory and the
+ * decoder's output is main memory, so the picture is copied here 1:1 first.
  *
- * Sized for a 1920x1088 source so a stream that is not 720p does not have to reallocate mid-session.
- *
- * ONE BUFFER IS ENOUGH ONLY BECAUSE OF THE CALLER'S ORDER. The RSX reads it asynchronously, so writing
- * the next picture into it while the last blit is still running would tear. The caller waits on
- * rc_video_present_ready before converting a picture, that call is true only once the previous FLIP
- * has completed, and the flip was queued into the same command buffer AFTER the blit. The RSX executes
- * in order, so a completed flip means a finished blit.
- *
- * If a caller is ever changed to blit without waiting for the previous flip, this needs a second
- * buffer on the same change.
+ * One buffer is enough only because the caller waits on rc_video_present_ready before converting a
+ * picture: a completed flip means the blit queued before it has finished reading. A caller that blits
+ * without waiting for the previous flip needs a second buffer.
  */
 static uint32_t *s_stage;
 static u32 s_stage_offset;
@@ -66,11 +47,7 @@ static int s_current;
 static rc_video_info s_info;
 static int s_open;
 static int s_gcm_module;
-/*
- * b105 dropped 890 of 891 pictures on "the display was busy" after the first frame flipped. The raw
- * status the check is reading is recorded so a run says whether the flip never completes or the
- * question is being asked wrongly - two very different faults behind one symptom.
- */
+/* Flip-status counters for the report: they tell a flip that never completes from a slow display. */
 static unsigned s_ready_calls;
 static uint64_t s_last_free_ms;
 static unsigned s_stall_ms;
@@ -104,41 +81,20 @@ int rc_video_open(rc_video_info *out)
         return 1;
     }
 
-    /*
-     * LOAD THE MODULES FIRST, because these libraries are PRXes and nothing in them exists until they
-     * are loaded.
-     *
-     * nm on the SDK's own libraries shows rsxInit and videoGetState as `D` symbols with matching _stub
-     * entries - PRX import pointers, not linked code. sprxlinker patches the call sites at build time,
-     * which is why this links and runs, but the module behind them still has to be resident at runtime.
-     * Without the load, rsxInit returned 0x802100FF with nothing on screen (b80, b81). Networking does
-     * not need it because PSL1GHT's netInitialize loads its own module.
-     *
-     * A module that is already loaded returns an error rather than success, so the return is recorded
-     * and not treated as fatal.
-     */
+    /* Load the modules first: these libraries are PRX imports, and rsxInit fails without them. A
+     * module that is already loaded returns an error, so the return is recorded and not fatal. */
     s_gcm_module = (int)sysModuleLoad(SYSMODULE_GCM_SYS);
     s_sysutil_module = (int)sysModuleLoad(SYSMODULE_SYSUTIL);
     out->gcm_module = s_gcm_module;
     out->sysutil_module = s_sysutil_module;
 
-    /* 1 MB alignment AND a whole number of megabytes - see RC_VIDEO_MB. */
+    /* 1 MB alignment and a whole number of megabytes: see RC_VIDEO_MB. */
     s_host_addr = memalign(RC_VIDEO_MB, RC_VIDEO_IO_MAX);
     if (s_host_addr == NULL)
         return fail(out, "memalign for the RSX IO region", 0);
 
-    /*
-     * TRY SEVERAL SIZES RATHER THAN BELIEVING ONE, as the log-directory probe in main.c does: a sweep
-     * costs one console round trip where a guess costs one each.
-     *
-     * What matters is the relationship between the two sizes. The command buffer is carved OUT of the
-     * IO region - rsxInit is documented to build a heap in what remains - so a 1 MB command buffer
-     * inside a 1 MB region leaves nothing for that heap. PSL1GHT's own convention is a small command
-     * buffer inside a much larger IO region.
-     *
-     * Ordered smallest-command-buffer first, so the most likely pair is also the first tried, and the
-     * one that works is reported.
-     */
+    /* Try several size pairs, smallest command buffer first. The command buffer is carved out of the
+     * IO region and rsxInit builds a heap in what remains, so the region must be the larger. */
     {
         static const struct { u32 cmd; u32 io; } kAttempts[] = {
             { 0x10000u,  1u * RC_VIDEO_MB },   /* 64 KB command buffer in 1 MB - PSL1GHT's usual shape */
@@ -172,14 +128,7 @@ int rc_video_open(rc_video_info *out)
     if (rc != 0)
         return fail(out, "videoGetState", (int)rc);
 
-    /*
-     * The state value is RECORDED AND NOT JUDGED.
-     *
-     * PSL1GHT defines VIDEO_STATE_DISABLED as 0 and ENABLED as 1, while samples in the wild treat 0 as
-     * the good case - so the polarity is genuinely ambiguous from here, and refusing to open the display
-     * on a guess would produce exactly the blank screen this is meant to explain. It goes in the report
-     * instead, where one hardware run settles it.
-     */
+    /* The state value is recorded and not judged: its polarity is ambiguous from PSL1GHT's headers. */
     out->video_state = (int)state.state;
 
     rc = videoGetResolution(state.displayMode.resolution, &resolution);
@@ -196,7 +145,7 @@ int rc_video_open(rc_video_info *out)
     if (rc != 0)
         return fail(out, "videoConfigure", (int)rc);
 
-    /* On vsync rather than immediately - the alternative tears, visibly. */
+    /* On vsync: flipping immediately tears. */
     gcmSetFlipMode(GCM_FLIP_VSYNC);
 
     for (i = 0; i < RC_VIDEO_BUFFERS; i++) {
@@ -213,11 +162,7 @@ int rc_video_open(rc_video_info *out)
         memset(s_buffer[i], 0, size);
     }
 
-    /*
-     * The staging buffer is allocated alongside the display buffers and a failure is NOT fatal: the SPE
-     * path does not need it, and refusing to open the display because an optional scaler could not get
-     * memory would trade a working picture for no picture at all.
-     */
+    /* The staging buffer is optional: the SPE path does not need it, so a failure is not fatal. */
     s_stage = (uint32_t *)rsxMemalign(128, RC_VIDEO_STAGE_BYTES);
     s_stage_ok = (s_stage != NULL && rsxAddressToOffset(s_stage, &s_stage_offset) == 0);
     if (s_stage_ok)
@@ -226,23 +171,9 @@ int rc_video_open(rc_video_info *out)
     gcmResetFlipStatus();
     s_current = 0;
 
-    /*
-     * WHAT THE TELEVISION ACTUALLY NEGOTIATED, recorded rather than inferred from how it looks.
-     *
-     * Three things depend on it:
-     *
-     *   INTERLACE. The buffer is a progressive frame and the RSX scans out fields from it. Nothing here
-     *   filters, so motion combs.
-     *
-     *   PIXEL ASPECT. A fit by PIXEL COUNT is right only when pixels are square. At 720x480 they are
-     *   not - that buffer is displayed as 4:3 or as 16:9 - so fit_into_display reads the aspect
-     *   recorded here.
-     *
-     *   REFRESH. 50 Hz means a 60 fps stream has no whole-number relationship with the display and
-     *   nothing here converts one to the other.
-     *
-     * libRESC is not used.
-     */
+    /* What the television negotiated. Nothing here deinterlaces or converts the refresh rate, and
+     * fit_into_display reads the aspect for displays whose pixels are not square. libRESC is not
+     * used. */
     s_info.aspect = (int)state.displayMode.aspect;
     s_info.scan_mode = (int)state.displayMode.scanMode;
     s_info.refresh_rates = (int)state.displayMode.refreshRates;
@@ -254,8 +185,7 @@ int rc_video_open(rc_video_info *out)
     s_info.video_state = out->video_state;
     s_info.gcm_module = s_gcm_module;
     s_info.sysutil_module = s_sysutil_module;
-    /* These are filled in on `out` during the sweep and would be lost by the copy below, which is
-     * exactly what b85 reported: "0 attempts, 0 bytes" from a run that had plainly succeeded. */
+    /* Filled in on `out` during the sweep; the copy below would otherwise lose them. */
     s_info.rsx_attempts = out->rsx_attempts;
     s_info.cmd_size = out->cmd_size;
     s_info.io_size = out->io_size;
@@ -293,11 +223,11 @@ void rc_video_clear_all(uint32_t colour)
         size_t pixels = (size_t)(s_info.pitch / 4) * (size_t)s_info.height;
         size_t n;
 
-        /* memset only helps for a byte-uniform colour; black is, but say it generally. */
+        /* Not memset: the colour need not be byte-uniform. */
         for (n = 0; n < pixels; n++)
             s_buffer[i][n] = colour;
     }
-    /* Present one of them so the screen is clear immediately rather than at the next picture. */
+        /* Present one of them so the screen clears immediately. */
     rc_video_flip();
 }
 
@@ -312,17 +242,8 @@ int rc_video_present_ready(void)
     s_last_flip_status = (unsigned)status;
     s_ready_calls++;
 
-    /*
-     * HOW LONG THE DISPLAY HAS BEEN BUSY WITHOUT A BREAK, which is a different question from how often
-     * it was busy and the one that names a fault.
-     *
-     * b232 queued an instruction the RSX could not execute and its command processor stopped. One
-     * picture reached the screen; every flip after it stayed pending forever. The report said "55,094
-     * said busy" and that is true of a stalled GPU and of a merely slow one alike, so it read as a
-     * video problem for as long as it took to notice the 1 beside it. A flip that has not completed in
-     * seconds is not congestion - nothing else here takes seconds - and the number that says so is
-     * this one.
-     */
+    /* How long the display has been busy without a break. A flip that has not completed in seconds
+     * means the RSX command processor has stopped, not that it is slow. */
     if (status == 0u) {
         s_last_free_ms = rc_time_ms();
         s_stall_ms = 0u;
@@ -336,14 +257,8 @@ int rc_video_present_ready(void)
             s_stall_worst_ms = s_stall_ms;
     }
 
-    /*
-     * ASKING MUST NOT CONSUME THE ANSWER.
-     *
-     * The status is not reset here. The caller can still decline to flip - if the conversion fails
-     * there is nothing to show - and then no flip ever completes, the status never returns to zero, and
-     * EVERY later picture is reported busy. b195 is that: one failed scale, and 1,058 decoded pictures
-     * found the display busy for the rest of the run. The reset is done with the flip.
-     */
+    /* Asking must not consume the answer. The status is reset with the flip: a caller that asks and
+     * then declines to flip would otherwise see every later picture reported busy. */
     if (status != 0) {
         s_busy_calls++;
         return 0;
@@ -378,7 +293,7 @@ uint32_t *rc_video_back_buffer(void)
 {
     if (!s_open)
         return NULL;
-    /* The one NOT on screen. Writing the displayed buffer is how a program tears against itself. */
+    /* The one not on screen. */
     return s_buffer[s_current ^ 1];
 }
 
@@ -393,19 +308,12 @@ void rc_video_flip(void)
     if (gcmSetFlip(s_context, (u8)back) != 0)
         return;
 
-    /*
-     * Paired with rc_video_present_ready, which only asks. Resetting here - once a flip is actually
-     * queued - means a caller that decides not to flip leaves the display exactly as it found it, and
-     * the status returns to zero when this flip completes rather than never.
-     */
+    /* Reset here, once a flip is queued; rc_video_present_ready only asks. */
     gcmResetFlipStatus();
     rsxFlushBuffer(s_context);
     gcmSetWaitFlip(s_context);
 
-    /*
-     * NOT waited on here. The caller asks rc_video_present_ready before it converts the next picture,
-     * so the wait becomes "skip a frame" instead of "block the thread that is also draining a socket".
-     */
+    /* Not waited on: the caller asks rc_video_present_ready before it converts the next picture. */
     s_current = back;
 }
 
@@ -419,26 +327,23 @@ void rc_video_close(void)
     s_info.ok = 0;
 }
 
-/* Defined below, beside the blits that use it - see its note on non-square pixels. */
+/* Defined below, beside the blits that use it. */
 static void fit_into_display(int src_width, int src_height,
                              int *dst_w, int *dst_h, int *ox, int *oy);
 
-/* Clamp to a byte without a branch per channel in the common case. */
+/* Defined below. */
 static void convert_on_ppe(const uint8_t *y, const uint8_t *u, const uint8_t *v,
                            int y_stride, int uv_stride, int width, int height,
                            uint32_t *out_base, int stride_px, int dst_width, int dst_height);
 
-/* One-shot agreement check between the two conversions - see rc_video_blit_yuv420. */
+/* The one-shot agreement check between the two conversions: see rc_video_self_test. */
 static int s_verified;
 static int s_verify_match;
 static uint64_t s_verify_hash_spu;
 static uint64_t s_verify_hash_ppe;
 static const char *s_verify_failed_case;
 
-/*
- * FNV-1a over the converted pixels. An identity check between two implementations inside one program,
- * not a security property: it wants to be cheap and identical on both sides, nothing more.
- */
+/* FNV-1a over the converted pixels, to compare the two conversions. Not a security property. */
 static uint64_t hash_region(const uint32_t *base, int stride_px, int width, int height)
 {
     uint64_t h = 1469598103934665603ULL;
@@ -465,21 +370,11 @@ static inline uint32_t clamp255(int32_t v)
 }
 
 /*
- * THE RSX DOES THE SCALING.
+ * The RSX's scaled blit (rsxSetTransferScaleSurface): arbitrary source and destination rectangles and
+ * a fixed-function bilinear interpolator. Returns the time taken to queue it, in microseconds, never 0.
  *
- * rsxSetTransferScaleSurface is the 2D engine's scaled blit: arbitrary source and destination
- * rectangles, and a fixed-function bilinear interpolator.
- *
- * WHAT THIS IS NOT. It does not make the picture arrive faster and it will not change the fan (b204
- * measured the machine silent at this load either way - see DECODE.md). What it buys is the SPE time
- * back, a transfer of 1280x720 rather than 1920x1080, and smooth upscaling for free where the SPE cost
- * 21,038 us a frame to do the same thing.
- *
- * THE SOURCE WIDTH IS THE RISK. This hardware's scaled-image object is documented in places as limited
- * to a 1024-pixel source, and 1280 is wider. Nothing here works around that, deliberately: a workaround
- * for a limit nobody has hit would be untestable, and the failure is visible on a television within a
- * second. If a 720p source comes out torn or truncated, splitting the blit into horizontal strips is
- * the answer.
+ * The scaled-image object is documented in places as limited to a 1024-pixel source, and nothing here
+ * works around that. If a wider source comes out torn or truncated, split the blit into strips.
  */
 static unsigned blit_argb32_on_rsx_from(u32 src_offset, int width, int height,
                                         int dst_w, int dst_h, int ox, int oy, int linear)
@@ -495,13 +390,12 @@ static unsigned blit_argb32_on_rsx_from(u32 src_offset, int width, int height,
     surface.offset = s_offset[s_current ^ 1];
 
     scale.conversion = GCM_TRANSFER_CONVERSION_TRUNCATE;
-    /* X8R8G8B8 rather than A8R8G8B8: the decoder fills the alpha byte and the display ignores it, so
-     * asking the blit to respect it would be asking about a channel nobody wrote meaningfully. */
+    /* X8R8G8B8: the alpha byte carries nothing meaningful and the display ignores it. */
     scale.format = GCM_TRANSFER_SCALE_FORMAT_X8R8G8B8;
     scale.operation = GCM_TRANSFER_OPERATION_SRCCOPY;
 
-    /* The clip is the whole screen. The letterbox is expressed by the OUTPUT rectangle instead, so the
-     * borders keep whatever cleared them rather than being part of this blit. */
+    /* The clip is the whole screen. The letterbox is the output rectangle, so the borders are not part
+     * of this blit. */
     scale.clipX = 0;
     scale.clipY = 0;
     scale.clipW = (u16)s_info.width;
@@ -512,8 +406,7 @@ static unsigned blit_argb32_on_rsx_from(u32 src_offset, int width, int height,
     scale.outW = (u16)dst_w;
     scale.outH = (u16)dst_h;
 
-    /* SOURCE OVER DESTINATION, which is the direction that reads backwards: the ratio says how much
-     * source each output pixel consumes, so upscaling makes it less than one. */
+    /* Source over destination: how much source each output pixel consumes, so upscaling is below 1. */
     scale.ratioX = rsxGetFixedSint32((float)width / (float)dst_w);
     scale.ratioY = rsxGetFixedSint32((float)height / (float)dst_h);
 
@@ -530,12 +423,8 @@ static unsigned blit_argb32_on_rsx_from(u32 src_offset, int width, int height,
     rsxSetTransferScaleSurface(s_context, &scale, &surface);
     s_rsx_blits++;
 
-    /*
-     * NOT FLUSHED AND NOT WAITED ON. The flip is queued into the same command buffer afterwards and the
-     * RSX executes it in order, so the picture is complete before it is shown without anything here
-     * blocking the thread that is also draining a socket. This is the whole point of handing the work
-     * to a command processor rather than doing it.
-     */
+    /* Not flushed and not waited on. The flip is queued into the same command buffer afterwards and
+     * the RSX executes in order. */
     {
         uint64_t hz = rc_tick_hz();
         uint64_t ticks = rc_tick() - t0;
@@ -546,16 +435,8 @@ static unsigned blit_argb32_on_rsx_from(u32 src_offset, int width, int height,
     }
 }
 
-/*
- * The same placement and scaling as rc_video_blit_yuv420, for a picture the decoder has already turned
- * into packed 32-bit RGB. Only the conversion is absent: b185 measured the SPE spending 16,444 us a
- * frame converting and scaling against 1,667 us waiting for the MFC.
- *
- * NO PPE FALLBACK HERE, deliberately. The YUV path keeps one because the PPE converter is the
- * implementation that is known to work. There is no PPE scaler to fall back TO - so if the SPEs cannot
- * do it, the caller is told (0) and the decoder seam can go back to asking for YUV, which is a decision
- * for the caller.
- */
+/* The same placement and scaling as rc_video_blit_yuv420, for a picture already in packed 32-bit RGB.
+ * There is no PPE fallback: returns 0 if the SPEs cannot do it, and the caller decides. */
 unsigned rc_video_blit_argb32(const uint8_t *argb, int src_stride, int width, int height)
 {
     uint32_t *back = rc_video_back_buffer();
@@ -574,17 +455,8 @@ unsigned rc_video_blit_argb32(const uint8_t *argb, int src_stride, int width, in
     s_scaled_w = dst_w;
     s_scaled_h = dst_h;
 
-    /*
-     * THE RSX ROUTE, WHICH STILL NEEDS THE SPEs - just not for any arithmetic.
-     *
-     * The picture is in main memory where the decoder left it and the 2D engine reads RSX-addressable
-     * memory, so the SPEs move it 1:1: same width, same height, no conversion and no scaling - a
-     * straight DMA at the source size rather than 1920x1080. The scaling and the interpolation, which
-     * cost 21,038 us an SPE frame in software, then happen on the RSX.
-     *
-     * If the staging buffer was refused at open, or the SPEs are not up, this falls through to the SPE
-     * scaler. A missing optional path must never mean a missing picture.
-     */
+    /* The RSX route: the SPEs copy the picture 1:1 into the staging buffer and the RSX scales it. If
+     * the staging buffer was refused at open, or the SPEs are not up, fall through to the SPE scaler. */
     if (s_rsx_scale && s_stage_ok) {
         unsigned copy_us = rc_spu_yuv_convert_argb(argb, src_stride, width, height,
                                                    s_stage, (int)(width * 4), width, height);
@@ -603,20 +475,12 @@ unsigned rc_video_blit_argb32(const uint8_t *argb, int src_stride, int width, in
 }
 
 /*
- * FIT THE SOURCE INTO THE DISPLAY BUFFER, ACCOUNTING FOR PIXELS THAT ARE NOT SQUARE.
+ * Fits the source into the display buffer, preserving its aspect and centring it, for pixels that are
+ * not square. A 720x480 buffer is displayed as 4:3 or as 16:9, so the drawn rectangle's buffer-space
+ * aspect is the source's aspect divided by the pixel aspect (the display's shape over the buffer's).
+ * In 64-bit integers: the products reach 2.4e10 at 1080p.
  *
- * Scaling by pixel COUNT is right only when a buffer pixel is as wide as it is tall. At 1080p and 720p
- * it is. A 720x480 buffer is 3:2 in pixels and displayed as 4:3 or as 16:9, so its pixels are 11%
- * taller or 19% wider than square. b282 measured a fit by count in both:
- *
- *   480p 16:9 - drew 720x404, which appears as 2.11:1 against a 1.78:1 source  (+19%)
- *   480p 4:3  - drew 720x404, which appears as 1.58:1                          (-11%)
- *
- * The drawn rectangle must have a BUFFER-SPACE aspect of the source's aspect divided by the pixel
- * aspect, and the pixel aspect is the display's shape over the buffer's shape. In integers to avoid a
- * float unit for something exact, and in 64 bits because the products reach 2.4e10 at 1080p.
- *
- * VIDEO_ASPECT_AUTO is treated as square. It is the one case where the console has not said.
+ * VIDEO_ASPECT_AUTO is treated as square.
  */
 static void fit_into_display(int src_width, int src_height,
                              int *dst_w, int *dst_h, int *ox, int *oy)
@@ -680,17 +544,7 @@ unsigned rc_video_blit_yuv420(const uint8_t *y, const uint8_t *u, const uint8_t 
 
     stride_px = s_info.pitch / 4;
 
-    /*
-     * FILL THE SCREEN, PRESERVING THE ASPECT RATIO.
-     *
-     * The display is whatever mode the television negotiated and the source is whatever the console
-     * agreed to send; those will rarely match, which is why this is a permanent part of the path rather
-     * than an alternative to choosing a resolution well.
-     *
-     * The scale is the SMALLER of the two ratios, so the picture fits inside the screen in both
-     * directions and is centred in whichever one has room left. Taking the larger would fill the screen
-     * by cropping, and cropping a game someone is playing is worse than a border.
-     */
+    /* Letterboxed, never cropped. */
     fit_into_display(width, height, &dst_w, &dst_h, &ox, &oy);
     if (dst_w <= 0 || dst_h <= 0)
         return 0u;
@@ -698,15 +552,7 @@ unsigned rc_video_blit_yuv420(const uint8_t *y, const uint8_t *u, const uint8_t 
     s_scaled_w = dst_w;
     s_scaled_h = dst_h;
 
-    /*
-     * THE SPEs FIRST, THE PPE AS FALLBACK.
-     *
-     * Not a preference between two implementations - the PPE path is the one that is known to work, and
-     * it stays because a conversion that silently produces nothing is far worse than a slow one. If the
-     * SPEs are not up, or a frame does not finish inside its deadline, this falls through and converts
-     * here. The caller cannot tell, which is the point; the statistics can, which is
-     * how the choice is measured rather than assumed.
-     */
+    /* The SPEs first, the PPE as fallback when they are not up or a frame misses its deadline. */
     {
         uint32_t *dst = back + (size_t)oy * (size_t)stride_px + (size_t)ox;
         unsigned spu_us = rc_spu_yuv_convert(y, u, v, y_stride, uv_stride, width, height,
@@ -727,13 +573,9 @@ unsigned rc_video_blit_yuv420(const uint8_t *y, const uint8_t *u, const uint8_t 
     }
 }
 
-/*
- * The reference implementation, and it MUST scale exactly as the SPEs do - the one-shot verification
- * compares their outputs, and a reference that framed the picture differently would report a mismatch on
- * every run while both halves were individually correct.
- *
- * Same nearest-neighbour mapping, same 16.16 stepping, same constants, same order of operations.
- */
+/* The reference conversion. It must scale exactly as the SPEs do, since rc_video_self_test compares
+ * their outputs: the same nearest-neighbour mapping, 16.16 stepping, constants and order of
+ * operations. */
 static void convert_on_ppe(const uint8_t *y, const uint8_t *u, const uint8_t *v,
                            int y_stride, int uv_stride, int width, int height,
                            uint32_t *out_base, int stride_px, int dst_width, int dst_height)
@@ -795,36 +637,17 @@ void rc_video_scale_info(int *scaled_w, int *scaled_h, int *display_w, int *disp
 }
 
 /*
- * THE AGREEMENT CHECK, OFF THE STREAMING PATH.
- *
- * Run on the first frame of a session at 1920x1080 it is an SPE conversion, two hashes of two million
- * pixels, and a full PPE conversion of the same - well over a tenth of a second stalled inside the
- * receive loop while the console is establishing its cadence. b112 lost the Takion channel to that and
- * received 58 packets where the run before received 6287.
- *
- * The check is about two implementations agreeing, and a synthetic input tests that better: the
- * gradients below sweep luma and both chroma channels across their whole range, including the values
- * that clamp, which a given frame of a game may never contain.
- *
- * It runs once, before streaming, on a small picture, and it SCALES - because the scaler is part of
- * what has to agree, and a 1:1 check would pass while every scaled pixel was wrong.
+ * The agreement check. It runs once, before streaming, on a small synthetic picture: run on a stream's
+ * first frame it stalls the receive loop long enough to lose the Takion channel. It scales, because
+ * the scaler is part of what has to agree.
  */
 #define RC_VERIFY_SRC_W 64
 #define RC_VERIFY_SRC_H 32
 #define RC_VERIFY_DST_W 160    /* widest destination any case below uses */
 #define RC_VERIFY_DST_H 80
 
-/*
- * SEVERAL SCALE FACTORS, not one, and specifically not only the integer one.
- *
- * 64x32 into 128x64 on its own is exactly 2x, which is the forgiving case: source column
- * x maps to output columns 2x and 2x+1 and any reasonable mapping gets it right. A 1280x720 source on a
- * 1920x1080 display is 1.5x, where the 16.16 stepping and the PPE's reference have to agree about which
- * source pixel each output pixel takes, and an off-by-one in either would show only here.
- *
- * 1:1 is included because it takes a different branch in the kernel, and a shrink because nothing says
- * the display is always the larger of the two.
- */
+/* Several scale factors. A non-integer one is where the 16.16 stepping and the reference can disagree
+ * about which source pixel an output pixel takes; 1:1 takes its own branch in the kernel. */
 static const struct { int dw, dh; const char *what; } kVerifyCases[] = {
     { 128, 64, "2x, the integer case" },
     {  96, 48, "1.5x, what 720p on a 1080p display actually needs" },
@@ -844,7 +667,7 @@ int rc_video_self_test(void)
     s_verified = 0;
     s_verify_match = 0;
 
-    /* Sweep the full range, including values that clamp - a real frame may never contain them. */
+    /* Gradients over the full range of luma and both chroma channels, including values that clamp. */
     for (ynd = 0; ynd < RC_VERIFY_SRC_H; ynd++) {
         for (x = 0; x < RC_VERIFY_SRC_W; x++)
             yp[ynd * RC_VERIFY_SRC_W + x] = (uint8_t)((x * 255) / (RC_VERIFY_SRC_W - 1));
@@ -896,14 +719,9 @@ const char *rc_video_self_test_failure(void)
     return s_verify_failed_case;
 }
 
-/*
- * A block of RSX local memory, for a caller that wants the RSX to read what it writes. The caller (the
- * decoder) gets a pointer and an offset and does not need to know what a gcm offset is.
- *
- * Writes from the Cell into this memory are fast and reads from it are roughly two orders of magnitude
- * slower, so a buffer allocated here must be written by the Cell and read by the RSX, never the other
- * way round. Anything that samples it on the PPE belongs somewhere else.
- */
+/* A block of RSX local memory and its gcm offset. Cell writes into it are fast and Cell reads are
+ * about a hundred times slower, so it must be written by the Cell and read by the RSX, never the
+ * reverse. */
 void *rc_video_alloc_rsx(size_t bytes, uint32_t *offset)
 {
     void *p;
@@ -920,10 +738,7 @@ void *rc_video_alloc_rsx(size_t bytes, uint32_t *offset)
     return p;
 }
 
-/*
- * The same scaled blit, from memory the caller already has an offset for - so the picture is scaled
- * straight out of where the decoder left it and nothing copies it first.
- */
+/* The same scaled blit, straight from memory the caller already has an offset for. */
 unsigned rc_video_blit_rsx_offset(uint32_t src_offset, int width, int height)
 {
     int dst_w, dst_h, ox, oy;
@@ -942,21 +757,9 @@ unsigned rc_video_blit_rsx_offset(uint32_t src_offset, int width, int height)
 }
 
 /*
- * MAP MAIN MEMORY SO THE RSX CAN READ IT, which is what makes the overlay's copy go away.
- *
- * The overlay has to be drawn in main memory - blending reads the destination, and a PPE read from the
- * RSX's own memory is about two orders of magnitude slower than a write. Without this, that means an
- * eight-megabyte copy into video memory every frame so the 2D engine has something it can reach.
- *
- * gcmMapMainMemory hands the RSX a window onto a buffer that stays exactly where it is, and the same
- * transfer then reads it with GCM_TRANSFER_MAIN_TO_LOCAL instead of LOCAL_TO_LOCAL.
- *
- * NOT THE b232 HAZARD. b232 asked the 2D engine to BLEND, which it will not do and which stopped the
- * command processor. This asks it to copy, which it has done on hardware since b228; only where it
- * reads from differs.
- *
- * The address must be megabyte-aligned and the length a whole number of megabytes - the same rule
- * rsxInit's IO region follows. Refusal is reported and is not fatal: the caller keeps its copy.
+ * Maps main memory so the RSX can read it where it is (gcmMapMainMemory); a transfer then reads it
+ * with GCM_TRANSFER_MAIN_TO_LOCAL. The address must be megabyte-aligned and the length a whole number
+ * of megabytes. Returns 0 on refusal, which is not fatal: the caller keeps its copy into video memory.
  */
 int rc_video_map_main(const void *addr, size_t bytes, uint32_t *offset)
 {
@@ -973,16 +776,8 @@ int rc_video_map_main(const void *addr, size_t bytes, uint32_t *offset)
 }
 
 /*
- * Queue an unscaled copy of the overlay bitmap over the picture.
- *
- * SEPARATE FROM DRAWING IT. Drawn by the PPE straight into the back buffer immediately after the
- * picture blit had been QUEUED (b225), the text was painted over by the picture every frame. Issuing
- * the copy as a command puts it behind the picture in the same buffer, where the ordering is the
- * hardware's to keep.
- *
- * rsxSetTransferImage rather than the scaled blit: the bitmap is already the size it will be drawn at,
- * and an unscaled rectangular copy is both cheaper and free of the interpolator's edge behaviour on a
- * box with hard edges.
+ * Queues an unscaled copy of the overlay bitmap over the picture (rsxSetTransferImage). Issued as a
+ * command so that it runs after the picture blit queued before it.
  */
 void rc_video_overlay_blit(uint32_t src_offset, int src_pitch, int w, int h, int x, int y,
                            int from_main)
@@ -993,33 +788,12 @@ void rc_video_overlay_blit(uint32_t src_offset, int src_pitch, int w, int h, int
         return;
 
     /*
-     * A PLAIN RECTANGULAR COPY, AND THE PANEL IS OPAQUE BECAUSE OF IT.
-     *
-     * b232 asked the scaled blit to composite the panel instead - A8R8G8B8 with
-     * GCM_TRANSFER_OPERATION_BLEND_PREMULT - and it WEDGED THE COMMAND PROCESSOR. One picture reached
-     * the screen, its flip never completed, gcmGetFlipStatus stayed at 1 for the remaining sixty
-     * seconds and all 2,119 later pictures were dropped as "display busy", while audio carried on.
-     *
-     * Whether the blend operation or the A8R8G8B8 scale format is the unsupported half was not
-     * separated: translucency through the 2D engine is closed either way. The route that remains is
-     * the 3D pipeline - a textured quad with alpha blending - which costs shaders, vertex buffers and
-     * a great deal more code than an opaque panel is worth.
-     *
-     * rsxSetTransferImage cannot blend. It is a memory-to-memory rectangle, it has run on hardware
-     * since b228, and it is what this uses.
+     * A plain rectangular copy, so the panel is opaque. Never ask the 2D engine to blend: the scaled
+     * blit with A8R8G8B8 and GCM_TRANSFER_OPERATION_BLEND_PREMULT stopped the RSX command processor,
+     * and no later flip completed. Which of the two it rejects was not separated.
      */
-    /*
-     * THE WRITES HAVE TO BE FINISHED BEFORE THE RSX IS TOLD TO LOOK.
-     *
-     * Reading main memory directly puts the PPE's stores and the RSX's reads on either side of a race:
-     * a store sitting in the cache when the transfer runs would show up as a piece of the PREVIOUS
-     * frame, in a band the width of a cache line. `sync` waits for every prior store to reach the point
-     * where the rest of the machine can see it. It is issued once a frame, against a transfer of eight
-     * megabytes.
-     *
-     * Nothing has shown this to be needed. See the note beside flush_for_rsx in rc_overlay.c for what
-     * is and is not known.
-     */
+    /* Orders the PPE's stores before the RSX reads main memory. Nothing has shown this to be needed:
+     * see flush_for_rsx in rc_overlay.c. */
     if (from_main)
         __asm__ __volatile__("sync" : : : "memory");
 
@@ -1030,10 +804,7 @@ void rc_video_overlay_blit(uint32_t src_offset, int src_pitch, int w, int h, int
                         (u32)w, (u32)h, 4);
 }
 
-/*
- * Selects the RSX scaler and its filter. Separate from rc_video_open because the choice comes from the
- * pairing record, which is read after the display is up. Off until called.
- */
+/* Selects the RSX scaler and its filter. Off until called. */
 void rc_video_set_rsx_scale(int on, int linear)
 {
     s_rsx_scale = on;

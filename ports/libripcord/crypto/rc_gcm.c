@@ -137,7 +137,7 @@ static void ghash_block(uint8_t y[BLOCK_SIZE], const rc_gmac_key *gk, const uint
 }
 
 /* GHASH over arbitrary-length data: full blocks, then one zero-padded partial block if the length isn't
- * a multiple of 16 - matching AesGcmCore.GHashData exactly. */
+ * a multiple of 16. */
 static void ghash_data(uint8_t y[BLOCK_SIZE], const rc_gmac_key *gk, const uint8_t *data, size_t length)
 {
     size_t full = length / BLOCK_SIZE;

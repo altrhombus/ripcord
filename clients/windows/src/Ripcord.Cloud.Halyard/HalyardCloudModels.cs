@@ -16,8 +16,8 @@ public static class HalyardEndpoints
     public const string Sessions = "https://web.np.playstation.com/api/sessionManager/v1/remotePlaySessions";
 
     /// <summary>
-    /// The push front-end <b>lookup</b>. Returns the specific push host to open the persistent WebSocket to —
-    /// the connection itself goes to that returned host, not here. Query values are required on-wire.
+    /// The push front-end lookup. Returns the push host to open the persistent WebSocket to; the connection
+    /// itself goes to that host, not here. Query values are required on-wire.
     /// </summary>
     public const string PushServerAddress =
         "https://mobile-pushcl.np.communication.playstation.net/np/serveraddr?version=2.1&fields=keepAliveStatus&keepAliveStatusType=3";
@@ -34,26 +34,51 @@ public static class HalyardEndpoints
     /// <summary>Required platform-tag wire value for the current-gen console in the cloud API.</summary>
     public const string CurrentGenPlatformTag = "PS5";
 
+    /// <summary>
+    /// Required platform-tag wire value for the previous-generation console: in a session message's <c>to</c>,
+    /// in the session's member list, and in its wake call's query (our capture of the vendor client with one).
+    /// Where a PS5 is <c>PS5</c> in a message's <c>to</c> but <c>PROSPERO</c> in the member list, this console is
+    /// <c>PS4</c> in both.
+    /// </summary>
+    public const string LegacyPlatformTag = "PS4";
+
+    /// <summary>
+    /// The service-discovery call that names the base URL of the account's profile service, where a
+    /// previous-generation console's wake call goes. Asked before the wake, answered with a regional host.
+    /// </summary>
+    public const string UserProfileBaseLookup =
+        "https://asm.np.community.playstation.net/asm/v1/apps/me/baseUrls/userProfile";
+
     /// <summary>Required command-type wire value that triggers a streaming session on the console.</summary>
     public const string StreamingCommandType = "remotePlay";
 
     /// <summary>
-    /// The <c>supportCmd</c> value in the v2 <c>remotePlay</c> command's <c>initialParams</c> — a capability
+    /// The <c>supportCmd</c> value in the v2 <c>remotePlay</c> command's <c>initialParams</c>, a capability
     /// marker the v2 flow carries. Observed verbatim in our own single-session capture; whether the console
-    /// requires this exact value is <c>[X]</c> (no run has varied it). Kept as the captured wire value.
+    /// requires this exact value is <c>[X]</c> (no run has varied it).
     /// </summary>
     public const string V2SupportCmd = "120000";
 
     /// <summary>The <c>protocolVer</c> value in the v2 <c>remotePlay</c> command's <c>initialParams</c> (captured verbatim).</summary>
     public const string V2ProtocolVersion = "1.0";
 
+    /// <summary>
+    /// The <c>supportCmd</c> the PS4 account-route wake body carries (current vendor, protocolVer 10.0). It is
+    /// the same scheme the registration request announces in <c>RP-SupportCmd</c>, so the wake most likely tells
+    /// the console which registration scheme to seal the published seed for. An older capture omitted it; the
+    /// current vendor sends it. <c>[X]</c>: captured, not yet proven to be what unblocks registration.
+    /// </summary>
+    public const string LegacyWakeSupportCmd = "130000";
+
+    /// <summary>The <c>protocolVer</c> the PS4 account-route wake body carries alongside <see cref="LegacyWakeSupportCmd"/>.</summary>
+    public const string LegacyWakeProtocolVersion = "10.0";
+
     /// <summary>Required signaling channel wire value.</summary>
     public const string SignalingChannel = "remote_play:1";
 
     /// <summary>
-    /// The <c>User-Agent</c> the vendor client sends on every cloud REST call (captured, cap107 and every
-    /// other rendezvous capture), sent here to match it. Whether the service requires it is <c>[X]</c>: no run
-    /// has tried another value. Kept verbatim because it is an observed on-wire value, not a naming choice.
+    /// The <c>User-Agent</c> the vendor client sends on every cloud REST call (captured), sent here to match it.
+    /// Whether the service requires it is <c>[X]</c>: no run has tried another value.
     /// </summary>
     public const string CloudUserAgent = "RpNetHttpUtilImpl";
 }
@@ -106,11 +131,11 @@ public sealed record HalyardSessionMember(
 public sealed record HalyardCloudSession(
     [property: JsonPropertyName("sessionId")] string SessionId,
     [property: JsonPropertyName("members")] HalyardSessionMember[]? Members,
-    // The console delivers the account-registration SEED here (double-base64 over a field-encrypted 17-byte
+    // The console delivers the account-registration seed here (double-base64 over a field-encrypted 17-byte
     // value), set once it has joined as the PROSPERO member; the client can read it back from GET
     // remotePlaySessions as well as from the push channel. It is the v1 account-seed-delivery value
-    // (HalyardAccountSeedDelivery.RecoverSeed), NOT the stream handshakeKey — that is client-random and rides the
-    // launchSpec, not customData1. Absent on a freshly created session, so nullable.
+    // (HalyardAccountSeedDelivery.RecoverSeed), not the stream handshakeKey, which is client-random and rides
+    // the launchSpec, not customData1. Absent on a freshly created session, so nullable.
     [property: JsonPropertyName("customData1")] string? CustomData1 = null);
 
 public sealed record HalyardSessionsResponse(
@@ -141,7 +166,7 @@ public sealed record HalyardPushServerInfo(
     /// <summary>The full <c>wss://</c> URI to upgrade the push WebSocket on.</summary>
     public Uri PushUri => new($"wss://{Fqdn}{HalyardEndpoints.PushNotificationPath}");
 
-    /// <summary>How often the client should ping. Falls back to 10 s — the observed default — if unspecified.</summary>
+    /// <summary>How often the client should ping. Falls back to 10 s, the observed default, if unspecified.</summary>
     public TimeSpan ClientKeepAlive => TimeSpan.FromMilliseconds(
         KeepAlive is { ClientKeepAliveIntervalMs: > 0 } ? KeepAlive.ClientKeepAliveIntervalMs : 10_000);
 }

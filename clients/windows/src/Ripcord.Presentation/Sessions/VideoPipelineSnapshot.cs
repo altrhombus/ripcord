@@ -1,18 +1,9 @@
 namespace Ripcord.Presentation.Sessions;
 
 /// <summary>
-/// Everything the diagnostics readout needs to know about the decode pipeline, as plain data.
-///
-/// <para>
-/// Mirrors <c>Ripcord.Media.PipelineStats</c> field for field, deliberately: <c>Ripcord.Media</c> targets
-/// <c>net10.0-windows</c> and carries the WinRT projections for the native D3D12 interop, so referencing it
-/// here would drag that whole graph into the portable layer and fail <c>PresentationPortabilityTests</c>.
-/// </para>
-///
-/// <para>
-/// The mapping lives on the front-end side, next to the pipeline it reads, so a second front end with a
-/// different decoder implements <see cref="IVideoPipelineStats"/> against its own and nothing here changes.
-/// </para>
+/// Everything the diagnostics readout needs to know about the decode pipeline, as plain data. Mirrors
+/// <c>Ripcord.Media.PipelineStats</c> field for field: referencing that type here would fail
+/// <c>PresentationPortabilityTests</c>. The front end does the mapping.
 /// </summary>
 public readonly record struct VideoPipelineSnapshot(
     long DecodedFrames,
@@ -31,15 +22,15 @@ public readonly record struct VideoPipelineSnapshot(
     /// <summary>Raw decode-loop counters. Only worth reading when frames are not appearing.</summary>
     string DecoderDiagnostic = "",
     /// <summary>
-    /// The picture on screen is actually HDR — display accepts HDR10, stream carries it, and the swap chain took
-    /// the colour space. The only one of the HDR facts that means what a viewer would mean by it.
+    /// The picture on screen is HDR: the display accepts HDR10, the stream carries it, and the swap chain took
+    /// the colour space.
     /// </summary>
     bool IsHdrOutput = false,
-    /// <summary>10-bit decode. Independent of HDR — a stream can be 10-bit and SDR.</summary>
+    /// <summary>10-bit decode. Independent of HDR: a stream can be 10-bit and SDR.</summary>
     bool IsTenBit = false,
     /// <summary>Pixel format in words, e.g. "10-bit P010".</summary>
     string VideoFormat = "",
-    /// <summary>What the display is being given — "HDR10", "SDR", or which reason we are tone-mapping.</summary>
+    /// <summary>What the display is being given: "HDR10", "SDR", or which reason we are tone-mapping.</summary>
     string HdrOutput = "",
     /// <summary>While Ripcord tone-maps HDR to SDR: the source peak its curve is using, in nits. Zero otherwise.</summary>
     double ToneMapPeakNits = 0,

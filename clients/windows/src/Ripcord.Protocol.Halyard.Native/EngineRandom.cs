@@ -6,10 +6,9 @@ using Ripcord.Engine.Native;
 namespace Ripcord.Protocol.Halyard.Native;
 
 /// <summary>
-/// The engine reads no entropy of its own (engine/README.md, "The client ABI"): every draw comes from the host,
-/// through a <see cref="RipcordRandom"/>. This one is the operating system's CSPRNG
-/// (<see cref="RandomNumberGenerator"/>). A draw that fails returns false, and the engine refuses to go on
-/// rather than send anything keyed from it; an exception must never cross into the engine.
+/// The host's entropy for the engine, which reads none of its own (engine/README.md, "The client ABI"): the
+/// operating system's CSPRNG (<see cref="RandomNumberGenerator"/>) behind a <see cref="RipcordRandom"/>. A draw
+/// that fails returns false, and the engine refuses to go on. An exception must never cross into the engine.
 /// </summary>
 internal static unsafe class EngineRandom
 {

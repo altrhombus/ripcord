@@ -3,15 +3,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The connect dwell rule.
-///
-/// <para>
-/// Every one of these is a case that can only be reached on real hardware otherwise: a warm LAN connect that
-/// is over before anyone reads it, a console in standby, a video device that hangs. The gate exists so the
-/// first is silent and the other two are not, and that trade is exactly what these assert.
-/// </para>
-/// </summary>
+/// <summary>The connect dwell rule: a warm connect stays silent, and a stage that waits names itself.</summary>
 public class ConnectGateTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 9, 21, 20, 0, 0, TimeSpan.Zero);
@@ -19,11 +11,7 @@ public class ConnectGateTests
     private static ConnectStage Stage(string headline, ConnectPhase phase = ConnectPhase.Preparing, bool terminal = false)
         => new(headline, "detail", terminal, phase);
 
-    /// <summary>
-    /// The case the gate was written for: three phases inside the dwell window, and the player reads none of
-    /// them. This is a warm connect on a LAN, which is the common case and the one the composition is trying
-    /// to keep calm.
-    /// </summary>
+    /// <summary>A warm LAN connect: three phases inside the dwell window, none shown.</summary>
     [Fact]
     public void AWarmConnectShowsNothingAtAll()
     {
@@ -36,11 +24,7 @@ public class ConnectGateTests
         Assert.Null(gate.Shown);
     }
 
-    /// <summary>
-    /// And the converse, which is the whole reason the flow announces a phase before running it: a stage that
-    /// hangs must name itself. The flow reports once and then goes quiet, so the promotion has to come from
-    /// the clock rather than from a second report.
-    /// </summary>
+    /// <summary>A stage that hangs names itself. The flow reports once, so the clock promotes it.</summary>
     [Fact]
     public void AStageThatHangsNamesItself()
     {
@@ -65,10 +49,7 @@ public class ConnectGateTests
         Assert.Equal("Video setup failed", shown!.Headline);
     }
 
-    /// <summary>
-    /// A wake is the start of a wait the player can feel, and it is announced by a phase change. Withholding
-    /// it for the dwell would withhold it at the exact moment it begins mattering.
-    /// </summary>
+    /// <summary>A wake is announced by a phase change and is not withheld for the dwell.</summary>
     [Fact]
     public void AnEscalationBypassesTheDwell()
     {
@@ -83,10 +64,7 @@ public class ConnectGateTests
         Assert.Equal("Waking your PS5…", shown!.Headline);
     }
 
-    /// <summary>
-    /// The wake coordinator reports its own progress lines inside one phase. Re-reporting the same line must
-    /// not restart its wait, or a phase that keeps talking never gets promoted.
-    /// </summary>
+    /// <summary>Re-reporting the same line inside a phase must not restart its wait.</summary>
     [Fact]
     public void RepeatingTheSameLineDoesNotRestartTheWait()
     {
@@ -101,10 +79,7 @@ public class ConnectGateTests
         Assert.Equal("Waking your PS5…", shown!.Headline);
     }
 
-    /// <summary>
-    /// A new line inside the same phase starts its own wait. Otherwise a sequence of quick lines would
-    /// accumulate credit and the last one would appear instantly, which is the strobe again wearing a hat.
-    /// </summary>
+    /// <summary>A new line inside the same phase starts its own wait.</summary>
     [Fact]
     public void ANewLineInTheSamePhaseStartsItsOwnWait()
     {
@@ -118,10 +93,7 @@ public class ConnectGateTests
         Assert.Equal("Checking credentials…", gate.Shown!.Headline);
     }
 
-    /// <summary>
-    /// Once a line is on screen it stays there until another earns the screen. A stage that has not dwelled
-    /// long enough must not blank what is already showing — that would be a strobe in the other direction.
-    /// </summary>
+    /// <summary>A line on screen stays until another earns it. A stage still dwelling must not blank it.</summary>
     [Fact]
     public void AShownLineSurvivesAnUnearnedOne()
     {
@@ -150,10 +122,7 @@ public class ConnectGateTests
         Assert.Null(gate.Tick(T0.AddSeconds(30)));
     }
 
-    /// <summary>
-    /// The dwell has to clear the warm path with room to spare and still be shorter than the point at which a
-    /// person starts wondering. Asserted so that tuning it later is a deliberate act rather than a nudge.
-    /// </summary>
+    /// <summary>The dwell clears the warm path and stays short enough that nobody starts wondering.</summary>
     [Fact]
     public void TheDwellSitsBetweenAWarmConnectAndHumanPatience()
     {

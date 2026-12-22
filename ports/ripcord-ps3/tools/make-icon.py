@@ -32,9 +32,8 @@ import zlib
 from pathlib import Path
 
 W, H = 320, 176
-# How much of the icon's height the mark itself occupies. Measured against the MARK's own extent rather
-# than the SVG's 64-unit square, because the square is mostly the padding an adaptive-icon crop wants and
-# scaling to it leaves the mark small and adrift in a frame the XMB has already cropped for us.
+# How much of the icon's height the mark occupies, measured against the mark's own extent, not the
+# SVG's 64-unit square, which is mostly padding.
 MARK_FILL = 0.58
 
 
@@ -52,9 +51,8 @@ def parse(ground_text, mark_text):
         fail("expected two gradient stops in ripcord-ground.svg, found %d" % len(stops))
     out["grad"] = [tuple(int(s[i:i + 2], 16) for i in (0, 2, 4)) for s in stops]
 
-    # No group transform to read, and none to want: the mark file is the mark at full size in its own
-    # 64-unit box. The mark is placed by its own bounding box, below, because the square is mostly
-    # padding for a crop the XMB has already done.
+    # The mark file is the mark at full size in its own 64-unit box, with no group transform. It is
+    # placed by its own bounding box, below.
     m = re.search(r'<path d="M([\d.]+) ([\d.]+)L([\d.]+) ([\d.]+)L([\d.]+) ([\d.]+)Z"'
                   r'[^>]*fill="#([0-9A-Fa-f]{6})"[^>]*stroke-width="([\d.]+)"', mark_text)
     if m is None:
@@ -137,7 +135,7 @@ def main():
     hi_y = max(max(p[1] for p in tri) + halo, max(d[1] + d[3] for d in art["dashes"]))
 
     # Mark units to icon pixels, sized so the mark fills MARK_FILL of the height, and centred on its
-    # own box rather than on the square's - the two are not the same point.
+    # own box, not the square's.
     per_px = (H * MARK_FILL) / (hi_y - lo_y)
     cx, cy = (lo_x + hi_x) / 2.0, (lo_y + hi_y) / 2.0
 

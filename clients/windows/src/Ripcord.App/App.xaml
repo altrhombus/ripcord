@@ -14,11 +14,7 @@
                 <ResourceDictionary Source="ms-appx:///Styles/Ripcord.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!--
-                Translators for the portable presentation tokens. Declared app-wide rather than per page: the
-                same accent role and status tone appear on the console list and in the add flow, and a second
-                copy of a converter is a second place for the two to disagree about what "caution" looks like.
-            -->
+            <!--  Translators for the portable presentation tokens, declared once, app-wide.  -->
             <conv:AccentRoleToBrushConverter x:Key="AccentBrush" />
             <conv:AccentRoleToColorConverter x:Key="AccentColor" />
             <conv:StatusToneToBrushConverter x:Key="StatusBrush" />

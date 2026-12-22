@@ -1,16 +1,14 @@
-// A session's whole life: connect, watch, reconnect with backoff, give up honestly. Ported from the dotnet
-// client's Ripcord.Client.SessionController and SessionLifecycle. Every rule here answers something
-// observed on hardware:
+// A session's whole life: connect, watch, reconnect with backoff, give up honestly. The rules are the
+// dotnet client's Ripcord.Client.SessionController's:
 //
-//   - Only a session that LASTED resets the retry budget (MinimumHealthySession, 10 s). A console on its
+//   - Only a session that lasted resets the retry budget (MinimumHealthySession, 10 s). A console on its
 //     way into rest completes the handshake and drops it at once; counting that as success would reset
 //     the budget every time and reconnect forever.
-//   - A stalled PICTURE is not a stalled SESSION. A paused game sends no frames while the console is fine,
+//   - A stalled picture is not a stalled session. A paused game sends no frames while the console is fine,
 //     so the console's own activity decides. Only silence from the console lets the frame clock degrade
 //     the session (2 s) and then replace it (6 s).
 //   - A flap backs off too, so the loop into a console that is shutting down is slow rather than tight.
-//   - An unretryable failure fails at once. C gives the end reason as a value, so the .NET string match
-//     ("rejected (403", "registkey", ...) becomes a switch.
+//   - An unretryable failure fails at once, decided by the end reason's value.
 //
 // The policy is pure and tested on its own; the controller drives any SessionHandle, so the loop is tested
 // against fakes without a console.

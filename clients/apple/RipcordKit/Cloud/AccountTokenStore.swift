@@ -1,11 +1,7 @@
-// What survives between runs after sign-in: the refresh token, and a cached identity beside it. Ported from
-// Ripcord.Core/Accounts (IAccountTokenStore, AccountTokenStore, InMemoryAccountTokenStore).
+// What survives between runs after sign-in: the refresh token, and a cached identity beside it. On the Mac
+// it is one Keychain item, a generic password under this app's service name, and never a file.
 //
-// In the dotnet client it is a JSON file with the token DPAPI-encrypted. On the Mac it is one Keychain item, a generic
-// password under this app's service name, and never a file: the Keychain is the Mac's DPAPI and where a Mac
-// user expects secrets to be (docs/macos-plan.md, "The split").
-//
-// THE REFRESH TOKEN IS THE WHOLE CREDENTIAL. Access tokens last about an hour and are never stored. The
+// The refresh token is the whole credential. Access tokens last about an hour and are never stored. The
 // account id and display name are a cache so a surface can say who is signed in without a round trip; they
 // are re-read from the service after every refresh.
 
@@ -64,7 +60,7 @@ public struct KeychainAccountTokenStore: AccountTokenStore {
     public var tokenEncrypted: Bool { true }
 
     public func load() -> StoredAccountSession? {
-        // A missing, unreadable or corrupt item all mean "signed out", as .NET's Load reads a bad file.
+        // A missing, unreadable or corrupt item all mean "signed out".
         guard let data = try? Keychain.read(service: service, account: account,
                                             dataProtection: useDataProtectionKeychain),
               let session = try? Self.decoder.decode(StoredAccountSession.self, from: data),

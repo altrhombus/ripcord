@@ -1,25 +1,19 @@
 /*
  * ripcord - the account ("web"/no-PIN) route's /sess/rgst: building the request and opening the reply.
  *
- * The account half of clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/V1/HalyardRegistrationCipher.cs
- * (BuildAccountRequest, and DecryptResponse on an exchange that carries a seed), with the response
- * handling HalyardRegistrationClient.RegisterAsync does after the transport returns. The PIN route's
- * equivalents are halyard_regist_message.h and the middle of halyard_regist_flow.c.
- *
- * WHAT DIFFERS FROM THE PIN ROUTE, which is less than it looks:
+ * The PIN route's equivalents are halyard_regist_message.h and halyard_regist_flow.c. This route differs
+ * in three ways:
  *
  *   - the transport key is seed XOR registration_table[selector], with no passcode;
- *   - the material is wrapped with the ACCOUNT transform (halyard_registration.h says why that matters);
+ *   - the material is wrapped with the account transform (halyard_registration.h);
  *   - the request travels over UDP 9303, inside the control association the cloud rendezvous set up,
- *     rather than TCP 9295 - a console reached this way answers a 9295 registration with
- *     403 / 80108bff.
+ *     not TCP 9295. A console reached this way answers a 9295 registration with 403 / 80108bff.
  *
- * Everything else - the 0x1e0 context, the Client-Type / Np-AccountId field, the HTTP head, the
- * pairing-record reply - is the PIN route's, reused rather than copied.
+ * The 0x1e0 context, the Client-Type / Np-AccountId field, the HTTP head and the pairing-record reply
+ * are the PIN route's.
  *
- * PURE. The caller supplies the random context and material, so a known-answer vector can pin every
- * byte and a fuzzer can reach the reply parser with no platform linked. halyard_account_regist_flow.h is
- * the layer that draws the randomness and hands the bytes to a transport.
+ * Pure: the caller supplies the random context and material. halyard_account_regist_flow.h draws the
+ * randomness and hands the bytes to a transport.
  */
 #ifndef HALYARD_ACCOUNT_REGIST_H
 #define HALYARD_ACCOUNT_REGIST_H
@@ -31,24 +25,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/*
- * The UDP port the account route's control plane runs on - rgst, init and ctrl alike. A required
- * on-wire value (HalyardDatagramRegistrationTransport.Port).
- */
+/* The UDP port the account route's control plane runs on (rgst, init and ctrl). A required on-wire value. */
 #define HALYARD_ACCOUNT_CONTROL_PORT 9303
 
 /*
- * The field plaintext is two short header lines, so 256 bytes is the PIN flow's bound too; the body is
- * the context plus that. The reply is the encrypted pairing record: 195 and 276 bytes have been seen.
+ * The field plaintext is two short header lines; the body is the context plus that. The reply is the
+ * encrypted pairing record: 195 and 276 bytes have been seen.
  */
 #define HALYARD_ACCOUNT_REGIST_MAX_FIELD 256
 #define HALYARD_ACCOUNT_REGIST_MAX_BODY  (HALYARD_REGISTRATION_CONTEXT_LENGTH + HALYARD_ACCOUNT_REGIST_MAX_FIELD)
 #define HALYARD_ACCOUNT_REGIST_MAX_RECORD 1024
 
 /*
- * The account route's own statuses. Not the PIN flow's enum, because its words are wrong here: the
- * PIN flow's "bad record" means "wrong PIN", and on this route there is no PIN - a reply that will not
- * parse means the seed, and therefore the key, was not the one the console used.
+ * The account route's statuses. There is no PIN here: a reply that will not parse means the seed, and
+ * so the key, was not the one the console used.
  */
 typedef enum {
     HALYARD_ACCOUNT_REGIST_OK = 0,
@@ -65,9 +55,8 @@ typedef enum {
 const char *halyard_account_regist_status_text(halyard_account_regist_status status);
 
 /*
- * What one exchange must remember between building the request and reading the reply. The same key
- * protects both directions, so the reply cannot be read without this. It holds a seed-derived key:
- * treat it as secret, and clear it when done.
+ * What one exchange keeps between building the request and reading the reply; the same key protects
+ * both directions. It holds a seed-derived key: treat it as secret, and clear it when done.
  */
 typedef struct {
     int                  is_ps5;
@@ -77,11 +66,11 @@ typedef struct {
 } halyard_account_regist_exchange;
 
 /*
- * Build the request BODY: `random_context` with the account-wrapped `random_material` scattered into it,
+ * Builds the request body: `random_context` with the account-wrapped `random_material` scattered into it,
  * then the Client-Type / Np-AccountId field encrypted under the seed key. Fills `exchange` for the reply.
  *
- * `seed` is the 16 bytes halyard_account_seed_recover produced. `account_id` is the PSN account id as the
- * cloud tier knows it; it is encoded exactly as the PIN route encodes it.
+ * `seed` is the 16 bytes from halyard_account_seed_recover. `account_id` is the PSN account id, encoded
+ * as on the PIN route.
  *
  * Returns the body length, or 0 if the tables are absent, a parameter is missing, or `body_size` is too
  * small (HALYARD_ACCOUNT_REGIST_MAX_BODY always suffices).
@@ -93,10 +82,9 @@ size_t halyard_account_regist_build_body(halyard_account_regist_exchange *exchan
                                          uint8_t *body, size_t body_size);
 
 /*
- * The whole HTTP request: the body above behind the PIN route's head (halyard_regist_build_request),
- * whose HOST header is `client_ip` - this machine's own address toward the console, a plain dotted quad.
- * The console validates it and refuses otherwise, with a 403 that looks exactly like a crypto failure.
- * Returns the request length, or 0.
+ * The whole HTTP request: the body above behind the PIN route's head (halyard_regist_build_request).
+ * `client_ip` is this machine's own address toward the console, a plain dotted quad, sent as the HOST
+ * header. The console validates it and answers 403 otherwise. Returns the request length, or 0.
  */
 size_t halyard_account_regist_build_request(halyard_account_regist_exchange *exchange, int is_ps5,
                                             const uint8_t seed[16], const char *account_id,
@@ -106,15 +94,12 @@ size_t halyard_account_regist_build_request(halyard_account_regist_exchange *exc
                                             uint8_t *buf, size_t buf_size);
 
 /*
- * Open the console's reply: split the HTTP, require 2xx, decrypt the body under the exchange's key and
- * parse the pairing record. `out_http_status` and `out_reason` (the console's RP-Application-Reason,
- * when it gives one) are filled whenever the head parsed, success or not; either may be NULL.
+ * Opens the console's reply: splits the HTTP, requires 2xx, decrypts the body under the exchange's key
+ * and parses the pairing record. `out_http_status` and `out_reason` (the console's
+ * RP-Application-Reason, when present) are filled whenever the head parsed; either may be NULL.
  *
- * `response` must already be a complete reply. "Is the reply complete?" is not asked here: the
- * transport that accumulates the reply asks it, with halyard_dgram_http_complete (halyard_dgram.h).
- *
- * A reply body longer than HALYARD_ACCOUNT_REGIST_MAX_RECORD is refused as a bad record rather than
- * truncated, because the record's fields may sit anywhere in it.
+ * `response` must already be a complete reply (halyard_dgram_http_complete in halyard_dgram.h). A body
+ * longer than HALYARD_ACCOUNT_REGIST_MAX_RECORD is refused as a bad record, not truncated.
  */
 halyard_account_regist_status halyard_account_regist_open_response(
     const halyard_account_regist_exchange *exchange,

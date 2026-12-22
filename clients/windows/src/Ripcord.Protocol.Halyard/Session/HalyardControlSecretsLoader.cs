@@ -6,17 +6,14 @@ using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 namespace Ripcord.Protocol.Halyard.Session;
 
 /// <summary>
-/// Loads the v1 control-plane interop constants (the two KDF tables + the field context keys) into a
-/// <see cref="HalyardControlSecrets"/>. The real session crypto (<see cref="HalyardV1SessionCrypto"/>) cannot
-/// run without them.
+/// Loads the v1 control-plane interop constants (the two KDF tables and the field context keys) into a
+/// <see cref="HalyardControlSecrets"/>, which <see cref="HalyardV1SessionCrypto"/> needs.
 ///
 /// <para>
-/// Resolution runs most-explicit-first and ends at the constants bundled with the build
-/// (<see cref="HalyardInteropConstants"/>), so a plain clone works while a developer's own local material
-/// still takes precedence. Returns <c>null</c> only when every source fails — including a build made with
-/// <c>-p:BundleInteropConstants=false</c> — letting callers fall back to the passthrough stub and fail
-/// cleanly rather than crash. The <c>source</c> out-parameter always reports which path won; it surfaces in
-/// the diagnostics overlay, so read it instead of assuming.
+/// Resolution runs most explicit first and ends at the constants bundled with the build
+/// (<see cref="HalyardInteropConstants"/>). Returns <c>null</c> only when every source fails, including a
+/// build made with <c>-p:BundleInteropConstants=false</c>. The <c>source</c> out-parameter reports which
+/// path won.
 /// </para>
 /// </summary>
 public static partial class HalyardControlSecretsLoader
@@ -26,8 +23,7 @@ public static partial class HalyardControlSecretsLoader
         string? path = Locate();
         if (path is null)
         {
-            // Last resort: the constants bundled with this build. Absent when built with
-            // -p:BundleInteropConstants=false, in which case this returns null and the caller uses the stub.
+            // Last resort: the bundled constants, absent when built with -p:BundleInteropConstants=false.
             var bundled = HalyardInteropConstants.Control();
             if (bundled is not null)
             {
@@ -52,10 +48,8 @@ public static partial class HalyardControlSecretsLoader
             var contextKeys = new HalyardFieldContextKeys(
                 Hex(ck.CodecInHigh), Hex(ck.SelectorOne), Hex(ck.SelectorZero), Hex(ck.FallbackZero));
 
-            // PS4 (mode-0) control-KDF tables. Take them from the fixture when it carries them; otherwise fall
-            // back to the bundled interop constants — they are generic per-console constants (identical
-            // everywhere), so a dev fixture that predates PS4 support can still drive a PS4 session rather than
-            // throwing "PS4 tables not loaded" mid-connect (the failure this fallback exists to prevent).
+            // PS4 (mode-0) control-KDF tables: from the fixture when it carries them, otherwise from the
+            // bundled constants, so a fixture without them can still drive a PS4 session.
             ReadOnlyMemory<byte> ps4Table1 = default, ps4Table2 = default;
             if (fx.Ps4KdfTable1 is not null && fx.Ps4KdfTable2 is not null)
             {
@@ -84,11 +78,10 @@ public static partial class HalyardControlSecretsLoader
     /// <summary>
     /// Resolution order, most explicit first:
     /// <list type="number">
-    ///   <item><description><c>RIPCORD_CONTROL_FIXTURE</c> — an explicit override.</description></item>
-    ///   <item><description><c>control_crypto_vectors.json</c> in the platform config directory — the location
-    ///   an <em>installed</em> app can actually use.</description></item>
+    ///   <item><description><c>RIPCORD_CONTROL_FIXTURE</c>, an explicit override.</description></item>
+    ///   <item><description><c>control_crypto_vectors.json</c> in the platform config directory.</description></item>
     ///   <item><description>A walk up from the base directory to the dev-tree <c>docs/protocol/captures</c>
-    ///   path — convenient when running from the repo.</description></item>
+    ///   path.</description></item>
     ///   <item><description>Failing all of those, the caller falls back to the constants bundled with this
     ///   build (<see cref="HalyardInteropConstants"/>).</description></item>
     /// </list>
@@ -114,9 +107,7 @@ public static partial class HalyardControlSecretsLoader
         return null;
     }
 
-    // Source-generated: this loader sits on the same critical path as the bundle. Under PublishTrimmed the
-    // reflection serializer throws, the dev-tree fixture would silently stop being found, and a developer's
-    // build would fall back to the bundle - or to the stub - without saying why.
+    // Source-generated: the reflection serializer throws under PublishTrimmed.
     [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
     [JsonSerializable(typeof(Fixture))]
     private partial class FixtureContext : JsonSerializerContext;

@@ -67,8 +67,8 @@ size_t takion_data_build_continuation(uint32_t seq_num, unsigned channel, int en
     buf[1] = ending ? (uint8_t)TAKION_DATA_FLAG_ENDING : 0;
     write_be16(buf + 2, (uint16_t)total);
     write_be32(buf + 4, seq_num);
-    /* The channel goes here in a continuation too - see the header. Only the RESERVED region shrinks
-     * (3 bytes to 2), not the channel field. */
+    /* The channel goes here in a continuation too. Only the reserved region shrinks (3 bytes to 2), not
+     * the channel field. */
     write_be16(buf + 8, (uint16_t)channel);
     buf[10] = 0;
     buf[11] = 0;

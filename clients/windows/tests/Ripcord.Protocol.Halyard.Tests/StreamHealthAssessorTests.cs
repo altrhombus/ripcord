@@ -4,8 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The stream-health interpretation: raw telemetry → one plain-language verdict, most-actionable-first. These
-/// lock the rule priority so the UI (which just renders the verdict) shows the right advice.
+/// The stream-health interpretation: raw telemetry to one plain-language verdict, most actionable first. These
+/// pin the rule priority.
 /// </summary>
 public class StreamHealthAssessorTests
 {
@@ -40,7 +40,7 @@ public class StreamHealthAssessorTests
     [Fact]
     public void NoFramesEver_PastStartupGrace_IsCriticalNotStartingUp()
     {
-        // The regression this guards: a connect that never produces video reading "Starting up…" forever.
+        // A connect that never produces video must not read "Starting up…" forever.
         var v = StreamHealthAssessor.Assess(new StreamHealthSignals(
             0, 0, 60, 0, 0, 0, 0, 2,
             HasReceivedFrames: false,
@@ -54,8 +54,7 @@ public class StreamHealthAssessorTests
     [Fact]
     public void FramesStopped_IsCriticalStall()
     {
-        // Frames were flowing and then stopped: fps deltas read as zero, so without the liveness rule this
-        // looked identical to a healthy idle stream.
+        // Frames were flowing and then stopped: fps deltas read as zero, as they do for a healthy idle stream.
         var v = StreamHealthAssessor.Assess(Healthy(
             presentFps: 0, decodeFps: 0, msSinceLastFrame: StreamHealthAssessor.StallMs + 1));
 
@@ -66,7 +65,7 @@ public class StreamHealthAssessorTests
     [Fact]
     public void StallOutranksEverythingElse()
     {
-        // A stalled stream with loss and software decode still reports the stall — it is the only actionable fact.
+        // A stalled stream with loss and software decode still reports the stall: it is the only actionable fact.
         var v = StreamHealthAssessor.Assess(Healthy(
             loss: 0.5, decodeMode: 0, presentFps: 0, decodeFps: 0,
             msSinceLastFrame: StreamHealthAssessor.StallMs + 1));
@@ -104,8 +103,8 @@ public class StreamHealthAssessorTests
     [Fact]
     public void Loss_WhileSheddingDecodedFrames_IsDevice()
     {
-        // The real shape of the device-starved run, sample for sample: 61.3 fps decoded, 0 presented, loss
-        // reported, and a receive queue of exactly 0 - which is why depth cannot be the discriminator.
+        // The device-starved shape: 61.3 fps decoded, 0 presented, loss reported, and a receive queue of exactly
+        // 0, so depth cannot be the discriminator.
         StreamHealthVerdict v = StreamHealthAssessor.Assess(
             Healthy(loss: 0.1148, rxq: 0, presentFps: 0.1, decodeFps: 61.3, decodeMode: 1));
 
@@ -116,9 +115,8 @@ public class StreamHealthAssessorTests
     [Fact]
     public void Loss_IsNotBlamedOnTheDeviceJustBecauseTheReceiveQueueSpiked()
     {
-        // The measured failure: an instantaneous depth sampled at 2 Hz against bursty arrivals spiked to 266
-        // on a sample whose neighbours both read 0. That must not move the verdict at all, so this run is
-        // the network case with a spiked receive queue.
+        // An instantaneous depth sample can spike (266 between two zeros) on bursty arrivals; it must not move
+        // the verdict. This is the network case with a spiked receive queue.
         StreamHealthVerdict v = StreamHealthAssessor.Assess(
             Healthy(loss: 0.05, rxq: 266, presentFps: 58, decodeFps: 60));
 
@@ -128,10 +126,8 @@ public class StreamHealthAssessorTests
     [Fact]
     public void SheddingDecodedFrames_WithoutLoss_OutranksTheReadbackNote()
     {
-        // The ordering this pins: with a readback decode path and no loss, the readback note must not say
-        // "This is fine" while the stream presents 4 fps out of 60 decoded. 16-17% of samples in two measured
-        // device-starved runs landed on a Healthy/Info verdict below 45 fps, and this is the one a player
-        // checks before giving up.
+        // With a readback decode path and no loss, the readback note must not say "This is fine" while the
+        // stream presents 4 fps out of 60 decoded.
         StreamHealthVerdict v = StreamHealthAssessor.Assess(
             Healthy(loss: 0, presentFps: 3.9, decodeFps: 58.6, decodeMode: 1, latencyMs: 30));
 
@@ -142,8 +138,7 @@ public class StreamHealthAssessorTests
     [Fact]
     public void AStoppedStreamIsNotReportedAsShedding()
     {
-        // Zero presented out of zero decoded is a stall, not shedding, and the liveness rule owns it. Without
-        // the DecodeFps guard this reads as total frame-dropping and blames the GPU for a dead link.
+        // Zero presented out of zero decoded is a stall, not shedding, and the liveness rule owns it.
         StreamHealthVerdict v = StreamHealthAssessor.Assess(
             Healthy(loss: 0, presentFps: 0, decodeFps: 0, decodeMode: 2));
 

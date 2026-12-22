@@ -1,12 +1,8 @@
 /*
  * libripcord - LAN discovery (the SRCH broadcast/response).
  *
- * Ported from Ripcord.Protocol.Halyard.Common.Discovery.HalyardSearchClient, and checked in
- * tests/discovery_test.c against docs/protocol/ps5-local-discovery.md's own worked examples - if this
- * ever disagrees with the spec text, trust the spec over the .NET code, since both were meant to
- * implement the same document.
- *
- * WIRE FORMAT (docs/protocol/ps5-local-discovery.md, "UDP 9302 SRCH discovery broadcast"):
+ * Wire format (docs/protocol/ps5-local-discovery.md, "UDP 9302 SRCH discovery broadcast"). If this
+ * disagrees with the spec, trust the spec.
  *
  *   Request (client -> LAN broadcast, CRLF-terminated):
  *     SRCH * HTTP/1.1\r\n
@@ -23,15 +19,11 @@
  *     system-version:<8-digit numeric string>\r\n
  *     \r\n
  *
- * `host-request-port` is deliberately not parsed here: the spec calls it "a red herring" - the LAN
- * wake exchange goes to the discovery port itself (9302/987), never to this advertised value, on both
- * console families.
+ * Plain ASCII, not full HTTP: no framing beyond the trailing blank line. The PS5 and PS4 profiles differ
+ * in host type, port and protocol version only.
  *
- * The wake itself is halyard_wake.h: this parser reports `is_awake == 0`, and that file acts on it.
- *
- * PLAIN ASCII, HTTP-STATUS-LINE-LIKE BUT NOT FULL HTTP: no header-section framing beyond the trailing
- * blank line, no Host:/User-Agent:. The PS5 and PS4 profiles differ in host type, port and protocol
- * version only; the wire format is otherwise identical, as on the .NET side.
+ * `host-request-port` is not parsed: the wake exchange goes to the discovery port itself (9302/987),
+ * never to this advertised value, on both console families. The wake is halyard_wake.h.
  */
 #ifndef HALYARD_DISCOVERY_H
 #define HALYARD_DISCOVERY_H
@@ -50,14 +42,9 @@ typedef struct {
     const char *protocol_version;  /* device-discovery-protocol-version, echoed by a matching console */
 
     /*
-     * SOURCE ports for the wake exchange - where the datagram must come FROM, not where it goes. A
-     * sleeping console may only honour a wake that originates on the vendor's own source port, so a
-     * port should bind these where it can and fall back to ephemeral rather than fail: a wake from the
-     * wrong port is more likely to work than no wake at all.
-     *
-     * Wire-confirmed per family (cap49 for PS5, cap53-cap57 for PS4). Zero means "use an ephemeral
-     * port" - which is what a PS4's post-wake SRCH poll actually did, and is a captured fact rather
-     * than a default standing in for one we lack.
+     * Source ports for the wake exchange: where the datagram is sent from, not where it goes. A
+     * sleeping console may only honour a wake from the vendor client's source port, so bind these where
+     * possible and fall back to an ephemeral port rather than fail. Zero means use an ephemeral port.
      */
     unsigned short wake_source_port;
     unsigned short wake_search_source_port;
@@ -77,19 +64,17 @@ typedef struct {
 
 /*
  * Build the SRCH probe datagram for `profile` into `buf`. Returns the number of bytes written
- * (excluding the implicit NUL, which is also written if `buf_size` allows it), or 0 if `buf` is too
- * small. The probe is identical for every broadcast - build it once per profile and reuse it.
+ * (excluding the NUL, which is also written if `buf_size` allows it), or 0 if `buf` is too small. The
+ * probe is the same for every broadcast.
  */
 size_t halyard_discovery_build_probe(const halyard_discovery_profile *profile, char *buf, size_t buf_size);
 
 /*
  * Parse one UDP datagram as a SRCH response. Returns 1 and fills `*out` on success, 0 if `data` is not
- * a recognisable SRCH response (wrong status line, no host-id - the one field the spec's own client
- * treats as mandatory).
+ * a recognisable SRCH response (wrong status line, or no host-id).
  *
- * This module has no socket knowledge of its own - `source_address` is a caller-supplied, already
- * formatted dotted-quad string (e.g. from inet_ntoa()), copied verbatim into `out->address`. Pass NULL
- * to leave it empty, which host-side tests do since a hand-written response text has no real sender.
+ * `source_address` is a formatted dotted-quad string (e.g. from inet_ntoa()), copied verbatim into
+ * `out->address`. Pass NULL to leave it empty.
  */
 int halyard_discovery_parse_response(const char *data, size_t length, const char *source_address,
                                      halyard_discovered_console *out);

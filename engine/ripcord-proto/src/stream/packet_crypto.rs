@@ -1,5 +1,4 @@
-//! The v1 per-packet stream crypto, one channel direction. Ported from
-//! `ports/libripcord/stream/stream_packet_crypto.c`.
+//! The v1 per-packet stream crypto, one channel direction.
 //!
 //! AES-128-CTR payload encryption plus a 4-byte GMAC, both keyed off the packet's 64-bit keystream offset.
 //! Encrypt-then-MAC: a receiver verifies the tag over the packet as it stands on the wire, then decrypts.
@@ -58,8 +57,7 @@ pub struct PacketCrypto {
 }
 
 /// The rotation window of a keystream offset. An exact multiple of 45,000 still belongs to the window below
-/// it, in both control planes and both directions: every captured packet on a boundary verifies this way
-/// (`HalyardPacketCrypto.WindowOf` has the evidence).
+/// it, in both control planes and both directions: every captured packet on a boundary verifies this way.
 pub fn window_of(keystream_offset: u64) -> u64 {
     keystream_offset.saturating_sub(1) / ROTATION_INTERVAL
 }
@@ -85,7 +83,7 @@ impl PacketCrypto {
     }
 
     pub fn ctr_nonce(&self, keystream_offset: u64) -> [u8; 16] {
-        // The +16 wraps in 64 bits, as it does in the C core and in the .NET reference.
+        // The +16 wraps in 64 bits.
         self.base_iv.wrapping_add(u128::from(keystream_offset.wrapping_add(16) >> 4)).to_le_bytes()
     }
 

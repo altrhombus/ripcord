@@ -24,11 +24,8 @@ void rc_menu_reset(rc_menu *menu, const char *title, const char *subtitle)
     if (menu == NULL)
         return;
 
-    /*
-     * The revision SURVIVES the reset. A rebuilt menu is a change like any other, and zeroing the
-     * counter here would let a renderer that caches on it decide nothing had happened - which is the
-     * bug this counter exists to prevent, arriving by the back door.
-     */
+    /* The revision survives the reset: a rebuilt menu is a change, and a renderer that caches on the
+     * counter must see it. */
     {
         unsigned revision = menu->revision;
 
@@ -75,13 +72,10 @@ void rc_menu_set_enabled(rc_menu *menu, int index, int enabled)
     menu->item[index].enabled = (enabled != 0);
     menu->revision++;
 
-    /*
-     * Disabling the selected row moves the cursor off it. Leaving it parked there would put a
-     * highlight on something Cross does nothing to, which reads as the button being broken.
-     */
+    /* Disabling the selected row moves the cursor off it. */
     if (!enabled && menu->selected == index) {
-        /* Forward from where it was, so the cursor lands next to what just went away rather than at
-         * the top of the list. rc_menu_move cannot settle on `index` itself - it is disabled now. */
+        /* Forward from where it was, so the cursor lands next to what just went away. rc_menu_move
+         * cannot settle on `index` itself: it is disabled now. */
         if (!rc_menu_move(menu, 1))
             menu->selected = -1;
     } else if (enabled && menu->selected < 0) {
@@ -133,11 +127,8 @@ int rc_menu_move(rc_menu *menu, int delta)
     step = (delta > 0) ? 1 : -1;
     at = (menu->selected < 0) ? ((step > 0) ? -1 : menu->count) : menu->selected;
 
-    /*
-     * BOUNDED BY THE ROW COUNT, not by finding one. A list whose rows are all disabled has no landing
-     * place, and a search that wraps until it finds one never comes back - on a console, with no
-     * terminal and no debugger, as a hang at the menu.
-     */
+    /* Bounded by the row count, not by finding one: a list whose rows are all disabled has no landing
+     * place, and an unbounded search would hang. */
     for (tried = 0; tried < menu->count; tried++) {
         at += step;
         if (at >= menu->count)

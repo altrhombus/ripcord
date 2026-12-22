@@ -1,8 +1,8 @@
 //! dgram-transport.kat: transcripts of the account route's 9303 association driven through synthetic
-//! exchanges. Ported from `LabDatagramVectors.cs`. Each step records the operation, the phase after it,
-//! the datagrams the association sent and the events it raised. Every peer datagram is built here from
-//! the engine's own wire codecs; the ids count up from 1 and from 101, the peer is a documentation
-//! address, and the random source counts up from 0x40.
+//! exchanges. Each step records the operation, the phase after it, the datagrams the association sent and
+//! the events it raised. Every peer datagram is built here from the engine's own wire codecs; the ids
+//! count up from 1 and from 101, the peer is a documentation address, and the random source counts up
+//! from 0x40.
 
 use ripcord_proto::dgram::assoc::{self, Addressing, Association};
 use ripcord_proto::dgram::wire::{self, Prelude};
@@ -29,7 +29,7 @@ pub(super) fn dgram_transport() -> Result<VectorFile, String> {
     let mut k = Kat::new();
     k.line("# ripcord account-route datagram transport (UDP 9303) association transcripts");
     k.generated_by();
-    k.line("# from HalyardControlAssociation with a counting random source (bytes from 0x40).");
+    k.line("# from the engine's datagram association with a counting random source (bytes from 0x40).");
     k.line("# DO NOT EDIT - regenerate.");
     k.line("#");
     k.line("# assoc <name> <localId> <peerId> <peerAddress> <peerPort>   starts a fresh association");

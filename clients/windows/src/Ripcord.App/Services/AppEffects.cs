@@ -7,27 +7,11 @@ using Windows.UI.ViewManagement;
 namespace Ripcord_App.Services;
 
 /// <summary>
-/// The one place that decides how much visual effect the app is allowed.
-///
-/// <para>
-/// Sibling to <see cref="AppMotion"/>: it reads the two Windows settings that say a user wants less —
-/// transparency effects (Settings → Personalisation → Colours) and high contrast.
-/// </para>
-///
-/// <para>
-/// <b>These are not preferences to weigh against a design.</b> High contrast is not a theme: it is a contract
-/// that no colour outside the system palette will appear, because a user may have chosen it to make the
-/// screen legible at all. Ripcord's vendor accents are decorative — the marks and washes carry no meaning
-/// colour is the sole bearer of — so in high contrast they go to zero rather than being adjusted.
-/// </para>
-///
-/// <para>
-/// <b>High contrast is read through Win32, not <c>AccessibilitySettings</c>.</b> Subscribing to that WinRT
-/// type's <c>HighContrastChanged</c> throws <c>0x80070490</c> in a WinUI 3 desktop app, because the event
-/// needs a <c>CoreWindow</c> and a desktop app has none; that takes the process down on launch.
-/// <c>SystemParametersInfo</c> has no such dependency, and <see cref="UISettings.ColorValuesChanged"/> —
-/// which does work here — fires when high contrast is toggled, so the notification still arrives.
-/// </para>
+/// Decides how much visual effect the app is allowed, from two Windows settings: transparency effects and high
+/// contrast. In high contrast the decorative vendor accents go to zero. High contrast is read through
+/// <c>SystemParametersInfo</c>: subscribing to <c>AccessibilitySettings.HighContrastChanged</c> throws
+/// <c>0x80070490</c> in a WinUI 3 desktop app and takes the process down on launch.
+/// <see cref="UISettings.ColorValuesChanged"/> fires when high contrast is toggled.
 /// </summary>
 internal static class AppEffects
 {
@@ -42,51 +26,33 @@ internal static class AppEffects
         public IntPtr DefaultScheme;
     }
 
-    // DllImport rather than the newer LibraryImport: the source generator that backs LibraryImport emits
-    // unsafe code, which would mean turning AllowUnsafeBlocks on for the whole app project to serve one call.
-    // Not a trade worth making for a single well-understood P/Invoke.
+    // DllImport, not LibraryImport: LibraryImport's source generator emits unsafe code, which would need
+    // AllowUnsafeBlocks for the whole app project.
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(uint action, uint param, ref HighContrastInfo info, uint update);
 
-    // UISettings works in a desktop app; it is only AccessibilitySettings' event that does not. Held statically
-    // because these types stop raising events once collected.
+    // Held statically: UISettings stops raising events once collected.
     private static readonly UISettings Settings = new();
     private static DispatcherQueue? _dispatcher;
 
-    /// <summary>
-    /// Raised when either setting changes, already marshalled onto the UI thread. One event rather than two:
-    /// every consumer re-reads whatever it needs, and two events would invite handling one and forgetting the
-    /// other.
-    /// </summary>
+    /// <summary>Raised when either setting changes, already marshalled onto the UI thread.</summary>
     public static event Action? Changed;
 
     /// <summary>
-    /// True when the user permits transparency. When false, every acrylic must resolve to a solid brush — an
-    /// acrylic left in place is not merely a preference ignored, it is the specific visual effect someone
-    /// turned off, often because it makes text harder to read.
+    /// True when the user permits transparency. When false, every acrylic must resolve to a solid brush.
     /// </summary>
     public static bool TransparencyEnabled => Read(() => Settings.AdvancedEffectsEnabled, fallback: true);
 
     /// <summary>True while a high-contrast theme is active.</summary>
     public static bool HighContrast => Read(IsHighContrastActive, fallback: false);
 
-    /// <summary>
-    /// How strongly a decorative vendor accent may show. Zero in high contrast, which is the whole point: the
-    /// wash is decoration, and high contrast does not permit decorative colour outside the system palette.
-    /// </summary>
+    /// <summary>How strongly a decorative vendor accent may show. Zero in high contrast.</summary>
     public static double AccentWashOpacity(double requested) => HighContrast ? 0 : requested;
 
     /// <summary>
-    /// Wire up change notification. Called once at startup from the UI thread, so notifications can be
-    /// marshalled back to it.
-    ///
-    /// <para>
-    /// Deliberately not a static constructor. A type initialiser that throws poisons the type for the lifetime
-    /// of the process — every later access rethrows — and this one subscribes to system events that are
-    /// exactly the sort of thing that fails on an unusual host. This version cannot take the app down: the
-    /// subscriptions are guarded, and losing them costs a live update, not correctness.
-    /// </para>
+    /// Wires up change notification. Call once at startup from the UI thread. Never throws: a failed
+    /// subscription costs live updates only.
     /// </summary>
     public static void Initialize(DispatcherQueue dispatcher)
     {
@@ -114,9 +80,8 @@ internal static class AppEffects
     }
 
     /// <summary>
-    /// Answer a system query, falling back rather than throwing. The fallback is always the LESS restrictive
-    /// answer, because guessing "high contrast is on" would blank the vendor accents for everyone the moment a
-    /// query misbehaved, and that is a worse failure than not honouring a setting we could not read.
+    /// Answers a system query, returning <paramref name="fallback"/> instead of throwing. The fallback is always
+    /// the less restrictive answer.
     /// </summary>
     private static bool Read(Func<bool> query, bool fallback)
     {

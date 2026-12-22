@@ -1,11 +1,10 @@
 //! The control-plane protobuf envelope (`ControlMessage`) and the payloads the engine builds or reads.
-//! Ported from `ports/libripcord/takion/takion_control_proto.c`. Field numbers come from the committed
-//! `docs/protocol/stream_control.proto` and `bandwidth_probe.proto`, which are the authority; the .NET side
-//! compiles those with Google.Protobuf, and `control-proto.kat` compares this codec with that output.
+//! Field numbers come from the committed `docs/protocol/stream_control.proto` and `bandwidth_probe.proto`,
+//! which are the authority; `control-proto.kat` checks this codec.
 //!
-//! Hand-rolled like the C one: a strict subset. Wire types 0, 1, 2 and 5 are understood and unknown fields
-//! skipped; groups are rejected. proto2 `required` is enforced both ways. Parsed strings and bytes borrow
-//! from the input. The builders keep the C codec's size limits so the two refuse the same inputs.
+//! Hand-rolled: a strict subset. Wire types 0, 1, 2 and 5 are understood and unknown fields skipped;
+//! groups are rejected. proto2 `required` is enforced both ways. Parsed strings and bytes borrow from the
+//! input. The builders keep the C codec's size limits so the two refuse the same inputs.
 
 pub const SESSION_REQUEST: u32 = 0;
 pub const SESSION_REPLY: u32 = 1;
@@ -161,7 +160,7 @@ pub fn peek_type(data: &[u8]) -> Option<u32> {
 }
 
 /// The payload of envelope field `payload_field`, requiring `type` to be `want_type`. The last occurrence
-/// of the payload wins, as in the C codec.
+/// of the payload wins.
 fn envelope(data: &[u8], want_type: u32, payload_field: u32) -> Option<&[u8]> {
     let mut r = Reader::new(data);
     let (mut have_type, mut payload) = (false, None);
@@ -199,8 +198,7 @@ pub struct SessionRequest<'a> {
 }
 
 impl SessionRequest<'_> {
-    /// `ControlMessage{type = SESSION_REQUEST, sessionRequestPayload}`, fields in number order, as
-    /// Google.Protobuf writes them.
+    /// `ControlMessage{type = SESSION_REQUEST, sessionRequestPayload}`, fields in number order.
     pub fn build(&self) -> Vec<u8> {
         let mut p = Vec::new();
         put_varint_field(&mut p, 1, u64::from(self.client_version));
@@ -419,7 +417,7 @@ pub fn parse_stream_info(data: &[u8]) -> Option<StreamInfo<'_>> {
 
 /// DISCONNECT's reason, when the console says why it hung up.
 pub fn parse_disconnect(data: &[u8]) -> Option<&[u8]> {
-    // DISCONNECT carries no type check here, as in the C codec: any envelope with a disconnect payload.
+    // DISCONNECT carries no type check here: any envelope with a disconnect payload.
     let mut r = Reader::new(data);
     let mut payload = None;
     while !r.done() {
@@ -521,7 +519,7 @@ pub fn build_stream_info(width: u32, height: u32, video_header: &[u8], audio_hea
 }
 
 /// CORRUPT_FRAME: the inclusive range of video frame indices lost, which the console reads as "these did not
-/// arrive whole". .NET sends it on every loss the demuxer reports, then asks for a keyframe.
+/// arrive whole".
 pub fn build_corrupt_frame(start: u32, end: u32) -> Vec<u8> {
     let mut p = Vec::new();
     put_varint_field(&mut p, 1, u64::from(start));
@@ -610,7 +608,7 @@ pub fn build_mtu_command(id: u32, mtu_req: u32, num: u32) -> Vec<u8> {
 }
 
 /// Upstream MTU: echo mode for one large packet. `state = false` closes the test and must be sent on
-/// every exit path. mtuDown repeats mtuReq, as .NET sends it.
+/// every exit path. mtuDown repeats mtuReq.
 pub fn build_client_mtu_command(id: u32, mtu_req: u32, state: bool) -> Vec<u8> {
     let mut inner = Vec::new();
     put_varint_field(&mut inner, 1, u64::from(id));
@@ -635,9 +633,31 @@ pub fn build_connection_quality(target_bitrate_kbps: u32, rtt_ms: f64, loss_perc
     out
 }
 
+/// The console's own CONNECTION_QUALITY report (it sends one about once a second): the targetBitrate it aims
+/// for, field 1. The console's unit is bits per second: on hardware its reports sat just under the
+/// session's cap in bps. `None` for anything else, or a report without a target.
+pub fn parse_connection_quality_target(data: &[u8]) -> Option<u64> {
+    let mut r = Reader::new(envelope(data, CONNECTION_QUALITY, F_MSG_CONNECTION_QUALITY)?);
+    while !r.done() {
+        match r.tag()? {
+            (1, WT_VARINT) => return r.varint(),
+            (_, wire) => r.skip(wire)?,
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_connection_quality_report_gives_its_target() {
+        let report = build_connection_quality(19_400_000, 3.5, 0.0);
+        assert_eq!(parse_connection_quality_target(&report), Some(19_400_000));
+        assert_eq!(parse_connection_quality_target(&build_bare(HEARTBEAT)), None);
+        assert_eq!(parse_connection_quality_target(&report[..report.len() - 3]), None, "truncated");
+    }
 
     #[test]
     fn corrupt_frame_and_probe_replies() {

@@ -27,22 +27,16 @@ namespace Ripcord.ProtocolLab;
 internal static class LabCommands
 {
     /// <summary>
-    /// Warn once, before anything sensitive reaches the terminal.
-    ///
-    /// <para>This harness prints registration keys, the RP-Key companion, passcodes, account ids and online
-    /// ids, because driving the protocol is its job and it is useless without them. The hazard is that
-    /// <c>.github/ISSUE_TEMPLATE/bug.yml</c> tells users never to paste precisely these values, and a person
-    /// debugging with this tool has them sitting in scrollback. The registration key and companion are
-    /// long-term per-console secrets: publishing them is not undoable by the person who does it.</para>
+    /// Warn once, before anything sensitive reaches the terminal. This harness prints registration keys, the
+    /// RP-Key companion, passcodes, account ids and online ids; the key and companion are long-term
+    /// per-console secrets.
     /// </summary>
     private static void WarnSecretsFollow()
     {
         if (_warnedSecrets) return;
         _warnedSecrets = true;
 
-        // stdout, deliberately. The secrets go to stdout, so `> out.txt` or `| clip` — the exact
-        // capture-and-paste workflow this exists to interrupt — must carry the warning with them. Writing
-        // it to stderr produced a file containing every secret and no warning at all.
+        // On stdout, where the secrets go, so a redirect or pipe carries the warning with them.
         ConsoleColor previous = Console.ForegroundColor;
         Console.ForegroundColor = ConsoleColor.Yellow;
         Console.WriteLine("!! The output below contains long-term secrets for YOUR console and account —");
@@ -56,10 +50,9 @@ internal static class LabCommands
 
     /// <summary>
     /// register &lt;consoleIp&gt; &lt;passcode&gt; &lt;accountId&gt; [clientIdHex(32B)] [ps4|ps5] [v1|v2]
-    /// Drives a live first-time pairing: derives the transport key from a fresh context + the on-screen
+    /// Drives a live first-time pairing: derives the transport key from a fresh context and the on-screen
     /// passcode, POSTs the registration request, and decrypts the response into the pairing record
-    /// (registkey + companion). Those fields ride in CFB blocks that decrypt from the key alone, so
-    /// recovering them does not depend on the response's IV.
+    /// (registkey and companion).
     /// </summary>
     public static async Task<int> RegisterAsync(string[] args)
     {
@@ -83,8 +76,7 @@ internal static class LabCommands
         var platform = args.Any(a => a.Equals("ps4", StringComparison.OrdinalIgnoreCase))
             ? HalyardConsolePlatform.Ps4 : HalyardConsolePlatform.Ps5;
 
-        // The same resolver the app uses: one implementation, exercised by two callers, so a family-keying
-        // fault cannot exist in one and not the other.
+        // The same resolver the app uses.
         HalyardRegistrationCipherResolution resolved = new HalyardRegistrationCipherResolver().Resolve(platform);
         IHalyardRegistrationCipher cipher = resolved.Cipher;
         Console.WriteLine($"registration cipher: available={cipher.IsAvailable}  family={platform}  ({resolved.Source})");
@@ -126,10 +118,9 @@ internal static class LabCommands
     }
 
     /// <summary>
-    /// <c>register --engine native</c>: through <see cref="NativeConsoleRegistrar"/>, the object the app builds
-    /// under <c>RIPCORD_ENGINE=rust</c>, so what this puts in front of a console is the app's own seam. A PS5
-    /// pairs as <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/> says (v2) unless <c>v1</c> or <c>v2</c>
-    /// is given; the managed path always asks a PS5 for v2. The engine supplies its own client id, so
+    /// <c>register --engine native</c>: through <see cref="NativeConsoleRegistrar"/>, the object the app builds.
+    /// A PS5 pairs as <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/> says (v2) unless <c>v1</c> or
+    /// <c>v2</c> is given; the managed path always asks a PS5 for v2. The engine supplies its own client id, so
     /// <c>clientIdHex</c> is ignored here.
     /// </summary>
     private static async Task<int> RegisterNativeAsync(string[] args)
@@ -160,8 +151,8 @@ internal static class LabCommands
             return 1;
         }
 
-        // The record's secrets are not printed: comparing the engines needs their shape, not their bytes, and an
-        // ASCII-hex registration key's hex is all digits, which the redactor's hex rule doesn't catch.
+        // Never print the record's secrets: an ASCII-hex registration key's hex is all digits, which the
+        // redactor's hex rule doesn't catch.
         Console.WriteLine("registration SUCCEEDED — pairing record (secrets not printed):");
         Console.WriteLine($"  registkey        : {rec!.RegistrationKey.Length} bytes");
         Console.WriteLine($"  companion (RP-Key): {rec.Companion.Length} bytes");
@@ -178,14 +169,8 @@ internal static class LabCommands
     /// Drives a live account ("web"/no-PIN) pairing: the console is asked over the cloud to confirm this PC,
     /// delivers the registration seed encrypted as <c>customData1</c> on the push channel, and the same
     /// <c>/sess/rgst</c> POST the PIN route makes then completes with that seed instead of a passcode.
-    ///
-    /// <para>
-    /// Deliberately driven through <see cref="HalyardAccountConsolePairing"/> — the very object the app
-    /// composes — rather than through <see cref="HalyardAccountPairing"/> directly. The coordinator already has
-    /// unit tests over scripted frames; what this command puts in front of hardware is the wiring around it
-    /// (which crypto source won, the token, the push-server lookup, a real socket), and a harness that
-    /// assembled its own version of that would verify a second wiring instead of the app's.
-    /// </para>
+    /// Runs through <see cref="HalyardAccountConsolePairing"/>, the object the app composes, so the app's own
+    /// wiring is what meets the console.
     /// </summary>
     public static async Task<int> AccountPairAsync(string[] args)
     {
@@ -196,14 +181,11 @@ internal static class LabCommands
             return 1;
         }
 
-        // Off by default: a frame can carry the encrypted seed and always carries account and device ids, and
-        // this output gets pasted into notes. On, when a summary is not enough to explain a refusal.
+        // Off by default: a frame can carry the encrypted seed and always carries account and device ids.
         bool dumpFrames = args.Any(a => a.Equals("--frames", StringComparison.OrdinalIgnoreCase));
 
-        // Which lookup our hello lands in on the console. `pair` (word count 3) is what every capture
-        // carries and what the console has ignored in silence every time; `addr` (count 1) carries no port
-        // words and is matched on the peer address record instead, so it reaches a different lookup entirely.
-        // A flag rather than a code change because the answer is a live measurement.
+        // Which lookup our hello lands in on the console: `pair` (word count 3) carries port words; `addr`
+        // (count 1) carries none and is matched on the peer address record instead.
         string helloArg = args.FirstOrDefault(a =>
             a.StartsWith("--hello=", StringComparison.OrdinalIgnoreCase))?.Split('=', 2)[1] ?? "pair";
         HalyardControlAddressing addressing = helloArg.ToLowerInvariant() switch
@@ -235,8 +217,7 @@ internal static class LabCommands
                 HelloAddressing = addressing,
             },
 
-            // Every raw push frame, summarised. The seed only follows the console JOINING the session, and both
-            // events land here — so without this a failure says "no seed" and nothing about how far it got.
+            // Every raw push frame, summarised, so a failure shows how far the pairing got.
             observeChannel: channel => channel.FrameReceived += frame =>
             {
                 Console.WriteLine($"  « {Summarise(frame)}");
@@ -244,7 +225,13 @@ internal static class LabCommands
                 {
                     Console.WriteLine($"    {frame}");
                 }
-            });
+            },
+
+            // --engine native: the engine's association and registration, as the app's.
+            // The hello addressing is the managed transport's own setting and does not apply.
+            engineAssociation: LabEngine.Native
+                ? (platform, stun) => NativeAccountRegistration.Open(platform, stun, line => Console.WriteLine($"  · {line}"))
+                : null);
 
         AccountPairingAvailability availability = pairing.CheckAvailability(family);
         Console.WriteLine($"account pairing: available={availability.Available}  family={family.Key}  ({availability.Detail})");
@@ -271,9 +258,7 @@ internal static class LabCommands
 
         Console.WriteLine($"account pairing SUCCEEDED — pairing record is {result.CredentialRecord.Length} bytes.");
 
-        // Persist through the same store the app uses, so `connect` can actually use what we just paired.
-        // Without this the lab printed success and threw the record away, and `connect` then sent no
-        // RP-Registkey at all - which looks exactly like a rejected pairing.
+        // Persist through the same store the app uses, so `connect` can use what was just paired.
         await HalyardPairingCredentialStore.ForCurrentUser()
             .SaveAsync(consoleIp, result.CredentialRecord, CancellationToken.None);
         Console.WriteLine($"stored against console id '{consoleIp}' in the app's own credential store.");
@@ -284,9 +269,8 @@ internal static class LabCommands
 
 
     /// <summary>
-    /// Hold a connected session open and report what actually arrives, so "handshake accepted" can be told
-    /// apart from "video is decoding". Counts frames and bytes off the neutral observables — the same ones the
-    /// app's decode pipeline consumes — and prints a line a second.
+    /// Hold a connected session open and report what arrives: counts frames and bytes off the session's
+    /// observables and prints a line a second.
     /// </summary>
     private static async Task WatchStreamAsync(IStreamingSession session, int seconds)
     {
@@ -351,7 +335,7 @@ internal static class LabCommands
 
     /// <summary>
     /// Open a session over the account route: the cloud rendezvous establishes the 9303 association, and the
-    /// whole control plane then rides it. The console must already be paired -- `accountpair` first -- because
+    /// whole control plane then rides it. The console must already be paired (`accountpair` first), because
     /// /sess/init needs its RP-Registkey from the credential store.
     /// </summary>
     public static async Task<int> AccountConnectAsync(string[] args)
@@ -414,7 +398,13 @@ internal static class LabCommands
                 {
                     Console.WriteLine($"    {frame}");
                 }
-            });
+            },
+
+            // --engine native: the engine's account session, as the app's.
+            engineSession: LabEngine.Native
+                ? (id, address, drive, stun, pin, platform) => NativeStreamingSession.ForAccount(
+                    id, address, HalyardPairingCredentialStore.ForCurrentUser(), drive, stun, pin, Console.WriteLine, platform)
+                : null);
 
         WarnSecretsFollow();
         Console.WriteLine($"connecting to {consoleIp} (duid {duid}) over the account route...");
@@ -428,13 +418,12 @@ internal static class LabCommands
             return 1;
         }
 
-        // The association is what owns the socket, so it outlives the session and is disposed after it.
+        // The association owns the socket, so it is disposed after the session.
         try
         {
             await using IStreamingSession session = result.Session;
-            // --rest puts the console into standby as the session ends. Useful for testing far beyond its
-            // obvious purpose: a console woken from standby comes back with its user locked, which is the only
-            // way to reach the sign-in path repeatedly without somebody standing at the console.
+            // --rest puts the console into standby as the session ends. A console woken from standby comes
+            // back with its user locked, which reaches the sign-in path.
             var config = new SessionConfig(
                 1280, 720, 60, 10_000, VideoCodec.H264, LatencyMode.Balanced,
                 RestConsoleOnDisconnect: args.Any(a => a.Equals("--rest", StringComparison.OrdinalIgnoreCase)));
@@ -463,10 +452,9 @@ internal static class LabCommands
     // ---- LAN discovery ----
 
     /// <summary>
-    /// Probes every console family, not just PS5: the two families listen on different ports with different
-    /// protocol versions (PS5 9302/00030010, PS4 987/00020020), so one service per
-    /// <see cref="HalyardDiscoveryProfile.All"/> entry is the only way to see both. A single-profile sweep
-    /// silently omits the other family rather than reporting it as absent.
+    /// Probes every console family: the two listen on different ports with different protocol versions
+    /// (PS5 9302/00030010, PS4 987/00020020), so one service runs per <see cref="HalyardDiscoveryProfile.All"/>
+    /// entry.
     /// </summary>
     public static async Task<int> DiscoverAsync()
     {
@@ -479,8 +467,8 @@ internal static class LabCommands
 
         foreach (HalyardDiscoveryProfile profile in HalyardDiscoveryProfile.All)
         {
-            // Under --engine native the engine builds each probe and reads each reply, as NativeConsoleScanner
-            // has it in the app; the sockets are .NET's either way.
+            // Under --engine native the engine builds each probe and reads each reply; the sockets are .NET's
+            // either way.
             var discovery = new HalyardLanDiscoveryService(
                 profile: profile, codec: LabEngine.Native ? NativeDiscoveryCodec.Instance : null);
             var done = new TaskCompletionSource();
@@ -626,13 +614,6 @@ internal static class LabCommands
 
     /// <summary>
     /// The full first-run sign-in, without a browser: print the URL, take the redirect back on stdin.
-    ///
-    /// <para>
-    /// The same conversation the app's web view has, driven by hand — which is the point of the seam being
-    /// shaped as "here is a URL" / "here is where it landed" rather than as something that opens a window. It
-    /// also makes the exchange debuggable without launching the UI, which is how the rest of this harness earns
-    /// its keep.
-    /// </para>
     /// </summary>
     public static async Task<int> SignInAsync()
     {
@@ -669,8 +650,7 @@ internal static class LabCommands
     {
         var gateway = BuildGateway();
 
-        // Two ways in, because both are useful: a token stored by `signin`, or one supplied out of band, which
-        // is how this command worked before there was any way to sign in at all.
+        // Two ways in: a token stored by `signin`, or one supplied in RIPCORD_REFRESH_TOKEN.
         HalyardAccount? account = await gateway.RestoreAsync(CancellationToken.None);
         if (account is null)
         {
@@ -725,8 +705,7 @@ internal static class LabCommands
 
         await new HalyardSessionCoordinator(gateway.Cloud).WakeAsync(args[1], CancellationToken.None);
 
-        // Deliberately not "woken": the command is queued through PSN's own fan-out, and acceptance says
-        // nothing about whether the console came up.
+        // Not "woken": acceptance says nothing about whether the console came up.
         Console.WriteLine("wake command accepted by PSN (whether the console came up is unverified).");
         return 0;
     }
@@ -743,8 +722,7 @@ internal static class LabCommands
             return 1;
         }
 
-        // Positional ports, skipping any --flags: read by index, a --watch= or --passcode= in position 2
-        // would be parsed as a port number and the command would die before it connected.
+        // Positional ports, skipping any --flags.
         string[] positional = [.. args.Skip(2).Where(a => !a.StartsWith("--", StringComparison.Ordinal))];
         int ctrlPort = positional.Length >= 1 ? int.Parse(positional[0]) : 9295;
         int strmPort = positional.Length >= 2 ? int.Parse(positional[1]) : 9296;
@@ -754,13 +732,8 @@ internal static class LabCommands
             ControlEndpoint: new IPEndPoint(ip, ctrlPort),
             StreamEndpoint: new IPEndPoint(ip, strmPort));
 
-        // Built through the same factory the app uses, so this exercises the app's composition: the real
-        // control crypto when HalyardControlSecretsLoader finds its constants (cryptoSource says where), and
-        // the per-user credential store.
-        //
-        // With a null credential store and the passthrough crypto, /sess/init would go out with no
-        // RP-Registkey and come back 403 whether or not a pairing existed -- so a perfectly good pairing
-        // record would be indistinguishable from none at all.
+        // Built through the same factory the app uses: the real control crypto when HalyardControlSecretsLoader
+        // finds its constants (cryptoSource says where), and the per-user credential store.
         HalyardSessionFactory factory = HalyardSessionFactory.CreateDefault(out string cryptoSource);
         bool paired = await HalyardPairingCredentialStore.ForCurrentUser()
             .LoadAsync(ip.ToString(), CancellationToken.None) is not null;
@@ -770,10 +743,8 @@ internal static class LabCommands
             : $"no stored pairing for {ip} - /sess/init will be refused; pair first with `accountpair` or `register`");
         Console.WriteLine($"session crypto: {(factory.HasRealCrypto ? "real" : "PASSTHROUGH (the console will reject the MAC)")} - {cryptoSource}");
 
-        // The console login passcode, when the console's user is locked. Taken from --passcode= or the
-        // RIPCORD_CONSOLE_PASSCODE environment variable rather than prompted: this harness runs
-        // non-interactively as often as not, and a blocking Console.ReadLine here would hang a scripted run.
-        // Returning null (neither supplied) reports the gate cleanly instead of stalling at it.
+        // The console login passcode, for a locked user: from --passcode= or RIPCORD_CONSOLE_PASSCODE, never
+        // prompted, so a scripted run cannot hang.
         string? passcode = args.FirstOrDefault(a =>
                 a.StartsWith("--passcode=", StringComparison.OrdinalIgnoreCase))?.Split('=', 2)[1]
             ?? Environment.GetEnvironmentVariable("RIPCORD_CONSOLE_PASSCODE");
@@ -783,8 +754,7 @@ internal static class LabCommands
         {
             login = (retry, _) =>
             {
-                // The bool is true when a previous attempt was rejected; re-offering the same wrong passcode
-                // would just burn the console's retry budget, so stop.
+                // retry is true when a previous attempt was rejected: do not offer the same passcode again.
                 Console.WriteLine(retry
                     ? "the console rejected that passcode"
                     : "submitting the console login passcode");
@@ -792,7 +762,17 @@ internal static class LabCommands
             };
         }
 
-        await using IStreamingSession session = factory.Create(parameters, login);
+        // --engine native: the app's session on the Rust engine, over the same pairing store. The engine takes
+        // only the console's own ports.
+        if (LabEngine.Native && (ctrlPort != 9295 || strmPort != 9296))
+        {
+            Console.Error.WriteLine("connect --engine native uses the console's own ports (9295, 9296); drop the port arguments");
+            return 1;
+        }
+
+        await using IStreamingSession session = LabEngine.Native
+            ? new NativeStreamingSession(ip.ToString(), ip, HalyardPairingCredentialStore.ForCurrentUser(), login, Console.WriteLine)
+            : factory.Create(parameters, login);
 
         Console.WriteLine($"connecting to {ip}:{ctrlPort} (control) / {strmPort} (stream)...");
         var config = new SessionConfig(1280, 720, 60, 10_000, VideoCodec.H264, LatencyMode.Balanced);
@@ -819,8 +799,7 @@ internal static class LabCommands
         var config = new SessionConfig(1280, 720, 60, 10_000, VideoCodec.H264, LatencyMode.Balanced);
         await pipeline.StartAsync(config, CancellationToken.None);
 
-        // Media path: demuxer -> decode pipeline (the same wiring HalyardStreamingSession performs
-        // internally via SessionMediaBridge). Fed here by synthetic stream packets.
+        // Media path: demuxer -> decode pipeline, fed by synthetic stream packets.
         var demuxer = new HalyardStreamDemuxer(crypto);
         demuxer.VideoFrameReady += pipeline.SubmitEncodedVideo;
         demuxer.AudioFrameReady += pipeline.SubmitEncodedAudio;
@@ -833,9 +812,8 @@ internal static class LabCommands
         demuxer.Ingest(SynthVideo(seq++, 2, 0, 1, Bytes(0x66, 400)));
         Console.WriteLine($"decode pipeline received {pipeline.VideoCount} video, {pipeline.AudioCount} audio frame(s)");
 
-        // Input path: neutral controller frames -> input packets (state type 6 / history type 1), the
-        // outbound half of the wiring (source -> ISessionInputSink -> writer). The first frame establishes
-        // the baseline; the second (buttons + sticks changed) yields both a history and a state packet.
+        // Input path: controller frames -> input packets (state type 6, history type 1). The first frame sets
+        // the baseline; the second (buttons and sticks changed) yields both a history and a state packet.
         var writer = new HalyardInputPacketWriter(crypto);
         long t0 = DateTime.UtcNow.Ticks;
         writer.BuildPackets(new ControllerStateFrame(
@@ -866,14 +844,8 @@ internal static class LabCommands
 
     /// <summary>
     /// Drive the cloud rendezvous up to the OFFER and stop: create the session, trigger the console, send
-    /// the OFFER with our candidates, and leave the session.
-    ///
-    /// <para>
-    /// <b>This does not establish a WAN session, and is not expected to.</b> It opens no push channel, so
-    /// the console's answer, which comes back over that channel, is never read here. It exercises the three
-    /// calls before it against a real console on their own. <see cref="WanConnectAsync"/> runs the whole
-    /// rendezvous, push channel included.
-    /// </para>
+    /// the OFFER with our candidates, and leave the session. It opens no push channel, so the console's answer
+    /// is never read and no WAN session is established. <see cref="WanConnectAsync"/> runs the whole rendezvous.
     /// </summary>
     public static async Task<int> SignalingAsync(string[] args)
     {
@@ -893,10 +865,8 @@ internal static class LabCommands
         string localIp = args.Length >= 3 ? args[2] : LocalAddress();
         int port = args.Length >= 4 ? int.Parse(args[3]) : 9296;
 
-        // LOCAL only. The vendor also advertises a STATIC (reflexive) candidate, which takes a STUN query to
-        // discover — this command makes none, so a console off this network has no route to offer back.
-        // Stated here because "the OFFER succeeded" would otherwise read as progress toward WAN play that
-        // it is not.
+        // LOCAL only. The vendor also advertises a STATIC (reflexive) candidate, which takes a STUN query this
+        // command does not make, so a console off this network has no route back.
         var candidates = new List<HalyardCandidate> { new("LOCAL", localIp, port) };
 
         var coordinator = new HalyardSessionCoordinator(gateway.Cloud);
@@ -920,15 +890,10 @@ internal static class LabCommands
 
     /// <summary>
     /// The full WAN rendezvous, end to end: create session → wake console → gather STUN → OFFER (with retry) →
-    /// receive the console's OFFER over the push channel → print its candidates.
-    ///
-    /// <para>
-    /// This is the culmination of the connect path: unlike <see cref="SignalingAsync"/> (which stops at the
-    /// OFFER), it opens the real push WebSocket and waits for the console to answer, so a success means we hold
-    /// the console's reachable candidates — the last input the direct transport needs. Two things are
-    /// <c>[X]</c> and this is where they get tested against hardware: whether the push upgrade accepts a bearer
-    /// token, and whether the console answers an OFFER whose <c>skey</c> is zeroed.
-    /// </para>
+    /// receive the console's OFFER over the push channel → print its candidates. Unlike
+    /// <see cref="SignalingAsync"/> it opens the real push WebSocket and waits for the console to answer. Two
+    /// things are <c>[X]</c>: whether the push upgrade accepts a bearer token, and whether the console answers
+    /// an OFFER whose <c>skey</c> is zeroed.
     /// </summary>
     public static async Task<int> WanConnectAsync(string[] args)
     {
@@ -954,7 +919,7 @@ internal static class LabCommands
         Console.WriteLine($"push host {pushServer.Fqdn}, keepalive {pushServer.ClientKeepAlive.TotalSeconds:0}s");
         Console.WriteLine($"rendezvous timeout: {timeoutSeconds}s");
 
-        // The socket the media would stream from — STUN gathers its reflexive mapping on this exact socket.
+        // The socket the media would stream from. STUN gathers its reflexive mapping on this exact socket.
         using var media = new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Any, 0));
         await using var pushChannel = new HalyardPushChannel(new ClientWebSocketChannel());
         pushChannel.SignalingReceived += m =>
@@ -995,16 +960,9 @@ internal static class LabCommands
 
     /// <summary>
     /// sessions &lt;sessionId&gt; [&lt;sessionId&gt;...] | sessions leave &lt;sessionId&gt; [...]
-    /// Read back sessions by id and show who is in them; with <c>leave</c>, leave them instead.
-    ///
-    /// <para>
-    /// <b>Id-based, because the API gives no other option.</b> A bare
-    /// <c>GET /remotePlaySessions</c> is a 400 — the session-manager readback requires
-    /// <c>X-PSN-SESSION-MANAGER-SESSION-IDS</c>, so a caller can only ask about sessions it already knows the
-    /// ids of. There is no enumeration, which means a session whose id has been lost cannot be found or left
-    /// and simply expires on PSN's schedule. That is the argument for the client leaving its own sessions
-    /// rather than relying on cleanup after the fact.
-    /// </para>
+    /// Read back sessions by id and show who is in them; with <c>leave</c>, leave them instead. A bare
+    /// <c>GET /remotePlaySessions</c> is a 400: the readback requires <c>X-PSN-SESSION-MANAGER-SESSION-IDS</c>,
+    /// so there is no enumeration and a session whose id is lost can only expire.
     /// </summary>
     public static async Task<int> SessionsAsync(string[] args)
     {
@@ -1067,10 +1025,9 @@ internal static class LabCommands
     }
 
     /// <summary>
-    /// One push frame, reduced to what a diagnosis needs: its <c>dataType</c>, and for a membership change the
-    /// platform that joined or left (<c>PROSPERO</c> is the console; <c>REMOTE_PLAY</c> is us). Deliberately
-    /// does NOT print the frame — these carry account ids, device ids and the encrypted seed, and this output
-    /// gets pasted into notes.
+    /// One push frame, reduced to its <c>dataType</c> and, for a membership change, the platform that joined or
+    /// left (<c>PROSPERO</c> is the console; <c>REMOTE_PLAY</c> is us). Never prints the frame itself, which
+    /// carries account ids, device ids and the encrypted seed.
     /// </summary>
     private static string Summarise(string frame)
     {
@@ -1089,8 +1046,7 @@ internal static class LabCommands
         string who = platforms.Count > 0 ? $"  [{string.Join(",", platforms)}]" : string.Empty;
         string action = Match(frame, "\\\"action\\\":\\\"", "\\") is { } a ? $"  action={a}" : string.Empty;
 
-        // The console's own reason, when it sends one. A TERMINATE with an error code is the console declining
-        // and saying why, which is the single most useful field in this whole stream.
+        // The console's own reason, when it sends one: a TERMINATE with an error code is the console declining.
         string error = Match(frame, "\\\"error\\\":", ",") is { } e ? $"  error={e}" : string.Empty;
         string reqId = Match(frame, "\\\"reqId\\\":", ",") is { } r ? $"  reqId={r}" : string.Empty;
 
@@ -1113,8 +1069,7 @@ internal static class LabCommands
     /// <summary>This machine's LAN address, as a default for the candidate we advertise.</summary>
     private static string LocalAddress()
     {
-        // Connecting a UDP socket sends nothing, but makes the OS pick the interface it would route from —
-        // which is the one worth advertising, and is more reliable than taking the first non-loopback address.
+        // Connecting a UDP socket sends nothing, but makes the OS pick the interface it would route from.
         using var probe = new System.Net.Sockets.Socket(
             System.Net.Sockets.AddressFamily.InterNetwork,
             System.Net.Sockets.SocketType.Dgram,
@@ -1130,16 +1085,10 @@ internal static class LabCommands
     }
 
     /// <summary>
-    /// The account gateway over the real on-disk token store, so a `signin` here leaves the app signed in too —
-    /// they share <c>account.json</c>, which is what makes this harness useful for reproducing what the app sees.
-    ///
-    /// <para>
-    /// <c>RIPCORD_DEVICE_ID</c> (32 hex chars = the 16-byte device-id tail) overrides the MachineGuid-derived
-    /// device identity — a diagnostic for the WAN-join question: the console authorizes a specific registered
-    /// remote-play device, and this lets us present a chosen one (e.g. the official app's captured id) to test
-    /// whether device identity is the join gate. It only takes effect on a fresh <c>signin</c>, since the duid
-    /// is bound into the token at the code exchange.
-    /// </para>
+    /// The account gateway over the real on-disk token store: a `signin` here leaves the app signed in too,
+    /// since they share <c>account.json</c>. <c>RIPCORD_DEVICE_ID</c> (32 hex chars, the 16-byte device-id
+    /// tail) overrides the MachineGuid-derived device identity, as a diagnostic. It only takes effect on a
+    /// fresh <c>signin</c>, since the duid is bound into the token at the code exchange.
     /// </summary>
     private static HalyardAccountGateway BuildGateway()
     {

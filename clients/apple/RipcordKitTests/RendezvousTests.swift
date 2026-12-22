@@ -1,13 +1,10 @@
 // The two rendezvous timelines, driven entirely by fakes: a scripted push socket, a signaling client that
 // records every call in order and plays the console's part, and a transport standing in for the engine.
-// Ported from HalyardWanRendezvousTests.cs, HalyardAccountPairingTests.cs and AccountCandidateTests.cs,
-// plus the ordering the .NET tests leave implicit and the account route depends on: our datagram Init after
-// our OFFER and before our ACCEPT.
 //
 // What is pinned is what is invisible until a live connect fails: listening before triggering the console,
 // creating the session only once the push upgrade has succeeded, re-offering while the console joins,
-// timing out rather than hanging, acknowledging every console message exactly once, and leaving the session
-// on every path that owns it.
+// timing out rather than hanging, acknowledging every console message exactly once, leaving the session
+// on every path that owns it, and sending our datagram Init after our OFFER and before our ACCEPT.
 
 import Foundation
 @testable import RipcordKit
@@ -291,10 +288,8 @@ struct WanRendezvousTests {
         let started = ContinuousClock.now
         await #expect(throws: CloudError.self) { try await connect(signaling, socket, options: options) }
         let elapsed = ContinuousClock.now - started
-        // On an idle machine: offers at 0, 100 and 200 ms, and the deadline noticed at the end of the third
-        // interval. Each round waits AT LEAST one interval, so three is a ceiling. A loaded CI runner's timers
-        // overrun, the deadline arrives after fewer rounds, and an exact count failed there (1.17 s for this
-        // test), so what is asserted is what holds under any scheduling.
+        // Each round waits at least one interval, so three offers is a ceiling. A loaded CI runner's timers
+        // overrun and the deadline arrives after fewer rounds, so no exact count is asserted.
         let offers = signaling.offers.count
         #expect((1...3).contains(offers))
         #expect(elapsed >= .milliseconds(250) && elapsed < .seconds(5))

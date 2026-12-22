@@ -1,5 +1,4 @@
 //! Video FEC: GF(2^8) arithmetic and systematic Cauchy Reed-Solomon erasure coding (spec sec 6.2).
-//! Ported from `ports/libripcord/stream/fec_galois.c` and `fec_reed_solomon.c`.
 //!
 //! The field's primitive polynomial is 0x11d, confirmed [V] against the vendor binary two independent
 //! ways, and pinned here by the console-dumped inverse table in the tests. k source units are followed
@@ -16,8 +15,8 @@
 
 const PRIMITIVE_POLYNOMIAL: u16 = 0x11d;
 
-/// Bounds k+m for recovery, as in the C core. A frame may occupy more units than this (see the
-/// demuxer); it is then assembled from whatever arrived, without recovery.
+/// Bounds k+m for recovery. A frame may occupy more units than this (see the demuxer); it is then
+/// assembled from whatever arrived, without recovery.
 pub const MAX_TOTAL_UNITS: usize = 64;
 const MAX_MATRIX: usize = MAX_TOTAL_UNITS * MAX_TOTAL_UNITS;
 
@@ -74,9 +73,7 @@ pub fn inverse(a: u8) -> Option<u8> {
 
 /// `dest[t] ^= coeff * src[t]` for every byte.
 ///
-/// One lookup per byte, from a row of products built for this coefficient: 256 multiplies, against a unit
-/// of a thousand bytes or more. A 64 KB compile-time table of every product would be a tenth of the whole
-/// engine's size, for work done only when a frame has lost units.
+/// One lookup per byte, from a row of products built for this coefficient.
 fn mul_accumulate(dest: &mut [u8], src: &[u8], coeff: u8) {
     if coeff == 0 {
         return;
@@ -133,7 +130,7 @@ pub fn encode(frame: &mut [u8], coded_length: usize, k: usize, m: usize) -> bool
 }
 
 /// Working space for [`recover_source`]: two 64x64 matrices, 8 KB. The caller owns it, so recovery is
-/// reentrant and allocation-free (the C core keeps these `static` for a 32 KB console stack).
+/// reentrant and allocation-free.
 pub struct RecoverScratch {
     cauchy: [u8; MAX_MATRIX],
     inverse: [u8; MAX_MATRIX],
@@ -285,8 +282,8 @@ mod tests {
         assert_eq!(multiply(1, 123), 123);
     }
 
-    /// The vendor client's own GF(2^8) inverse table, dumped from its live field object 2026-08-02:
-    /// genuine ground truth, the same bytes `ports/libripcord/tests/fec_test.c` and `FecTests.cs` check.
+    /// The vendor client's own GF(2^8) inverse table, dumped from its live field object: ground truth,
+    /// the same bytes `ports/libripcord/tests/fec_test.c` checks.
     #[test]
     fn matches_console_inverse_table() {
         let head = [0x01, 0x8e, 0xf4, 0x47, 0xa7, 0x7a, 0xba, 0xad, 0x9d, 0xdd, 0x98, 0x3d, 0xaa, 0x5d, 0x96];
@@ -367,7 +364,7 @@ mod tests {
         loss_case("a long unit", 3, 2, 5000, &[0, 2], 2002);
     }
 
-    /// A real cap47 coded length: a multiple of 4, not of 16 (spec sec 6.2).
+    /// A captured coded length: a multiple of 4, not of 16 (spec sec 6.2).
     #[test]
     fn recovers_at_a_real_coded_length() {
         loss_case("k6m3 coded length 1004", 6, 3, 1004, &[0, 5], 3001);

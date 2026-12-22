@@ -1,6 +1,6 @@
-//! The Rust engine's C ABI. Every host (Swift, .NET, and whatever follows) reaches the engine through
-//! these exports and nothing else; `ripcord.h` and `NativeMethods.g.cs` are generated from this file by
-//! `build.rs`. The rules are `docs/engine-plan.md`'s, and each is kept here as follows:
+//! The Rust engine's C ABI. Every host (Swift, .NET) reaches the engine through these exports and nothing
+//! else; `ripcord.h` and `NativeMethods.g.cs` are generated from this file by `build.rs`. The rules
+//! (`docs/engine-plan.md`):
 //!
 //! - **The header is generated.** Edit this file, never `ripcord.h`.
 //! - **A layout check at load.** [`ripcord_api_version`] and [`ripcord_struct_size`] let a binding
@@ -8,18 +8,16 @@
 //!   run on a mismatch.
 //! - **No panic crosses the boundary.** Every export runs inside `catch_unwind`. A panic poisons the
 //!   handle it happened on, which then refuses further work with [`RipcordStatus::Poisoned`]; it never
-//!   unwinds into the host and never aborts the app. A panic is still a bug, and the fuzzers treat it
-//!   as one.
-//! - **The threading contract.** A handle is used from one thread at a time. The engine creates no
-//!   threads and takes no locks.
+//!   unwinds into the host and never aborts the app.
+//! - **Threading.** A handle is used from one thread at a time. The engine creates no threads and takes
+//!   no locks.
 //! - **Re-entrancy.** A callback may call back into the ABI, but not into the handle whose call is running
-//!   it: such a call does no work and returns [`RipcordStatus::Busy`], because the running call holds the
-//!   handle's state exclusively. Its free is the exception, since a free returns nothing: a free from inside
-//!   a callback is deferred, and the handle is freed as the outermost call on it returns. The handle must not
-//!   be used after that free, by the callback or anyone else.
+//!   it: such a call does no work and returns [`RipcordStatus::Busy`]. A free is the exception: from inside
+//!   a callback it is deferred, and the handle is freed as the outermost call on it returns. The handle
+//!   must not be used after that free, by the callback or anyone else.
 //! - **Borrowed buffers.** Every pointer passed to a callback is valid for that call only.
 //!
-//! The stream plane, and the client (`client.rs`), whose contract is `halyard_client.h`'s.
+//! This file holds the stream plane; the client is in `client.rs` and pairing in `pairing.rs`.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -37,12 +35,12 @@ use ripcord_proto::stream::demux::{DemuxSink, PacketOpener, Passthrough, StreamD
 use ripcord_proto::stream::header::StreamHeader;
 use ripcord_proto::stream::packet_crypto::PacketCrypto;
 
-/// Bumped whenever an export's signature or a crossing struct's layout changes.
-pub const RIPCORD_API_VERSION: u32 = 8;
+/// Bump whenever an export's signature or a crossing struct's layout changes.
+pub const RIPCORD_API_VERSION: u32 = 9;
 
-/// `repr(C)`, not `repr(i32)`, for the header's sake: cbindgen writes a fixed-width enum as an `enum` tag
-/// plus a same-named integer typedef before C23, and Swift imports those as two different types. A C
-/// enum is `int`-sized on every target this engine builds for, and csbindgen maps it to `uint`.
+/// `repr(C)`, not `repr(i32)`: cbindgen writes a fixed-width enum as an `enum` tag plus a same-named
+/// integer typedef, which Swift imports as two different types. A C enum is `int`-sized on every target
+/// this engine builds for.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RipcordStatus {
@@ -145,10 +143,9 @@ pub struct RipcordDemuxCounters {
 pub const RIPCORD_CURVE_P256: u32 = 1;
 pub const RIPCORD_CURVE_P521: u32 = 2;
 
-/// Key agreement supplied by the host: CryptoKit on Apple platforms, CNG on Windows
-/// (docs/engine-plan.md, "Dependencies"). Both functions write at most `out_capacity` bytes, set
-/// `*out_length`, and return false on any failure, never anything key-shaped. The contract is
-/// `ripcord_proto::crypto::ecdh`'s:
+/// Key agreement supplied by the host: CryptoKit on Apple platforms, CNG on Windows. Both functions write
+/// at most `out_capacity` bytes, set `*out_length`, and return false on any failure, never anything
+/// key-shaped. The contract is `ripcord_proto::crypto::ecdh`'s:
 ///
 /// - `public_key`: the uncompressed SEC1 point (`0x04 || X || Y`) for a private scalar, refusing zero or a
 ///   scalar at or above the group order.
@@ -242,14 +239,13 @@ pub struct RipcordStreamDemux {
     guarded: Guarded<StreamDemux<Box<dyn PacketOpener + Send>>>,
 }
 
-/// A handle's state, and what the ABI needs to keep its calls apart: whether a panic poisoned it, and
-/// whether a callback asked to free it while a call was running.
+/// A handle's state, whether a panic poisoned it, and whether a callback asked to free it while a call
+/// was running.
 ///
-/// The state is a `RefCell`, so a call takes it exclusively and a re-entrant call on the same handle finds
-/// it taken and returns [`RipcordStatus::Busy`], instead of making a second `&mut` to it. Only shared
-/// references to the handle itself are ever made, so the running call's borrow stays valid while one of
-/// its callbacks uses the same pointer. `Cell` and `RefCell` are not thread-safe; the threading contract
-/// (one thread at a time) is what makes that unnecessary.
+/// A call borrows the state exclusively, so a re-entrant call on the same handle finds it taken and
+/// returns [`RipcordStatus::Busy`]. Only shared references to the handle itself are ever made, so the
+/// running call's borrow stays valid while a callback uses the same pointer. Not thread-safe: it relies
+/// on the one-thread-at-a-time contract.
 pub(crate) struct Guarded<T> {
     state: RefCell<T>,
     poisoned: Cell<bool>,
@@ -309,10 +305,9 @@ fn with_handle<H: Handle>(handle: *mut H, f: impl FnOnce(&mut H::State) -> Ripco
     };
     drop(state);
     if g.free_pending.get() {
-        // SAFETY: a callback freed this handle while `f` ran, and free_handle deferred it to here because
-        // this call held the state. This is the outermost call on the handle: an inner one would have found
-        // the state taken and returned Busy above. Nothing borrows the handle any more (`state` is dropped,
-        // and neither `h` nor `g` is used again), and the pointer came from Box::into_raw.
+        // SAFETY: free_handle deferred a callback's free to here. This is the outermost call on the handle
+        // (an inner one returned Busy above), nothing borrows it any more (`state` is dropped, and neither
+        // `h` nor `g` is used again), and the pointer came from Box::into_raw.
         guard((), || drop(unsafe { Box::from_raw(handle) }));
     }
     status
@@ -388,7 +383,7 @@ pub extern "C" fn ripcord_api_version() -> u32 {
 
 /// Whether this library was built with the v1 interoperability constants (the `interop-constants`
 /// feature, on by default). Without them it is inert: pairing and connecting fail before reaching a
-/// console. A host asks once and says so, as the dotnet client does with `IsBundled`.
+/// console.
 #[unsafe(no_mangle)]
 pub extern "C" fn ripcord_interop_constants_bundled() -> bool {
     ripcord_proto::halyard::constants_bundled()
@@ -715,9 +710,9 @@ pub struct RipcordKatResult {
 }
 
 /// Runs a known-answer vector file (the text of one `.kat` file) through the engine, with key agreement
-/// on `backend`, or on the engine's RustCrypto backend when `backend` is null. This is how a host checks
-/// its own platform's backend against the .NET vectors. [`RipcordStatus::Ok`] only if every line passed
-/// and at least one was checked; failures print to stderr. Test builds only (`test-support`).
+/// on `backend`, or on the engine's RustCrypto backend when `backend` is null. A host checks its own
+/// platform's backend this way. [`RipcordStatus::Ok`] only if every line passed and at least one was
+/// checked; failures print to stderr. Test builds only (`test-support`).
 ///
 /// # Safety
 /// `text` valid for `length` bytes; `backend` null or valid, with callbacks that do not unwind; `out`
@@ -756,8 +751,8 @@ pub unsafe extern "C" fn ripcord_kat_run(
     })
 }
 
-/// The scripted 9303 console (`ripcord_proto::testing::scripted_console`), for host test suites: the same
-/// scenarios in every client's tests (docs/engine-plan.md, "What each client must agree on"). Opaque.
+/// The scripted 9303 console (`ripcord_proto::testing::scripted_console`), for host test suites, so every
+/// client's tests run the same scenarios. Opaque.
 #[cfg(feature = "test-support")]
 pub struct RipcordScriptedConsole {
     inner: ripcord_proto::testing::scripted_console::ScriptedConsole,

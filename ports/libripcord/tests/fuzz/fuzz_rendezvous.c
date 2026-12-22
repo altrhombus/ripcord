@@ -1,17 +1,16 @@
 /*
  * libripcord fuzzing - the control session over the 9303 byte pipe (halyard_dgram_session.h).
  *
- * On the rendezvous route the console's binary control frames arrive as datagram payload, not as a TCP
- * stream: the association accumulates them, halyard_dgram_control_pipe hands them to the control session
- * in whatever pieces they came, and the session's frame parser, resynchronisation and field decrypt run
- * on them. Every byte of that comes from whatever can reach the control leg's reflexive address.
+ * On the rendezvous route the console's binary control frames arrive as datagram payload: the
+ * association accumulates them, halyard_dgram_control_pipe hands them to the control session in
+ * whatever pieces they came, and the session's frame parser, resynchronisation and field decrypt run on
+ * them.
  *
- * So each input starts from a CONNECTED association - driven there deterministically by the scripted
- * console the host tests use (fake_dgram_console.h) - with a control session attached as open() would
- * leave it, and then feeds the records: a record whose first byte is odd is delivered as the payload of a
- * well-formed DATA chunk (so the fuzzer steers the frame stream directly), an even one as a raw datagram
- * (so the association's own parsing and a Close are reachable too). The session is serviced after each,
- * which is also what sends the heartbeat replies back through the pipe.
+ * Each input starts from a connected association, driven there by the scripted console the host tests
+ * use (fake_dgram_console.h), with a control session attached as open() would leave it. A record whose
+ * first byte is odd is delivered as the payload of a well-formed DATA chunk; an even one as a raw
+ * datagram, so the association's own parsing and a Close are reachable too. The session is serviced
+ * after each.
  */
 #include "../fake_dgram_console.h"
 #include "../../halyard/halyard_v1.h"

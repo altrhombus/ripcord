@@ -14,19 +14,12 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// The composition root's own contract.
-///
-/// <para>
-/// Small, but not ceremonial: no surface constructs its own collaborators, so a page cannot fall back on
-/// <c>new</c> when the graph is wrong. The graph has one late-bound member (the shell) and a set of
-/// factories, and both have failure modes worth pinning: a shell read too early, and a second shell attached
-/// over the first.
-/// </para>
+/// The composition root's own contract: the late-bound shell (read too early, or attached twice) and the
+/// factories.
 /// </summary>
 public class RipcordAppServicesTests
 {
-    /// <summary>A session source that is present and never used — the graph requires one; these tests do not
-    /// stream.</summary>
+    /// <summary>A session source that is present and never used. The graph requires one.</summary>
     private sealed class StubSessionSource : IStreamingSessionSource
     {
         public StreamingAvailability Availability => new(true, "stub");
@@ -43,11 +36,12 @@ public class RipcordAppServicesTests
             => throw new NotSupportedException("These tests do not open sessions.");
     }
 
-    private static RipcordAppServices Build()
+    private static RipcordAppServices Build(
+        IPairedConsoleStore? consoles = null,
+        IConsoleScanner? scanner = null,
+        IConsoleReachabilityProbe? probe = null)
     {
-        // Pointed at a scratch directory, not the real one: SettingsStore reads its file in its constructor,
-        // and a test that quietly loads (and could rewrite) the developer's own settings.json is a test that
-        // behaves differently on their machine than in CI.
+        // A scratch directory: SettingsStore reads its file in its constructor, and must not load the developer's.
         var paths = new ScratchPaths();
 
         return new RipcordAppServices
@@ -55,10 +49,10 @@ public class RipcordAppServicesTests
             Dispatcher = new ImmediateUiDispatcher(),
             Paths = paths,
             Settings = new SettingsStore(paths),
-            Consoles = new InMemoryPairedConsoleStore(),
-            Scanner = new StubScanner(),
+            Consoles = consoles ?? new InMemoryPairedConsoleStore(),
+            Scanner = scanner ?? new StubScanner(),
             Registrar = new StubRegistrar(),
-            ReachabilityProbe = new StubProbe(),
+            ReachabilityProbe = probe ?? new StubProbe(),
             VideoCapabilities = new StubCapabilities(),
             WakeCoordinator = new StubWakeCoordinator(),
             Sessions = new StubSessionSource(),
@@ -70,9 +64,7 @@ public class RipcordAppServicesTests
     [Fact]
     public void Shell_BeforeAnythingIsAttached_Throws()
     {
-        // The whole argument for the composition root is that a missing dependency becomes a startup failure
-        // with a stack trace rather than a button that quietly does nothing. A nullable shell that callers
-        // null-check would reproduce the old `App.MainWindow as MainWindow` behaviour exactly.
+        // A missing shell throws, so a wiring fault is a startup failure and not a button that does nothing.
         RipcordAppServices services = Build();
 
         Assert.Throws<InvalidOperationException>(() => services.Shell);
@@ -92,8 +84,7 @@ public class RipcordAppServicesTests
     [Fact]
     public void AttachShell_WithTheSameShellTwice_IsHarmless()
     {
-        // Idempotent rather than strict: re-attaching the same object says nothing has changed, and failing on
-        // it would make the graph fragile to a front end that wires defensively.
+        // Idempotent: re-attaching the same object changes nothing.
         RipcordAppServices services = Build();
         var shell = new StubShell();
 
@@ -106,12 +97,66 @@ public class RipcordAppServicesTests
     [Fact]
     public void AttachShell_WithADifferentShell_Throws()
     {
-        // A second window is a second graph. Silently rebinding would leave surfaces built against the first
-        // shell driving the second one, which is a class of bug with no visible cause.
+        // A second window is a second graph, and rebinding would cross the two.
         RipcordAppServices services = Build();
         services.AttachShell(new StubShell());
 
         Assert.Throws<InvalidOperationException>(() => services.AttachShell(new StubShell()));
+    }
+
+    [Fact]
+    public async Task TheReachabilityMonitor_SavesAHostIdItLearns()
+    {
+        var store = new InMemoryPairedConsoleStore();
+        var awayPaired = new PairedConsole("duid-lr", "PS5", "10.0.0.5", "Ps5", "blob")
+        {
+            ReportedName = "PS5-8A2F",
+            CloudDeviceId = "duid-lr",
+        };
+        store.Upsert(awayPaired);
+        RipcordAppServices services = Build(
+            store,
+            new OneConsoleScanner(new DiscoveredConsole(
+                "host-abc", "PS5-8A2F", Ripcord.Core.ConsolePlatform.Halyard, System.Net.IPAddress.Parse("10.0.0.5"), true,
+                DiscoveryTransport.LanBroadcast)),
+            new AwakeProbe());
+
+        await services.CreateReachabilityMonitor().RefreshAsync(
+            [services.CreateConsoleCard(awayPaired)], restRequestedHost: null, CancellationToken.None);
+
+        PairedConsole saved = Assert.Single(store.Load());
+        Assert.Equal("host-abc", saved.HostId);
+        Assert.Equal("10.0.0.5", saved.Host);
+        Assert.Equal("duid-lr", saved.CloudDeviceId);
+    }
+
+    private sealed class OneConsoleScanner(DiscoveredConsole console) : IConsoleScanner
+    {
+        public IObservable<DiscoveredConsole> Scan(TimeSpan window, CancellationToken cancellationToken)
+            => new Once(console);
+
+        private sealed class Once(DiscoveredConsole console) : IObservable<DiscoveredConsole>
+        {
+            public IDisposable Subscribe(IObserver<DiscoveredConsole> observer)
+            {
+                observer.OnNext(console);
+                observer.OnCompleted();
+                return new Nothing();
+            }
+        }
+
+        private sealed class Nothing : IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
+    }
+
+    private sealed class AwakeProbe : IConsoleReachabilityProbe
+    {
+        public Task<bool?> ProbeAsync(PairedConsole console, CancellationToken cancellationToken)
+            => Task.FromResult<bool?>(true);
     }
 
     [Fact]
@@ -129,8 +174,7 @@ public class RipcordAppServicesTests
     [Fact]
     public void CreateConsoleCard_WiresTheGraphsDispatcher()
     {
-        // The observable evidence that the card got the graph's dispatcher rather than one of its own: with the
-        // immediate dispatcher, a mutation is visible on the very next line.
+        // With the immediate dispatcher, a mutation is visible on the next line.
         RipcordAppServices services = Build();
         var console = new PairedConsole("id", "PS5", "10.0.0.5", "PS5", "blob");
 

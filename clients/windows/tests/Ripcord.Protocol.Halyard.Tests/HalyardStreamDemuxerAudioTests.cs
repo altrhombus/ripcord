@@ -5,12 +5,11 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Audio demux: an audio packet packs <c>TotalUnits</c> equal-size units back to back — the first
-/// is the source Opus frame, the rest are redundant copies of the same 10 ms for loss concealment. The frame
-/// index advances by one per packet, so there is exactly one source frame per packet; the demuxer emits only
-/// that first unit (unit_size = payload / TotalUnits). Feeding the whole payload (source + redundant copies)
-/// to the decoder corrupts the high CELT bands ("underwater" audio) because Opus sizes its bit budget from the
-/// packet length. Audio's payload starts at base(18) + 2 (unknown + haptics prefix bytes).
+/// Audio demux: an audio packet packs <c>TotalUnits</c> equal-size units back to back. The first is the
+/// source Opus frame, the rest are redundant copies of the same 10 ms. The frame index advances by one per
+/// packet, and the demuxer emits only that first unit (unit_size = payload / TotalUnits): feeding the whole
+/// payload to the decoder corrupts the high CELT bands, because Opus sizes its bit budget from the packet
+/// length. Audio's payload starts at base(18) + 2 (unknown + haptics prefix bytes).
 /// </summary>
 public class HalyardStreamDemuxerAudioTests
 {

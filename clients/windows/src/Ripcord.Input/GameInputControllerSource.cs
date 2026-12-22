@@ -8,17 +8,9 @@ namespace Ripcord.Input;
 /// them as one neutral ControllerStateFrame per poll, standard gamepad button layout.
 ///
 /// <para>
-/// <b>Every pad is read from its own device.</b> <c>GetCurrentReading(GameInputKindGamepad, nullptr, …)</c>
-/// asks for the most recent reading from ANY gamepad. With a DualSense attached — which GameInput also
-/// enumerates, and which reports continuously over Bluetooth — that starved an Xbox pad completely: not one of
-/// its presses arrived (measured 2026-08-06), and it had to be re-plugged before readings resumed even after the
-/// DualSense went. The reader tracks devices as they connect and reads each one by name, and
-/// <see cref="GamepadSet"/> merges them.
-/// </para>
-///
-/// <para>
-/// A DualSense therefore reaches the composite twice, through this engine and through raw HID; the composite's
-/// merge makes that a no-op.
+/// Every pad is read from its own device and <see cref="GamepadSet"/> merges them. Do not ask GameInput for
+/// the most recent reading from any gamepad: a Bluetooth DualSense, which GameInput also enumerates, starved
+/// an Xbox pad completely.
 /// </para>
 /// </summary>
 public sealed class GameInputControllerSource : IControllerSource, IDisposable
@@ -26,8 +18,8 @@ public sealed class GameInputControllerSource : IControllerSource, IDisposable
     public string SourceName => "GameInput";
 
     /// <summary>
-    /// Whether the GameInput runtime is installed. Without it this source reports no pads at all, which looks the
-    /// same as none being plugged in, so the About page asks. Native work: call it off the UI thread.
+    /// Whether the GameInput runtime is installed. Without it this source reports no pads at all. Native work:
+    /// call it off the UI thread.
     /// </summary>
     public static bool IsRuntimeAvailable()
     {
@@ -37,7 +29,7 @@ public sealed class GameInputControllerSource : IControllerSource, IDisposable
         }
         catch (Exception)
         {
-            return false;   // the interop DLL itself missing or refusing to load reads the same to a user
+            return false;   // the interop DLL missing or failing to load counts as unavailable
         }
     }
 
@@ -58,15 +50,14 @@ public sealed class GameInputControllerSource : IControllerSource, IDisposable
     private const uint RightThumbstickBit = 0x00002000;
 
     private readonly GamepadReader _reader = new();
-    // replayLast: connection state is STATE, not an event. The poll loop starts in the constructor, so a pad
-    // already attached is announced before anything has subscribed — and, being edge-triggered, never again.
+    // replayLast: the poll loop starts in the constructor, so a pad already attached is announced once, before
+    // anything has subscribed.
     private readonly SimpleObservable<ControllerConnectionEvent> _connections = new(replayLast: true);
     private readonly SimpleObservable<ControllerStateFrame> _stateChanges = new();
     private readonly Timer _pollTimer;
     private readonly GamepadSet _pads = new();
 
-    // A timer callback can start while the previous one is still running, and GamepadSet is single-threaded by
-    // design. An overlapping tick is skipped rather than queued: the next one reads current state anyway.
+    // GamepadSet is single-threaded and timer callbacks can overlap, so an overlapping tick is skipped.
     private int _polling;
 
     // Each pad's id as the diagnostics show it, "gameinput-045e:0b13-2" for vendor, product and reader id.
@@ -122,8 +113,7 @@ public sealed class GameInputControllerSource : IControllerSource, IDisposable
             }
             else if (update.Disconnected.Count > 0)
             {
-                // The last pad just went. The composite keeps each engine's latest frame, so without a neutral
-                // one here whatever was held at the moment of unplugging would stay held.
+                // The last pad just went: publish a neutral frame, or whatever was held would stay held.
                 _stateChanges.Publish(default(ControllerStateFrame) with { TimestampTicks = DateTime.UtcNow.Ticks });
             }
         }

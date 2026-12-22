@@ -1,15 +1,12 @@
 /*
  * ripcord - PIN registration, end to end.
  *
- * The three layers below this are each testable alone and none of them talks to a console:
- * halyard_registration.h is the key exchange, halyard_regist_message.h is the wire shape, and
- * halyard_control_arm.h is the search probe. This assembles them and is the only part that opens a
- * socket.
+ * Assembles the key exchange (halyard_registration.h), the wire shape (halyard_regist_message.h) and
+ * the search probe (halyard_control_arm.h), and is the only one of them that opens a socket.
  *
- * WHY EVERY FAILURE HAS A NAME. The console answers a wrong PIN, a wrong transport, an unrecognised
- * client and a stale search probe with the same 403 and the same generic application reason. So the
- * statuses below distinguish what THIS side can distinguish, and carry the console's own reason when
- * it gives one.
+ * The console answers a wrong PIN, a wrong transport, an unrecognised client and a stale search probe
+ * with the same 403 and the same generic application reason. The statuses below distinguish what this
+ * side can, and carry the console's own reason when it gives one.
  */
 #ifndef HALYARD_REGIST_FLOW_H
 #define HALYARD_REGIST_FLOW_H
@@ -35,9 +32,9 @@ typedef enum {
     /* The console answered. */
     HALYARD_REGIST_ERR_MALFORMED,      /* not an HTTP response this understands             */
     HALYARD_REGIST_ERR_REFUSED,        /* a non-2xx status; http_status and reason say more */
-    HALYARD_REGIST_ERR_BAD_RECORD      /* 2xx, but the decrypted body is not a pairing record -
-                                        * which in practice means the PIN was wrong, since the
-                                        * key that decrypted it was derived from the PIN */
+    HALYARD_REGIST_ERR_BAD_RECORD      /* 2xx, but the decrypted body is not a pairing record:
+                                        * not a wrong PIN, which the console refuses (403,
+                                        * 80108b09) */
 } halyard_regist_status;
 
 /* A short, user-facing sentence for a status. Never NULL. */
@@ -48,7 +45,7 @@ typedef struct {
     int      is_ps5;
     char     account_id[64];  /* the PSN account id, as the console expects it */
     uint32_t passcode;        /* the 8 digits shown on the console */
-    char     client_ip[24];   /* THIS machine's LAN address - it goes in the HOST header */
+    char     client_ip[24];   /* this machine's LAN address, sent as the HOST header */
 } halyard_regist_params;
 
 typedef struct {
@@ -60,10 +57,10 @@ typedef struct {
 } halyard_regist_result;
 
 /*
- * Runs the whole flow: probe, connect, POST, read, decrypt, parse. Blocking, and bounded by the
- * socket's own timeouts plus the probe window - expect it to take a couple of seconds.
+ * Runs the whole flow: probe, connect, POST, read, decrypt, parse. Blocking, bounded by the socket's
+ * own timeouts plus the probe window: expect a couple of seconds.
  *
- * Returns 1 when `out->record` is usable, 0 otherwise; `out->status` says which, always.
+ * Returns 1 when `out->record` is usable, 0 otherwise; `out->status` is always set.
  */
 int halyard_regist_run(const halyard_regist_params *params, halyard_regist_result *out);
 

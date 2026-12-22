@@ -1,14 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    Adding a console, as a page rather than a dialog.
-
-    The flow is five steps in one page: which console, find it, link, pairing, paired. As a flat dialog of
-    fields (an address, an account id, a link code, a platform) it would read as a settings form rather than
-    as setting something up, and it is the first thing a new user meets. A page in the chrome frame has the
-    room for one question at a time.
-
-    Being a page is not a workaround for the gamepad: directional focus does reach into a ContentDialog,
-    because FocusPilot searches an open popup that holds something focusable.
+    Adding a console, as a page: five steps, one question at a time (which console, find it, link, pairing,
+    paired).
 -->
 <Page
     x:Class="Ripcord_App.Pages.AddConsolePage"
@@ -58,7 +51,7 @@
                             TextTrimming="CharacterEllipsis" />
                     </StackPanel>
 
-                    <!--  Dot and word, as everywhere else — colour is never the only carrier.  -->
+                    <!--  Dot and word: colour is never the only carrier.  -->
                     <StackPanel
                         Grid.Column="2"
                         VerticalAlignment="Center"
@@ -77,15 +70,80 @@
                 </Grid>
             </Button>
         </DataTemplate>
+
+        <!--
+            A console on the account that didn't answer here, as a row of the same list (docs/console-flow.md,
+            "The add page is one list"). The row says where it is. The whole row is Add, one press.
+        -->
+        <DataTemplate x:Key="AccountConsoleTemplate" x:DataType="vm:SuggestedConsoleViewModel">
+            <Button
+                Margin="0,0,0,8"
+                Padding="16,12"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                AutomationProperties.Name="{x:Bind State.AutomationName, Mode=OneWay}"
+                Click="{x:Bind Add}"
+                IsEnabled="{x:Bind State.CanAdd, Mode=OneWay}">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <controls:FamilyMark
+                        Width="11"
+                        Height="19"
+                        VerticalAlignment="Center"
+                        Accent="{x:Bind State.Accent, Mode=OneWay, Converter={StaticResource AccentBrush}}" />
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind State.DisplayName, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            TextTrimming="CharacterEllipsis">
+                            <Run Text="{x:Bind State.Where, Mode=OneWay}" /><Run Text=" · " /><Run Text="{x:Bind State.FamilyShortName, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind State.Note, Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind State.HasNote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+
+                    <StackPanel
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <FontIcon
+                            FontSize="{ThemeResource RipcordIconSizeAction}"
+                            Glyph="&#xE710;"
+                            Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <ProgressRing
+                            Width="16"
+                            Height="16"
+                            IsActive="True"
+                            Visibility="{x:Bind State.IsAdding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind State.ActionLabel, Mode=OneWay}" />
+                    </StackPanel>
+                </Grid>
+            </Button>
+        </DataTemplate>
     </Page.Resources>
 
     <!--
-        Same XY focus strategy as the settings page, for the same reason. The controls on this page are
-        different widths and alignments — a full-width results list, a pair of small left-aligned buttons,
-        a text box and its confirm button — and the default rule only considers candidates that OVERLAP the
-        focused element on the perpendicular axis. Where they do not overlap, focus skips them and lands
-        somewhere that looks arbitrary, "a pretty random tab index".
-        RectilinearDistance ranks by distance instead, which is what "the next thing down" means to a person.
+        RectilinearDistance, as on the settings page: the controls here differ in width and alignment, and
+        the default XY focus rule only considers candidates that overlap the focused element on the
+        perpendicular axis.
     -->
     <Grid
         Padding="24,16,24,20"
@@ -107,12 +165,7 @@
         <StackPanel MaxWidth="{StaticResource RipcordPageColumnWidth}" Spacing="12">
             <TextBlock x:Uid="AddConsolePage_AddConsole" Style="{StaticResource RipcordPageTitleStyle}" />
             <Grid ColumnSpacing="6" Width="220" HorizontalAlignment="Left">
-                <!--
-                    Three, uneven, in the mark's own proportions - 9 : 16 : 12, from brand/ripcord-mark.svg.
-                    Equal dashes would be a progress bar wearing the mark's clothes. These are the trail,
-                    which is the same shape the connect sequence fills in and the celebration assembles, so
-                    the three moments that matter all speak the same language.
-                -->
+                <!--  Three, uneven, in the mark's own proportions: 9 : 16 : 12, from brand/ripcord-mark.svg.  -->
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="9*" />
                     <ColumnDefinition Width="16*" />
@@ -131,7 +184,7 @@
         </StackPanel>
 
         <!--  ============ Steps ============  -->
-        <!--  The scroller gets a full-width child and the column centres inside it. Handed the 820 column directly, it draws it against the right edge (its own placement for content narrower than itself), and the steps sit off to the right of the title.  -->
+        <!--  The scroller gets a full-width child and the column centres inside it: handed the 820 column directly, it draws it against the right edge.  -->
         <ScrollViewer
             Grid.Row="1"
             HorizontalScrollBarVisibility="Disabled"
@@ -154,11 +207,9 @@
                             TextWrapping="Wrap" />
 
                         <!--
-                            Only the families that can be selected are shown. A disabled button for a family
-                            is a promise the app cannot keep, offered to somebody deciding whether this app is
-                            for them: "we support it" in the same breath as "not for you". Each button's
-                            visibility follows ConsoleFamily.IsSelectable, set in code, and the Xbox button's
-                            column is sized with it, so the row holds only the buttons that show.
+                            Only the families that can be selected are shown. Each button's visibility follows
+                            ConsoleFamily.IsSelectable, set in code, and the Xbox button's column is sized with
+                            it, so the row holds only the buttons that show.
                         -->
                         <Grid ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
@@ -231,10 +282,25 @@
 
                         <ProgressBar x:Name="ScanProgress" IsIndeterminate="True" />
 
+                        <!--  Nothing answered and nobody is signed in: signing in would show the player's consoles wherever they are.  -->
+                        <StackPanel
+                            x:Name="FindSignInPanel"
+                            Spacing="8"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                x:Name="FindSignInText"
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Name="FindSignInButton"
+                                Click="OnSignInClick"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
+
                         <!--
-                            Not a tab stop itself: a plain ItemsControl is one by default, draws no focus visual, and
-                            sits exactly where its results are, so Up from "Search again" would focus the list instead
-                            of the console in it, and the console could never be reached with a pad.
+                            Not a tab stop itself: a plain ItemsControl is one by default and draws no focus
+                            visual, so Up from "Search again" would focus the list and the console in it could
+                            never be reached with a pad.
                         -->
                         <ItemsControl
                             x:Name="DiscoveredList"
@@ -248,16 +314,30 @@
                             </ItemsControl.ItemContainerTransitions>
                         </ItemsControl>
 
+                        <!--  The account's consoles that didn't answer here: the rest of the same list.  -->
+                        <ItemsControl
+                            x:Name="AccountList"
+                            IsTabStop="False"
+                            ItemTemplate="{StaticResource AccountConsoleTemplate}">
+                            <ItemsControl.ItemContainerTransitions>
+                                <TransitionCollection>
+                                    <AddDeleteThemeTransition />
+                                </TransitionCollection>
+                            </ItemsControl.ItemContainerTransitions>
+                        </ItemsControl>
+
+                        <TextBlock
+                            x:Name="FindChecksText"
+                            Style="{StaticResource RipcordSubtleCaptionStyle}"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button
                                 x:Name="RescanButton"
                                 Click="OnRescanClick"
                                 x:Uid="AddConsolePage_SearchAgain" />
-                            <!--
-                                A peer option, not a consolation prize: on a network that blocks broadcast this is
-                                the only route, and burying it until the scan has visibly failed wastes the user's
-                                time twice.
-                            -->
+                            <!--  A peer option, always shown: on a network that blocks broadcast this is the only route.  -->
                             <Button
                                 x:Name="ManualEntryButton"
                                 Click="OnManualEntryClick"
@@ -297,16 +377,8 @@
                             TextWrapping="Wrap" />
 
                         <!--
-                            The route, stated rather than asked.
-
-                            Not a pair of radio buttons. The route is a MECHANISM and the player has no stake in it: a
-                            casual player does not know what a pairing code is, and asking them to choose between
-                            two ways of confirming a thing is the kind of question the app should answer for
-                            itself. Signed in with the console on the account, it pairs; otherwise the code route
-                            leads, because it needs nothing they do not already have.
-
-                            The other route stays one quiet link away - never weighted, never explained unless
-                            asked - so nobody who wants it is locked out of it.
+                            The route, stated and not asked. Signed in with the console on the account, it
+                            pairs; otherwise the code route leads. The other route stays one quiet link away.
                         -->
                         <HyperlinkButton
                             x:Name="SwitchRouteLink"
@@ -320,27 +392,14 @@
                             Visibility="Collapsed" />
 
                         <!--
-                            SignInLeadPanel, below the error bar. SIGN-IN LEADS, because it is genuinely the lazier
-                            path and the code route only looks like it.
-
-                            The code route wants somebody at the console, through its menus, reading an 8-digit
-                            code, AND holding a numeric account id almost nobody knows - this app's own caption
-                            sends them to a third-party lookup tool for it. The vendor's client never asks for
-                            that number at all. Signing in wants a password they already have.
-
-                            So the form is not drawn until it is asked for, and this is the step's content until
-                            then. The way past is directly below, unweighted and unexplained: somebody who would
-                            rather not connect an account is making a trade they are entitled to make, and local
-                            pairing stays available to them in full.
+                            SignInLeadPanel, below the error bar. Sign-in leads: the code route needs somebody at
+                            the console reading an 8-digit code and a numeric account id. The code form is not
+                            drawn until it is asked for, and the way to it is directly below.
                         -->
                         <!--
-                            Why a sign-in could not run, on the step that asked for it. Above both sign-in
-                            surfaces, because either can raise it: the lead panel when sign-in leads, and the
-                            invitation InfoBar further down when the code form has been revealed.
-
-                            Only ever a real failure - a missing web view runtime, say. A cancelled sign-in leaves
-                            this closed: the user shut a window they opened, which is not something to report back
-                            to them in red.
+                            Why a sign-in could not run. Above both sign-in surfaces, because either can raise
+                            it: the lead panel, and the invitation InfoBar further down. Only for a real failure
+                            (a missing web view runtime, say); a cancelled sign-in leaves this closed.
                         -->
                         <InfoBar
                             x:Name="SignInErrorBar"
@@ -387,8 +446,8 @@
                             TextChanged="OnLinkInputChanged"
                             Visibility="Collapsed" />
 
-                        <!--  Part of the code form, and only while the account ID is not already known. Signed in, it
-                              is known and asking for it again would be busywork — see AccountKnownNote below.  -->
+                        <!--  Part of the code form, and only while the account ID is not already known; see
+                              AccountKnownNote below.  -->
                         <StackPanel x:Name="AccountEntryPanel" Spacing="4">
                             <TextBox
                                 x:Name="AccountBox"
@@ -402,16 +461,9 @@
 
 
                         <!--
-                            The sign-in invitation, on the code route only, and DIRECTLY UNDER THE FIELD IT IS
-                            ABOUT rather than above the whole step.
-
-                            Above the heading it would be the loudest thing on the step, telling the same story as
-                            the account-id caption in a different voice. Here it sits beside the friction it
-                            removes: the box somebody is staring at, wondering where to find the number.
-
-                            Its message, from the view-model, does not promise "you won't need the code": the
-                            code is only skipped when the account already knows the console, which nothing here
-                            can know at this point, and the promise would sit beside a box asking for a code.
+                            The sign-in invitation, on the code route only, directly under the field it is
+                            about. Its message, from the view-model, does not promise "you won't need the code":
+                            the code is only skipped when the account already knows the console.
                         -->
                         <InfoBar
                             x:Name="SignInInvitation"
@@ -474,18 +526,9 @@
                         </StackPanel.Transitions>
 
                         <!--
-                            The celebration, and it earns the space: this happens once per console, it is the only
-                            moment in the flow the player did something that could have failed, and the reward is
-                            the reason they installed the app.
-
-                            The mark at hero size rather than a green check glyph. A check says "the operation
-                            succeeded"; the mark says "this is now a Ripcord console", which is the thing that
-                            actually happened. And it is the same shape the step dashes have been filling in and
-                            the connect sequence assembles, so by the time somebody presses Play they have seen
-                            it three times without being taught anything.
-
-                            "Paired." with a period, never "Success!" - the app is stating a fact, not
-                            congratulating anybody.
+                            The celebration: the mark at hero size, not a check glyph. It is the shape the step
+                            dashes fill in and the connect sequence assembles. "Paired." with a period, never
+                            "Success!".
                         -->
                         <!--  Assembles when the step appears (RipcordMark.Assemble): the wedge, then the trail.  -->
                         <controls:RipcordMark
@@ -505,11 +548,7 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap" />
 
-                        <!--
-                            Naming happens here rather than up front: at this point the console is already paired,
-                            so this is a flourish the user can skip, not another field standing between them and
-                            the thing working.
-                        -->
+                        <!--  Naming happens here, after pairing, so it can be skipped.  -->
                         <StackPanel Spacing="4">
                             <TextBox x:Uid="AddConsolePage_WhatShouldWeCall" x:Name="NameBox" />
                             <TextBlock
@@ -524,9 +563,8 @@
         <!--  ============ Footer ============  -->
         <!--
             Back at the leading edge, and only when there is a step to go back to: leaving the flow is the title
-            bar's back, and a second Back beside it on the first step would be the same action twice. The way
-            on sits at the trailing end, primary last, as Windows 11's own setup has it.
-            Declared in that order too, so Tab reads it the way the eye does.
+            bar's back. The way on sits at the trailing end, primary last. Declared in that order too, so Tab
+            reads it the way the eye does.
         -->
         <Grid
             Grid.Row="2"

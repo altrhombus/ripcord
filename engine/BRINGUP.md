@@ -54,8 +54,8 @@ instantiations), `std` 8%, and std's backtrace symbolizer (`gimli`, `addr2line`,
 - **The backtrace symbolizer stays** on stable Rust. It is linked by std's default panic hook, which unwinding
   needs, and removing it takes a nightly `build-std` with `panic_immediate_abort`, which is also an abort.
 
-What an executable carries, and why the lab was so much larger than the library (2026-09-27): **dead-code
-stripping was off.** Nothing in the Mac project set `DEAD_CODE_STRIPPING`, and Xcode's default for a project
+What an executable carries, and why the lab was so much larger than the library (2026-09-27): dead-code
+stripping was off. Nothing in the Mac project set `DEAD_CODE_STRIPPING`, and Xcode's default for a project
 whose settings all live in xcconfig files is off, so the linker kept every object it pulled from the engine's
 static archive whole. `std` alone was 440 KB of the lab. With it on, from `Config/Project.xcconfig`:
 
@@ -140,7 +140,7 @@ sent through `ControlSession::send_field`), the STREAM_READY wait and Takion.
 
 The scripted LAN console (`testing::scripted_lan_console`) computes the console's side of every
 derivation from what the client sent, so a client that gets a key wrong fails there as it would on a
-console. These tests are scripted; the hardware runs are in the journal from 2026-09-26.
+console. These tests are scripted; the first hardware run was 2026-09-26.
 
 ## Fuzzing and Miri, first runs (2026-09-26)
 

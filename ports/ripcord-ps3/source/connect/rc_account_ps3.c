@@ -20,14 +20,7 @@
 
 #include "rc_log.h"
 
-/*
- * THE SIZE CAP, and why a skipped file is counted rather than ignored.
- *
- * Four megabytes reads in a fraction of a second and covers everything a per-user directory holds. What
- * it does not cover is a save file or a cached asset, and if the answer turned out to be inside one of
- * those, a probe that silently passed over it would report "not found anywhere" - which is the opposite
- * of the truth and unfalsifiable from the log. So the count is reported.
- */
+/* Files over the size cap are skipped and counted, so a miss is not mistaken for absence. */
 #define RC_ACC_MAX_FILE   (4u * 1024u * 1024u)
 #define RC_ACC_CHUNK      16384u
 #define RC_ACC_MAX_DEPTH  3
@@ -40,8 +33,7 @@ typedef struct {
     int files;
 } rc_acc_search;
 
-/* CELL_FS_TYPE_DIRECTORY. d_type rather than a stat per entry - one syscall a file adds up over a
- * few hundred of them, and this runs while somebody is waiting. */
+/* CELL_FS_TYPE_DIRECTORY. Read from d_type, so no stat is needed per entry. */
 #define RC_ACC_DT_DIR 1
 
 static int parse_account_id(const char *text, unsigned char *be, unsigned char *le)
@@ -66,10 +58,7 @@ static int parse_account_id(const char *text, unsigned char *be, unsigned char *
         be[i] = (unsigned char)(value >> ((7 - i) * 8));
         le[i] = (unsigned char)(value >> (i * 8));
     }
-    /*
-     * A ZERO ID WOULD MATCH EVERYTHING. Eight zero bytes occur in almost every file on the machine, so a
-     * search for them would report a hit in the first thing it opened and mean nothing at all.
-     */
+    /* A zero id is refused: eight zero bytes occur in almost every file. */
     return value != 0ull;
 }
 
@@ -98,11 +87,8 @@ static int scan_file(const char *path, const char *report_as, rc_acc_search *s)
     }
     out->files_scanned++;
 
-    /*
-     * OVERLAPPED CHUNKS. The value can straddle a chunk boundary, and a scan that restarts cleanly at
-     * each one would miss it seven times out of eight for no reason anyone would ever see - the log
-     * would simply say "not found". The last seven bytes of each chunk are carried into the next.
-     */
+    /* The value can straddle a chunk boundary, so the last seven bytes of each chunk carry into the
+     * next. */
     while (!found) {
         u64 got = 0u;
         u64 have;
@@ -147,12 +133,9 @@ static int scan_file(const char *path, const char *report_as, rc_acc_search *s)
 }
 
 /*
- * ONE FRAME PER DEPTH, IN BSS RATHER THAN ON THE STACK.
- *
- * sysFSDirent carries MAXPATHLEN+1 bytes of name - a kilobyte - and a path built from it needs another.
- * Three of those nested is nine kilobytes of stack, and this port builds with -Wframe-larger-than=8192
- * precisely because a PS3 thread's stack is not generous and a blown one here is a silent death rather
- * than a diagnosable one. The recursion is bounded at RC_ACC_MAX_DEPTH, so the frames can be too.
+ * One frame per depth, in BSS and not on the stack: a sysFSDirent and a path built from it are about
+ * two kilobytes, and this port builds with -Wframe-larger-than=8192. The recursion is bounded at
+ * RC_ACC_MAX_DEPTH.
  */
 typedef struct {
     sysFSDirent entry;
@@ -191,10 +174,7 @@ static void walk(const char *path, const char *report_as, int depth, rc_acc_sear
             continue;   /* a path this long is not one of ours */
 
         if (f->entry.d_type == RC_ACC_DT_DIR) {
-            /*
-             * A DIRECTORY NAME IS REPORTED, A FILE NAME IS NOT. "exdata" says nothing about anyone; the
-             * files inside it are named after content ids, which name things somebody bought.
-             */
+            /* A directory name is reported, a file name is not: files are named after content ids. */
             snprintf(f->report, sizeof(f->report), "%s/%.24s", report_as, name);
             walk(f->child, f->report, depth + 1, s);
             f = &s_frame[depth];   /* the recursion used the frames below this one, not this one */
@@ -232,18 +212,13 @@ void rc_account_probe_run(const char *known_account_id, rc_account_probe *out)
     memset(&search, 0, sizeof(search));
     search.out = out;
     if (!parse_account_id(known_account_id, search.be, search.le)) {
-        /*
-         * NOT A FAILURE, AND SAID AS SUCH. The search needs a known-good value to look for, which comes
-         * from a pairing record. An unpaired console has none, and that is the ordinary state on a first
-         * run rather than something going wrong.
-         */
+        /* Not a failure: an unpaired console has no known value to search for. */
         rc_log("acct:  no account id in the pairing record yet - nothing to search for\n");
         return;
     }
     out->searched = 1;
 
-    /* How many local users there are, for orientation: a console with three of them may keep the value
-     * under one we do not look at. */
+    /* How many local users there are, for orientation. */
     {
         s32 dir = -1;
 
@@ -265,11 +240,7 @@ void rc_account_probe_run(const char *known_account_id, rc_account_probe *out)
     rc_log("acct:  searching - %d local user(s) on this console\n", out->home_users);
     walk("/dev_hdd0/home", "home", 0, &search);
 
-    /*
-     * The system registry, which is where per-console settings live and is the other plausible home for
-     * this. Scanned second because it is one large file rather than many small ones, so a hit in the
-     * per-user data is the more useful answer and is worth finding first.
-     */
+    /* The system registry, the other plausible home. Scanned only when the per-user data had no hit. */
     if (out->hits == 0)
         walk("/dev_flash2/etc", "flash2/etc", RC_ACC_MAX_DEPTH - 1, &search);
 
@@ -292,15 +263,11 @@ void rc_account_probe_run(const char *known_account_id, rc_account_probe *out)
  */
 
 /*
- * A DEGENERATE-VALUE GUARD, DELIBERATELY NOT A FORMAT CLAIM.
+ * A guard against a degenerate value (a file zeroed after a sign-out, or some other 248 bytes), not a
+ * format check.
  *
- * [X] Every account id this project has seen is nineteen decimal digits, but that is an observation over
- * a handful of accounts and is documented nowhere - so the bound here is set far below it rather than at
- * it. It has to catch the file being absent in all but name: zeroed after a sign-out, or some other
- * 248 bytes entirely. It must NOT reject a real id that happens to be shorter than the ones seen so
- * far. Sixteen digits is comfortably under any observed id and comfortably over any counter.
- *
- * A rejection is reported, not swallowed - rc_account_status_text names this case.
+ * [X] Every account id this project has seen is nineteen decimal digits. That is documented nowhere, so
+ * the bound sits well below it and must not reject a real id that is shorter.
  */
 #define RC_ACC_MIN_PLAUSIBLE 1000000000000000ull
 
@@ -317,13 +284,8 @@ const char *rc_account_status_text(rc_account_status status)
     return "?";
 }
 
-/*
- * Reads up to `size` bytes from the FRONT of a file, and returns how many arrived.
- *
- * A file larger than the buffer is not refused. The two callers want different things - a whole name,
- * and the first eight bytes of a 248-byte record - and refusing the larger file reports a record that
- * is sitting right there as absent (b337).
- */
+/* Reads up to `size` bytes from the front of a file and returns how many arrived. A file larger than
+ * the buffer is not refused. */
 static size_t read_head(const char *path, unsigned char *buf, size_t size)
 {
     sysFSStat st;
@@ -342,8 +304,7 @@ static size_t read_head(const char *path, unsigned char *buf, size_t size)
     return (size_t)got;
 }
 
-/* Trailing whitespace and NULs off a stored name, so a comparison is about the name and not about how
- * the file happened to be terminated. */
+/* Strips trailing newlines and spaces from a stored name. */
 static void trim(char *text)
 {
     size_t n = strlen(text);
@@ -364,11 +325,7 @@ static rc_account_status read_np_cache(const char *user_dir, char *out, size_t s
     snprintf(path, sizeof(path), "%s/np_cache.dat", user_dir);
     if (sysLv2FsStat(path, &st) != 0)
         return RC_ACCOUNT_NO_FILE;
-    /*
-     * ABSENT AND UNREADABLE ARE REPORTED APART (b337 had one message for both and said the wrong
-     * one). A console that has never signed in has no file; a file that is there and will not give up
-     * eight bytes is a different problem with a different next step.
-     */
+    /* Absent and unreadable are reported apart. */
     if (read_head(path, raw, sizeof(raw)) < sizeof(raw))
         return RC_ACCOUNT_UNREADABLE;
 
@@ -396,10 +353,7 @@ rc_account_status rc_account_read(char *out, size_t size)
     out[0] = '\0';
     only_dir[0] = '\0';
 
-    /*
-     * ASKED FIRST, because it turns every empty result below into an explanation. A console with no
-     * PSN account has no np_cache.dat and nothing is wrong with it.
-     */
+    /* Asked first: a console with no PSN account has no np_cache.dat, and nothing is wrong with it. */
     if (sysUtilGetSystemParamInt(SYSUTIL_SYSTEMPARAM_ID_CURRENT_USER_HAS_NP_ACCOUNT, &value) == 0 &&
         value == 0)
         return RC_ACCOUNT_NO_NP;
@@ -446,8 +400,7 @@ rc_account_status rc_account_read(char *out, size_t size)
         trim((char *)stored);
 
         if (strcmp((const char *)stored, current_user) == 0) {
-            /* WHICH ROUTE GOT THERE. Logged for the name match as well as for the fallback, so a name
-             * match does not look identical to never having looked at all. */
+            /* Logged so a name match can be told from the fallback. */
             rc_log("acct:  matched the signed-in user by name\n");
             status = read_np_cache(user_dir, out, size);
             candidates = -1;   /* matched by name - the fallback below must not second-guess it */
@@ -456,18 +409,14 @@ rc_account_status rc_account_read(char *out, size_t size)
     }
     (void)sysLv2FsCloseDir(dir);
 
-    /*
-     * THE FALLBACK IS ONLY SAFE WHEN THERE IS NOTHING TO GET WRONG. One local user means the signed-in
-     * one is that user, whatever the name comparison did. Two would mean guessing between accounts, and
-     * a client that silently registers under the wrong person's account is not a client anyone can
-     * debug - so with two it declines and says which step failed.
-     */
+    /* The fallback runs only with exactly one local user. With more it declines, so it never picks
+     * between accounts. */
     if (candidates == 1) {
         status = read_np_cache(only_dir, out, size);
         rc_log("acct:  one local user and no name match - read from it anyway\n");
     }
 
-    /* The VALUE is never logged, here or anywhere. Its length is safe and says the read worked. */
+    /* The value is never logged. */
     rc_log("acct:  %s%s\n", rc_account_status_text(status),
            (status == RC_ACCOUNT_OK) ? " (an account id of the expected length)" : "");
     return status;

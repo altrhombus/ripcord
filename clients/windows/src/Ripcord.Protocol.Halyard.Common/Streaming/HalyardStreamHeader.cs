@@ -3,10 +3,10 @@ using System.Buffers.Binary;
 namespace Ripcord.Protocol.Halyard.Common.Streaming;
 
 /// <summary>
-/// The v1 A/V data-packet header, bit-exact per docs/protocol/ps5-remoteplay-v1-spec.md §6.1 (all
-/// multi-byte integers big-endian). The byte layout is code-exact from our binary <c>[C]</c>: the keystream
-/// offset (offset 14) drives the per-packet crypto, and the 4-byte GMAC
-/// tag sits at offset 10. Most field meanings are <c>[X]</c> in the spec; the offsets are not.
+/// The v1 A/V data-packet header, per docs/protocol/ps5-remoteplay-v1-spec.md §6.1 (all multi-byte integers
+/// big-endian). The byte layout is <c>[C]</c>: the keystream offset (offset 14) drives the per-packet crypto,
+/// and the 4-byte GMAC tag sits at offset 10. Most field meanings are <c>[X]</c> in the spec; the offsets are
+/// not.
 ///
 /// <code>
 /// off 0      u8   low nibble = type (2=video, 3=audio); bit 4 = extended-header flag (so 0x12 is video)
@@ -28,10 +28,8 @@ public readonly struct HalyardStreamHeader
     public const byte TypeVideo = 0x02;
     public const byte TypeAudio = 0x03;
 
-    // There is deliberately no TypeFec. A raw byte-0 of 0x12 is often described as "the FEC type", but 0x12 is
-    // low-nibble 2 (video) with bit 4 (extended header) set — and since Type is masked to the low nibble, a
-    // `Type == 0x12` comparison is unconditionally false. Parity units are not a packet type at all: they are
-    // video packets whose unit index falls at or above SourceUnits. Use IsParityUnit.
+    // There is no FEC type. A byte 0 of 0x12 is video (low nibble 2) with the extended-header bit set. Parity
+    // units are video packets whose unit index is at or above SourceUnits: use IsParityUnit.
 
     public const int TagOffset = 10;
     public const int KeystreamOffsetAt = 14;
@@ -68,17 +66,16 @@ public readonly struct HalyardStreamHeader
     public int SourceUnits => TotalUnits - ParityUnits;
 
     /// <summary>
-    /// True when this unit is one of the frame's Reed-Solomon parity units rather than a source unit — which
-    /// is a function of the unit index, not of the packet type. Parity units carry no 2-byte size extension:
-    /// they are already exactly the frame's coded unit length.
+    /// True when this unit is one of the frame's Reed-Solomon parity units: a function of the unit index, not
+    /// the packet type. Parity units carry no 2-byte size extension; they are exactly the coded unit length.
     /// </summary>
     public bool IsParityUnit => UnitIndex >= SourceUnits;
 
     /// <summary>
-    /// Where the (encrypted) payload begins: the 18-byte base, then a type-specific prefix, then the optional
-    /// extended header. Video adds 3 (size_extension u16 + stream_variant). Audio adds 2 on the A/V
-    /// layout this protocol version uses (a 1-byte "unknown" field plus a 1-byte haptics indicator); missing
-    /// the haptics byte misaligns the audio CTR keystream by one and Opus decodes garbage.
+    /// Where the encrypted payload begins: the 18-byte base, then a type-specific prefix, then the optional
+    /// extended header. Video adds 3 (size_extension u16 + stream_variant). Audio adds 2 (a 1-byte unknown
+    /// field plus a 1-byte haptics indicator); omitting the haptics byte misaligns the audio CTR keystream by
+    /// one and Opus decodes garbage.
     /// </summary>
     public int PayloadOffset => BaseLength + (IsVideo ? 3 : 2) + (HasExtendedHeader ? 3 : 0);
 
@@ -95,9 +92,8 @@ public readonly struct HalyardStreamHeader
         bool hasExtendedHeader = (byte0 & 0x10) != 0;
         ushort packetIndex = BinaryPrimitives.ReadUInt16BigEndian(packet[1..]);
         ushort frameIndex = BinaryPrimitives.ReadUInt16BigEndian(packet[3..]);
-        // The bytes-5..8 packed field is laid out differently for video and audio. Video packs three
-        // 11/11/10-bit fields; audio packs byte-wide fields (unit_index in the top byte, total_units-1 in the
-        // next). Parsing audio with the video layout yields nonsense unit counts (e.g. 137).
+        // The packed field at bytes 5..8 differs by type. Video packs three 11/11/10-bit fields; audio packs
+        // byte-wide fields (unit_index in the top byte, total_units-1 in the next).
         uint packed = BinaryPrimitives.ReadUInt32BigEndian(packet[5..]);
         int unitIndex, totalUnits, parityUnits;
         if (type == TypeVideo)
@@ -110,9 +106,8 @@ public readonly struct HalyardStreamHeader
         {
             unitIndex = (int)((packed >> 24) & 0xff);
             totalUnits = (int)((packed >> 16) & 0xff) + 1;
-            // The low 16 bits encode a firmware-specific source/parity/unit-size packing that does not match
-            // the earlier protocol revision's layout; the demuxer derives the unit size from the payload
-            // length and total_units instead, so this raw value is retained only for diagnostics.
+            // The low 16 bits are a firmware-specific source/parity/unit-size packing, kept raw for
+            // diagnostics. The demuxer derives the unit size from the payload length and total_units.
             parityUnits = (int)(packed & 0xffff);
         }
         byte codec = packet[9];

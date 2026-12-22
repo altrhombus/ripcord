@@ -5,10 +5,7 @@ using Xunit;
 
 namespace Ripcord.Protocol.Halyard.Tests;
 
-/// <summary>
-/// Validates the Concentus-backed Opus decode wrapper against a real Opus frame (encode → decode round-trip),
-/// so any Concentus API/version mismatch is caught off-device rather than at the app build.
-/// </summary>
+/// <summary>Round-trips a real Opus frame through the Concentus-backed decoder wrapper.</summary>
 public class OpusAudioDecoderTests
 {
     [Fact]
@@ -16,7 +13,7 @@ public class OpusAudioDecoderTests
     {
         const int rate = OpusAudioDecoder.SampleRate; // 48000
         const int channels = 2;
-        const int frameSamples = 480; // 10 ms @ 48 kHz — the PS5 audio frame size
+        const int frameSamples = 480; // 10 ms at 48 kHz, the PS5 audio frame size
 
         // Encode a 440 Hz stereo tone into one Opus packet.
         IOpusEncoder encoder = OpusCodecFactory.CreateEncoder(rate, channels, OpusApplication.OPUS_APPLICATION_AUDIO);
@@ -56,8 +53,7 @@ public class OpusAudioDecoderTests
     [Fact]
     public void DecodesCeltFullbandStereoFrame()
     {
-        // The console encodes CELT-only fullband (TOC config 30 = 0xF4). RESTRICTED_LOWDELAY forces CELT-only,
-        // so this exercises the exact decode path the live stream uses (which the tone round-trip above did not).
+        // The console encodes CELT-only fullband (TOC config 30 = 0xF4); RESTRICTED_LOWDELAY forces CELT-only.
         const int rate = 48000, channels = 2, frameSamples = 480;
         IOpusEncoder encoder = OpusCodecFactory.CreateEncoder(rate, channels, OpusApplication.OPUS_APPLICATION_RESTRICTED_LOWDELAY);
         encoder.Bitrate = 128000;

@@ -3,15 +3,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The console grid's layout rule.
-///
-/// <para>
-/// These exist because the rule has to hold on displays nobody here owns — an ultrawide, a 4K desktop, a
-/// 1280×800 handheld and a television reporting 100% scale — and the alternative to testing it is finding out
-/// on someone else's screen that it was written for one window size.
-/// </para>
-/// </summary>
+/// <summary>The console grid's layout rule, across viewport sizes and console counts.</summary>
 public class CardMetricsTests
 {
     [Fact]
@@ -26,10 +18,7 @@ public class CardMetricsTests
         }
     }
 
-    /// <summary>
-    /// A second hero-sized ghost tile beside the only console would make "add another" look like half the
-    /// page's purpose. The hero layout offers a quiet link instead, so the tile must not be in the collection.
-    /// </summary>
+    /// <summary>The hero layout offers a link, not the add tile, so the tile is not in the collection.</summary>
     [Fact]
     public void TheHeroDoesNotCarryTheAddTile()
     {
@@ -37,11 +26,7 @@ public class CardMetricsTests
         Assert.True(CardMetrics.For(1280, consoleCount: 2).ShowAddTile);
     }
 
-    /// <summary>
-    /// Zero consoles means the first-run surface is showing and the grid is not rendered. The rule still has
-    /// to return something sane rather than a zero-width cell, because a caller that renders anyway should get
-    /// a card rather than a crash.
-    /// </summary>
+    /// <summary>With zero consoles the grid is not rendered, but the rule still returns a usable cell.</summary>
     [Fact]
     public void NoConsoles_StillYieldsAUsableCell()
     {
@@ -62,11 +47,7 @@ public class CardMetricsTests
     public void ColumnsAreCappedOnTheWindowsBreakpoints(double width, int expected)
         => Assert.Equal(expected, CardMetrics.For(width, consoleCount: 4).MaxColumns);
 
-    /// <summary>
-    /// The step up is at 1920, which is where a maximised desktop window and a Big Picture session on a
-    /// television both land. Asserted on both sides of the boundary because an off-by-one here is invisible
-    /// until someone drags a window across it.
-    /// </summary>
+    /// <summary>The step up is at 1920, asserted on both sides of the boundary.</summary>
     [Fact]
     public void TheCellStepsUpAtTheWideBreakpoint()
     {
@@ -77,11 +58,7 @@ public class CardMetricsTests
         Assert.Equal(CardMetrics.RoomyCellWidth, CardMetrics.For(1920, consoleCount: 4).CellWidth);
     }
 
-    /// <summary>
-    /// The type ramp belongs to Windows. This rule may grow Ripcord's own furniture and nothing else, so the
-    /// roomy cell has to be a real step rather than a rounding difference — if it were only a few pixels
-    /// bigger the whole breakpoint would be costing complexity for nothing.
-    /// </summary>
+    /// <summary>The roomy cell is a real step up from the grid cell, not a rounding difference.</summary>
     [Fact]
     public void TheRoomyCellIsAMeaningfulStep()
     {
@@ -89,11 +66,7 @@ public class CardMetricsTests
         Assert.True(CardMetrics.RoomyCellHeight >= CardMetrics.GridCellHeight * 1.2);
     }
 
-    /// <summary>
-    /// The wedge is a proportion of the card, not a chip. The dense card's share is the one that had to come
-    /// down: at 92 of 280 it was a third of a card already short of text column, and three separate clipping
-    /// incidents are recorded against that budget.
-    /// </summary>
+    /// <summary>The wedge is a proportion of the card, not a fixed chip.</summary>
     [Fact]
     public void TheWedgeKeepsItsShareOfEachCard()
     {
@@ -106,11 +79,7 @@ public class CardMetricsTests
         Assert.InRange(hero, 0.33, 0.37);
     }
 
-    /// <summary>
-    /// The visible card is the cell minus the container's gutter. Getting this wrong is not obvious: at
-    /// ItemHeight 176 the card comes out 164 tall, and if the template's rows are sized for 176 the only
-    /// Height="*" row absorbs the whole shortfall and clips.
-    /// </summary>
+    /// <summary>The visible card is the cell minus the container's gutter.</summary>
     [Fact]
     public void EveryCellLeavesRoomForTheGutter()
     {
@@ -126,10 +95,7 @@ public class CardMetricsTests
         }
     }
 
-    /// <summary>
-    /// The hero follows the window: half the page, between the smallest and largest hero. A fixed width is a
-    /// strip in a big window and clips through its play mark in a small one.
-    /// </summary>
+    /// <summary>The hero follows the window: half the page, between the smallest and largest hero.</summary>
     [Theory]
     [InlineData(640, CardMetrics.HeroMinCardWidth)]
     [InlineData(1280, 640)]
@@ -143,10 +109,7 @@ public class CardMetricsTests
         Assert.Equal(card + CardMetrics.Gutter, layout.CellWidth);
     }
 
-    /// <summary>
-    /// The hero keeps growing with the window until it meets the page column, so Home's title can sit where every
-    /// other page's does (showcase review, decision E).
-    /// </summary>
+    /// <summary>The hero keeps growing with the window until it meets the page column.</summary>
     [Theory]
     [InlineData(1280, 640)]
     [InlineData(1920, 808)]
@@ -171,9 +134,7 @@ public class CardMetricsTests
         Assert.True(layout.CellWidth <= window - (2 * CardMetrics.PagePadding));
     }
 
-    /// <summary>
-    /// The proportion, the wedge's share and so the diagonal's angle hold at every size; only the size changes.
-    /// </summary>
+    /// <summary>The proportion and the wedge's share hold at every size; only the size changes.</summary>
     [Theory]
     [InlineData(640)]
     [InlineData(1280)]
@@ -188,10 +149,7 @@ public class CardMetricsTests
         Assert.True(g.InsetRight > g.WedgeWidth);
     }
 
-    /// <summary>
-    /// Text steps up the platform's ramp once, at a breakpoint, rather than scaling with the card (showcase plan,
-    /// decision A). Asserted on both sides, as the other breakpoints are.
-    /// </summary>
+    /// <summary>Text steps up the platform's ramp once, at a breakpoint, and does not scale with the card.</summary>
     [Fact]
     public void TheHerosText_StepsUpTheRampAtTheBreakpoint()
     {
@@ -204,7 +162,7 @@ public class CardMetricsTests
         Assert.True(above.StatusIsBody);
     }
 
-    /// <summary>The grid cards are unchanged by any of this: subtitle names, caption status, their old insets.</summary>
+    /// <summary>The grid cards keep subtitle names, caption status and their insets.</summary>
     [Fact]
     public void GridCards_KeepTheirOwnGeometry()
     {

@@ -14,30 +14,12 @@ using Ripcord_App.Input;
 namespace Ripcord_App.Controls;
 
 /// <summary>
-/// Text entry for someone holding a controller.
+/// An on-screen keyboard for text entry with a controller or touch.
 ///
 /// <para>
-/// Four text fields stand between a user and a paired console — link code, account id, host address, name —
-/// and pressing Select on a text box does nothing by itself, because a <c>TextBox</c> exposes no Invoke
-/// pattern. On a handheld there is no keyboard to reach for.
-/// </para>
-///
-/// <para>
-/// <b>Why a Popup.</b> It renders in the XamlRoot's popup root, so it appears above a <c>ContentDialog</c> —
-/// which matters, since the login-pin prompt is itself a dialog and is exactly where a keypad is needed. And
-/// because <see cref="FocusPilot.DirectionalRoot"/> already prefers the popup holding focus, directional
-/// navigation works inside it with <em>zero</em> special-casing here.
-/// </para>
-///
-/// <para>
-/// <b>Not per-digit spinners.</b> Up/down on each character is miserable for an IP address and unusable for
-/// an account id; a keyboard is what every console does.
-/// </para>
-///
-/// <para>
-/// Writes go through <see cref="IValueProvider"/> rather than to <c>TextBox.Text</c>, so the validation the
-/// pairing flow hangs off <c>TextChanged</c> keeps working untouched, and so a non-TextBox target needs no
-/// change here. Keys are ≥56×56, which makes this the touch keyboard on a handheld as well.
+/// It is a Popup, so it renders above a <c>ContentDialog</c>, and <see cref="FocusPilot.DirectionalRoot"/>
+/// already navigates inside the popup holding focus. Writes prefer <see cref="IValueProvider"/> over
+/// <c>TextBox.Text</c>; both raise <c>TextChanged</c>, which the pairing flow validates on.
 /// </para>
 /// </summary>
 public sealed class SoftKeyboardOverlay
@@ -53,18 +35,9 @@ public sealed class SoftKeyboardOverlay
     public bool IsOpen => _popup is { IsOpen: true };
 
     /// <summary>
-    /// Put the keyboard up for <paramref name="target"/>. Returns whether it went up.
-    ///
-    /// <para>
-    /// Synchronous on purpose. A <c>Task&lt;bool&gt;</c> completing on dismissal is one callers discard, so a
-    /// failure to open, including a thrown exception, would vanish into an unobserved Task while the caller
-    /// reported the press as handled. Opening a popup is not asynchronous work.
-    /// </para>
-    ///
-    /// <para>
-    /// False means there was nothing to do — no XamlRoot, a target exposing no writable value, or a keyboard
-    /// already up. The caller should treat the press as unhandled and let it fall through.
-    /// </para>
+    /// Opens the keyboard for <paramref name="target"/>, synchronously. Returns false when there is no
+    /// XamlRoot, the target exposes no writable value, or a keyboard is already up; the caller then treats
+    /// the press as unhandled.
     /// </summary>
     public bool TryOpen(Control target)
     {
@@ -89,8 +62,7 @@ public sealed class SoftKeyboardOverlay
         {
             XamlRoot = root,
 
-            // Light dismiss would close on the first press that misses a key, which on a pad is easy to do and
-            // impossible to understand. Back closes it, via FocusPilot's popup dismissal.
+            // No light dismiss: a press that misses a key would close it. Back closes it, through FocusPilot.
             IsLightDismissEnabled = false,
             Child = surface,
         };
@@ -98,14 +70,14 @@ public sealed class SoftKeyboardOverlay
         _popup.Closed += OnPopupClosed;
         root.Changed += OnXamlRootChanged;
 
-        // The keyboard owns the pad while it is up, and the scope underneath remembers the text box it was on
-        // — so dismissing returns focus to the field being edited without this having to arrange it.
+        // The keyboard owns the pad while it is up. The scope underneath remembers the text box, so
+        // dismissing returns focus to the field being edited.
         _scope = new ShellInputScope(InputScopeKind.Modal, focusRoot: () => target.XamlRoot);
         App.Input.Scopes.Push(_scope);
 
         _popup.IsOpen = true;
 
-        // After a layout pass: the keys do not exist as focusable elements until the popup has been measured.
+        // After a layout pass: the keys are not focusable until the popup has been measured.
         surface.DispatcherQueue.TryEnqueue(
             Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
             () =>
@@ -119,7 +91,7 @@ public sealed class SoftKeyboardOverlay
         return true;
     }
 
-    /// <summary>Close it, if it is up. Safe to call when it is not.</summary>
+    /// <summary>Closes it if it is up.</summary>
     public void Hide()
     {
         if (_popup is { IsOpen: true } popup)
@@ -133,13 +105,8 @@ public sealed class SoftKeyboardOverlay
     // ----------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Which keyboard a field wants, taken from the <c>InputScope</c> it already declares.
-    ///
-    /// <para>
-    /// <c>LoginPinDialog</c> declares <c>NumericPin</c> as a hint to the OS touch keyboard, and that selects the
-    /// keypad here. A field that wants a keypad should say so the same way rather than by being named in this
-    /// class.
-    /// </para>
+    /// Whether a field wants the keypad, read from the numeric <c>InputScope</c> it declares (as
+    /// <c>LoginPinDialog</c> does with <c>NumericPin</c>).
     /// </summary>
     private static bool WantsKeypad(Control target)
     {
@@ -191,9 +158,7 @@ public sealed class SoftKeyboardOverlay
             Child = keys,
         };
 
-        // A full-window host rather than an offset popup: the keyboard then centres itself by ordinary layout,
-        // and the scrim says the rest of the window is not listening — which is true, because a Modal scope is
-        // on the stack.
+        // A full-window host: the keyboard centres by ordinary layout, over a scrim.
         var host = new Grid
         {
             Width = root.Size.Width,
@@ -233,7 +198,7 @@ public sealed class SoftKeyboardOverlay
             VerticalContentAlignment = VerticalAlignment.Center,
         };
 
-        // Space earns its width; everything else is square so the grid reads as a keyboard.
+        // Space is five keys wide; every other key is square.
         if (key == KeySpace)
         {
             button.MinWidth = KeySize * 5;
@@ -267,10 +232,7 @@ public sealed class SoftKeyboardOverlay
         [KeyBackspace, "0", KeyDone],
     ];
 
-    /// <summary>
-    /// Compact rather than complete: enough for an IP address, a link code and an account id, which is the
-    /// whole of what this app asks anyone to type. A full keyboard would not fit at 56px keys on a handheld.
-    /// </summary>
+    /// <summary>A compact layout: enough for an IP address, a link code and an account id.</summary>
     private static readonly string[][] QwertyRows =
     [
         ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
@@ -316,8 +278,7 @@ public sealed class SoftKeyboardOverlay
                 string typed = _shifted && key.Length == 1 ? key.ToUpperInvariant() : key;
                 Write(value, value.Read() + typed);
 
-                // Shift is one-shot, as it is on every phone keyboard: holding a modifier down with a thumb
-                // while aiming at a key with the same thumb is not possible.
+                // Shift is one-shot.
                 if (_shifted)
                 {
                     OnKey(KeyShift, value);
@@ -336,8 +297,7 @@ public sealed class SoftKeyboardOverlay
         }
         catch (Exception ex)
         {
-            // A target can reject a value (MaxLength, a validating setter). Refusing a keystroke is the correct
-            // outcome and must not take the keyboard — or the process — down with it.
+            // A target can reject a value (MaxLength, a validating setter). The keystroke is dropped.
             System.Diagnostics.Debug.WriteLine($"Soft keyboard rejected input: {ex.Message}");
         }
     }
@@ -351,7 +311,7 @@ public sealed class SoftKeyboardOverlay
         _ => key,
     };
 
-    /// <summary>Spoken names, since a screen reader cannot read a glyph, and neither can a distant eye.</summary>
+    /// <summary>The key's automation name, since a screen reader cannot read a glyph.</summary>
     private static string KeyName(string key) => key switch
     {
         KeyBackspace => "Backspace",
@@ -376,8 +336,7 @@ public sealed class SoftKeyboardOverlay
 
     private void OnPopupClosed(object? sender, object e)
     {
-        // Closed rather than an explicit dismiss path, so Back — which closes the topmost popup without telling
-        // anyone — tears down exactly as pressing Done does. One exit, however it was reached.
+        // Teardown hangs off Closed, so Back, which closes the topmost popup directly, tears down as Done does.
         if (_popup is { } popup)
         {
             popup.Closed -= OnPopupClosed;
@@ -402,15 +361,9 @@ public sealed class SoftKeyboardOverlay
     private sealed record TextTarget(Func<string> Read, Action<string> Write);
 
     /// <summary>
-    /// How to edit a control's text, preferring the automation pattern and falling back to the property.
-    ///
-    /// <para>
-    /// The fallback must stay: requiring <see cref="IValueProvider"/> makes an automation-peer detail a gate on
-    /// the keyboard appearing at all, and where the pattern is missing the keyboard silently does not appear.
-    /// Writing to <c>TextBox.Text</c> raises <c>TextChanged</c> exactly as the pattern does, so the validation the
-    /// pairing flow hangs off keeps working either way. The pattern stays preferred because it is the general
-    /// path a non-TextBox target would need.
-    /// </para>
+    /// How to edit a control's text: the <see cref="IValueProvider"/> pattern, falling back to the property.
+    /// Keep the fallback: where the pattern is missing, the keyboard would otherwise not appear. Null when the
+    /// control has no writable text.
     /// </summary>
     private static TextTarget? TargetFor(Control control)
     {
@@ -437,9 +390,7 @@ public sealed class SoftKeyboardOverlay
     }
 
     /// <summary>
-    /// A theme brush by key, with a fallback for the one that may not exist — an acrylic resource is absent
-    /// when the user has transparency off, and a null Background there would make the keyboard unreadable
-    /// against whatever is behind it.
+    /// A theme brush by key, with a fallback: an acrylic resource is absent when transparency is off.
     /// </summary>
     private static Brush? Brush(string key, string fallbackKey)
     {

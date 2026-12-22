@@ -35,8 +35,7 @@ int rc_random_bytes(uint8_t *out, size_t length)
     if (length == 0)
         return 1;
 
-    /* Zero first, so that every failure path below leaves an obviously-wrong buffer rather than stack
-     * residue that might pass a casual glance at a hexdump. */
+    /* Zero first, so every failure path below leaves an obviously wrong buffer. */
     memset(out, 0, length);
 
     if (!s_ready)
@@ -51,9 +50,8 @@ int rc_random_bytes(uint8_t *out, size_t length)
 #else /* !__3DS__ */
 
 /*
- * Outside __3DS__ there is no entropy source, deliberately - see the header. These fail instead:
- * rc_random_init returns 0 and rc_random_bytes zeroes the buffer and returns 0, so a host build that
- * reaches for real key material gets a hard failure, not something weaker than it thinks.
+ * Outside __3DS__ there is no entropy source (see the header): rc_random_init returns 0, and
+ * rc_random_bytes zeroes the buffer and returns 0.
  */
 
 int rc_random_init(void)

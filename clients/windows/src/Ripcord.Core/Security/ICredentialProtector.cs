@@ -2,15 +2,13 @@ namespace Ripcord.Core.Security;
 
 /// <summary>
 /// Encrypts long-lived secrets at rest, bound to the current user account. The console pairing record is a
-/// durable credential that authenticates this client to the console: stored as plaintext, any process running
-/// as the user can lift it and impersonate us. This seam exists so that protection is a platform detail rather
-/// than something each store reinvents (or, as before, defers indefinitely).
+/// durable credential that authenticates this client to the console, so it must not be stored as plaintext.
 /// </summary>
 public interface ICredentialProtector
 {
     /// <summary>
-    /// False when this implementation does not actually encrypt (no OS keystore wired up for the platform).
-    /// Callers should surface that rather than let the user believe secrets are protected when they are not.
+    /// False when this implementation does not encrypt (no OS keystore wired up for the platform). Callers should
+    /// surface that to the user.
     /// </summary>
     bool IsRealProtection { get; }
 
@@ -21,19 +19,17 @@ public interface ICredentialProtector
     byte[] Protect(ReadOnlySpan<byte> plaintext);
 
     /// <summary>
-    /// Decrypt data produced by <see cref="Protect"/>, or null if it cannot be decrypted — a different user or
-    /// machine, a corrupt file, or data written before protection was enabled. Null means "discard and re-pair",
-    /// never "crash".
+    /// Decrypt data produced by <see cref="Protect"/>, or null if it cannot be decrypted: a different user or
+    /// machine, a corrupt file, or data written before protection was enabled. Null means discard and re-pair.
     /// </summary>
     byte[]? Unprotect(ReadOnlySpan<byte> ciphertext);
 }
 
 /// <summary>
 /// Selects the protector for the current platform. Windows gets DPAPI, and when DPAPI fails its probe it gets
-/// <see cref="UnavailableCredentialProtector"/>, which stores nothing rather than plaintext: the client
-/// promises encryption at rest (<c>PRIVACY.md</c>), so the only honest fallback is not saving. Other platforms
-/// get <see cref="PlaintextCredentialProtector"/>, having no keystore backend (libsecret / kwallet) here, and
-/// say so via <see cref="ICredentialProtector.Description"/>.
+/// <see cref="UnavailableCredentialProtector"/>, which stores nothing: the client promises encryption at rest
+/// (<c>PRIVACY.md</c>). Other platforms get <see cref="PlaintextCredentialProtector"/>, having no keystore
+/// backend (libsecret / kwallet) here, and say so via <see cref="ICredentialProtector.Description"/>.
 /// </summary>
 public static class CredentialProtection
 {
@@ -71,8 +67,8 @@ public sealed class UnavailableCredentialProtector : ICredentialProtector
 }
 
 /// <summary>
-/// No-op protector for platforms without a keystore backend. Deliberately named so nobody mistakes it for
-/// encryption, and reports <see cref="IsRealProtection"/> = false so the UI can warn.
+/// No-op protector for platforms without a keystore backend. Reports <see cref="IsRealProtection"/> = false so
+/// the UI can warn.
 /// </summary>
 public sealed class PlaintextCredentialProtector : ICredentialProtector
 {

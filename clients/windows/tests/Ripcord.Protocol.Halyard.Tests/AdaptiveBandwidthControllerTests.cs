@@ -4,9 +4,8 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The adaptive-quality policy. These lock the behaviours that matter in play: step down fast, come back up
-/// only on a sustained clean link, never oscillate, and respect battery/thermal limits. Time is injected so
-/// the whole ladder is exercised without a single delay.
+/// The adaptive-quality policy: step down fast, step up only on a sustained clean link, never oscillate, and
+/// respect battery and thermal limits. Time is injected.
 /// </summary>
 public class AdaptiveBandwidthControllerTests
 {
@@ -18,8 +17,7 @@ public class AdaptiveBandwidthControllerTests
 
     private void Advance(TimeSpan by) => _now += by;
 
-    // A comfortably meaningful sample size by default, so existing tests exercise the decision logic rather than
-    // the small-sample guard. Tests that care about the guard pass units explicitly.
+    // Large enough that the small-sample guard does not engage. Tests of the guard pass units explicitly.
     private const long PlentyOfUnits = 1_000;
 
     private static NetworkSample Loss(double ratio, double rttMs = 20, long units = PlentyOfUnits)
@@ -46,7 +44,7 @@ public class AdaptiveBandwidthControllerTests
         c.ReportNetworkSample(Loss(0.05));
 
         BitrateDecision d = c.RecommendBitrate();
-        // Softer, not smaller: resolution and frame rate are preserved on the first step down.
+        // Resolution and frame rate are preserved on the first step down.
         Assert.Equal(1080, d.Height);
         Assert.Equal(60, d.Fps);
         Assert.True(d.BitrateKbps < 15_000);
@@ -71,7 +69,7 @@ public class AdaptiveBandwidthControllerTests
         Assert.Contains(720, heights);
         Assert.Equal(540, heights[^1]);
 
-        // Frame rate is the last thing sacrificed: it must still be full rate when resolution first drops.
+        // Frame rate must still be full when resolution first drops.
         int firstResolutionDrop = heights.FindIndex(h => h < 1080);
         Assert.Equal(60, fpsValues[firstResolutionDrop]);
         Assert.True(fpsValues[^1] < 60, "the bottom rung should finally reduce frame rate");
@@ -86,7 +84,7 @@ public class AdaptiveBandwidthControllerTests
         c.ReportNetworkSample(Loss(0.5));
         int afterFirst = c.RecommendBitrate().BitrateKbps;
 
-        // Same instant: a congestion burst produces many samples, and each must not cost a rung.
+        // Same instant: a burst of samples must not cost a rung each.
         for (int i = 0; i < 10; i++)
         {
             c.ReportNetworkSample(Loss(0.5));
@@ -103,7 +101,7 @@ public class AdaptiveBandwidthControllerTests
         c.ReportNetworkSample(Loss(0.05));
         int degraded = c.RecommendBitrate().BitrateKbps;
 
-        // Clean, but not for long enough yet: past the cooldown, short of the clean streak.
+        // Past the cooldown, short of the clean streak.
         Advance(AdaptiveBandwidthController.ChangeCooldown);
         c.ReportNetworkSample(Clean());
         Assert.Equal(degraded, c.RecommendBitrate().BitrateKbps);
@@ -117,8 +115,7 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void ASingleBlipDuringRecovery_RestartsTheCleanStreak()
     {
-        // This is the anti-oscillation property: a marginal link that is clean-then-bad-then-clean must not
-        // ratchet back up, because stepping up into it produces visible repeated glitching.
+        // A link that is clean, then bad, then clean must not ratchet back up.
         var c = NewController();
         Advance(AdaptiveBandwidthController.ChangeCooldown);
         c.ReportNetworkSample(Loss(0.05));
@@ -127,8 +124,7 @@ public class AdaptiveBandwidthControllerTests
         Advance(AdaptiveBandwidthController.CleanStreakForStepUp - TimeSpan.FromSeconds(1));
         c.ReportNetworkSample(Clean());
 
-        // A blip in the hysteresis dead-band: above the step-up threshold (so the link is not "clean") but
-        // below the step-down threshold (so it does not warrant losing a rung). It must reset the streak only.
+        // Loss in the dead band, above the step-up threshold and below the step-down one, resets the streak only.
         const double deadBandLoss = 0.01;
         Assert.InRange(
             deadBandLoss,
@@ -140,7 +136,7 @@ public class AdaptiveBandwidthControllerTests
         c.ReportNetworkSample(Clean());
         Assert.Equal(degraded, c.RecommendBitrate().BitrateKbps);
 
-        // And the streak still works from the blip onward, so recovery is deferred, not disabled.
+        // The streak restarts from the blip, so recovery is deferred, not disabled.
         Advance(AdaptiveBandwidthController.CleanStreakForStepUp);
         c.ReportNetworkSample(Clean());
         Assert.True(c.RecommendBitrate().BitrateKbps > degraded);
@@ -154,7 +150,7 @@ public class AdaptiveBandwidthControllerTests
         c.ReportNetworkSample(Loss(0.05));
         int degraded = c.RecommendBitrate().BitrateKbps;
 
-        // Zero loss but a queueing link: raising the rate would only deepen the queue.
+        // Zero loss but a queueing link: no step up.
         Advance(AdaptiveBandwidthController.CleanStreakForStepUp * 2);
         c.ReportNetworkSample(Clean(rttMs: AdaptiveBandwidthController.StepUpMaxRttMs + 50));
         Assert.Equal(degraded, c.RecommendBitrate().BitrateKbps);
@@ -165,14 +161,10 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void ATinySampleDoesNotStepDownHoweverBadItLooks()
     {
-        // The observed regression: the first report window after connect held about eight A/V units, so one
-        // lost unit read as 12% loss and immediately cost a healthy 1080p60 stream a rung. The overlay showed
-        // "stepped down after 12.0% packet loss" beside a 30-second history reading 0.0% — the ratio was real
-        // arithmetic on a meaningless sample.
+        // A window of about eight units makes one lost unit read as 12% loss. It must not cost a rung.
         var c = NewController();
 
-        // Past the cooldown first: _lastChange starts at construction, so without this the controller refuses to
-        // change for an unrelated reason and the test would pass without exercising the guard at all.
+        // Past the cooldown first, or the controller refuses to change for an unrelated reason.
         Advance(AdaptiveBandwidthController.ChangeCooldown);
         c.ReportNetworkSample(Loss(0.125, units: 8));
 
@@ -183,8 +175,7 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void ASingleLostUnitCanNeverOnItsOwnTriggerAStepDown()
     {
-        // The threshold is set above 1/StepDownLossRatio for exactly this reason. Checked at the boundary so a
-        // future change to either constant that breaks the relationship fails here.
+        // The threshold sits above 1/StepDownLossRatio. Checked at the boundary so a change to either constant fails here.
         var c = NewController();
         long units = AdaptiveBandwidthController.MinimumUnitsForLossDecision;
 
@@ -198,8 +189,7 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void ATinySampleDoesNotDelayARecovery()
     {
-        // An uninformative window must not restart the clean streak either, or a trickle of tiny samples would
-        // hold quality down indefinitely.
+        // An uninformative window must not restart the clean streak either.
         var c = NewController();
 
         Advance(AdaptiveBandwidthController.ChangeCooldown);
@@ -220,7 +210,7 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void RealLossAtAMeaningfulSampleSizeStillStepsDown()
     {
-        // The guard must not have disabled the feature it protects.
+        // The guard does not disable stepping down on a meaningful sample.
         var c = NewController();
 
         Advance(AdaptiveBandwidthController.ChangeCooldown);
@@ -242,9 +232,7 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void HealthyBattery_DoesNotCapAnything()
     {
-        // The regression this guards: a cap keyed off "on battery" alone silently drops a laptop at 94% charge
-        // on a flawless link to 720p despite an explicit 1080p request. Being unplugged is not the same as
-        // being low.
+        // On battery at a high charge is not capped: unplugged is not low.
         var c = NewController();
 
         c.ReportThermalPowerState(new PowerState(PowerSource.Battery, 94, ThermalThrottling: false));
@@ -266,7 +254,7 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void EnergySaverCapsEvenAtFullCharge()
     {
-        // Energy saver is explicit user intent, so unlike a mere battery reading it applies at any charge.
+        // Energy saver applies at any charge.
         var c = NewController();
 
         c.ReportThermalPowerState(
@@ -278,8 +266,7 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void ThermalThrottling_CapsHarderThanBatteryAlone()
     {
-        // Both at a low charge, so the only difference under test is the thermal flag rather than whether the
-        // battery-percentage gate happened to engage.
+        // Both at a low charge, so only the thermal flag differs.
         var battery = NewController();
         battery.ReportThermalPowerState(new PowerState(PowerSource.Battery, 20, ThermalThrottling: false));
 
@@ -292,8 +279,8 @@ public class AdaptiveBandwidthControllerTests
     [Fact]
     public void ReturningToExternalPower_RestoresEarnedQualityWithoutReclimbing()
     {
-        // The device cap is a floor applied over the network-chosen rung, not a move of it — so unplugging and
-        // replugging must not cost the user a 12-second climb back per rung.
+        // The device cap is applied over the network-chosen rung and does not move it, so lifting the cap
+        // restores the rung at once.
         var c = NewController();
         c.ReportThermalPowerState(new PowerState(PowerSource.Battery, 30, ThermalThrottling: true));
         Assert.True(c.RecommendBitrate().Height <= AdaptiveBandwidthController.BatteryMaxHeight);

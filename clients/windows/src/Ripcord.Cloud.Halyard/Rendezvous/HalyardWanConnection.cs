@@ -2,15 +2,8 @@ namespace Ripcord.Cloud.Halyard.Rendezvous;
 
 /// <summary>
 /// A completed WAN rendezvous: the console's candidates, and ownership of the session and push channel for the
-/// life of the stream.
-///
-/// <para>
-/// The rendezvous returns this rather than just the candidates because the session and the push channel must
-/// stay live <em>after</em> the candidates are known — the push channel carries ongoing signaling (further
-/// OFFER/ACCEPT/RESULT rounds and any renegotiation), and the session must be left cleanly on disconnect.
-/// Disposing this is the disconnect: it stops the push loop, closes the socket, and removes us from the
-/// session.
-/// </para>
+/// life of the stream. The push channel carries ongoing signaling, and the session must be left on disconnect.
+/// Disposing this is the disconnect: it stops the push loop, closes the socket, and removes us from the session.
 /// </summary>
 public sealed class HalyardWanConnection : IAsyncDisposable
 {
@@ -40,9 +33,9 @@ public sealed class HalyardWanConnection : IAsyncDisposable
     public string SessionId { get; }
 
     /// <summary>
-    /// The console's reachable candidates, in the order it advertised them — what the direct transport connects
-    /// to. Typically a reflexive/relay <c>STATIC</c> and a <c>LOCAL</c> on port 9303, and possibly a
-    /// <c>STUN</c> candidate.
+    /// The console's reachable candidates, in the order it advertised them: what the direct transport connects
+    /// to. Typically a reflexive/relay <c>STATIC</c> and a <c>LOCAL</c> on port 9303, and possibly a <c>STUN</c>
+    /// candidate.
     /// </summary>
     public IReadOnlyList<HalyardSignalingCandidate> ConsoleCandidates { get; }
 
@@ -58,8 +51,7 @@ public sealed class HalyardWanConnection : IAsyncDisposable
 
         _disposed = true;
 
-        // Leave the session first — a best-effort courtesy so the console and PSN learn we are gone promptly,
-        // but never allowed to throw out of teardown.
+        // Leave the session first, best-effort, so the console and PSN learn we are gone. Never throws.
         try
         {
             using var leaveTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));

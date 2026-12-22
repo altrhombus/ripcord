@@ -1,6 +1,5 @@
-//! The senkusha RTT and MTU echo packet. Ported from `ports/libripcord/takion/senkusha_echo.c`, whose reference
-//! is `SenkushaEchoProbe.cs` (captured pings returned byte-identically by the console, twice). Bytes 22..27
-//! are a send timestamp the console never reads, so any monotonic value serves.
+//! The senkusha RTT and MTU echo packet. Bytes 22..27 are a send timestamp the console never reads, so
+//! any monotonic value serves.
 
 /// 548 payload, 576 as an IP datagram: RFC 791's minimum reassembly buffer.
 pub const ECHO_PAYLOAD: usize = 548;

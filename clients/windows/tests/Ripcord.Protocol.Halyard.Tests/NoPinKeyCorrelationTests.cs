@@ -13,30 +13,26 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// account-route registration transport key</b>, against a PS5 first-time no-PIN pair.
 ///
 /// <para>
-/// The fixture comes from cap64, captured as a Fiddler saz + a raw pcapng <em>together</em>, so the cloud
-/// bodies and the 9303 exchange are readable for one event. With the PS5 <c>data1</c>/<c>data2</c> and the
-/// registkey the client actually used both in hand, no key derived from the data — directly, reversed,
-/// XORed with or folded into the selected table entry, or via SHA-256 / HMAC-SHA256 in the shapes the vendor
-/// uses elsewhere — decrypts the registration response to that registkey.
+/// The fixture holds the cloud bodies and the 9303 exchange of one pairing. No key derived from the data
+/// (directly, reversed, XORed with or folded into the selected table entry, or via SHA-256 / HMAC-SHA256)
+/// decrypts the registration response to the registkey the client used.
 /// </para>
 ///
 /// <para>
-/// What <c>data1</c>/<c>data2</c> are for is the seed delivery (<see cref="HalyardAccountSeedDelivery"/>):
-/// they wrap the seed the console returns as <c>customData1</c>, and the transport key is derived from that
-/// seed. <see cref="LiveAccountKeyPathVectorTests"/> pins that path against captured sessions.
+/// <c>data1</c>/<c>data2</c> are for the seed delivery (<see cref="HalyardAccountSeedDelivery"/>): they wrap
+/// the seed the console returns as <c>customData1</c>, and the transport key is derived from that seed.
+/// <see cref="LiveAccountKeyPathVectorTests"/> pins that path.
 /// </para>
 ///
 /// <para>
-/// <b>Why the negative is trustworthy.</b> The oracle is validated end-to-end on a known PIN key
-/// (<see cref="Oracle_RecoversAKnownRegistkey_FromThePinFixture"/>) before any conclusion is drawn from a
-/// miss: the response is AES-128-CFB, whose blocks after the first decrypt from the key alone, and the
-/// registkey rides in those blocks, so a correct key would be recognised by recovering the exact captured
-/// registkey — no coincidence passes.
+/// The oracle is validated on a known PIN key first
+/// (<see cref="Oracle_RecoversAKnownRegistkey_FromThePinFixture"/>): the response is AES-128-CFB, whose
+/// blocks after the first decrypt from the key alone, and the registkey rides in those blocks.
 /// </para>
 ///
 /// <para>
-/// Fixture: <c>docs/protocol/captures/nopin_correlation_ps5.json</c> (gitignored captures folder). Skips when
-/// absent. Fails with the candidate's label if one of them recovers the registkey.
+/// Fixture: <c>docs/protocol/captures/nopin_correlation_ps5.json</c> (gitignored). Skips when absent. Fails
+/// with the candidate's label if one of them recovers the registkey.
 /// </para>
 /// </summary>
 public class NoPinKeyCorrelationTests
@@ -44,10 +40,8 @@ public class NoPinKeyCorrelationTests
     [SkippableFact]
     public void Oracle_RecoversAKnownRegistkey_FromThePinFixture()
     {
-        // A negative from the experiment below is only trustworthy if the oracle itself is sound. This proves
-        // it end-to-end on ground truth: take the PIN fixture's response and its KNOWN key, run the exact same
-        // IV-free tail decrypt, and confirm it recovers the registkey. If this passes, a miss below is a real
-        // miss and not an oracle bug (a wrong CFB offset, or the registkey sitting in the IV-dependent block 0).
+        // The oracle is checked on ground truth: the PIN fixture's response and its known key, through the
+        // same IV-free tail decrypt, must recover the registkey. A miss below is then a real miss.
         PinFixture fx = LoadPinFixtureOrSkip();
         Skip.If(fx.ResponseVectors is not { Count: > 0 }, "PIN fixture carries no response vectors.");
 
@@ -86,8 +80,8 @@ public class NoPinKeyCorrelationTests
             }
         }
 
-        // None of these derivations of the commands data produces the transport key. A failure means one did,
-        // and the message names it by label.
+        // None of these derivations of the commands data produces the transport key. A failure names the
+        // one that did by label.
         Assert.True(
             hits.Count == 0,
             "A derivation of data1/data2 DID produce the no-PIN transport key: " + string.Join(", ", hits)
@@ -95,8 +89,8 @@ public class NoPinKeyCorrelationTests
     }
 
     /// <summary>
-    /// Candidate transport keys. <paramref name="context"/> supplies the selected table entry so the
-    /// fold-style hypotheses can be tried against the same entry the PIN route would pick.
+    /// Candidate transport keys. <paramref name="context"/> supplies the selected table entry for the
+    /// fold-style candidates.
     /// </summary>
     private static IEnumerable<(string Label, byte[] Key)> Candidates(byte[] context, Correlation fx)
     {
@@ -123,7 +117,7 @@ public class NoPinKeyCorrelationTests
             yield return ($"tableEntry^{name}", Xor(tableEntry, d));
             yield return ($"tableEntry-fold4-{name}", FoldLast4(tableEntry, d));
 
-            // Hash/KDF over the datum, using the primitives the vendor uses elsewhere (SHA-256, HMAC-SHA256).
+            // Hash/KDF over the datum (SHA-256, HMAC-SHA256).
             yield return ($"sha256({name})[..16]", Sha256(d)[..16]);
             yield return ($"hmac({name}, tableEntry)[..16]", Hmac(d, tableEntry)[..16]);
             yield return ($"hmac(tableEntry, {name})[..16]", Hmac(tableEntry, d)[..16]);
@@ -160,7 +154,7 @@ public class NoPinKeyCorrelationTests
             return null;
         }
 
-        // Block 0 is IV-dependent, so leave it as-is; blocks 1..N-1 decrypt from the key alone.
+        // Block 0 is IV-dependent and left as it is; blocks 1..N-1 decrypt from the key alone.
         byte[] plain = (byte[])ciphertext.Clone();
         using Aes aes = Aes.Create();
         aes.Mode = CipherMode.ECB;
@@ -293,9 +287,9 @@ public class NoPinKeyCorrelationTests
         public string? ExpectRegistKey { get; set; }
 
         /// <summary>
-        /// The registration RESPONSE is where the registkey lives and is what the oracle targets. The
-        /// generator names it <c>responseBody</c>; when it is absent this falls back to the request field, so
-        /// the fixture still loads, and the oracle finds no hit in it.
+        /// The registration response, which holds the registkey and is what the oracle targets
+        /// (<c>responseBody</c>). When absent this falls back to the request field, so the fixture still
+        /// loads and the oracle finds no hit.
         /// </summary>
         public string ResponseBodyOrField() => ResponseBody ?? RequestField ?? string.Empty;
     }

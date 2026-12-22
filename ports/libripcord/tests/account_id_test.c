@@ -1,11 +1,6 @@
 /*
- * ripcord - reading a PSN account id somebody typed in.
- *
- * WHAT IS WORTH TESTING is not that "123" parses. It is the two ways this can go wrong quietly. A value
- * that is accepted and misread travels as a wrong id, and a wrong id is not a loud failure - it is a
- * registration the console refuses for reasons it does not explain, in front of someone who has just
- * re-checked a number that was right all along. So the cases below are about what must be REFUSED, and
- * about the one input that has two valid readings.
+ * ripcord - reading a PSN account id somebody typed in: what must be refused, and the one input that has
+ * two valid readings.
  */
 #include "../session/halyard_account_id.h"
 
@@ -51,10 +46,7 @@ static void refuses(const char *in, halyard_account_id_status expect, const char
     check(out[0] == '\0', "a refused input writes nothing");
 }
 
-/*
- * NOT A REAL ACCOUNT ID. 0x0123456789ABCDEF is a counting pattern, chosen so the hex and the decimal in
- * each case below can be checked by hand and so nothing here resembles anybody's account.
- */
+/* Not a real account id: a counting pattern, so each case below can be checked by hand. */
 #define PATTERN_HEX  "0123456789abcdef"
 #define PATTERN_DEC  "81985529216486895"
 
@@ -81,21 +73,12 @@ static void test_hex(void)
     refuses("0xdefg", HALYARD_ACCOUNT_ID_UNREADABLE, "a non-hex digit after the prefix is refused");
     refuses("0x0", HALYARD_ACCOUNT_ID_UNREADABLE, "and hex zero is still zero");
 
-    /*
-     * FEWER THAN SIXTEEN BARE HEX CHARACTERS IS REFUSED, and that is deliberate. "1a2b3c4d" could be a
-     * truncated hex id or it could be somebody's typo; without the prefix or the full width there is
-     * nothing to tell them apart, and guessing produces a plausible wrong number.
-     */
     refuses("1a2b3c4d", HALYARD_ACCOUNT_ID_UNREADABLE, "a partial bare hex string is not guessed at");
 }
 
 static void test_the_ambiguous_one(void)
 {
-    /*
-     * Sixteen DECIMAL digits is simultaneously a valid decimal id and a valid hex string. Decimal is the
-     * form the wire wants and the form every id this project has seen is quoted in, so it wins - and a
-     * test says so, because the alternative reading is a silently different number.
-     */
+    /* Sixteen decimal digits are also a valid hex string. Decimal is the form the wire wants, so it wins. */
     accepts("1234567890123456", "1234567890123456", "sixteen digits are read as decimal, not as hex");
 }
 

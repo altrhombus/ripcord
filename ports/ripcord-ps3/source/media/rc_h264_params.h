@@ -1,30 +1,15 @@
 /*
  * ripcord-ps3 - H.264 parameter sets and slice headers (ITU-T H.264 sec 7.3.2.1, 7.3.2.2, 7.3.3).
  *
- * WHAT THIS IS FOR, AND WHERE IT STOPS.
+ * Two jobs, neither of them decoding: telling a decoder how to configure itself (resolution, entropy
+ * mode, reference-frame count), and finding picture boundaries in a stream that carries one slice per
+ * MTU. The slice-header parser therefore stops after `redundant_pic_cnt`.
  *
- * Two jobs, and neither of them is decoding. The first is telling a decoder how to configure itself -
- * resolution, entropy mode, reference-frame count. The second is finding picture boundaries in a stream
- * that carries one slice per MTU, which is what the demuxer above needs before it can hand anything to a
- * decoder at all.
+ * Written against the standard, not against the one stream measured. docs/protocol/ps5-av-stream.md
+ * records what the console sends: Main profile, CABAC, progressive, I and P slices only, one slice
+ * group, 4:2:0, one SPS and one PPS per session.
  *
- * So the slice-header parser deliberately stops after `redundant_pic_cnt`. Everything up to that point is
- * what sec 7.4.1.2.4 uses to decide whether a slice begins a new primary coded picture; everything after
- * it - reference list modification, prediction weights, the marking process - is decoder state that only
- * the decoder can use. `rc_h264_slice_header_parse` says what it did not read.
- *
- * MEASURED, NOT ASSUMED. docs/protocol/ps5-av-stream.md records what the console actually sends, parsed
- * out of two decrypted dumps: Main profile, CABAC, progressive, I and P slices only, one slice group,
- * 4:2:0, and one SPS and one PPS for a whole session. This file is written against the standard rather
- * than against that measurement - a parser that only handles what we happened to see is a parser that
- * fails silently the first time a firmware changes - with two deliberate exceptions where refusing is
- * better than guessing, both marked REFUSED below and both following the house pattern set by
- * "refuse an unobserved ECDH curve".
- *
- * NOT A CONFORMANCE DECODER. Syntax is read, semantics are mostly not checked. A stream that is
- * syntactically well-formed but semantically nonsense parses cleanly here and falls over later, which is
- * the right division: this layer's failures should mean "these bytes are not an H.264 parameter set",
- * not "this parameter set is unwise".
+ * Syntax is read; semantics are mostly not checked.
  */
 
 #ifndef RC_H264_PARAMS_H
@@ -79,17 +64,8 @@ typedef struct {
     int vui_parameters_present_flag;
 
     /*
-     * THE COLOUR SIGNALLING, AND WHY A DECODER THAT IGNORES IT CAN STILL BE WRONG.
-     *
-     * cellVdec converts to ARGB itself and takes only a matrix (BT.601 or BT.709) - it has no range
-     * input at all, so it applies one assumption, and the near-universal one is that the source is
-     * LIMITED range (luma 16-235) to be expanded to 0-255. If the console actually sends FULL range,
-     * that expansion happens to material that is already expanded: highlights clip early and bright
-     * scenes read too bright.
-     *
-     * So these are read to find out which it is. -1 means the stream did not say, for which H.264
-     * defines a default: absent video_signal_type means full_range 0 and matrix 2 ("unspecified").
-     * They are recorded rather than acted on.
+     * The VUI colour signalling. Recorded, not acted on. -1 means the stream did not say; H.264's
+     * default is then full_range 0 and matrix 2 ("unspecified").
      */
     int video_signal_type_present_flag;
     int video_full_range_flag;      /* -1 not stated; 0 limited (16-235); 1 full (0-255) */
@@ -98,8 +74,8 @@ typedef struct {
     int colour_primaries;           /* -1 not stated */
     int transfer_characteristics;   /* -1 not stated */
 
-    /* Derived, in luma samples, before cropping is applied. A decoder allocates this; the display size
-     * is smaller when frame_cropping_flag is set, which is how 640x368 coded carries 640x360 shown. */
+    /* Derived, in luma samples, before cropping is applied. The display size is smaller when
+     * frame_cropping_flag is set (640x368 coded carries 640x360 shown). */
     uint32_t coded_width;
     uint32_t coded_height;
 } rc_h264_sps;
@@ -144,27 +120,21 @@ typedef struct {
 } rc_h264_slice_header;
 
 /*
- * All three take the NAL payload with its start code and one-byte header already removed, and return 1
- * on success or 0 on a malformed or truncated one. Output structs are fully zeroed first, so a failed
- * parse leaves defined values rather than whatever the caller's stack held.
+ * All three parsers take the NAL payload with its start code and one-byte header already removed, and
+ * return 1 on success or 0 on a malformed or truncated one. Output structs are fully zeroed first.
  *
- * REFUSED, both in the PPS parser:
- *   - num_slice_groups_minus1 != 0 (FMO). Main profile forbids it, the measurement confirms 0, and the
- *     slice-group map syntax is a page of grammar for a feature this stream cannot contain. If this ever
- *     fires, the stream is not what docs/protocol/ps5-av-stream.md describes and that is the finding.
- *   - A PPS whose sps_id does not match the SPS handed to the slice parser, which is a caller error
- *     rather than a stream one, but is cheaper to catch here than to debug as a wrong frame_num width.
+ * Refused (returns 0):
+ *   - A PPS with num_slice_groups_minus1 != 0 (FMO), which Main profile forbids.
+ *   - A PPS whose sps_id does not match the SPS handed to the slice parser.
  */
 int rc_h264_sps_parse(const uint8_t *payload, size_t size, rc_h264_sps *out);
 int rc_h264_pps_parse(const uint8_t *payload, size_t size, rc_h264_pps *out);
 
 /*
- * The slice header needs both parameter sets: frame_num's width and the POC syntax come from the SPS,
- * and several fields are present only because of a PPS flag. `nal_ref_idc` and `nal_unit_type` come from
- * the NAL header byte the caller already stripped.
+ * Needs both parameter sets. `nal_ref_idc` and `nal_unit_type` come from the NAL header byte the caller
+ * already stripped.
  *
- * Reads as far as redundant_pic_cnt and no further - see the file comment. Everything after that in
- * sec 7.3.3 is left unread, so this cannot be used to drive a decoder on its own, and is not meant to.
+ * Reads as far as redundant_pic_cnt and no further, so it cannot drive a decoder on its own.
  */
 int rc_h264_slice_header_parse(const uint8_t *payload, size_t size,
                                uint32_t nal_ref_idc, uint32_t nal_unit_type,
@@ -172,17 +142,11 @@ int rc_h264_slice_header_parse(const uint8_t *payload, size_t size,
                                rc_h264_slice_header *out);
 
 /*
- * Does `slice` begin a new primary coded picture, given the previous slice in decode order?
+ * Does `slice` begin a new primary coded picture, given the previous slice in decode order? `prev` may
+ * be NULL, which answers yes.
  *
- * `prev` may be NULL, which answers yes - the first slice of a stream always begins a picture.
- *
- * ripcord-3ds's mvdreplay uses the cheap rule, `first_mb_in_slice == 0`, and documents why it is right
- * for this stream. It is not right in general: a picture whose slices are coded out of order (ASO) has a
- * later slice with first_mb_in_slice == 0, and two consecutive pictures could in principle both start at
- * zero without the rule being able to tell where one ended. sec 7.4.1.2.4 lists the real conditions, and
- * this implements the subset of them that the fields above can answer. The two rules agree on the
- * measured stream; keeping the fuller one means they will also agree on a stream we have not measured,
- * or disagree loudly rather than quietly.
+ * Implements the conditions of sec 7.4.1.2.4 that the fields above can answer, not the shortcut
+ * `first_mb_in_slice == 0`.
  */
 int rc_h264_slice_begins_new_picture(const rc_h264_slice_header *slice,
                                      const rc_h264_slice_header *prev,

@@ -6,15 +6,9 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Guards the A/V hot-path optimisations: a cached payload block cipher and an allocation-free 128-bit IV add.
-///
-/// <para>
-/// The risk being guarded is silent and delayed. The payload AES key is fixed for a session, but the GMAC key
-/// <em>rotates</em> every <see cref="HalyardPacketCrypto.RotationWindow"/> keystream offsets — so a caching mistake
-/// would not fail on the bench, it would fail minutes into a session at the first rotation boundary, as a total
-/// authentication failure (every packet dropped, black screen). And because UDP reorders, keystream offsets arrive
-/// non-monotonically, so packets legitimately alternate across a boundary.
-/// </para>
+/// The A/V hot path: a cached payload block cipher and an allocation-free 128-bit IV add. The GMAC key rotates
+/// every <see cref="HalyardPacketCrypto.RotationWindow"/> keystream offsets, and offsets arrive out of order,
+/// so the key for an offset must not depend on what preceded it.
 /// </summary>
 public class PacketCryptoHotPathTests
 {
@@ -35,7 +29,7 @@ public class PacketCryptoHotPathTests
     {
         byte[] plaintext = RandomNumberGenerator.GetBytes(1_400);
 
-        // Reference: exactly what the old code did — a fresh Aes per call, via the allocating overload.
+        // Reference: a fresh Aes per call, via the allocating overload.
         Span<byte> nonce = stackalloc byte[HalyardPacketCrypto.BlockSize];
         using (var reference = NewCrypto())
         {
@@ -54,8 +48,7 @@ public class PacketCryptoHotPathTests
     [Fact]
     public void CryptPayloadInPlace_IsSymmetricAndReusableAcrossManyPackets()
     {
-        // The whole point of the cache: the same instance serves thousands of packets. If any per-call state
-        // leaked between them, the round trip would break somewhere in this loop.
+        // One instance serves many packets; no per-call state may leak between them.
         using var crypto = NewCrypto();
 
         for (int i = 0; i < 2_000; i++)
@@ -85,7 +78,7 @@ public class PacketCryptoHotPathTests
         Assert.Equal(viaAlloc, viaInPlace);
     }
 
-    // ---- GMAC key rotation: deliberately NOT cached, and must stay correct across boundaries ----
+    // ---- GMAC key rotation: not cached, and correct across boundaries ----
 
     [Fact]
     public void GmacKey_ChangesAtEveryRotationBoundary()
@@ -111,8 +104,8 @@ public class PacketCryptoHotPathTests
     [Fact]
     public void GmacKey_IsStableWhenKeystreamOffsetsArriveOutOfOrderAcrossABoundary()
     {
-        // UDP reorders, so around a boundary consecutive packets alternate between window n and n+1. Whatever
-        // caching strategy is used, the key for a given keystream offset must never depend on what preceded it.
+        // Reordered packets alternate between window n and n+1 around a boundary; the key depends only on the
+        // keystream offset.
         using var crypto = NewCrypto();
         const ulong window = (ulong)HalyardPacketCrypto.RotationWindow;
 
@@ -152,7 +145,7 @@ public class PacketCryptoHotPathTests
 
             Assert.True(crypto.VerifyPacket(keystreamOffset, sealed_), $"tag should verify at keystreamOffset {keystreamOffset}");
 
-            // A tag from the wrong window must not verify — proves the rotation is actually in play.
+            // A tag from the wrong window must not verify.
             Assert.False(
                 crypto.VerifyPacket(keystreamOffset + window, sealed_),
                 $"a tag from keystreamOffset {keystreamOffset} must not verify one window later");
@@ -174,7 +167,7 @@ public class PacketCryptoHotPathTests
     [Fact]
     public void IvAddFast_MatchesBigIntegerReference_AcrossTheCarryBoundary()
     {
-        // The interesting case for a two-ulong implementation: the low half wrapping into the high half.
+        // The low half wrapping into the high half.
         byte[] iv = new byte[16];
         iv[0] = 0xFF; iv[1] = 0xFF; iv[2] = 0xFF; iv[3] = 0xFF;
         iv[4] = 0xFF; iv[5] = 0xFF; iv[6] = 0xFF; iv[7] = 0xFF; // low half all ones
@@ -223,8 +216,7 @@ public class PacketCryptoHotPathTests
     [Fact]
     public void Nonces_AreUnchangedByTheFastPath()
     {
-        // GmacNonce/CtrNonce switched to IvAddFast; their outputs must be identical to the BigInteger form,
-        // because a changed nonce silently breaks interop with the console rather than failing loudly here.
+        // GmacNonce/CtrNonce use IvAddFast; their outputs must equal the BigInteger form.
         using var crypto = NewCrypto();
 
         // Allocated once outside the loop (CA2014): stackalloc inside a loop accumulates a frame per iteration.

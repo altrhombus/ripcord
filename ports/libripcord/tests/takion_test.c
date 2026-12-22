@@ -1,20 +1,14 @@
 /*
  * libripcord - Takion transport self-test.
  *
- * Known-answer vectors are full captured packets (Takion header + SCTP chunk together) lifted from
- * Ripcord.Protocol.Halyard.Takion's own test suite (TakionTests.cs, TakionDataChunkTests.cs,
- * TakionReliabilityTests.cs), which in turn lifted them from a real captured handshake
- * (captures/rudp_control_setup.pcapng - see docs/protocol/ps5-remoteplay-v1-spec.md sec8). Parsed as
- * whole packets via takion_message_parse() before handing the chunk portion to the chunk-specific
- * parser, the same way real traffic would arrive, rather than hand-slicing the chunk bytes out of the
- * hex literal here (a manual slice is exactly the kind of transcription step that would go unnoticed if
- * it were wrong).
+ * Known-answer vectors are full captured packets (Takion header + SCTP chunk together) from a real
+ * handshake (see docs/protocol/ps5-remoteplay-v1-spec.md sec8). Each is parsed as a whole packet via takion_message_parse() before the chunk portion goes to the
+ * chunk-specific parser, the way real traffic arrives.
  *
- * INIT_ACK/COOKIE_ECHO/COOKIE_ACK and the DATA continuation fragment have no captured vector available -
- * see their own header comments for exactly what is and isn't confirmed - so those are checked by
- * round-trip (build, then parse, then compare fields) instead.
+ * INIT_ACK/COOKIE_ECHO/COOKIE_ACK and the DATA continuation fragment have no captured vector (see their
+ * own header comments), so those are checked by round-trip: build, then parse, then compare fields.
  *
- * THIS BUILDS FOR THE HOST, NOT A CONSOLE - see tests/Makefile.
+ * Builds for the host, not a console. See tests/Makefile.
  */
 #include "../takion/takion_data_chunk.h"
 #include "../takion/takion_handshake.h"
@@ -101,7 +95,7 @@ static void test_message_header(void)
 
 static void test_handshake_init_vector(void)
 {
-    /* TakionTests.cs: handshake.BuildInit(0x00004823) == this exact hex - a client's first INIT. */
+    /* A client's first INIT, built with tag 0x00004823, is this exact hex. */
     static const char expect_hex[] =
         "000000000000000000000000000100001400004823000190000064006400004823";
     uint8_t expect[64];
@@ -202,7 +196,7 @@ static void check_data_packet(const char *label, const char *hex,
 
 static void test_data_chunk_vectors(void)
 {
-    /* TakionDataChunkTests.cs's three captured packets. */
+    /* Three captured packets. */
     check_data_packet("DATA1 (PROTOCOL_VERSION_REQUEST)",
         "0000b18ccf000000000000000000010014000048230015000000081ffa01020809",
         0x00004823u, TAKION_CHANNEL_PROTOCOL_VERSION, "081ffa01020809");
@@ -216,8 +210,7 @@ static void test_data_chunk_vectors(void)
 
 static void test_data_chunk_build_matches_vector(void)
 {
-    /* Rebuilding DATA1 from its known fields should reproduce the captured packet byte-for-byte -
-     * TakionDataChunkTests.cs's own build round trip. */
+    /* Rebuilding DATA1 from its known fields should reproduce the captured packet byte-for-byte. */
     static const char expect_hex[] =
         "0000b18ccf000000000000000000010014000048230015000000081ffa01020809";
     uint8_t expect[64];
@@ -245,10 +238,9 @@ static void test_data_chunk_build_matches_vector(void)
 
 static void test_data_chunk_continuation_round_trip(void)
 {
-    /* No captured continuation-fragment vector exists (see the header comment) - self-consistency only.
-     * The CHANNEL assertions below are not decoration: a continuation built with the channel zero-filled
-     * puts every fragment after the first on channel 0 - the console's own channel - and a round-trip
-     * test that ignores the field cannot catch it. */
+    /* No captured continuation-fragment vector exists: self-consistency only. The channel is asserted
+     * because a continuation built with the channel zero-filled puts every fragment after the first on
+     * channel 0, the console's own. */
     static const uint8_t payload[5] = { 0x11, 0x22, 0x33, 0x44, 0x55 };
     uint8_t buf[32];
     size_t n = takion_data_build_continuation(0x00004826u, TAKION_CHANNEL_SESSION, 1,
@@ -268,8 +260,8 @@ static void test_data_chunk_continuation_round_trip(void)
     CHECK(out_length == sizeof(payload) && memcmp(out_payload, payload, sizeof(payload)) == 0,
         "continuation payload did not round-trip");
 
-    /* The channel must land at the same offset as in a first fragment (value offset 4), which is the
-     * single fact the old layout got wrong. Chunk header is 4 bytes, so that is buf[8..9]. */
+    /* The channel must land at the same offset as in a first fragment (value offset 4). The chunk
+     * header is 4 bytes, so that is buf[8..9]. */
     CHECK(buf[8] == 0x00 && buf[9] == 0x01,
         "continuation channel is not at value offset 4 - the layout regression is back");
 }
@@ -283,7 +275,7 @@ static void test_sack_vectors(void)
     size_t chunk_length;
     takion_sack_info info;
 
-    /* TakionReliabilityTests.cs Build(): cumulativeTsnAck == tag, both 0x00004823 in this vector. */
+    /* Build: cumulativeTsnAck == tag, both 0x00004823 in this vector. */
     {
         static const char expect_hex[] =
             "0000004823000000000000000003000010000048230001900000000000";
@@ -304,7 +296,7 @@ static void test_sack_vectors(void)
             "a from-scratch SACK packet did not match the captured build vector");
     }
 
-    /* TakionReliabilityTests.cs Parse(): the server's SACK of the client's DATA. */
+    /* Parse: the server's SACK of the client's DATA. */
     {
         static const char hex[] =
             "0000b18ccf00000000000000000300001000b18cd00001900000000000";
@@ -342,13 +334,8 @@ static void test_reassembler(void)
     CHECK(length == sizeof(whole) && memcmp(message, whole, sizeof(whole)) == 0,
         "single-fragment message content mismatch");
 
-    /*
-     * THE LIFETIME, not the content. Both headers promise the returned pointer aims at the
-     * reassembler's own buffer and stays valid until the next call. A single-fragment path that hands
-     * back the caller's `payload` pointer - in takion_channel_poll a LOCAL receive buffer - passes any
-     * content comparison. So this asserts the message comes from inside the reassembler and is NOT the
-     * pointer that was passed in.
-     */
+    /* The lifetime: the returned pointer must aim at the reassembler's own buffer, valid until the next
+     * call, and must not be the `payload` pointer that was passed in. */
     CHECK(message != whole,
         "a completed message must not alias the caller's buffer - that buffer is poll's stack frame");
     CHECK(message >= r.buffer && message + length <= r.buffer + sizeof(r.buffer),

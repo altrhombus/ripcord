@@ -1,20 +1,10 @@
 /*
- * ripcord-ps3 - does openh264 decode on the PPE, and does it produce the right pixels? Also declares
- * the live-decode seam both decoders sit behind.
+ * ripcord-ps3 - the openh264 file probe, and the live-decode seam both decoders sit behind.
  *
- * The decoder compiles for the PPE, links to a PowerPC64 executable, and decodes this project's own
- * capture bit-exactly on big-endian PowerPC64 under qemu. None of that is the PPE: qemu is a different
- * processor model, glibc is not newlib, and a Linux process is not 256 MB of XDR with a hypervisor
- * underneath.
- *
- * So the probe reads the capture off the console's disk, runs it through openh264, and hashes each decoded
- * frame with FNV-1a - the same hash, over the same bytes in the same order, that the development machine
- * computed from the reference decode. Matching hashes mean the PS3 produced pixel-identical output to a
- * known-good decode of the same stream. Differing hashes localise the failure to a frame number.
- *
- * THE NAL SPLITTING IS OURS, NOT OPENH264'S, deliberately. rc_h264_annexb.c has 142 host checks behind
- * it and is the splitter rc_decode_vdec.c walks live access units with, so feeding openh264 through it
- * here exercises that seam.
+ * The probe reads an Annex-B stream off the console's disk, decodes it with openh264 on the PPE, and
+ * hashes each decoded frame with FNV-1a so the output can be compared with a reference decode made on
+ * the development machine. NAL units are split by rc_h264_annexb.c, the same splitter the live path
+ * uses. See ports/ripcord-ps3/DECODE.md.
  */
 #ifndef RC_DECODE_PROBE_H
 #define RC_DECODE_PROBE_H
@@ -22,14 +12,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The implementation is C++ - openh264's ISVCDecoder is an abstract class, not a C handle - and every
- * caller in this port is C99. Without this the two disagree about linkage and the compiler says so. */
+/* The implementation is C++ (openh264's decoder is a C++ class); every caller is C99. */
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* How many frames get hashed. Correctness needs a handful; throughput needs hundreds, and hashing all of
- * them would measure the hash. */
+/* How many frames get hashed. */
 #define RC_DECODE_PROBE_FRAMES 8
 
 typedef struct {
@@ -43,54 +31,28 @@ typedef struct {
     int      hashes;                              /* how many of the above are filled         */
     int32_t  last_error;                          /* whatever failed, as openh264 reported it */
 
-    /*
-     * TIMING, in rc_tick() units, and the two are reported separately because one of them is not the
-     * decoder. FNV-1a over 345,600 bytes a frame is 345,600 dependent multiplies in scalar C, which on
-     * an in-order PPE is not a rounding error - folding it into the decode time would flatter or
-     * slander the decoder depending on how many frames were hashed. `decode_ticks` excludes it.
-     */
+    /* In rc_tick() units. `decode_ticks` excludes the hashing, which is timed separately. */
     uint64_t decode_ticks;
     uint64_t hash_ticks;
 
-    /*
-     * THE FIRST FRAME, SPLIT BY PLANE. The combined hash above answers "do these two decoders agree"
-     * with one number, which is right until they disagree - then it cannot say whether the luma differs
-     * or only the chroma's position does. cellVdec and openh264 disagreed on b151 while both reported
-     * 640x360, and the difference between "wrong pixels" and "right pixels at the wrong offset" is the
-     * whole diagnosis.
-     */
+    /* The first frame, hashed per plane, with the decoder's strides. */
     uint64_t hash_y, hash_u, hash_v;
     int      stride_y, stride_uv;
 
-    /*
-     * THE ACTUAL BYTES, because the hashes have stopped being able to say anything useful. b153 settled
-     * the layout question - vdec's picture_size of 353280 is exactly 640*368*1.5, so its planes are
-     * tightly packed at stride 640 - and then showed that no stride at all reproduces openh264's luma.
-     * Two conformant decoders differing on pixel VALUES is a different claim from differing on where
-     * those pixels sit, and sixteen bytes distinguishes "a scaled or offset version of the same picture"
-     * from "a different picture" at a glance, which no hash can.
-     */
+    /* The first 16 luma bytes of the first frame's first and second rows. */
     uint8_t  first_luma[16];
     uint8_t  second_row_luma[16];
 } rc_decode_probe_result;
 
 /*
  * Decodes up to RC_DECODE_PROBE_FRAMES frames from the Annex-B stream at `path`. Returns 1 if the
- * decoder produced at least one frame, 0 otherwise; `out` is filled either way, because a run that
- * produced nothing still has to say how far it got.
+ * decoder produced at least one frame, 0 otherwise. `out` is filled either way.
  */
 int rc_decode_probe(const char *path, int max_frames, rc_decode_probe_result *out);
 
 /*
- * THE FIRST PICTURE'S LUMA, KEPT WHOLE, so another decoder can be diffed against it rather than
- * hashed against it.
- *
- * b154 printed sixteen bytes from each decoder and they were identical - 0x18, limited-range black -
- * because the capture opens on a black frame, so the sample could not distinguish anything. A hash says
- * only "not equal" and a corner sample says only "equal here". Neither locates a disagreement.
- *
- * Stored packed at `rc_decode_reference_width` bytes per row, whatever stride the decoder used, so a
- * consumer compares pixels and not padding.
+ * The first picture's luma, kept whole so another decoder's output can be diffed against it. Stored
+ * packed at `rc_decode_reference_width` bytes per row, whatever stride the decoder used.
  */
 #define RC_DECODE_REFERENCE_MAX (1280 * 720)
 extern uint8_t rc_decode_reference_luma[RC_DECODE_REFERENCE_MAX];
@@ -98,32 +60,20 @@ extern int rc_decode_reference_width;
 extern int rc_decode_reference_height;
 
 /*
- * THE LIVE DECODER, as opposed to the file probe above.
- *
- * rc_decode_probe answers "can this hardware decode H.264, and how fast" from a capture on disk. This
- * answers the different question the stream asks: can it decode frames as they arrive, in order, from a
- * decoder that stays open across them. A frame handed to a decoder that was re-created for it would
- * decode nothing useful - inter-frames reference the pictures before them, which is the whole point of
- * the format and the reason a per-frame open cannot work.
- *
- * Frames are whole access units in Annex-B form, exactly as stream_demux emits them.
+ * The live decoder: one decoder that stays open and takes frames in order as they arrive. Frames are
+ * whole access units in Annex-B form, exactly as stream_demux emits them.
  */
 typedef struct {
     int  frames_in;        /* access units handed to the decoder */
-    int  pictures_out;     /* pictures it produced - not the same number, and the gap is informative */
+    int  pictures_out;     /* pictures it produced; can differ from frames_in */
     int  width;
     int  height;
     int  last_error;       /* openh264's own return from the last failing call, 0 if none */
     int  errors;
     uint64_t decode_ticks; /* decode calls only - not the demux, not the copy */
 
-    /*
-     * A SAMPLE OF WHAT WAS ACTUALLY HANDED OVER. b160 decoded 431 pictures with no errors, converted 435
-     * frames on the SPEs, blitted 431 and flipped 431 - and the screen stayed black. Every counter in
-     * the path said it worked, because every counter was counting calls rather than content. These are
-     * the darkest and brightest luma seen in the delivered pictures: a picture of zeros is black, and a
-     * counter cannot tell you that.
-     */
+    /* The darkest and brightest luma seen in the delivered pictures. An all-black picture decodes
+     * without error, so this is the check that content arrived. */
     unsigned luma_min, luma_max;
 } rc_decode_live_stats;
 
@@ -135,9 +85,8 @@ int rc_decode_live_open(void);
 int rc_decode_live_feed(const uint8_t *access_unit, size_t length, rc_decode_live_stats *stats);
 
 /*
- * Called with each decoded picture, inside rc_decode_live_feed, while the decoder still owns the planes.
- * They are valid for the duration of the call only - the decoder reuses them - so a consumer either
- * uses them during the call or copies them. The display uses them during the call.
+ * Called with each decoded picture, inside rc_decode_live_feed. The planes belong to the decoder and
+ * are valid for the duration of the call only: use them during the call or copy them.
  */
 typedef void (*rc_decode_picture_fn)(void *ctx, const unsigned char *y, const unsigned char *u,
                                      const unsigned char *v, int y_stride, int uv_stride,
@@ -148,18 +97,12 @@ void rc_decode_live_set_sink(rc_decode_picture_fn fn, void *ctx);
 void rc_decode_live_close(void);
 
 /*
- * WHICH DECODER IS ACTUALLY RUNNING, and the two behind the seam.
+ * The backend in use. The console's own decoder (cellVdec, on the SPEs) is tried first and openh264 on
+ * the PPE is the fallback. The choice is made at open time.
  *
- * The console's own H.264 decoder (cellVdec, on the SPEs) is tried first and openh264 on the PPE is
- * the fallback, following the seam-and-stub pattern docs/architecture.md describes for the crypto: the rest of the
- * pipeline neither knows nor cares which answered.
- *
- * The choice is made at open time and reported, because a silent fallback to a decoder that manages
- * 4 fps would look exactly like the hardware one being slow.
- *
- * Call rc_decode_live_hint() before opening when the stream's size is known. The hardware decoder
- * refuses to open for a picture larger than its output buffers. The size does not choose the H.264
- * level, which is always 42; 1280x720 is assumed when no hint is given.
+ * Call rc_decode_live_hint() before opening when the stream's size is known: the hardware decoder
+ * refuses to open for a picture larger than its output buffers. 1280x720 is assumed when no hint is
+ * given. The size does not choose the H.264 level, which is always 42.
  */
 typedef enum {
     RC_DECODE_BACKEND_NONE = 0,
@@ -168,9 +111,9 @@ typedef enum {
 } rc_decode_backend;
 
 /*
- * A picture already packed as 32-bit RGB, which only the hardware decoder can produce. Set this and the
- * vdec backend asks for ARGB32 instead of YUV420P and calls here rather than the plane sink; leave it
- * null and nothing changes. openh264 has no such output and always uses the plane sink.
+ * A picture already packed as 32-bit RGB, which only the hardware decoder can produce. When set, the
+ * vdec backend asks for ARGB32 instead of YUV420P and calls here instead of the plane sink. openh264
+ * always uses the plane sink.
  */
 typedef void (*rc_decode_picture_rgb_fn)(void *ctx, const unsigned char *argb, int stride,
                                          int width, int height);
@@ -180,13 +123,13 @@ void rc_decode_live_hint(int width, int height);
 rc_decode_backend rc_decode_live_backend(void);
 const char *rc_decode_live_backend_name(void);
 
-/* The openh264 backend, reached through the seam above rather than directly. */
+/* The openh264 backend. Reach it through the seam above, not directly. */
 int  rc_decode_openh264_open(void);
 void rc_decode_openh264_set_sink(rc_decode_picture_fn fn, void *ctx);
 int  rc_decode_openh264_feed(const uint8_t *access_unit, size_t length, rc_decode_live_stats *stats);
 void rc_decode_openh264_close(void);
 
-/* The hash the caller compares against. Exposed so the development machine can compute it identically. */
+/* The probe's hash (FNV-1a), exposed so a reference can be computed identically. */
 uint64_t rc_decode_probe_hash_plane(const uint8_t *plane, int stride, int width, int height,
                                     uint64_t seed);
 

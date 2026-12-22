@@ -3,23 +3,12 @@ using System.Diagnostics.Tracing;
 namespace Ripcord.Diagnostics;
 
 /// <summary>
-/// ETW/EventSource provider for Ripcord.
+/// ETW/EventSource provider for Ripcord. Capture with
+/// <c>dotnet-trace collect --providers Ripcord --process-id &lt;pid&gt;</c>.
 ///
 /// <para>
-/// <c>Debug.WriteLine</c> compiles out of Release builds entirely. An EventSource costs nothing when no-one is
-/// listening, can be captured with standard tooling (<c>dotnet-trace</c>, PerfView, WPR) without attaching a
-/// debugger, and correlates against system-wide GPU and network events on the same timeline.
-/// </para>
-///
-/// <para>
-/// Capture with:
-/// <c>dotnet-trace collect --providers Ripcord --process-id &lt;pid&gt;</c>
-/// </para>
-///
-/// <para>
-/// Frame-rate events (<see cref="FrameDecoded"/>, <see cref="FramePresented"/>) are on the
-/// <see cref="Keywords.Frames"/> keyword so they can be left off by default: at 60 fps they are high-volume,
-/// and enabling them unconditionally would be its own performance problem.
+/// The per-frame events (<see cref="FrameDecoded"/>, <see cref="FramePresented"/>) are high-volume and sit on
+/// the <see cref="Keywords.Frames"/> keyword so they can be left off.
 /// </para>
 /// </summary>
 [EventSource(Name = "Ripcord")]
@@ -37,7 +26,7 @@ public sealed class RipcordEventSource : EventSource
         /// <summary>Connect, reconnect, degrade, teardown.</summary>
         public const EventKeywords Session = (EventKeywords)0x1;
 
-        /// <summary>Per-frame decode/present. High volume — opt in deliberately.</summary>
+        /// <summary>Per-frame decode/present. High volume.</summary>
         public const EventKeywords Frames = (EventKeywords)0x2;
 
         /// <summary>Periodic loss/bitrate/RTT samples.</summary>
@@ -82,7 +71,7 @@ public sealed class RipcordEventSource : EventSource
         }
     }
 
-    // ---- frames (keyword: Frames — high volume) ----
+    // ---- frames (keyword: Frames, high volume) ----
 
     [Event(10, Level = EventLevel.Verbose, Keywords = Keywords.Frames,
         Message = "Frame decoded ({0} bytes, key={1})")]

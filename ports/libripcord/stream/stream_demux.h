@@ -1,22 +1,16 @@
 /*
- * libripcord - splits the multiplexed A/V stream into video/audio/other by packet type, authenticates +
- * decrypts each media packet through the crypto seam below, and reassembles video fragments into whole
- * Annex-B frames (recovering lost source units via FEC when enough units survive). Ported from
- * HalyardStreamDemuxer.cs - see that file for the fuller rationale behind each piece; comments here cover
- * only where this core's fixed-buffer C differs from the reference's dynamically-growing C# arrays.
+ * libripcord - the A/V stream demuxer. Splits the multiplexed stream into video, audio and other by
+ * packet type, authenticates and decrypts each media packet through the crypto seam below, and
+ * reassembles video fragments into whole Annex-B frames, recovering lost source units via FEC when
+ * enough units survive.
  *
- * Video reassembly keys on the frame index: units accumulate in one buffer, laid out as the console lays
- * them out (unit u at u * coded_length, spec sec6.2), while the frame index is constant, and the previous frame is flushed when a new index
- * arrives (spec sec6.1). Audio packs one Opus source frame plus redundant loss-concealment copies of the
- * same 10ms per packet; only the first (source) unit is ever emitted - see stream_demux.c's ingest_audio.
+ * Video units accumulate in one buffer (unit u at u * coded_length, spec sec6.2) while the frame index
+ * is constant; the previous frame is flushed when a new index arrives (spec sec6.1). An audio packet
+ * carries one Opus source frame plus redundant copies of the same 10ms; only the source unit is emitted.
  *
- * STREAM_DEMUX_MAX_UNITS_PER_FRAME bounds the units a frame may occupy (see its note below);
- * FEC_MAX_TOTAL_UNITS, from fec_reed_solomon.h, is the smaller bound on a group that can be RECOVERED,
- * and a larger frame is assembled from whatever arrived. STREAM_DEMUX_MAX_CODED_LENGTH is this core's
- * own cap on a single unit's coded length, not derived from any protocol constant. Unlike the
- * reference's List<byte>/Array.Resize, nothing here allocates, so a frame whose declared geometry
- * would exceed either cap is skipped defensively (see open_frame in the .c) rather than risking a
- * buffer overflow from console-controlled wire fields.
+ * Nothing here allocates. A frame whose declared geometry exceeds STREAM_DEMUX_MAX_UNITS_PER_FRAME or
+ * STREAM_DEMUX_MAX_CODED_LENGTH is skipped. A frame with more than FEC_MAX_TOTAL_UNITS units cannot be
+ * recovered and is assembled from whatever arrived.
  */
 #ifndef STREAM_DEMUX_H
 #define STREAM_DEMUX_H
@@ -31,26 +25,18 @@
 #define STREAM_DEMUX_VIDEO_UNIT_PREFIX_LENGTH 2
 #define STREAM_DEMUX_OPUS_CODEC 5
 
+/* This core's own cap on one unit's coded length; not a protocol constant. */
 #define STREAM_DEMUX_MAX_CODED_LENGTH 4096
 
 /*
- * UNITS PER FRAME, WHICH IS NOT THE SAME NUMBER AS THE FEC GROUP SIZE.
+ * The most units one frame may occupy. This is not the FEC group size: FEC_MAX_TOTAL_UNITS bounds only
+ * what can be recovered.
  *
- * FEC_MAX_TOTAL_UNITS bounds what fec_reed_solomon.c can RECOVER - k+m against its fixed working
- * buffers. The units a frame occupies is a different quantity: 640x360 needs a handful, 1280x720
- * measured about 21, and a 1920x1080 frame needs well over a hundred. With a cap of 64, 1080p frames
- * are refused before assembly (measured: 103,371 video packets became 32 frames).
+ * The console's coding matrix limits a frame it can FEC-code to k + m <= 256 (spec sec6.2), though the
+ * header's 11-bit total-units field could say up to 2048.
  *
- * 256 is derived, not chosen: the console's Cauchy matrix builder forms every coefficient as the
- * GF(2^8) inverse of (m + j) XOR i, and that lookup is an inverse only while both operands are below
- * 256, so a frame the console can FEC-code has k + m <= 256 (ps5-remoteplay-v1-spec.md, section 6.2).
- * The header's 11-bit total-units field could say up to 2048, but the largest frame in any of our
- * captures is 130 units. The same number sizes HalyardStreamDemuxer's dynamic buffers; here it is a fixed
- * buffer, 1 MB at this coded length.
- *
- * NOT OVERRIDABLE. As a per-port -D (b168) the console hung before it reached the network: the PS3
- * port's core-test objects are compiled from their own flag list rather than from CFLAGS, so
- * stream_demux.c saw 512 while the test translation units saw 64 - one struct, two sizes, one binary.
+ * Do not override this per port with -D: every translation unit must see the same value, or they
+ * disagree about sizeof(stream_demux). See stream_demux_struct_size.
  */
 #define STREAM_DEMUX_MAX_UNITS_PER_FRAME 256
 #define STREAM_DEMUX_VIDEO_HEADER_CAPACITY 512
@@ -59,10 +45,8 @@
      + STREAM_DEMUX_VIDEO_HEADER_CAPACITY)
 
 /*
- * The crypto seam (same shape as IHalyardSessionCrypto's seam-and-stub pattern - see docs/architecture.md): verify +
- * decrypt one media packet in place. Must verify the packet's GMAC tag (AV: offset
- * STREAM_HEADER_TAG_OFFSET, keystream offset NOT zeroed - confirmed byte-for-byte against a live console
- * capture, see HalyardPacketCrypto.ComputeTag) and, only on success, CTR-decrypt
+ * The crypto seam: verify and decrypt one media packet in place. Must verify the packet's GMAC tag (AV:
+ * offset STREAM_HEADER_TAG_OFFSET, keystream offset not zeroed) and, only on success, CTR-decrypt
  * packet[payload_offset..packet_length). Returns 1 on success (packet is now plaintext from
  * payload_offset on), 0 to drop it.
  */
@@ -74,23 +58,20 @@ typedef struct {
     void *ctx;
 } stream_demux_crypto;
 
-/* Identity stub - matches PassthroughHalyardSessionCrypto: always succeeds, never touches the packet. Lets
- * the rest of this pipeline (framing, demux, FEC) run against captures/synthetic data with no keys; the
- * tests use it. */
+/* Identity stub: always succeeds, never touches the packet. For captures, synthetic data and tests. */
 stream_demux_crypto stream_demux_passthrough_crypto(void);
 
-/* Wires an already-established stream_packet_crypto (see stream_packet_crypto.h) as the real crypto
- * implementation. `crypto` must outlive the stream_demux using it. */
+/* The real crypto, over an already-initialised stream_packet_crypto. `crypto` must outlive the
+ * stream_demux using it. */
 stream_demux_crypto stream_demux_packet_crypto(stream_packet_crypto *crypto);
 
-/* Callback sink. Any callback may be NULL to ignore that event. All pointers passed to a callback are
- * valid only for the duration of the call - a callback that needs the data afterwards must copy it
- * (matches VideoFrameReady's lifetime contract in the .NET reference). */
+/* Callback sink. Any callback may be NULL to ignore that event. Pointers passed to a callback are valid
+ * only for the duration of the call; copy what is needed afterwards. */
 typedef struct {
     void *userdata;
     void (*video_frame_ready)(void *userdata, const uint8_t *data, size_t length, int is_keyframe);
     void (*audio_frame_ready)(void *userdata, const uint8_t *data, size_t length);
-    /* Inclusive range of affected frame indices (the console's 16-bit values) - either a frame flushed
+    /* Inclusive range of affected frame indices (the console's 16-bit values): either a frame flushed
      * incomplete or the frame index jumped forward. A subscriber reports these to the console
      * (CORRUPT_FRAME) and requests a fresh IDR. */
     void (*video_loss_detected)(void *userdata, int first_frame_index, int last_frame_index);
@@ -99,12 +80,8 @@ typedef struct {
 } stream_demux_sink;
 
 /*
- * ~2 MB - by far the largest object in this core (`units` and `assembly` are each
- * STREAM_DEMUX_MAX_UNITS_PER_FRAME x STREAM_DEMUX_MAX_CODED_LENGTH, 1 MB).
- * NEVER DECLARE ONE AS A LOCAL, and do not casually put one per-session on a 3DS either: a .3dsx main
- * thread gets a 32 KB stack, so a local is an instant data abort in the prologue with nothing logged.
- * File scope, `static`, or the heap. See takion_reliable_channel.h - the same mistake with a far smaller
- * struct is what actually crashed on hardware; the 3DS build's -Wframe-larger-than=8192 flags both.
+ * About 2 MB (`units` and `assembly` are 1 MB each). Never declare one as a local: put it at file
+ * scope, make it `static`, or put it on the heap. A 3DS main thread has a 32 KB stack.
  */
 typedef struct {
     stream_demux_crypto crypto;
@@ -132,48 +109,34 @@ typedef struct {
 
     long stat_units_received;
     long stat_units_lost;
-    /* Frames refused because they wanted more units than STREAM_DEMUX_MAX_UNITS_PER_FRAME. Counted
-     * because an uncounted refusal looks like network loss - see that constant's note. */
+    /* Frames refused because they wanted more units than STREAM_DEMUX_MAX_UNITS_PER_FRAME. */
     long stat_frames_too_many_units;
     long auth_failures;
 } stream_demux;
 
 /*
- * sizeof(stream_demux) as the LIBRARY was compiled, so a caller can check it against its own. There is
- * no way to catch a struct that two translation units disagree about at compile time in C, and b168
- * showed what it costs at run time: the console hung before it reached the network, with nothing in the
- * log to say why. One comparison at startup turns that into a message.
+ * sizeof(stream_demux) as the library was compiled. Compare it with the caller's own at startup to
+ * catch translation units that disagree about the struct.
  */
 size_t stream_demux_struct_size(void);
 
-/* Zeroes *demux and installs the crypto seam + callback sink. */
+/* Zeroes *demux and installs the crypto seam and callback sink. */
 void stream_demux_init(stream_demux *demux, stream_demux_crypto crypto, stream_demux_sink sink);
 
-/* Supplies the SPS/PPS parameter sets parsed from the console's STREAM_INFO, prepended ahead of every
- * emitted IDR (the sets arrive out-of-band, and a hardware decoder needs them to (re)initialise). Also
- * classifies the stream as HEVC vs H.264 from the sets themselves (see stream_demux.c's
- * looks_like_hevc_parameter_sets for why slice headers are not safe to classify this way). Truncates
- * silently to STREAM_DEMUX_VIDEO_HEADER_CAPACITY if longer (real parameter sets are tens of bytes).
+/* Supplies the SPS/PPS parameter sets from the console's STREAM_INFO, which are prepended to every
+ * emitted IDR. Also classifies the stream as HEVC or H.264 from the sets. Truncates silently to
+ * STREAM_DEMUX_VIDEO_HEADER_CAPACITY.
  */
 void stream_demux_set_video_header(stream_demux *demux, const uint8_t *header, size_t length);
 
 /* Feed one whole UDP payload from the stream port. */
 void stream_demux_ingest(stream_demux *demux, const uint8_t *packet, size_t packet_length);
 
-/* Reads and resets the accumulated wire unit stats (received, lost) since the last call - the input to the
- * periodic loss report that lets the console's rate controller adapt. Not thread-safe (no
- * Interlocked here, unlike the .NET reference): callers must call this from the same thread that calls
- * stream_demux_ingest, or add their own locking. */
+/* Reads and resets the unit stats (received, lost) since the last call, the input to the periodic loss
+ * report. Not thread-safe: call from the thread that calls stream_demux_ingest, or lock. */
 void stream_demux_take_packet_stats(stream_demux *demux, long *out_received, long *out_lost);
 
-/*
- * Whether the out-of-band parameter sets describe HEVC rather than H.264.
- *
- * For a port whose decoder handles one and not the other. The classification is already made when the
- * header is set - see looks_like_hevc_parameter_sets, and the note there on why slice headers cannot be
- * used for this - so asking costs nothing, and a port that cannot decode what arrived is much better
- * off saying so than feeding it to a decoder that will accept it and produce black.
- */
+/* Whether the parameter sets given to stream_demux_set_video_header describe HEVC rather than H.264. */
 int stream_demux_video_is_hevc(const stream_demux *demux);
 
 #endif /* STREAM_DEMUX_H */

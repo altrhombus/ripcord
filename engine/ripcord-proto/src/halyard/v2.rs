@@ -1,8 +1,6 @@
 //! The v2 control plane's derivations (`docs/protocol/ps5-v2-control-plane.md`, cited here as §n): the
 //! PIN registration `RP-Hmac`, the session token and its roll, the control key schedule (`sk_p`) and the
-//! AES-GCM envelope with its IV rule. Ported from this repository's .NET implementation
-//! (`Ripcord.Protocol.Halyard.Common/Crypto/V2`), which stays the second implementation:
-//! `protocol-lab vectors` writes `v2-control.kat` from both, and CI requires the two files to be identical.
+//! AES-GCM envelope with its IV rule. Checked by `v2-control.kat`.
 //!
 //! `v2` names the control-plane scheme, not a console generation or an application version. A PS4 is v1
 //! only; a PS5 speaks either (§1).
@@ -72,7 +70,7 @@ pub fn registration_hmac(k16_reg: &[u8; 16], pin: u32) -> [u8; 32] {
 }
 
 /// The registration PIN as the HMAC reads it: plain decimal digits that fit a u32 (no sign, no
-/// whitespace). `None` otherwise, and a caller registers as v1 rather than fail, as .NET does.
+/// whitespace). `None` otherwise, and a caller registers as v1 rather than fail.
 pub fn parse_pin(pin: &str) -> Option<u32> {
     if pin.is_empty() || !pin.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -294,9 +292,8 @@ mod tests {
         assert_ne!(other.seal(b"x", b"", 0), client.seal(b"x", b"", 0), "K16 keys the schedule");
     }
 
-    /// The captured ground truth (`v2_control_key_vectors.json`, private): the schedule reproduces the
-    /// console's control keys, and the bundled `N16` opens the console's own `/sess/ctrl` envelopes. Skips
-    /// when the captures are absent.
+    /// Captured ground truth (a gitignored fixture; skips without it): the schedule reproduces the
+    /// console's control keys, and the bundled `N16` opens the console's own `/sess/ctrl` envelopes.
     #[cfg(feature = "interop-constants")]
     #[test]
     fn captured_control_keys_and_envelopes_reproduce() {

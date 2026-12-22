@@ -6,8 +6,7 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The STUN Binding Response parser. Worth pinning because the address it recovers is the one a distant
-/// console is told to send to: get it wrong and nothing arrives, with no error anywhere to say why.
+/// The STUN Binding Response parser. The address it recovers is the one a distant console is told to send to.
 /// </summary>
 public class StunReflexiveAddressTests
 {
@@ -66,8 +65,7 @@ public class StunReflexiveAddressTests
     [Fact]
     public void SkipsPrecedingAttributes_IncludingOnesNeedingPadding()
     {
-        // Real responses put other attributes first, and a 3-byte one pads to 4 without saying so in its
-        // length -- walk that wrongly and every attribute after it is misread.
+        // Other attributes can come first, and a 3-byte one pads to 4 without counting the padding in its length.
         var expected = new IPEndPoint(IPAddress.Parse("203.0.113.9"), 61000);
         byte[] message = Response(
             expected,

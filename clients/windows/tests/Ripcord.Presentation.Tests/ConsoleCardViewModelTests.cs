@@ -6,10 +6,8 @@ using Xunit;
 namespace Ripcord.Presentation.Tests;
 
 /// <summary>
-/// The console card. The point of most of these is that the derived values are asserted <em>together</em>: the
-/// hand-rolled view-model this replaces raised eleven property names from one setter and warned in a comment that
-/// missing one "leaves a card reading 'Offline' above a 'Connect' button". A test per reachability that checks the
-/// label, the action, the glyph, the tone and connectability in one go is the direct answer to that.
+/// The console card. Per reachability, the label, the action, the glyph, the tone and connectability are
+/// asserted together, so a status and an action can never disagree.
 /// </summary>
 public class ConsoleCardViewModelTests
 {
@@ -59,8 +57,7 @@ public class ConsoleCardViewModelTests
     [InlineData(ConsoleReachability.PreparingForRest, "Going to sleep…")]
     public void Resting_PromisesTheWakeRatherThanDemandingItFirst(ConsoleReachability reachability, string label)
     {
-        // A resting console is not a problem to solve before connecting — connecting wakes it — so the action
-        // promises both. Both resting states share a tone so the dot does not jump hue when it settles.
+        // Connecting wakes a resting console, so the action promises both. Both resting states share a tone.
         var card = NewCard();
         card.Reachability = reachability;
 
@@ -75,9 +72,7 @@ public class ConsoleCardViewModelTests
     [Fact]
     public void Offline_IsNeutralNotCritical_AndKeepsThePlayGlyph()
     {
-        // A powered-off console is a normal state, not an error: a Critical tone here would cry wolf every time
-        // someone turns their console off. The glyph stays Play because the card is already dimmed and already
-        // says "Can't reach it" — an error icon would add a third claim of fault to a non-fault.
+        // A powered-off console is a normal state, not an error. The glyph stays Play: the card is already dimmed.
         var card = NewCard();
         card.Reachability = ConsoleReachability.Offline;
 
@@ -92,16 +87,14 @@ public class ConsoleCardViewModelTests
     [Fact]
     public void StatusAndActionAlwaysAgree_ForEveryReachability()
     {
-        // The failure the old cascade risked, asserted structurally rather than case by case: it must never be
-        // possible to read a "cannot" status beside a "can" action.
+        // A "cannot" status must never sit beside a "can" action.
         foreach (ConsoleReachability reachability in Enum.GetValues<ConsoleReachability>())
         {
             var card = NewCard();
             card.Reachability = reachability;
             ConsoleCardState s = card.State;
 
-            // "play" rather than "connect" since the labels took the player's verb: Play / Wake & play, against
-            // "Can't reach it" for the one state that offers nothing.
+            // The labels use the player's verb: Play / Wake & play, against "Can't reach it".
             bool actionOffersPlay = s.PrimaryActionLabel.Contains("play", StringComparison.OrdinalIgnoreCase);
             Assert.Equal(s.IsReachable, actionOffersPlay);
         }
@@ -154,7 +147,7 @@ public class ConsoleCardViewModelTests
     [Fact]
     public void Update_ReplacesTheRecordInPlace_AndEverythingDerivedFollows()
     {
-        // In place, because rebuilding the list would destroy focus — and this grid is navigated with a gamepad.
+        // In place, because rebuilding the list would destroy gamepad focus.
         var card = NewCard();
         card.Reachability = ConsoleReachability.Online;
 
@@ -172,8 +165,7 @@ public class ConsoleCardViewModelTests
     [Fact]
     public void Highlight_IsPortableTruth_NotAnOpacity()
     {
-        // How strongly a hover reads is a styling decision and belongs in the front end. This layer only says
-        // whether the card is highlighted.
+        // This layer only says whether the card is highlighted. How strongly it reads is the front end's.
         var card = NewCard();
         Assert.False(card.State.IsHighlighted);
 
@@ -196,7 +188,7 @@ public class ConsoleCardViewModelTests
     [Fact]
     public void RefreshElapsed_RecomposesWithoutAFieldChange()
     {
-        // The last-played caption goes stale on its own as the clock moves, with no field to change.
+        // The last-played caption goes stale as the clock moves, with no field to change.
         DateTimeOffset now = Now;
         var card = new ConsoleCardViewModel(
             Console(lastConnected: Now.AddMinutes(-1)), new ImmediateUiDispatcher(), () => now);

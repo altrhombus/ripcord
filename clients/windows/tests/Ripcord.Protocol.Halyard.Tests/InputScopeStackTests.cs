@@ -4,12 +4,11 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Who owns the controller. The ordering rules exist because the thing they replace — polling a page-owned
-/// bool — was true during modals, which is the couch dead end.
+/// Who owns the controller: the input scope stack's ordering rules.
 /// </summary>
 public class InputScopeStackTests
 {
-    /// <summary>Records its activation edges, since the edges are the whole mechanism.</summary>
+    /// <summary>Records its activation edges.</summary>
     private sealed class Scope(InputScopeKind kind, string name) : IInputScope
     {
         public InputScopeKind Kind { get; } = kind;
@@ -61,8 +60,8 @@ public class InputScopeStackTests
     [Fact]
     public void TheOneBeneathIsDeactivatedBeforeTheNewOneActivates()
     {
-        // Not cosmetic ordering: a Session's deactivate releases physically-held buttons into the console. If
-        // the new scope activated first, two scopes would briefly both believe they owned the pad.
+        // A Session's deactivate releases physically-held buttons into the console, so it runs before the new
+        // scope activates. Two scopes never both own the pad.
         List<string> order = [];
         var session = new OrderingScope(InputScopeKind.Session, "session", order);
         var modal = new OrderingScope(InputScopeKind.Modal, "modal", order);
@@ -78,7 +77,7 @@ public class InputScopeStackTests
     [Fact]
     public void PoppingRestoresTheOneBeneath()
     {
-        // The mid-session dialog case: dismissing it hands the pad back to the stream, which resumes forwarding.
+        // Dismissing a mid-session dialog hands the pad back to the stream.
         var session = new Scope(InputScopeKind.Session, "session");
         var modal = new Scope(InputScopeKind.Modal, "modal");
         var stack = new InputScopeStack();
@@ -104,8 +103,7 @@ public class InputScopeStackTests
 
         stack.Push(modal);
 
-        // The modal takes the pad. A session that still claimed it while a dialog was on screen would leave a
-        // controller-only user unable to reach the dialog they had just opened.
+        // The modal takes the pad, so a controller-only user can reach the dialog.
         Assert.True(stack.IsActive(InputScopeKind.Modal));
         Assert.False(stack.IsActive(InputScopeKind.Session));
     }
@@ -113,8 +111,8 @@ public class InputScopeStackTests
     [Fact]
     public void PoppingFromUnderneathDisturbsNobody()
     {
-        // Teardown order is not something a surface controls: a dialog can outlive the page that opened it
-        // during a fast exit. Removing the buried claim must not steal the pad from whoever is on top.
+        // A dialog can outlive the page that opened it. Removing the buried claim must not take the pad from
+        // whoever is on top.
         var chrome = new Scope(InputScopeKind.Chrome, "chrome");
         var session = new Scope(InputScopeKind.Session, "session");
         var modal = new Scope(InputScopeKind.Modal, "modal");
@@ -148,8 +146,7 @@ public class InputScopeStackTests
     [Fact]
     public void PushingTheSameScopeTwiceThrows()
     {
-        // A surface that pushes twice has a lifecycle bug, and absorbing it would make the matching pop
-        // ambiguous — the second pop would silently release a claim that is still meant to be held.
+        // A surface that pushes twice has a lifecycle bug; absorbing it would make the matching pop ambiguous.
         var scope = new Scope(InputScopeKind.Chrome, "chrome");
         var stack = new InputScopeStack();
         stack.Push(scope);
@@ -185,8 +182,7 @@ public class InputScopeStackTests
     }
 
     /// <summary>
-    /// Top is read from input threads while the UI thread pushes and pops. Reading a list there can throw (count
-    /// checked, then a pop, then an index), which on a thread-pool timer ends the process.
+    /// Top is read from input threads while the UI thread pushes and pops, and must not throw.
     /// </summary>
     [Fact]
     public void Top_CanBeReadFromAnotherThread_WhileScopesComeAndGo()

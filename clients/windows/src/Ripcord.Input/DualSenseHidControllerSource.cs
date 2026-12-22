@@ -7,15 +7,13 @@ using Ripcord.Input.Hid;
 namespace Ripcord.Input;
 
 /// <summary>
-/// Reads a DualSense directly over raw HID and republishes it as neutral <see cref="ControllerStateFrame"/>s.
-/// This is the enhancement path that recovers what Windows.Gaming.Input hides — the PS button, touchpad and
-/// real analog triggers — parsed by the platform-neutral <see cref="DualSenseReportParser"/>. A background
-/// thread finds the device, reads reports until it disconnects, then polls for it to return (hotplug).
+/// Reads a DualSense directly over raw HID and republishes it as neutral <see cref="ControllerStateFrame"/>s,
+/// parsed by <see cref="DualSenseReportParser"/>. This recovers what Windows.Gaming.Input hides: the PS button,
+/// touchpad and real analog triggers. A background thread finds the device, reads reports until it
+/// disconnects, then polls for it to return.
 ///
-/// <para>Input only: <see cref="GetExtendedFeatures"/> returns null, so haptics, adaptive triggers and the
-/// lightbar (output) are not driven.
-/// Frames are stamped with <see cref="DateTime.UtcNow"/> ticks so the input sender's keepalive timing is in
-/// the units it expects.</para>
+/// <para>Input only: <see cref="GetExtendedFeatures"/> returns null. Frames are stamped with
+/// <see cref="DateTime.UtcNow"/> ticks.</para>
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class DualSenseHidControllerSource : IControllerSource, IDisposable
@@ -30,8 +28,8 @@ public sealed class DualSenseHidControllerSource : IControllerSource, IDisposabl
 
     private const string ControllerId = "dualsense-hid-0";
 
-    // replayLast: connection state is STATE, not an event. The poll loop starts in the constructor, so a pad
-    // already attached is announced before anything has subscribed — and, being edge-triggered, never again.
+    // replayLast: the poll loop starts in the constructor, so a pad already attached is announced once, before
+    // anything has subscribed.
     private readonly SimpleObservable<ControllerConnectionEvent> _connections = new(replayLast: true);
     private readonly SimpleObservable<ControllerStateFrame> _stateChanges = new();
     private readonly Thread _thread;
@@ -119,8 +117,7 @@ public sealed class DualSenseHidControllerSource : IControllerSource, IDisposabl
     {
         if (current != value)
         {
-            // A neutral frame before saying it's gone, as GameInput's source does, so a button held at the moment
-            // the pad was pulled is released whatever the consumer does with the disconnect.
+            // A neutral frame before the disconnect, so a button held when the pad was pulled is released.
             if (!value)
             {
                 _stateChanges.Publish(default(ControllerStateFrame) with { TimestampTicks = DateTime.UtcNow.Ticks });

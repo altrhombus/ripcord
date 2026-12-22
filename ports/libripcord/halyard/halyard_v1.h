@@ -1,17 +1,14 @@
 /*
  * libripcord - the v1 Halyard control-plane crypto.
  *
- * This is the C counterpart of Ripcord.Protocol.Halyard.Common/Crypto/V1: the control-session KDF, the
- * per-field IV derivation, and the field/streaminfo ciphers built on them - ported from that
- * implementation (docs/protocol/ps5-remoteplay-v1-spec.md section 2.1 is the spec both read) and checked against it with
- * known-answer vectors (tests/vector_runner.c), so a transcription slip shows up as a mismatch instead of
- * going unnoticed.
+ * The control-session KDF, the per-field IV derivation, and the field/streaminfo ciphers built on them
+ * (docs/protocol/ps5-remoteplay-v1-spec.md section 2.1). Checked against known-answer vectors in
+ * tests/vector_runner.c.
  *
- * NOTHING HERE IS A SECRET. The lookup tables live in a generated file (halyard_v1_constants.g.c, built
- * from the committed engine/data/halyard-v1-constants.json) and are the generic
- * interoperability constants described in the repository NOTICE. Per-console and per-account material -
- * registration keys, pairing records, session keys - never appears in this tree; it reaches a port as a
- * pairing record, one the port registered for itself or one copied from another Ripcord install.
+ * The lookup tables live in a generated file (halyard_v1_constants.g.c, built from the committed
+ * engine/data/halyard-v1-constants.json) and are the generic interoperability constants described in the
+ * repository NOTICE. Per-console and per-account material (registration keys, pairing records, session
+ * keys) never appears in this tree; it reaches a port as a pairing record.
  */
 #ifndef HALYARD_V1_H
 #define HALYARD_V1_H
@@ -28,8 +25,7 @@
 #define HALYARD_KDF_TABLE_ENTRY_SIZE 16
 #define HALYARD_KDF_TABLE_LENGTH (HALYARD_KDF_TABLE_ENTRY_COUNT * HALYARD_KDF_TABLE_ENTRY_SIZE)
 
-/* The console-family discriminator. It selects the KDF variant AND participates in context-key selection,
- * so it is one value threaded through both rather than two independent flags. */
+/* The console-family discriminator. It selects the KDF variant and takes part in context-key selection. */
 #define HALYARD_VERSION_SELECTOR_PS4 0
 #define HALYARD_VERSION_SELECTOR_PS5 1
 
@@ -49,15 +45,9 @@ extern const uint8_t halyard_v1_ctx_selector_zero[HALYARD_CONTEXT_KEY_LENGTH];
 extern const uint8_t halyard_v1_ctx_fallback_zero[HALYARD_CONTEXT_KEY_LENGTH];
 
 /*
- * REGISTRATION, which is the PIN-pairing half of the bundle and is emitted only for ports that perform
- * it - gen_constants.py takes --registration. A port that consumes a pairing record made elsewhere links
- * these as zero and `halyard_v1_registration_bundled` says so, because a table of zeros that silently
- * produces a wrong key is worse than a symbol that is honestly absent.
- *
- * Every byte here is covered by the same NOTICE argument as the control tables: identical for every
- * console and every account, and a client cannot register without them. Nothing per-console, per-account
- * or per-session appears here - the PIN is typed by the user and the pairing record comes back from the
- * console.
+ * The registration (PIN-pairing) tables, emitted only when gen_constants.py is given --registration.
+ * Without it these link as zeros and `halyard_v1_registration_bundled` is 0, so check it before use.
+ * Generic constants, covered by NOTICE like the control tables.
  */
 #define HALYARD_REGISTRATION_TABLE_LENGTH   512
 #define HALYARD_MATERIAL_WRAP_TABLE_LENGTH  512
@@ -82,11 +72,9 @@ extern const int halyard_v1_registration_auth_bundled;
 extern const uint8_t halyard_v1_registration_auth_key[HALYARD_REGISTRATION_AUTH_KEY_LENGTH];
 
 /*
- * Registration's field-cipher context key is NOT a fifth key. It is halyard_v1_ctx_selector_one for a
- * PS5 and halyard_v1_ctx_selector_zero for a PS4 - the same two the control plane already uses. The
- * bundle stores the PS5 one twice under two names, which NOTICE records, and emitting a third copy into
- * the binary would only create something to keep in sync. gen_constants.py checks the two are equal at
- * build time rather than trusting it.
+ * Registration's field-cipher context key is halyard_v1_ctx_selector_one for a PS5 and
+ * halyard_v1_ctx_selector_zero for a PS4, the same two the control plane uses. There is no separate
+ * symbol for it.
  */
 
 /* ---- Control-session key derivation ---- */
@@ -95,10 +83,8 @@ extern const uint8_t halyard_v1_registration_auth_key[HALYARD_REGISTRATION_AUTH_
  * Derive the control AES key and the IV material from the console's per-connect nonce (RP-Nonce) and the
  * stored per-pairing companion (RP-Key).
  *
- * ROLES, AND THEY ARE NOT INTERCHANGEABLE: `key` is derived from the COMPANION and is the AES-128 key;
- * `material` is derived from the NONCE and is fed into halyard_field_iv_derive - it is not itself an IV.
- * Swapped, they still pass every primitive-level test (those feed key and material in directly) and
- * produce garbage against a real console.
+ * The roles are not interchangeable: `key` is derived from the companion and is the AES-128 key;
+ * `material` is derived from the nonce and is fed into halyard_field_iv_derive. It is not itself an IV.
  *
  * Returns 0 on success, non-zero if the requested family's tables are not bundled.
  */
@@ -120,10 +106,9 @@ const uint8_t *halyard_field_context_key(int codec_selector, int version_selecto
 /*
  * IV = HMAC-SHA256(context_key, material || big-endian uint64 counter)[0:16].
  *
- * The counter is the field's position in the per-connection sequence - one counter that increments once
- * per field-encrypt call, fixing the field order (RP-Auth = 0, RP-Did = 1, RP-OSType = 2,
- * RP-StartBitrate = 3, RP-StreamingType = 4). BIG-endian: a little-endian or 32-bit write passes every
- * small-counter test and then fails on a long session, which is why the vectors include 2^32 and above.
+ * The counter is the field's position in the per-connection sequence: it increments once per
+ * field-encrypt call, fixing the field order (RP-Auth = 0, RP-Did = 1, RP-OSType = 2,
+ * RP-StartBitrate = 3, RP-StreamingType = 4).
  */
 void halyard_field_iv_derive(const uint8_t context_key[HALYARD_CONTEXT_KEY_LENGTH],
                              const uint8_t material[HALYARD_MATERIAL_LENGTH],

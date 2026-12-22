@@ -6,34 +6,21 @@ namespace Ripcord.Cloud.Halyard;
 
 /// <summary>Who is signed in, as far as the cloud tier is concerned.</summary>
 /// <param name="AccountId">
-/// The account identifier. Decimal, and already in the form the console pairing exchange wants —
-/// <c>HalyardRegistrationMessage</c> parses exactly this and encodes it to the 8 bytes that travel inside the
-/// encrypted registration body, which is what makes cloud sign-in able to remove the hand-typed account id.
+/// The account identifier, decimal: the form the console pairing exchange takes, which encodes it to the 8
+/// bytes that travel inside the encrypted registration body.
 /// </param>
 public sealed record HalyardAccount(string AccountId, string OnlineId, string Region);
 
 /// <summary>
-/// The sign-in lifecycle: the caller for <see cref="HalyardAuthClient.ExchangeCodeAsync"/>.
+/// The sign-in lifecycle: <see cref="BeginSignIn"/> gives the URL a web view opens;
+/// <see cref="CompleteSignInAsync"/> exchanges the redirect for tokens, identifies the account and persists the
+/// refresh token; <see cref="RestoreAsync"/> trades the stored refresh token for a live session on later
+/// launches; <see cref="SignOut"/> destroys the stored credential.
 ///
 /// <para>
-/// Puts the pieces under it in order (authorize-URL construction, the code exchange, the refresh grant, the
-/// auto-refreshing token provider, the account lookup) and persists the result:
-/// </para>
-///
-/// <list type="number">
-///   <item><description><see cref="BeginSignIn"/> — the URL a web view should open.</description></item>
-///   <item><description><see cref="CompleteSignInAsync"/> — the redirect it landed on, exchanged for tokens,
-///   the account identified, and the refresh token persisted.</description></item>
-///   <item><description><see cref="RestoreAsync"/> — on later launches, the stored refresh token traded for a
-///   live session with no user interaction.</description></item>
-///   <item><description><see cref="SignOut"/> — the stored credential destroyed.</description></item>
-/// </list>
-///
-/// <para>
-/// <b>Not marshalled.</b> It holds mutable session state. One gate (<c>_restoreGate</c>) and a sign-in
-/// generation make a restore, a sign-in and a sign-out commit consistently when they overlap; nothing else is
-/// synchronized. Callers in the app reach it through the presentation seam, which is dispatcher-confined. The
-/// console harness is single-threaded and calls it directly.
+/// Not marshalled. It holds mutable session state. One gate (<c>_restoreGate</c>) and a sign-in generation make
+/// a restore, a sign-in and a sign-out commit consistently when they overlap; nothing else is synchronized.
+/// Callers in the app reach it through the presentation seam, which is dispatcher-confined.
 /// </para>
 /// </summary>
 public sealed class HalyardAccountGateway
@@ -65,8 +52,7 @@ public sealed class HalyardAccountGateway
         _tokens.OnRefreshed(PersistRefreshed);
         _cloud = new HalyardCloudClient(http, _tokens);
 
-        // Resolved once, eagerly, so a machine that cannot supply a device id fails at construction with a
-        // sentence about the machine rather than midway through a sign-in the user has already started.
+        // Resolved eagerly, so a machine that cannot supply a device id fails at construction, not mid sign-in.
         _clientDeviceId = config.IsConfigured ? HalyardClientDeviceId.For(deviceIdentity) : string.Empty;
     }
 
@@ -77,31 +63,15 @@ public sealed class HalyardAccountGateway
     public HalyardAccount? Account => _account;
 
     /// <summary>
-    /// True once there is a usable session <em>in memory</em>.
-    ///
-    /// <para>
-    /// <b>Not the same question as "is this user signed in".</b> A stored refresh token is a signed-in user
-    /// whose session has not been restored, and this reports false for them. Anything deciding whether a
-    /// feature is <em>available</em> wants <see cref="EnsureSignedInAsync"/>; this is for surfaces that are
-    /// already showing state and want to know what is loaded.
-    /// </para>
+    /// True once there is a usable session in memory. A stored refresh token that has not been restored reports
+    /// false; to decide whether a feature is available, use <see cref="EnsureSignedInAsync"/>.
     /// </summary>
     public bool IsSignedIn => _account is not null;
 
     /// <summary>
     /// Make sure the session is loaded, restoring it from the stored refresh token if it is not, and report
-    /// whether there is one. Safe to call repeatedly and from anywhere; the restore happens at most once.
-    ///
-    /// <para>
-    /// Every path that needs the account goes through this, not only the settings page: a user who launches
-    /// and connects straight away has a stored token but no account in memory, and the account route would
-    /// otherwise refuse them as signed out.
-    /// </para>
-    ///
-    /// <para>
-    /// Restoring lazily rather than at startup keeps launch free of a network round trip that most sessions
-    /// never need — a LAN connect does not touch the account tier at all.
-    /// </para>
+    /// whether there is one. Safe to call repeatedly and from anywhere; the restore happens at most once. Every
+    /// path that needs the account goes through this.
     /// </summary>
     public async Task<bool> EnsureSignedInAsync(CancellationToken cancellationToken)
     {
@@ -121,30 +91,26 @@ public sealed class HalyardAccountGateway
         }
         catch (Exception)
         {
-            // A failed restore is "not signed in", which is what the caller asked. It is not this method's
-            // business to decide whether that is worth reporting.
+            // A failed restore is "not signed in", which is what the caller asked.
             return false;
         }
     }
 
     /// <summary>
-    /// The authenticated cloud surface. Only meaningful once signed in; calls will throw from the token provider
-    /// otherwise, which is the correct outcome — an unsigned-in caller asking for the console list is a bug at
-    /// the call site, not a state to degrade around.
+    /// The authenticated cloud surface. Only meaningful once signed in; otherwise calls throw from the token
+    /// provider.
     /// </summary>
     public HalyardCloudClient Cloud => _cloud;
 
     /// <summary>
     /// The client device id this gateway signs in with. Exposed because the signaling <c>localHashedId</c> must
-    /// derive from the same one — a client that announced an id unrelated to the device it authenticated as
-    /// would be two different peers as far as the console is concerned. Empty when this build has no
-    /// credential and never formed one.
+    /// derive from the same one. Empty when this build has no credential.
     /// </summary>
     public string ClientDeviceId => _clientDeviceId;
 
     /// <summary>
-    /// A currently-valid access token, refreshing if needed. Used by callers that must present the token
-    /// somewhere other than the cloud REST surface — the push WebSocket upgrade in particular.
+    /// A currently-valid access token, refreshing if needed. For callers that present the token somewhere other
+    /// than the cloud REST surface, the push WebSocket upgrade in particular.
     /// </summary>
     public Task<string> AccessTokenAsync(CancellationToken cancellationToken)
         => _tokens.GetAccessTokenAsync(cancellationToken);
@@ -156,8 +122,8 @@ public sealed class HalyardAccountGateway
     private Task<HalyardAccount?>? _restore;
 
     // Bumped by SignOut, under _restoreGate. A sign-in or restore captures it when it starts and commits its
-    // result (the stored session, the account) only while it is unchanged, also under _restoreGate. So a sign-out
-    // landing mid-restore is final: without this the restore's later save would put the account straight back.
+    // result (the stored session, the account) only while it is unchanged, also under _restoreGate, so a
+    // sign-out landing mid-restore is final.
     private int _signInGeneration;
 
     /// <summary>Run <paramref name="commit"/> only if no sign-out has happened since <paramref name="generation"/>.</summary>
@@ -229,8 +195,8 @@ public sealed class HalyardAccountGateway
         }
         catch (Exception)
         {
-            // The sign-in failed, so it must not half-succeed: left seeded with the new tokens, the provider
-            // would send every cloud call after a "sign-in failed" message as that account anyway.
+            // A failed sign-in must not leave the provider seeded with the new tokens, or every later cloud call
+            // would go out as that account.
             _tokens.Clear();
             _account = null;
             throw;
@@ -238,25 +204,14 @@ public sealed class HalyardAccountGateway
     }
 
     /// <summary>
-    /// Re-establish a session from the stored refresh token. Returns null when there is nothing stored, or when
-    /// the stored token is no longer good — both of which mean "show the sign-in affordance", and neither of
-    /// which is exceptional enough to throw about.
+    /// Re-establish a session from the stored refresh token. Returns null when nothing is stored or the stored
+    /// token is no longer good. A rejected refresh token clears the store; a failure that says nothing about the
+    /// credential (a 503 at launch, say) returns null and keeps it.
     ///
     /// <para>
-    /// A rejected refresh token clears the store, so later launches do not spend a round trip re-learning
-    /// that it is dead.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>Only a rejected one.</b> A failure that says nothing about the credential (a 503 at launch, say)
-    /// returns null and keeps the store, and the next attempt tries again.
-    /// </para>
-    ///
-    /// <para>
-    /// <b>One restore at a time, from every caller.</b> A connect and a console-list refresh racing each other
-    /// would both spend the refresh token, the second would find it rotated, and its rejection would clear the
-    /// winner's freshly stored sign-in. The guard is here, an account already signed in is returned without
-    /// touching the network, and <see cref="EnsureSignedInAsync"/> goes through it too.
+    /// One restore at a time, from every caller: two racing restores would both spend the refresh token, and the
+    /// loser's rejection would clear the winner's stored sign-in. An account already signed in is returned
+    /// without touching the network.
     /// </para>
     /// </summary>
     public async Task<HalyardAccount?> RestoreAsync(CancellationToken cancellationToken)
@@ -326,8 +281,8 @@ public sealed class HalyardAccountGateway
         HalyardTokens current = _tokens.Current
             ?? throw new HalyardCloudException("The refresh succeeded but produced no tokens.");
 
-        // Stored now, before anything else can fail. The refresh spent the stored token, so from here on the store
-        // must hold the new one whatever happens next, including a network drop during the account lookup.
+        // Stored now, before anything else can fail: the refresh spent the stored token, so the store must hold
+        // the new one whatever happens next.
         if (!CommitIfCurrent(generation, () =>
                 _store.Save(stored with { RefreshToken = current.RefreshToken, SavedAt = DateTimeOffset.UtcNow })))
         {
@@ -350,11 +305,8 @@ public sealed class HalyardAccountGateway
         }
         catch (Exception ex) when (ex is HalyardCloudException or JsonException || IsNetworkFailure(ex, cancellationToken))
         {
-            // The token refreshed but the account lookup failed — a service problem rather than a credential
-            // one. Fall back to the cached identity so an install stays signed in through an outage.
-            //
-            // The refresh spent the stored token either way, so the new one is stored here too; keeping the
-            // spent one would sign out the launch after an account-lookup outage.
+            // The token refreshed but the account lookup failed: a service problem, not a credential one. Fall
+            // back to the cached identity, and store the new refresh token, since the refresh spent the old one.
             HalyardTokens latest = _tokens.Current ?? current;
             HalyardAccount? cached = stored.AccountId is null
                 ? null
@@ -413,9 +365,8 @@ public sealed class HalyardAccountGateway
         }
         catch (Exception)
         {
-            // The refresh itself worked, and every caller sharing it is waiting on the token, not on the disk.
-            // A store that can't be written (a locked file, a profile without DPAPI) costs the next launch its
-            // sign-in; failing the refresh would cost this session too.
+            // The refresh worked, and callers are waiting on the token, not the disk. A store that can't be
+            // written costs the next launch its sign-in; failing the refresh would cost this session too.
         }
     }
 
@@ -426,9 +377,8 @@ public sealed class HalyardAccountGateway
         HalyardAccountInfo info = await _cloud.GetAccountInfoAsync(cancellationToken).ConfigureAwait(false);
         var account = new HalyardAccount(info.AccountId, info.OnlineId, info.Region);
 
-        // Persist the refresh token the provider currently holds rather than the one we started with: a refresh
-        // grant returns a NEW refresh token, and storing the spent one is how an install signs itself out
-        // roughly an hour later for no visible reason.
+        // Persist the refresh token the provider holds now, not the one we started with: a refresh grant returns
+        // a new refresh token and spends the old one.
         HalyardTokens latest = _tokens.Current ?? tokens;
         bool committed = CommitIfCurrent(generation, () =>
         {

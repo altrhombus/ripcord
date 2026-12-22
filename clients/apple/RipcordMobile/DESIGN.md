@@ -1,8 +1,8 @@
 # Ripcord for iPhone, iPad and Apple TV — design
 
-Settled 2026-09-27, as step 3 of [`../../../docs/ios-plan.md`](../../../docs/ios-plan.md), before the surfaces are
-built. It follows [`../DESIGN.md`](../DESIGN.md), the Mac's, and inherits everything that one says unless this
-file says otherwise. Where they disagree, this file wins on these devices, and says why.
+Settled 2026-09-27, as step 3 of [`../../../docs/ios-plan.md`](../../../docs/ios-plan.md). It follows
+[`../DESIGN.md`](../DESIGN.md), the Mac's, and inherits everything that one says unless this file says
+otherwise. Where they disagree, this file wins on these devices, and says why.
 
 Nothing here has been tried on a device. Where a choice rests on how a platform behaves rather than on a
 preference, it is marked `[X]` until a device settles it.
@@ -17,9 +17,9 @@ alone.** These devices supply even more than the Mac:
 
 The identity budget is the same three places: the tile, the launch, and the pairing celebration.
 
-**One design across three form factors, not three designs.** iPhone, iPad and Apple TV share the model, the
-surfaces and the words. What differs is how the same surface fits its screen and its input: touch, a pointer
-and keyboard on iPad, and focus and a remote on the TV. Each section below says where they part.
+**One design across three form factors.** iPhone, iPad and Apple TV share the model, the surfaces and the
+words. What differs is how the same surface fits its screen and its input: touch, a pointer and keyboard on
+iPad, and focus and a remote on the TV. Each section below says where they part.
 
 ## The mark, the palette, the icon
 
@@ -39,8 +39,8 @@ only where it means PlayStation.
 - **iPad.** The Mac's grid of tiles, the gradient rule included, at the width the window has. Stage Manager and
   Split View resize it like the Mac's window.
 - **Apple TV.** A row of large tiles, each a focusable card. The system gives a focused card its lift and
-  parallax, so the tile needs no hover or focus drawing of its own. Hover is not a thing on the TV. The focus
-  is the system's, and it is correct in every accessibility setting for free.
+  parallax, so the tile needs no hover or focus drawing of its own. The TV has no hover. The focus is the
+  system's, so it is correct in every accessibility setting.
 - **Nothing paired** is the Mac's first-run surface on every device: the mark, one sentence, one action, and the
   same-network limit stated before anyone meets it.
 
@@ -72,8 +72,8 @@ third of the screen. The library stays in whatever orientation the person holds 
 - **Apple TV:** the remote's Back button shows the capsule, and a second Back disconnects, after asking. With a
   controller in hand, the remote is the way out, and the controller's buttons all belong to the console.
 - **The inspector is the ladder,** as on the Mac. SwiftUI's inspector already becomes a sheet with detents on an
-  iPhone and a trailing column on an iPad, which is the Mac's "rung 3 goes where the video isn't" arrived at
-  by the platform. On the TV it is a side overlay, raised from the capsule.
+  iPhone and a trailing column on an iPad, which is the Mac's "rung 3 goes where the video isn't" as platform
+  behaviour. On the TV it is a side overlay, raised from the capsule.
 
 ### Controls
 
@@ -132,7 +132,7 @@ Controls pane has one extra: what the remote's buttons do during a stream.
 
 ## Present across the device
 
-These are later work, settled now so the model stores what they need, as the Mac's section did.
+Later work, settled now so the model stores what it needs.
 
 - **iPhone and iPad:**
   - **Widgets** on the Home and Lock Screens, from the same snapshot the Mac's widget reads.
@@ -155,7 +155,7 @@ These are later work, settled now so the model stores what they need, as the Mac
 - **Reduce Motion:** fades in place of the zoom, and the dashes appear rather than grow.
 - **Reduce Transparency and Increase Contrast:** the system's glass handles both, as on the Mac.
 - **Switch Control and Voice Control** can reach every surface but the stream, whose input is the console's.
-  Saying so plainly is part of the design; claiming more is not.
+  The app says so plainly and claims no more.
 
 ## Deliberately not designed
 

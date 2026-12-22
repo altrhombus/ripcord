@@ -78,8 +78,8 @@ public class TakionReliableChannelTests
     }
 
     /// <summary>
-    /// One bad packet must cost one packet, not the session. A 12-byte DATA chunk that threw out of the
-    /// reassembler would end whichever receive loop fed it; it is dropped, and the next message still arrives.
+    /// One bad packet costs one packet, not the session: a 12-byte DATA chunk is dropped, and the next message
+    /// still arrives.
     /// </summary>
     [Fact]
     public async Task ShortDataChunk_DoesNotEndTheChannel()
@@ -105,7 +105,7 @@ public class TakionReliableChannelTests
 
     /// <summary>
     /// A packet carrying any tag but ours is not this association's, and is dropped before anything reads it.
-    /// The console echoes our tag in everything after the handshake; the C core and the engine check this too.
+    /// The console echoes our tag in everything after the handshake.
     /// </summary>
     [Fact]
     public async Task ForeignVerificationTag_IsDroppedAndCounted()
@@ -137,9 +137,8 @@ public class TakionReliableChannelTests
     }
 
     /// <summary>
-    /// A message is delivered even when its SACK can't be sent. Handed on only after the SACK, a send that
-    /// throws would lose it, and the console's retransmission would be re-acked as old rather than redelivered.
-    /// The remote here is an IPv6 address on an IPv4 socket, so every send throws.
+    /// A message is delivered even when its SACK can't be sent. The remote here is an IPv6 address on an IPv4
+    /// socket, so every send throws.
     /// </summary>
     [Fact]
     public async Task AFailedSack_DoesNotLoseTheMessage()
@@ -172,8 +171,7 @@ public class TakionReliableChannelTests
             clientSocket, serverEndpoint, ClientTag, ServerTag, retransmitInterval: TimeSpan.FromSeconds(30));
         client.Start();
 
-        // No sample yet: RTT must read 0 rather than a fabricated value, and the sample count says so
-        // unambiguously — "0 ms" alone cannot distinguish a fast link from an unwired metric.
+        // No sample yet: RTT reads 0, and the sample count says no sample was taken.
         Assert.Equal(0, client.RoundTripTimeMs);
         Assert.Equal(0, client.RoundTripSampleCount);
 
@@ -184,8 +182,7 @@ public class TakionReliableChannelTests
         };
         await client.SendMessageAsync(TakionDataChunk.ChannelSession, request, cts.Token);
 
-        // Once the SACK lands the estimate is populated. Over loopback it is sub-millisecond, so assert only
-        // that a sample was taken and the value is sane — not a specific figure.
+        // Once the SACK lands the estimate is populated. Loopback is sub-millisecond, so no figure is asserted.
         await WaitForAsync(() => client.RoundTripSampleCount > 0, cts.Token, "the first RTT sample");
         Assert.InRange(client.RoundTripTimeMs, 0, 5_000);
 
@@ -196,9 +193,7 @@ public class TakionReliableChannelTests
     [Fact]
     public async Task SubMillisecondRtt_IsNotRoundedAwayToZero()
     {
-        // The regression this guards: as an int, RoundTripTimeMs reports a genuine 0.4 ms wired-LAN RTT as
-        // "0 ms" — technically true, indistinguishable from an unwired metric, and it erases the difference
-        // between a wired link and a Wi-Fi one, which is the comparison that matters on a handheld.
+        // RoundTripTimeMs must not truncate: a 0.4 ms wired-LAN RTT is not "0 ms".
         using var serverSocket = new UdpChannel();
         using var clientSocket = new UdpChannel();
         var serverEndpoint = new IPEndPoint(IPAddress.Loopback, serverSocket.LocalEndPoint.Port);
@@ -225,16 +220,10 @@ public class TakionReliableChannelTests
 
         await WaitForAsync(() => client.RoundTripSampleCount >= 2, cts.Token, "two RTT samples");
 
-        // THE REGRESSION IS TRUNCATION, so the load-bearing assertion is that the estimate is a positive
-        // fraction rather than an integer 0 - which is what an int-typed RoundTripTimeMs produced from a
-        // 0.4 ms round trip.
+        // The estimate is a positive fraction, not an integer 0.
         Assert.True(client.RoundTripTimeMs > 0, "a real sample must produce a positive estimate");
 
-        // A SANITY BOUND, NOT A PERFORMANCE ASSERTION, and it is loose on purpose. This drives real sockets,
-        // and how long a loopback round trip takes on a shared CI runner is a fact about the runner; an
-        // earlier `< 100` was tight enough that a busy host could cross it, which made a truncation test
-        // report a latency failure. What must not happen is a figure so large it could only be a unit or
-        // clock-source mistake, and that is all this catches.
+        // A loose sanity bound, not a performance assertion: it catches only a unit or clock-source mistake.
         Assert.True(client.RoundTripTimeMs < 5000, $"RTT should be a plausible millisecond figure, got {client.RoundTripTimeMs} ms");
 
         await cts.CancelAsync();
@@ -270,10 +259,7 @@ public class TakionReliableChannelTests
         }
     }
 
-    // THROWS when the condition never arrives, rather than returning as though it had. Exiting on
-    // cancellation would let the caller assert against whatever state existed - so "the console never
-    // answered inside ten seconds" would surface as whichever assertion happened to read an unset field
-    // next, naming a value rather than the wait.
+    // Throws when the condition never arrives, so the failure names the wait and not a later assertion.
     private static async Task WaitForAsync(Func<bool> condition, CancellationToken ct, string what)
     {
         while (!condition())

@@ -1,24 +1,17 @@
 /*
- * GMAC sealing for outgoing Takion CONTROL packets - DATA chunks and SACKs alike.
+ * GMAC sealing for outgoing Takion control packets, DATA chunks and SACKs alike, plus loss reports and
+ * controller input, and the verifier for incoming control packets.
  *
- * takion_reliable_channel takes a takion_seal_fn rather than doing this itself: that layer is pure
- * transport and knows nothing about the stream cipher. Every port needs the identical callback, so it
- * lives here once.
+ * A sealed control packet carries:
  *
- * WHAT IT WRITES, and both halves are confirmed against captures on the .NET side
- * (clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/V1/HalyardV1SessionCrypto.cs states the evidence in full):
+ *   - the 32-bit GMAC tag at offset 5 and the 32-bit keystream offset at offset 9. **[V]**
+ *   - a tag computed with both the tag and the keystream-offset field zeroed. **[V]**
  *
- *   - the 32-bit keystream offset at offset 9, and the 32-bit GMAC tag at offset 5. **[V]** across 2528
- *     type-0 packets in one capture.
- *   - the AAD zeroes BOTH the tag and the keystream-offset field. **[V]** by recomputing 727 authenticated
- *     packets offline against dumped keys: zeroing tag+keystream_offset reproduces the on-wire tag 727/727, while
- *     zeroing the tag alone matches only the two packets whose keystream_offset is 0 - where the two rules are
- *     byte-identical and so prove nothing.
+ * A/V packets zero only the tag and sit at different offsets.
  *
- * A/V packets zero only the tag and sit at different offsets; this is the control rule and is not it.
- *
- * SACKS ARE SEALED TOO (see takion_channel_enable_sealing): the channel routes every outgoing control
- * packet through this one callback.
+ * Every outgoing sealed packet (control DATA, SACK, loss report, input) must go through one sealer:
+ * they share a single advancing keystream offset, and a second counter would repeat a GMAC nonce under
+ * one key.
  */
 #ifndef TAKION_CONTROL_SEALER_H
 #define TAKION_CONTROL_SEALER_H
@@ -36,17 +29,15 @@ typedef struct {
     stream_packet_crypto crypto;
 
     /*
-     * The send-direction keystream offset, which is a BYTE COUNT and not a packet count: each packet
-     * advances it by its own length rounded up to the cipher's 16-byte block. Control DATA and SACKs
-     * share this one sequence, which is exactly why the counter belongs to the sealer and not to
-     * whatever is building a particular message.
+     * The send-direction keystream offset. A byte count, not a packet count: each packet advances it by
+     * its own length rounded up to the cipher's 16-byte block.
      */
     uint64_t keystream_offset;
     int enabled;
 } takion_control_sealer;
 
-/* Arms the sealer with the send-direction stream key and base IV. Nothing is sealed until this is called,
- * and that is correct: packets sent before key agreement are legitimately unauthenticated. */
+/* Arms the sealer with the send-direction stream key and base IV. Nothing is sealed until this is
+ * called. */
 void takion_control_sealer_init(takion_control_sealer *sealer,
                                 const uint8_t aes_key[16], const uint8_t base_iv[16]);
 
@@ -54,16 +45,8 @@ void takion_control_sealer_init(takion_control_sealer *sealer,
 void takion_control_sealer_seal(void *ctx, uint8_t *packet, size_t length);
 
 /*
- * LOSS REPORTS, which is a different packet at different offsets and MUST use this sealer.
- *
- * The outgoing keystream offset is a single advancing sequence shared by control DATA, SACKs and loss
- * reports alike. A loss-report path with a counter of its own would repeat a position control had
- * already spent - a repeated GMAC nonce under one key, which is a key-recovery bug.
- *
- * The offsets differ from control's and from A/V's, and all three are [V] against captures on the .NET
- * side: control tag@5 keystream_offset@9 (2528 packets), loss-report tag@7 keystream_offset@11 (474 packets), A/V tag@10
- * keystream_offset@14. The AAD rule here matches CONTROL - both the tag and the keystream-offset field are zeroed -
- * which is not what A/V does.
+ * Seals a loss report: tag at 7, keystream offset at 11, both [V]. As for control, the tag is computed
+ * with both the tag and the keystream-offset field zeroed.
  */
 #define TAKION_LOSS_REPORT_TAG_OFFSET    7u
 #define TAKION_LOSS_REPORT_KEYSTREAM_OFFSET_AT 11u
@@ -75,42 +58,31 @@ void takion_control_sealer_seal_loss_report(takion_control_sealer *sealer,
                                            uint8_t *packet, size_t length);
 
 /*
- * CONTROLLER INPUT, which is a third shape again and MUST use this sealer for the same reason
- * a loss report does: one advancing keystream offset for every outgoing sealed packet, so no GMAC nonce is
- * ever spent twice under one key.
+ * Seals a controller-input packet: keystream offset at 4, tag at 8. As for A/V, only the tag is zeroed
+ * when computing it, not the keystream-offset field.
  *
- * Its offsets are keystream offset at 4 and tag at 8 - both different from control's and the loss report's -
- * and its AAD rule matches A/V rather than control: only the TAG is zeroed, not the keystream-offset
- * field.
- *
- * IT ALSO ENCRYPTS, which the other two do not. Spec 6.3 is explicit that input payloads are AES-CTR
- * encrypted: the console decrypts a plaintext payload into noise, which still passes authentication.
- * The payload is encrypted first, so the tag is computed over the ciphertext that goes on the wire.
- *
- * `payload_offset` is where the encrypted part begins (HALYARD_INPUT_HEADER_LENGTH for both packet
- * types).
+ * Unlike the other two, this also encrypts (spec 6.3): the payload from `payload_offset`
+ * (HALYARD_INPUT_HEADER_LENGTH for both packet types) is AES-CTR encrypted first, and the tag is
+ * computed over the ciphertext.
  */
 void takion_control_sealer_seal_input(takion_control_sealer *sealer,
                                       uint8_t *packet, size_t length, size_t payload_offset);
 
 /*
- * Builds one loss report: 15 bytes, base type 5, carrying the A/V units received and lost
- * since the last one. Returns the length written, or 0 if the buffer is too small.
+ * Builds one loss report: 15 bytes, base type 5, carrying the A/V units received and lost since the
+ * last one. Returns the length written, or 0 if the buffer is too small. The counts saturate at 65535.
  *
- * LAYOUT, and the confidence of each part. Derived on the .NET
- * side from 474 loss reports in one capture: type at 0; bytes 1-2 zero in every packet **[V]**;
- * received at 3 as a big-endian u16 **[V]**, observed between 2 and 351 per interval; lost at 5, also
- * u16 big-endian - its POSITION is confirmed but its MEANING is **[X]**, because that session had no
- * loss and every one of those 474 packets carried zero there. GMAC at 7 and keystream offset at 11 are
- * written by the sealer, not here.
+ *   offset 0     : type
+ *   offset 1..2  : zero **[V]**
+ *   offset 3..4  : received, big-endian u16 **[V]**
+ *   offset 5..6  : lost, big-endian u16. The position is confirmed; the meaning is **[X]**, because
+ *                  every observed report carried zero there.
+ *   offset 7..10 : GMAC tag, written by the sealer
+ *   offset 11..14: keystream offset, written by the sealer
  *
- * VERSION CAVEAT: this 15-byte form is what that
- * capture shows. An older capture shows a 23-byte variant of the same base type with a sequence at 1, a
- * 90 kHz timestamp at 3, GMAC at 15 and keystream offset at 19. The size is protocol-version-specific rather
- * than universal. This core only negotiates the version the 15-byte capture used; if a console rejects
- * these, that variant is the first thing to look at.
- *
- * The counts SATURATE at 65535 rather than wrap.
+ * The size is protocol-version-specific. A 23-byte variant of the same base type also exists, with a
+ * sequence at 1, a 90 kHz timestamp at 3, GMAC at 15 and keystream offset at 19. This core negotiates
+ * only the version that uses the 15-byte form.
  */
 #define TAKION_LOSS_REPORT_SIZE 15u
 
@@ -121,35 +93,24 @@ size_t takion_loss_report_build(unsigned long received, unsigned long lost,
 void takion_control_sealer_reset(takion_control_sealer *sealer);
 
 /*
- * THE RECEIVE HALF.
- *
- * GMAC authenticates without encrypting, so without verification a control message from anyone at all
- * parses perfectly well.
- *
- * The keystream offset is taken FROM THE PACKET rather than from a local counter: the receiver does not
- * predict where the sender is in its own byte sequence, and a forged position produces a tag that does
- * not verify.
+ * The receive half: verifies the GMAC on incoming control packets. The keystream offset is read from
+ * the packet, not from a local counter.
  */
 typedef struct {
     stream_packet_crypto crypto;
     int enabled;
 
-    /*
-     * Counted rather than only rejected, because the useful question on a new platform is not "did one
-     * fail" but "what proportion". A handful of failures among thousands is a different finding from
-     * everything failing, and only the second means the key schedule is wrong.
-     */
+    /* Packets checked, and how many failed. */
     unsigned long checked;
     unsigned long failed;
 } takion_control_verifier;
 
-/* Arms the verifier with the RECEIVE-direction stream key and base IV. */
+/* Arms the verifier with the receive-direction stream key and base IV. */
 void takion_control_verifier_init(takion_control_verifier *verifier,
                                   const uint8_t aes_key[16], const uint8_t base_iv[16]);
 
 /* Matches takion_verify_fn. Returns 1 if the packet's tag is good, 0 if it is not. A packet too short to
- * carry the fields is reported as failing - it cannot be authenticated, and treating "unauthenticatable"
- * as "fine" is how the check gets bypassed. */
+ * carry the fields fails. */
 int takion_control_verifier_check(void *ctx, const uint8_t *packet, size_t length);
 
 void takion_control_verifier_reset(takion_control_verifier *verifier);

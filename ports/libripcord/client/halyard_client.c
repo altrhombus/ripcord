@@ -1,47 +1,37 @@
 /*
  * See halyard_client.h. Nothing in this file logs anything from the pairing record, and no passcode is
- * ever logged - only how many digits went out.
+ * ever logged, only how many digits went out.
  *
- * HOW IT IS ORGANISED. connect() is a straight line of stage functions, each ported from one block of
- * the PS3's rc_connect() (ports/ripcord-ps3/source/connect/rc_connect.c, cited below by the function the
- * ported code is in) and checked against the .NET reference (HalyardStreamingSession.cs,
- * HalyardTakionStream.cs):
+ * connect() is a straight line of stage functions:
  *
- *   connect_control      rc_connect               ARM, /sess/init, /sess/ctrl
- *   connect_signin       rc_connect               the sign-in gate, SESSION_ID
- *   connect_senkusha     rc_connect               9297, its handshake and the two legs the console gates on
- *   connect_takion       rc_connect               9296, the stream's own association
- *   connect_keys         stream_session_exchange  protocol version, launch spec, SESSION_REQUEST/REPLY
- *   connect_stream_info  stream_session_exchange  sealing, verification, STREAM_INFO and its ack, the demuxer
+ *   connect_control      ARM, /sess/init, /sess/ctrl
+ *   connect_signin       the sign-in gate, SESSION_ID
+ *   connect_senkusha     9297, its handshake and the two legs the console gates on
+ *   connect_takion       9296, the stream's own association
+ *   connect_keys         protocol version, launch spec, SESSION_REQUEST/REPLY
+ *   connect_stream_info  sealing, verification, STREAM_INFO and its ack, the demuxer
  *
- * pump() is the PS3's hold loop (the tail of stream_session_exchange) with its body split into drain_av
- * (drain_av), poll_stream_control (inline in that loop) and send_periodic (send_periodic). client_end()
- * is the teardown at the end of rc_connect.
+ * pump() runs drain_av, poll_stream_control and send_periodic. client_end() is the teardown.
  *
- * WHAT A WAIT DOES. Every wait in connect() goes through client_tick(): it services the control session
- * (the console resets a session 15-30 s after heartbeat replies stop, and the Takion waits alone are
- * longer than that - rc_connect.c, service_control_tick) and pulls the host's commands. Anything that must end the
- * session is recorded with end_request() and every loop checks it, so a cancel, a console that closes
- * the control session, and a console that says DISCONNECT all leave by the same road.
+ * Every wait in connect() goes through client_tick(): it services the control session (the console
+ * resets a session 15-30 s after heartbeat replies stop) and pulls the host's commands. Anything that
+ * must end the session is recorded with end_request() and every loop checks it.
  *
- * THE RENDEZVOUS ROUTE (halyard_client.h, "THE RENDEZVOUS ROUTE") reuses every stage above and changes
- * three things, each ported from HalyardStreamingSession and HalyardAccountConsoleSession:
+ * The rendezvous route (halyard_client.h, "The rendezvous route") reuses every stage and changes these:
  *
  *   connect_control      over the control leg's 9303 association (halyard_dgram_session.h), no ARM probe
- *   connect_media        new: the A/V leg - its socket, STUN, the host's media negotiation (poll_media),
- *                        the prelude, and up to 8 s for SESSION_ID (StartStreamingAsync)
- *   connect_senkusha     on the A/V leg's socket rather than a socket of its own (RunSenkushaAsync)
- *   connect_stream_ready new: PROBE_REPORT, then up to 10 s for STREAM_READY (SendProbeReportAsync)
+ *   connect_media        new: the A/V leg's socket, STUN, the host's media negotiation (poll_media),
+ *                        the prelude, and up to 8 s for SESSION_ID
+ *   connect_senkusha     on the A/V leg's socket, not a socket of its own
+ *   connect_stream_ready new: PROBE_REPORT, then up to 10 s for STREAM_READY
  *   connect_takion       on the A/V leg's socket, reading only the console's endpoint
  *
- * WHAT IS NOT HERE, deliberately:
+ * Not here:
  *   - discovery, wake and re-addressing: the host supplies an address for an awake console
  *   - senkusha's echo and MTU probes: the declared rtt falls back to the PROTOCOL_VERSION round trip,
- *     which is the PS3's own fallback (rc_connect.c, senkusha_echo_probe), and the MTU to the declared 1454
- *   - CORRUPT_FRAME feedback (.NET sends it on loss; the core has no builder for it)
- *   - CONNECTION_QUALITY: the PS3's trigger is a cellVdec slice count, and the units are [X]
- *   - the 720p cap and the ECDH "control experiment" (rc_connect.c, stream_session_exchange): cellVdec
- *     and a PS3 stack question respectively, not protocol
+ *     and the MTU to the declared 1454
+ *   - CORRUPT_FRAME feedback: the core has no builder for it
+ *   - CONNECTION_QUALITY: the units are [X]
  *   - the stall policy: the host reads both clocks in halyard_client_stats and decides
  */
 #include "halyard_client.h"
@@ -72,70 +62,51 @@
 #include <netinet/in.h>
 #include <unistd.h>
 
-/* The two UDP ports, in the order the console requires them (rc_connect.c, RC_SENKUSHA_PORT). */
+/* The two UDP ports, in the order the console requires them. */
 #define CLIENT_SENKUSHA_PORT 9297u
 #define CLIENT_STREAM_PORT   9296u
 
-/*
- * Senkusha's whole budget, handshake and legs together: .NET's 8 s box (RunSenkushaAsync). The PS3
- * bounds only the handshake (10 x 300 ms) and each reply (5 s), which on a console that answers the
- * handshake and then goes quiet costs two further five-second waits before a non-fatal step gives up.
- */
+/* Senkusha's whole budget, handshake and legs together. */
 #define CLIENT_SENKUSHA_BUDGET_MS 8000u
 
 /* One control reply on a Takion channel, and STREAM_INFO, which answers nothing and arrives when the
- * console's encoder is ready (rc_connect.c, RC_TAKION_REPLY_MS and RC_STREAM_INFO_WAIT_MS). */
+ * console's encoder is ready. */
 #define CLIENT_TAKION_REPLY_MS   5000u
 #define CLIENT_STREAM_INFO_MS   10000u
 
-/* The sign-in gate: five attempts, eight seconds each (rc_connect.c, RC_SIGNIN_ATTEMPTS and
- * RC_SIGNIN_WAIT_MS, and .NET's MaxSignInAttempts/SignInAttemptTimeout, which the PS3 took them from). */
+/* The sign-in gate: five attempts, eight seconds each. */
 #define CLIENT_SIGNIN_ATTEMPTS 5
 #define CLIENT_SIGNIN_WAIT_MS  8000u
 
 /*
- * After an ACCEPTED passcode, how long SESSION_ID may take. Separate from the per-attempt wait above
- * because the two answer different questions: that one is "did the console hear the passcode", this one
- * is "how long does a signed-in console take to offer a session", and the second depends on how awake it
- * was. Measured on a PS5 over the internet on 2026-09-25: woken from rest by the account's command, it
- * sent nothing for 8.5 s after accepting, which the 8 s per-attempt wait would fail. The same
- * console, already awake, sent SESSION_ID 1 s after accepting. The wait ends the moment SESSION_ID
- * arrives, so a longer budget costs only a failure's time, never a success's.
+ * After an accepted passcode, how long SESSION_ID may take. A console woken from rest has taken 8.5 s,
+ * longer than the per-attempt wait above. The wait ends the moment SESSION_ID arrives.
  */
 #define CLIENT_SESSION_AFTER_LOGIN_MS 30000u
 
-/* The stream channel's loss-report cadence (rc_connect.c, RC_LOSS_REPORT_INTERVAL_MS; HalyardTakionStream LossReportInterval).
- * The report window is also the stats window. */
+/* The stream channel's loss-report cadence. The report window is also the stats window. */
 #define CLIENT_LOSS_REPORT_MS  200u
 
-/* A/V datagrams taken per drain before yielding (rc_connect.h RC_AV_DRAIN_BURST, b91), and how many
- * drain-and-poll rounds one pump may run before it returns to the host. */
+/* A/V datagrams taken per drain before yielding, and how many drain-and-poll rounds one pump may run
+ * before it returns to the host. */
 #define CLIENT_DRAIN_BURST  256
 #define CLIENT_PUMP_ROUNDS    8
 
 /* Control-session events handled per service: enough to drain a burst without letting a flood own the
- * thread (signin_pump's 32, in rc_connect.c). */
+ * thread. */
 #define CLIENT_CONTROL_STEPS 32
 
-/*
- * The longest pump() tells a host to wait. The PS3 sleeps 2 ms when idle (rc_connect.c, stream_session_exchange); a host
- * waiting on halyard_client_fds() is woken by traffic anyway, and one that merely sleeps must not sleep
- * past a burst's worth of socket buffer.
- */
+/* The longest pump() tells a host to wait. A host that merely sleeps must not sleep past a burst's worth
+ * of socket buffer. */
 #define CLIENT_MAX_WAIT_MS 10u
 
-/*
- * The declared MTU (rc_connect.c, RC_DECLARED_MTU, and .NET's LinkMetrics.VendorMtu). Senkusha's MTU
- * legs can confirm it; this client does not run them, so it declares the figure unmeasured.
- */
+/* The declared MTU. Senkusha's MTU legs can confirm it; this client does not run them, so it declares
+ * the figure unmeasured. */
 #define CLIENT_DECLARED_MTU 1454
 
 /*
- * The rendezvous route's two waits on the console, both non-fatal, as HalyardStreamingSession has them:
- * SESSION_ID after the A/V prelude (measured 2.3-2.9 s across three captured sessions, so about triple
- * the longest: SessionReadyWindow), and STREAM_READY after PROBE_REPORT (0.5-1.5 s: StreamReadyWindow).
- * Neither ends the session on expiry, because a console that never sends one is better diagnosed by what
- * SESSION_REPLY then says than by a timeout that hides it.
+ * The rendezvous route's two waits on the console: SESSION_ID after the A/V prelude (measured 2.3-2.9 s)
+ * and STREAM_READY after PROBE_REPORT (0.5-1.5 s). Neither ends the session on expiry.
  */
 #define CLIENT_SESSION_READY_WINDOW_MS  8000u
 #define CLIENT_STREAM_READY_WINDOW_MS  10000u
@@ -199,8 +170,8 @@ struct halyard_client {
     uint64_t packets_received, packets_lost;
     uint64_t video_frames, audio_frames, keyframes;
 
-    /* Scratch, here rather than on a stack: the launch spec, its base64 and the request built from them
-     * are ~8 KB together, which breaches a console port's frame limit (rc_connect.c, g_launch_spec). */
+    /* Scratch, here and not on a stack: the launch spec, its base64 and the request built from them are
+     * ~8 KB together, which breaches a console port's frame limit. */
     char launch_spec[HALYARD_LAUNCH_SPEC_MAX];
     char launch_spec_b64[HALYARD_LAUNCH_SPEC_B64_MAX];
     uint8_t request[HALYARD_LAUNCH_SPEC_B64_MAX + 512];
@@ -238,7 +209,7 @@ static void client_log(halyard_client *c, int level, const char *fmt, ...)
     c->cb.log(c->cb.user, level, c->log_line);
 }
 
-/* The core's own rc_log lines, delivered through the host's callback - see rc_log_set_sink. */
+/* An rc_log sink (rc_log_set_sink): delivers the core's own log lines through the host's callback. */
 static void client_rc_log_sink(void *user, const char *line)
 {
     halyard_client *c = (halyard_client *)user;
@@ -247,8 +218,7 @@ static void client_rc_log_sink(void *user, const char *line)
         c->cb.log(c->cb.user, HALYARD_CLIENT_LOG_INFO, line);
 }
 
-/* The mbedtls-shaped RNG the negotiator wants: 0 on success, the inverse of rc_random_bytes. Local rather
- * than rc_random_rng_callback because that adaptor lives in each port, not in the core. */
+/* The RNG callback the negotiator wants: 0 on success, the inverse of rc_random_bytes. */
 static int client_rng(void *ctx, uint8_t *out, size_t length)
 {
     (void)ctx;
@@ -293,8 +263,8 @@ static int send_bare(halyard_client *c, uint32_t type, unsigned channel)
     return length > 0u && takion_channel_send(&c->stream, channel, message, length);
 }
 
-/* The console starts every stream HEARTBEAT exchange and the client answers each one (cap48). A failed
- * reply is not fatal: the next heartbeat gets its answer. */
+/* The console starts every stream HEARTBEAT exchange and the client answers each one. A failed reply is
+ * not fatal: the next heartbeat gets its answer. */
 static void answer_heartbeat(halyard_client *c)
 {
     if (send_bare(c, TAKION_CONTROL_HEARTBEAT, TAKION_CHANNEL_SESSION))
@@ -303,10 +273,7 @@ static void answer_heartbeat(halyard_client *c)
 
 /* ---- The control session, and the host's commands ---------------------------------------------------- */
 
-/*
- * What the control session said, absorbed. Ported from signin_absorb (rc_connect.c), minus
- * its per-frame logging of every heartbeat.
- */
+/* Absorbs what the control session said. */
 static void absorb(halyard_client *c, const halyard_control_event *ev)
 {
     if (ev->kind == HALYARD_CONTROL_EVENT_SESSION_READY) {
@@ -316,24 +283,21 @@ static void absorb(halyard_client *c, const halyard_control_event *ev)
     if (ev->kind != HALYARD_CONTROL_EVENT_MESSAGE)
         return;
 
-    /* RunCtrlKeepAliveAsync's TypeStreamReady case: the rendezvous route's A/V leg waits on this. */
+    /* The rendezvous route's A/V leg waits on this. */
     if (ev->type == HALYARD_CTRL_TYPE_STREAM_READY) {
         c->stream_ready = 1;
         return;
     }
 
-    /* b39 confirmed the gate on hardware: one frame of type 0x0004, no heartbeats, no SESSION_ID. */
+    /* The sign-in gate: one frame of type 0x0004, no heartbeats, no SESSION_ID. */
     if (ev->type == HALYARD_CTRL_TYPE_LOGIN_PROMPT) {
         c->login_prompt = 1;
         c->result.login_prompted = 1;
         return;
     }
 
-    /*
-     * The console's verdict on a passcode: one byte, which the .NET side established by controlled
-     * experiment (HALYARD_CTRL_LOGIN_ACCEPTED/REJECTED). A third value is reported as unknown rather
-     * than rounded to either.
-     */
+    /* The console's verdict on a passcode: one byte (HALYARD_CTRL_LOGIN_ACCEPTED/REJECTED). A third value
+     * is reported as unknown. */
     if (ev->type == HALYARD_CTRL_TYPE_LOGIN && ev->plaintext_length > 0u) {
         uint8_t byte = ev->plaintext[0];
 
@@ -422,10 +386,8 @@ static int client_abort(void *ctx)
  * Waits for one control message of `want_type` on a Takion channel, ticking throughout. Returns 1 with
  * the message (borrowed until the next poll of that channel), 0 on timeout, abort or error.
  *
- * Here rather than takion_channel_await_control because this one can be cancelled, and because on the
- * stream channel a DISCONNECT is an answer: the console hanging up with a reason (a rejected launch spec
- * does exactly that - takion_control_proto.h) should end the session with that reason, not after five
- * seconds as a timeout. On senkusha a channel error is not fatal; on the stream it is.
+ * On the stream channel a DISCONNECT ends the session with the console's reason (a rejected launch spec
+ * does exactly that). On senkusha a channel error is not fatal; on the stream it is.
  */
 static int await_control(halyard_client *c, takion_reliable_channel *ch, int is_stream, uint32_t want_type,
                          unsigned timeout_ms, const uint8_t **out_message, size_t *out_length)
@@ -490,11 +452,10 @@ static int await_control(halyard_client *c, takion_reliable_channel *ch, int is_
 /* ---- Stage 1: the control session -------------------------------------------------------------------- */
 
 /*
- * The control-session block of rc_connect (rc_connect.c). The PS3's TCP pre-flight (tcp_port_accepts)
- * is not ported: rc_tcp_connect has a deadline of its own.
+ * Opens the control session.
  *
  * [X] halyard_control_session_open returns only a bool, so a console refusing /sess and a socket that
- * failed are the same ending here - CHANNEL_ERROR - and its log lines are what tell them apart.
+ * failed are the same ending here, CHANNEL_ERROR, and its log lines are what tell them apart.
  */
 static int connect_control_rendezvous(halyard_client *c);
 
@@ -518,7 +479,7 @@ static int connect_control(halyard_client *c)
 /* ---- Stage 2: the sign-in gate ----------------------------------------------------------------------- */
 
 /* Services until the console says something that ends the wait. verdict_new is one of those things, so
- * THE CALLER MUST CLEAR IT when it reads it, or the next wait returns at once (rc_connect.c, signin_wait). */
+ * the caller must clear it when it reads it, or the next wait returns at once. */
 static void signin_wait(halyard_client *c, uint64_t until)
 {
     while (rc_time_ms() < until && !c->session_ready && !c->verdict_new) {
@@ -531,10 +492,9 @@ static void signin_wait(halyard_client *c, uint64_t until)
 }
 
 /*
- * Asks the host for a passcode, servicing the session for as long as the person takes - the PS3's
- * keyboard pump hook (rc_connect.c, signin_pump) without the keyboard. No timeout of its own:
- * the console's heartbeats are answered throughout, and the host can cancel. Returns 1 with digits in
- * `out`, 0 having requested an end.
+ * Asks the host for a passcode, servicing the session for as long as the person takes. No timeout of its
+ * own: the console's heartbeats are answered throughout, and the host can cancel. Returns 1 with digits
+ * in `out`, 0 having requested an end.
  */
 static int ask_passcode(halyard_client *c, int retry, char *out, size_t out_size)
 {
@@ -564,11 +524,9 @@ static int ask_passcode(halyard_client *c, int retry, char *out, size_t out_size
 }
 
 /*
- * The passcode loop of rc_connect (rc_connect.c), which follows HalyardStreamingSession.EnsureSignedInAsync.
- * The stored passcode stands in for the first attempt when the record has one, so a rig that carries one
- * never asks anybody. A refusal asks the host again with `retry` counting refusals; silence re-submits
- * the same digits (the PS3's choice: "the same passcode may simply not have landed"), each submit at a
- * fresh counter, which halyard_control_session_submit_login guarantees.
+ * The passcode loop. The stored passcode stands in for the first attempt when the record has one. A
+ * refusal asks the host again with `retry` counting refusals; silence re-submits the same digits, each
+ * submit at a fresh counter, which halyard_control_session_submit_login guarantees.
  */
 static int signin_passcode(halyard_client *c)
 {
@@ -592,7 +550,7 @@ static int signin_passcode(halyard_client *c)
         if (c->end_pending != HALYARD_CLIENT_END_NONE)
             return 0;
 
-        /* Armed before the submit: on a LAN the answer comes in milliseconds (the .NET note). */
+        /* Armed before the submit: on a LAN the answer comes in milliseconds. */
         c->verdict_new = 0;
         c->result.login_verdict = -1;
         if (!halyard_control_session_submit_login(&c->control, pin, strlen(pin))) {
@@ -625,8 +583,8 @@ static int signin_passcode(halyard_client *c)
                 continue;
             }
             if (verdict == 1) {
-                /* Accepted, and SESSION_ID does not always follow at once - about five seconds on the
-                 * rendezvous route while the console renegotiates (the .NET note). */
+                /* Accepted, and SESSION_ID does not always follow at once: about five seconds on the
+                 * rendezvous route while the console renegotiates. */
                 reach(c, HALYARD_CLIENT_STAGE_SIGNED_IN);
                 announce(c, HALYARD_CLIENT_STAGE_SESSION_READY);
                 /* The rendezvous route waits less here and does not insist: see connect_signin. */
@@ -647,14 +605,11 @@ static int signin_passcode(halyard_client *c)
 }
 
 /*
- * The sign-in block of rc_connect (rc_connect.c). Waits for SESSION_ID or a LOGIN_PROMPT, whichever comes first, inside
- * signin_prompt_window_ms (the PS3's 20 s: b36). A console that never asks has "signed in" by not
- * asking.
+ * Waits for SESSION_ID or a LOGIN_PROMPT, whichever comes first, inside signin_prompt_window_ms. A
+ * console that never asks has "signed in" by not asking.
  *
- * SESSION_ID IS REQUIRED BY DEFAULT, because on hardware a console that has not sent it silently drops
- * every Takion INIT, so trying anyway turns an authorisation failure into what looks like a transport one
- * (rc_connect.c, rc_connect; the 3DS port's same finding). .NET's claim that a LAN console streams without
- * it is [X]; require_session_ready < 0 follows .NET instead.
+ * SESSION_ID is required by default: on hardware a console that has not sent it silently drops every
+ * Takion INIT. That a LAN console streams without it is [X]; require_session_ready < 0 does not wait.
  */
 static int connect_signin(halyard_client *c)
 {
@@ -677,21 +632,17 @@ static int connect_signin(halyard_client *c)
     reach(c, HALYARD_CLIENT_STAGE_SIGNED_IN);
 
     /*
-     * THE RENDEZVOUS ROUTE DOES NOT WAIT HERE for SESSION_ID: the console sends it only after the A/V leg's
-     * prelude, which connect_media runs. The exception is a passcode, after which it does come here - about
-     * five seconds later, while the console renegotiates the connection - and .NET's EnsureSignedInAsync
-     * fails the session when it does not ("accepted the passcode but didn't start a session").
+     * The rendezvous route does not wait here for SESSION_ID: the console sends it only after the A/V
+     * leg's prelude, which connect_media runs. The exception is a passcode, after which it does come
+     * here, about five seconds later, while the console renegotiates the connection.
      */
     if (c->is_rendezvous) {
         if (c->session_ready)
             reach(c, HALYARD_CLIENT_STAGE_SESSION_READY);
         /*
-         * AFTER A PASSCODE, SESSION_ID MAY STILL WAIT FOR THE A/V LEG. .NET fails the session here, and an
-         * awake console bears it out by sending SESSION_ID 1 s after the passcode. A console woken from
-         * rest by the account's command did not, on 2026-09-25: it accepted the passcode, and 30 s later
-         * had still sent nothing. An unlocked console on this route sends SESSION_ID only after the A/V
-         * prelude, and connect_media waits for it there without insisting. So a woken console is
-         * given the same chance rather than failed. [X] that a stream from rest then comes up.
+         * After a passcode, SESSION_ID may still wait for the A/V leg: a console woken from rest accepted
+         * the passcode and 30 s later had still sent nothing. connect_media waits for it after the prelude
+         * without insisting, so the session is not failed here. [X] that a stream from rest then comes up.
          */
         if (c->login_prompt && !c->session_ready)
             client_log(c, HALYARD_CLIENT_LOG_WARN,
@@ -715,19 +666,15 @@ static int connect_signin(halyard_client *c)
 /* ---- Stage 3: senkusha ------------------------------------------------------------------------------- */
 
 /*
- * The legs the console GATES ON (rc_connect.c, senkusha_legs, from ports/ripcord-3ds): PROTOCOL_VERSION,
- * then a keyless SESSION exchange whose whole purpose is to have happened. The echo and MTU legs
- * (senkusha_echo_probe and senkusha_mtu_probe there) are not run here.
+ * The legs the console gates on: PROTOCOL_VERSION, then a keyless SESSION exchange whose whole purpose
+ * is to have happened. The echo and MTU legs are not run here.
  *
- * The version round trip is timed: answering it asks the console for essentially no work, so it is nearly
- * all path time - the PS3's fallback RTT sample, and the one this client declares.
+ * The version round trip is timed: it is nearly all path time, and is the RTT this client declares.
  */
 static void senkusha_legs(halyard_client *c, uint64_t box)
 {
-    /*
-     * PROTOCOL_VERSION_REQUEST{supportedVersions=[9]} as the PS3's literal: field 31 length-delimited is
-     * (31 << 3) | 2 = 250, a TWO-byte varint tag. client_test checks it against the builder.
-     */
+    /* PROTOCOL_VERSION_REQUEST{supportedVersions=[9]}. Field 31 length-delimited is (31 << 3) | 2 = 250,
+     * a two-byte varint tag. client_test checks it against the builder. */
     static const uint8_t kVersionRequest[] = { 0x08, 0x1F, 0xFA, 0x01, 0x02, 0x08, 0x09 };
     takion_session_request request;
     const uint8_t *reply;
@@ -756,9 +703,8 @@ static void senkusha_legs(halyard_client *c, uint64_t box)
     request.session_key_length = 0;
     request.launch_spec_json = "";
     request.launch_spec_json_length = 0;
-    /* Present and empty, as the vendor sends it: its keyless senkusha SESSION_REQUEST carries encryptedKey
-     * as `22 00` in every instance in cap53 (frames 10030, 14662, 42854) and cap54 (3808). The stream's
-     * own request carries a different value (takion_session_negotiator.c); do not copy it here. */
+    /* Present and empty, as the vendor sends it: the keyless senkusha SESSION_REQUEST carries encryptedKey
+     * as `22 00`. The stream's own request carries a different value (takion_session_negotiator.c). */
     request.encrypted_key = (const uint8_t *)"";
     request.encrypted_key_length = 0;
 
@@ -773,8 +719,8 @@ static void senkusha_legs(halyard_client *c, uint64_t box)
         c->result.senkusha_ok = 1;
 }
 
-/* The senkusha block of rc_connect, and takion_bring_up (rc_connect.c). Non-fatal throughout, as in both references: a
- * failed senkusha leaves the stream to be attempted, and its own failure is the one that ends things. */
+/* Brings senkusha up. Non-fatal throughout: a failed senkusha leaves the stream to be attempted, and its
+ * own failure is the one that ends things. */
 static int connect_senkusha(halyard_client *c)
 {
     struct sockaddr_in peer;
@@ -785,11 +731,10 @@ static int connect_senkusha(halyard_client *c)
 
     if (c->is_rendezvous) {
         /*
-         * On the A/V leg's own socket, as the captured client does: a first Takion association there, torn
-         * down, then a second for the stream. On this route :9297 answers nobody who has not completed a
-         * prelude on it, so the LAN's fresh socket would only ever time out - and skipping senkusha got a
-         * SESSION_REPLY with no key at all (StartStreamingAsync). Nothing is sent to tear it down, as
-         * HalyardSenkusha.DisposeAsync sends nothing; its stale datagrams fail the stream's tag check.
+         * On the A/V leg's own socket: a first Takion association there, then a second for the stream.
+         * On this route :9297 answers nobody who has not completed a prelude on it, and skipping senkusha
+         * gets a SESSION_REPLY with no key. Nothing is sent to tear it down; its stale datagrams fail the
+         * stream's tag check.
          */
         client_log(c, HALYARD_CLIENT_LOG_INFO, "client: senkusha bring-up on the A/V leg");
         c->phase_deadline_ms = box;
@@ -826,8 +771,7 @@ static int connect_senkusha(halyard_client *c)
 
 /* ---- Stage 4: the stream's Takion -------------------------------------------------------------------- */
 
-/* The stream-association block of rc_connect (rc_connect.c), with .NET's budget (100 x 300 ms per phase,
- * cap55) and receive buffer. */
+/* Opens the stream's Takion association. */
 static int connect_takion(halyard_client *c)
 {
     struct sockaddr_in peer;
@@ -849,7 +793,7 @@ static int connect_takion(halyard_client *c)
             end_request(c, HALYARD_CLIENT_END_CHANNEL_ERROR);
             return 0;
         }
-        /* Reported, not assumed: SO_RCVBUF is a hint (rc_udp.h), and b128 found lv2 granting 124,800 of 1 MB. */
+        /* Reported, not assumed: SO_RCVBUF is a hint (rc_udp.h), and a platform may grant far less. */
         c->result.rcvbuf_asked = c->config.rcvbuf_bytes;
         c->result.rcvbuf_granted = rc_udp_rcvbuf_actual(c->stream_sock);
 
@@ -871,18 +815,16 @@ static int connect_takion(halyard_client *c)
 /* ---- Stage 5: the key agreement ---------------------------------------------------------------------- */
 
 /*
- * The key-agreement half of stream_session_exchange (rc_connect.c).
+ * The key agreement.
  *
- * The version is negotiated on THIS channel first and the console's choice used, because the ECDH curve
- * follows the negotiated version (b51: a key on a curve the console had not picked, whose signature
- * verified anyway). The launch spec travels encrypted under the control session's field cipher at counter
- * 0 - wire-confirmed, "do not fix the counter" (HalyardStreamingSession.BuildSessionRequest) - and the
- * handshake key inside it is what the console's ECDH signature is checked under, which is why
- * accept_reply refusing a bad signature is the check that matters.
+ * The version is negotiated on this channel first and the console's choice used, because the ECDH curve
+ * follows the negotiated version. The launch spec travels encrypted under the control session's field
+ * cipher at counter 0, wire-confirmed: do not change the counter. The handshake key inside it is what the
+ * console's ECDH signature is checked under.
  */
 static int connect_keys(halyard_client *c)
 {
-    /* TakionSessionNegotiator.cs's list; 12 is absent there and here (rc_connect.c, stream_session_exchange). */
+    /* The versions offered. 12 is not one of them. */
     static const uint32_t kSupportedVersions[] = { 9u, 10u, 11u, 13u, 14u, 15u, 16u, 17u };
     halyard_launch_spec_params params;
     uint8_t version_message[64];
@@ -903,7 +845,7 @@ static int connect_keys(halyard_client *c)
                          &message, &message_length)) {
         uint32_t agreed = 0u;
 
-        /* A missing field is not an error: fall back to what was asked for, as the reference does. */
+        /* A missing field is not an error: fall back to what was asked for. */
         if (takion_control_parse_protocol_version_ack(message, message_length, &agreed) && agreed != 0u)
             version = agreed;
     }
@@ -923,8 +865,7 @@ static int connect_keys(halyard_client *c)
     params.fps = c->config.fps;
     params.bitrate_kbps = c->config.bitrate_kbps;
     params.mtu = CLIENT_DECLARED_MTU;
-    /* The PS3's fallback (rc_connect.c, senkusha_echo_probe); .NET declares 0 until its echo probe measures. b115 is
-     * why a measured figure beats 0: the console plans its rate against it. */
+    /* The version round trip. A measured figure beats 0: the console plans its rate against it. */
     params.rtt_ms = c->result.version_rtt_ms;
     params.is_hevc = c->config.allow_hevc;
     /* HDR is an HEVC profile, and "HDR" in the launch spec is itself an inference, never observed [X]. */
@@ -978,8 +919,8 @@ static int connect_keys(halyard_client *c)
     ok = 1;
 
 done:
-    /* The handshake key does not outlive this function, whatever happened (rc_connect.c, stream_session_exchange), and
-     * nor does the launch spec that carried it. */
+    /* The handshake key does not outlive this function, whatever happened, and nor does the launch spec
+     * that carried it. */
     memset(c->handshake_key, 0, sizeof(c->handshake_key));
     memset(c->launch_spec, 0, sizeof(c->launch_spec));
     memset(c->launch_spec_b64, 0, sizeof(c->launch_spec_b64));
@@ -1001,7 +942,7 @@ static void on_video_frame(void *userdata, const uint8_t *data, size_t length, i
     if (is_keyframe) {
         c->keyframes++;
         /* Cleared on arrival, not when the request went out: a request that produced nothing has not
-         * fixed anything (rc_connect.c, on_video_frame). */
+         * fixed anything. */
         halyard_client_idr_keyframe(&c->idr);
     }
     c->cb.video_frame(c->cb.user, data, length, is_keyframe);
@@ -1020,8 +961,8 @@ static void on_audio_frame(void *userdata, const uint8_t *data, size_t length)
         c->cb.audio_frame(c->cb.user, data, length);
 }
 
-/* Loss breaks the reference chain until the next keyframe, which the console sends only when asked
- * (b90). Arm the latch and ask now, throttled (rc_connect.c, on_video_loss). */
+/* Loss breaks the reference chain until the next keyframe, which the console sends only when asked.
+ * Arm the latch and ask now, throttled. */
 static void on_video_loss(void *userdata, int first_frame_index, int last_frame_index)
 {
     halyard_client *c = (halyard_client *)userdata;
@@ -1033,23 +974,17 @@ static void on_video_loss(void *userdata, int first_frame_index, int last_frame_
 }
 
 /*
- * The rest of stream_session_exchange (rc_connect.c), from sealing to the demuxer; each parenthesis
- * below names that function.
+ * From sealing to the demuxer.
  *
- * SEALING ON BEFORE ANYTHING ELSE GOES OUT: from here the console authenticates every control packet, SACKs
- * included, and the channel routes all of them through one callback, so arming it here makes the SACKs
- * right by construction. VERIFICATION ENFORCED from the start: b70 checked 14 of 14 incoming packets, and
- * the PS3 has enforced since (stream_session_exchange). INPUT SENDABLE only now, at exactly the moment the
- * sealer is armed (stream_session_exchange).
+ * Sealing goes on before anything else goes out: from here the console authenticates every control
+ * packet, SACKs included, and the channel routes all of them through one callback. Verification is
+ * enforced from the start. Input becomes sendable only now, when the sealer is armed.
  *
- * STREAM_INFO is acked whether or not it parsed - the ack says "received" (stream_session_exchange) - and
- * the demuxer is built here, because the parameter sets arrive here and not in the video stream. It is built
- * even when STREAM_INFO did not parse, where the PS3 leaves it unbuilt: a stream with no parameter sets is still
- * audio, and a host that cannot decode the video can say so.
+ * STREAM_INFO is acked whether or not it parsed (the ack says "received"), and the demuxer is built
+ * here, because the parameter sets arrive here and not in the video stream. It is built even when
+ * STREAM_INFO did not parse: a stream with no parameter sets is still audio.
  *
- * THE ACK GOES ON CHANNEL 9, which the .NET reference records as wire-confirmed (TakionDataChunk
- * ChannelStreamInfo) and the 3DS port uses on hardware. The PS3 sends it on channel 1 and was accepted
- * too; this follows the capture.
+ * The ack goes on channel 9, wire-confirmed. Channel 1 was accepted on hardware too.
  */
 static int connect_stream_info(halyard_client *c)
 {
@@ -1129,8 +1064,7 @@ static void begin_streaming(halyard_client *c)
 {
     uint64_t now = rc_time_ms();
 
-    /* ARMED AT THE START, because at the start we are blind by definition (b141; rc_connect.c,
-     * stream_session_exchange). */
+    /* Armed at the start: no keyframe has arrived yet. */
     halyard_client_idr_reset(&c->idr);
     halyard_client_idr_arm(&c->idr);
 
@@ -1143,7 +1077,6 @@ static void begin_streaming(halyard_client *c)
     c->streaming = 1;
 }
 
-/* request_idr (rc_connect.c). */
 static void send_idr(halyard_client *c, uint64_t now)
 {
     if (!c->streaming)
@@ -1153,10 +1086,9 @@ static void send_idr(halyard_client *c, uint64_t now)
 }
 
 /*
- * send_input (rc_connect.c), without the PS3's in-session menu and synthesised PS press: those
- * are a front end's, and a host that wants one neutralises the state before handing it over. Nothing is
- * sent when poll_input says no controller - neutral is a position, and absence is a different statement
- * (send_input there). The sealer encrypts and tags input together, at the sealer's shared keystream offset.
+ * Sends the pad state. Nothing is sent when poll_input says no controller: neutral is a position, and
+ * absence is a different statement. The sealer encrypts and tags input together, at the sealer's shared
+ * keystream offset.
  */
 static void send_input(halyard_client *c, uint64_t now)
 {
@@ -1208,22 +1140,18 @@ static void report_stats(halyard_client *c, uint64_t now)
     c->window_bytes = 0u;
 }
 
-/*
- * send_periodic (rc_connect.c): the things owed to the console on a clock, checked wherever
- * there is a moment - including between drained packets, which is what lets the drain bound be sized
- * for a burst alone.
- */
+/* The things owed to the console on a clock, checked wherever there is a moment, including between
+ * drained packets. */
 static void send_periodic(halyard_client *c)
 {
     uint64_t now = rc_time_ms();
 
-    /* Input is a wall-clock activity, not tied to how much video is arriving
-     * (rc_connect.c, send_input). */
+    /* Input is a wall-clock activity, not tied to how much video is arriving. */
     if (c->cb.poll_input != NULL && halyard_client_timer_due(&c->next_input_ms, now, HALYARD_CLIENT_INPUT_POLL_MS))
         send_input(c, now);
 
-    /* Loss reports: what arrived and what did not. take_packet_stats RESETS on read, so each
-     * report covers its own window (rc_connect.c, send_periodic). The stats window rides the same tick. */
+    /* Loss reports: what arrived and what did not. take_packet_stats resets on read, so each report
+     * covers its own window. The stats window rides the same tick. */
     if (halyard_client_timer_due(&c->next_loss_report_ms, now, CLIENT_LOSS_REPORT_MS)) {
         long got = 0, missed = 0;
         uint8_t report[TAKION_LOSS_REPORT_SIZE];
@@ -1244,16 +1172,14 @@ static void send_periodic(halyard_client *c)
         report_stats(c, now);
     }
 
-    /* Still blind? Ask again (rc_connect.c, send_periodic): the request is a demand for the repair, not an
-     * acknowledgement. */
+    /* Still waiting for a keyframe? Ask again. */
     send_idr(c, now);
 }
 
 /*
- * drain_av (rc_connect.c). PEEK, because one socket carries the control association and A/V
- * both: base type 0 is control and belongs to takion_channel_poll, anything else is taken here. The
- * probe's second GMAC pass (in drain_av there) is not ported: the demuxer verifies and decrypts through its own
- * crypto seam, and b137 measured what paying twice cost.
+ * Drains A/V. Peeks first, because one socket carries the control association and A/V both: base type 0
+ * is control and belongs to takion_channel_poll, anything else is taken here. The demuxer verifies and
+ * decrypts through its own crypto seam.
  */
 static int drain_av(halyard_client *c)
 {
@@ -1267,9 +1193,9 @@ static int drain_av(halyard_client *c)
         send_periodic(c);
 
         if (c->filter_peer) {
-            /* The rendezvous A/V socket: only the console's endpoint is the console (HalyardTakionStream.
-             * ReceiveLoopAsync's RemoteEndPoint check). Anything else is taken and dropped, and is not
-             * activity. Counted against the burst, so a flood cannot hold the pump here. */
+            /* The rendezvous A/V socket: only the console's endpoint is the console. Anything else is
+             * taken and dropped, and is not activity. Counted against the burst, so a flood cannot hold
+             * the pump here. */
             struct sockaddr_in from;
             socklen_t from_length = (socklen_t)sizeof(from);
 
@@ -1307,8 +1233,8 @@ static int drain_av(halyard_client *c)
     return drained;
 }
 
-/* The control half of the hold loop (rc_connect.c, stream_session_exchange), plus the console's DISCONNECT. Returns 1 if
- * a whole message arrived. */
+/* Polls the stream's control channel, including the console's DISCONNECT. Returns 1 if a whole message
+ * arrived. */
 static int poll_stream_control(halyard_client *c)
 {
     unsigned channel = 0u;
@@ -1353,10 +1279,9 @@ static int poll_stream_control(halyard_client *c)
 /* ---- Ending ------------------------------------------------------------------------------------------ */
 
 /*
- * GOODBYE (rc_connect.c, rc_connect): REST_MODE on the control channel first, and only when asked - cap52
- * isolated it as the one difference between a rest-on and a rest-off disconnect - then the Takion
- * DISCONNECT, which is byte-identical either way. Both best-effort: a console that never sees them is no
- * worse off, so nothing is checked and nothing waits. Each is sent at most once.
+ * Goodbye: REST_MODE on the control channel first, and only when asked, then the Takion DISCONNECT, which
+ * is byte-identical either way. Both best-effort: nothing is checked and nothing waits. Each is sent at
+ * most once.
  */
 static void say_goodbye(halyard_client *c)
 {
@@ -1377,7 +1302,7 @@ static void say_goodbye(halyard_client *c)
     }
 }
 
-/* Teardown, once: goodbye, keys wiped, sockets closed (rc_connect.c, rc_connect), ENDED announced. */
+/* Teardown, once: goodbye, keys wiped, sockets closed, ENDED announced. */
 static void client_end(halyard_client *c)
 {
     if (c->ended)
@@ -1449,9 +1374,8 @@ static void media_leg_log(void *ctx, const char *line)
 }
 
 /*
- * HalyardDatagramControlOptions for a leg, with the one thing only C needs: every blocking 9303 stage ticks
- * the client, so the control session keeps answering heartbeats while the A/V leg's prelude runs, and a
- * host's cancel ends a stage at once rather than at its deadline.
+ * The datagram options for a leg. Every blocking 9303 stage ticks the client, so the control session
+ * keeps answering heartbeats while the A/V leg's prelude runs, and a host's cancel ends a stage at once.
  */
 static void leg_options(halyard_client *c, halyard_dgram_options *o, void (*log)(void *, const char *))
 {
@@ -1489,7 +1413,7 @@ static void describe_leg(const halyard_rendezvous_leg *leg, halyard_client_leg *
     }
 }
 
-/* Binds a leg and asks STUN about it: the half of HalyardAccountConsoleSession that precedes an OFFER. */
+/* Binds a leg and asks STUN about it. */
 static int open_leg(halyard_client *c, halyard_rendezvous_leg *leg, uint16_t port, int rcvbuf, const char *name)
 {
     rc_stun_gather_status gathered;
@@ -1519,10 +1443,9 @@ static int open_leg(halyard_client *c, halyard_rendezvous_leg *leg, uint16_t por
 }
 
 /*
- * HalyardStreamingSession.ConnectAsync's control plane, over HalyardDatagramSessionControlChannel: no ARM
- * probe (it arms a TCP listener this route does not use), RP-ConPath 3, and the request spelled as the
- * capture spells it. The prelude was begun by halyard_client_rendezvous_begin and is established by the
- * first open, which is idempotent, exactly as ConnectAsync's EstablishAsync is.
+ * The control plane over the 9303 association: no ARM probe (it arms a TCP listener this route does not
+ * use), RP-ConPath 3, and the request spelled as the captured client spells it. The prelude was begun by
+ * halyard_client_rendezvous_begin and is established by the first open, which is idempotent.
  */
 static int connect_control_rendezvous(halyard_client *c)
 {
@@ -1566,15 +1489,12 @@ static int wait_flag(halyard_client *c, const int *flag, unsigned window_ms)
 }
 
 /*
- * StartStreamingAsync's rendezvous branch, up to the senkusha probe, with PrepareStreamAsync inlined:
- *
- *   the A/V leg's own socket and STUN mapping - its own connection on its own port, so its own discovery
- *   (offering only the local candidate left the control plane working off-network while the media prelude
- *   went unanswered); then the host's media negotiation (NegotiateMediaAsync, through poll_media); then the
- *   same 88-byte prelude the control association opened with, on the socket Takion will use; then up to
- *   8 s for SESSION_ID, because the console does not serve Takion the moment the prelude finishes - every
- *   captured session sits quiet two to three seconds, sends SESSION_ID, and only then is a single Takion
- *   INIT answered. Waiting is non-fatal: a console that never sends it is diagnosed by what follows.
+ * The A/V leg, up to the senkusha probe: its own socket and STUN mapping (it is its own connection on its
+ * own port, and offering only the local candidate leaves the media prelude unanswered off-network); the
+ * host's media negotiation, through poll_media; the same 88-byte prelude the control association opened
+ * with, on the socket Takion will use; then up to 8 s for SESSION_ID. The console sits quiet two to three
+ * seconds after the prelude, sends SESSION_ID, and only then answers a Takion INIT. The wait is
+ * non-fatal.
  */
 static int connect_media(halyard_client *c)
 {
@@ -1605,15 +1525,10 @@ static int connect_media(halyard_client *c)
         if (c->end_pending != HALYARD_CLIENT_END_NONE)
             return 0;
         /*
-         * A LOGIN PROMPT THAT ARRIVED AFTER THE SIGN-IN WINDOW. This route's window is 1 s, and a console
-         * that has just been woken from rest brings its user up more slowly than that: on 2026-09-25 a
-         * connect from rest over the internet reached this wait with no prompt seen, and the console then
-         * never offered a media connection - consistent with a prompt arriving late, being absorbed by
-         * the control service, and the console waiting for a passcode nobody sent. Widening the window is
-         * not the answer, because SESSION_ID only comes after the A/V leg here, so an unlocked console
-         * would make every connect wait it out. So a late prompt is answered where it lands, with the same
-         * gate, and the wait for the media OFFER starts again from there. [X] that the prompt arrives late:
-         * none has been observed.
+         * A login prompt that arrived after the sign-in window, which is 1 s on this route: a console
+         * just woken from rest may bring its user up more slowly than that. It is answered here with the
+         * same gate, and the wait for the media OFFER starts again. [X] that the prompt arrives late: none
+         * has been observed.
          */
         if (c->login_prompt && !c->session_ready && c->result.login_attempts == 0) {
             client_log(c, HALYARD_CLIENT_LOG_WARN,
@@ -1670,7 +1585,7 @@ static int connect_media(halyard_client *c)
     if (c->session_ready)
         reach(c, HALYARD_CLIENT_STAGE_SESSION_READY);
     else
-        client_log(c, HALYARD_CLIENT_LOG_WARN, "client: no SESSION_ID after the A/V prelude - continuing, as .NET does");
+        client_log(c, HALYARD_CLIENT_LOG_WARN, "client: no SESSION_ID after the A/V prelude - continuing");
     return 1;
 }
 
@@ -1683,11 +1598,10 @@ static void put_be32(uint8_t *out, uint32_t value)
 }
 
 /*
- * SendProbeReportAsync, then the StreamReadyWindow wait. PROBE_REPORT is required on this route (without it
- * the console never sends STREAM_READY and answers SESSION_REQUEST with no key); its slots are .NET's
- * [bitrate, declared MTU, 0, rtt] and **[X]** which slot means what - the console was indifferent to all
- * values tried. The rtt here is senkusha's PROTOCOL_VERSION round trip, the figure the launch spec declares
- * too; .NET's is its echo probe's, which this client does not run.
+ * Sends PROBE_REPORT, then waits for STREAM_READY. PROBE_REPORT is required on this route (without it the
+ * console never sends STREAM_READY and answers SESSION_REQUEST with no key). Its slots are [bitrate,
+ * declared MTU, 0, rtt] and **[X]** which slot means what: the console was indifferent to all values
+ * tried. The rtt is senkusha's PROTOCOL_VERSION round trip, the figure the launch spec declares too.
  */
 static int connect_stream_ready(halyard_client *c)
 {
@@ -1742,7 +1656,7 @@ int halyard_client_rendezvous_begin(halyard_client *client,
         return 0;
 
     memcpy(c->local_hashed_id, local_hashed_id, sizeof(c->local_hashed_id));
-    /* The paired host on 9303, not the candidate: HalyardAccountConsoleSession's ControlEndpoint. */
+    /* The paired host on 9303, not the candidate. */
     if (halyard_dgram_host_header(c->record.host, HALYARD_WAN_CONTROL_PORT, c->host_header, sizeof(c->host_header))
         == 0u)
         return 0;

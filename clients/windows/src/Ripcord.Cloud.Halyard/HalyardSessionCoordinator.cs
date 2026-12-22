@@ -7,7 +7,7 @@ namespace Ripcord.Cloud.Halyard;
 /// <para><see cref="Data1"/>/<see cref="Data2"/> are the ephemeral field-cipher key/material (base64) this
 /// session sent to the console in the connect command; the console encrypts the account registration seed
 /// with them and returns it as <c>customData1</c> on the push channel, so the pairing layer needs them to
-/// recover the seed (see the protocol layer's <c>HalyardAccountSeedDelivery</c>).</para></summary>
+/// recover the seed.</para></summary>
 public sealed record HalyardConnectHandle(
     string SessionId, string ConsoleDuid, string AccountId, string Data1 = "", string Data2 = "");
 
@@ -38,20 +38,17 @@ public sealed class HalyardSessionCoordinator(HalyardCloudClient cloud) : IHalya
     {
         HalyardAccountInfo account = await _cloud.GetAccountInfoAsync(cancellationToken).ConfigureAwait(false);
 
-        // The push context ties the session to the push (WebSocket) channel. That channel exists
-        // (HalyardPushChannel, driven by HalyardWanRendezvous, which also carries the console's OFFER and the
-        // customData1 seed); this simplified BeginAsync is the wake/offer path and does not itself run it — on
-        // LAN we proceed via direct discovery, and the WAN connect uses the rendezvous. A fresh id keeps the
-        // session-manager call well-formed.
+        // The push context ties the session to the push (WebSocket) channel. This BeginAsync is the wake/offer
+        // path and does not run that channel itself: on LAN we proceed via direct discovery, and the WAN connect
+        // uses HalyardWanRendezvous. A fresh id keeps the session-manager call well-formed.
         string pushContextId = Guid.NewGuid().ToString();
         HalyardCloudSession session = await _cloud.CreateSessionAsync(pushContextId, cancellationToken).ConfigureAwait(false);
 
-        // The command carries `data1`/`data2` to the console: two ephemeral 16-byte values that are the
-        // account-registration seed-delivery key/material. Both are fresh random per connect; the console
-        // field-encrypts the registration seed with them and returns it as `customData1` (recovered by the
-        // pairing layer). They are opaque base64 here — this REST layer holds no crypto — but are retained on
-        // the handle so the pairing layer can decrypt the delivered seed. `data3` is unused (the command
-        // carries only two). See docs/protocol/ps5-cloud-session-api.md.
+        // The command carries `data1`/`data2` to the console: two ephemeral 16-byte values, fresh random per
+        // connect, that are the account-registration seed-delivery key/material. The console field-encrypts the
+        // registration seed with them and returns it as `customData1`. They are opaque base64 here and are
+        // retained on the handle so the pairing layer can decrypt the delivered seed. `data3` is unused (the
+        // command carries only two). See docs/protocol/ps5-cloud-session-api.md.
         string data1 = RandomSeed(), data2 = RandomSeed();
         await _cloud.SendConnectCommandAsync(
             console.Duid, account.AccountId, session.SessionId, "Windows", (data1, data2, ""), cancellationToken).ConfigureAwait(false);
@@ -66,20 +63,10 @@ public sealed class HalyardSessionCoordinator(HalyardCloudClient cloud) : IHalya
         => _cloud.LeaveSessionAsync(handle.SessionId, cancellationToken);
 
     /// <summary>
-    /// Wake a console without going on to negotiate a connection: create the session and send the command,
-    /// then stop.
-    ///
-    /// <para>
-    /// The first half of <see cref="BeginAsync"/>, without the offer. The command reaches the console through
-    /// PSN's own server-side fan-out rather than over any path we hold open, so waking a console does not depend
-    /// on the push channel. It is also the only way to wake a console you are not on the same network as; the
-    /// LAN wake needs a broadcast that will not leave the subnet.
-    /// </para>
-    ///
-    /// <para>
-    /// Returns once PSN has accepted the command, which is not the same as the console being awake. Whether it
-    /// came up is answered by probing it, exactly as the LAN path does.
-    /// </para>
+    /// Wake a console without going on to negotiate a connection: create the session and send the command, then
+    /// stop. The command reaches the console through PSN's own server-side fan-out, so it does not depend on the
+    /// push channel. Returns once PSN has accepted the command, which is not the same as the console being
+    /// awake; probe it to find out.
     /// </summary>
     public async Task WakeAsync(string consoleDuid, CancellationToken cancellationToken)
     {

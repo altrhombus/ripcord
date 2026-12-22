@@ -6,18 +6,17 @@ using Ripcord.Protocol.Halyard.Common.Crypto;
 namespace Ripcord.Protocol.Halyard.Session;
 
 /// <summary>
-/// The v2 (GCM) control-plane HTTP requests (v2 spec §3–§4). Pure builders so the header
-/// sets are testable without a live console. Covers the v2 <c>/sess/init</c> (the vendor's "type 1"), which
-/// adds <c>RP-Pubkey</c> + <c>RP-Hmac</c> to the v1 header set, <c>/sess/init2</c>, and the GCM-enveloped
-/// <c>/sess/ctrl</c>. The <c>[X]</c>s in their HTTP shape are marked where they sit.
+/// Builders for the v2 (GCM) control-plane HTTP requests (v2 spec §3–§4): the v2 <c>/sess/init</c> (the
+/// vendor's "type 1"), which adds <c>RP-Pubkey</c> and <c>RP-Hmac</c> to the v1 header set, <c>/sess/init2</c>,
+/// and the GCM-enveloped <c>/sess/ctrl</c>. The <c>[X]</c>s in their HTTP shape are marked where they sit.
 /// </summary>
 internal static class HalyardV2Requests
 {
     /// <summary>
     /// The v2 <c>/sess/init</c> request: the v1 registkey/version/support headers plus the control ECDH
     /// <c>RP-Pubkey</c> (133-byte P-521 point, base64) and <c>RP-Hmac</c> (<c>HMAC-SHA256(K16, pubkey[:133])</c>,
-    /// base64), and <c>RP-Feature</c> — the header set of <c>FUN_180198a50</c>. <c>Rp-Version</c> keeps the
-    /// lowercase-p spelling the captured client sends on init.
+    /// base64), and <c>RP-Feature</c>: the header set of <c>FUN_180198a50</c>. <c>Rp-Version</c> keeps the
+    /// lowercase-p spelling the vendor client sends on init.
     /// </summary>
     internal static SessRequest BuildInitRequest(
         HalyardConsolePlatform platform, string hostHeader, byte[]? registrationKey,
@@ -27,7 +26,7 @@ internal static class HalyardV2Requests
             ? string.Empty
             : Convert.ToHexString(registrationKey).ToLowerInvariant();
 
-        // v2 /sess/init is HTTP/1.2 on the wire (confirmed, cap 004); ctrl stays HTTP/1.1.
+        // v2 /sess/init is HTTP/1.2 on the wire (confirmed); ctrl stays HTTP/1.1.
         return new SessRequest(SessHttpMethod.Get, SessProtocol.PathFor(platform, "init"), "HTTP/1.2")
             .Header("Host", hostHeader)
             .Header("User-Agent", "remoteplay Windows")
@@ -43,9 +42,9 @@ internal static class HalyardV2Requests
     /// <summary>
     /// The v2 <c>/sess/init2</c> request (v2 spec §4): a GET on HTTP/1.2 carrying the freshly minted
     /// <c>RP-VerifyKey</c>, GCM-sealed (purpose 0x09, counter 0) into <c>RP-Data</c>/<c>RP-Tag</c>. The AAD is
-    /// this request's own header lines minus RP-Data/RP-Tag (CRLF-joined, trailing CRLF) — the console strips the
-    /// same two from what we send and computes the identical AAD, so it is self-consistent and need not match any
-    /// vendor header set. <paramref name="crypto"/> must already be established.
+    /// this request's own header lines minus RP-Data/RP-Tag (CRLF-joined, trailing CRLF); the console strips the
+    /// same two from what we send and computes the identical AAD, so the header set need not match the
+    /// vendor's. <paramref name="crypto"/> must already be established.
     /// </summary>
     internal static SessRequest BuildInit2Request(
         IHalyardV2ControlCrypto crypto, ReadOnlySpan<byte> verifyKey, HalyardConsolePlatform platform, string hostHeader)
@@ -108,8 +107,8 @@ internal static class HalyardV2Requests
             .Header(SessProtocol.HeaderTag, Convert.ToBase64String(sealed_[^16..]));
     }
 
-    /// <summary>The request's header-lines block (each line + CRLF), i.e. the serialization minus the request
-    /// line and the terminating blank line — the AAD basis for the init2 envelope.</summary>
+    /// <summary>The request's header-lines block (each line + CRLF): the serialization minus the request line
+    /// and the terminating blank line. The AAD for the init2 envelope.</summary>
     internal static byte[] HeaderBlock(byte[] serialized)
     {
         int firstCrlf = Array.IndexOf(serialized, (byte)'\r');

@@ -1,5 +1,5 @@
 //! The v1 A/V data-packet header, per `docs/protocol/ps5-remoteplay-v1-spec.md` sec 6.1 (multi-byte
-//! integers big-endian). Ported from `ports/libripcord/stream/stream_header.c`.
+//! integers big-endian).
 //!
 //! ```text
 //! off 0      u8   low nibble = type (2 video, 3 audio); bit 4 = extended-header flag
@@ -16,7 +16,7 @@
 //! The v2 control plane's packets carry the same fields 8 bytes later (`ps5-v2-control-plane.md` §8):
 //! [`StreamHeader::parse_with`] and [`StreamHeader::build_with`] take the [`PacketLayout`].
 //!
-//! There is deliberately no FEC packet type. A byte 0 of `0x12` is video (low nibble 2) with the
+//! There is no FEC packet type. A byte 0 of `0x12` is video (low nibble 2) with the
 //! extended-header bit set; parity units are video packets whose unit index is at or above the source
 //! unit count. Use [`StreamHeader::is_parity_unit`].
 

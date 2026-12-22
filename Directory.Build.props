@@ -1,18 +1,14 @@
 <Project>
 
   <!--
-    Imported automatically by every project in the repo, managed and native alike. It exists to answer
-    two questions that the native-interop wiring kept getting wrong, and that ARM64 support made sharp:
+    Imported by every project in the repo, managed and native alike. It defines two things:
 
-      1. Where is the repo root?  $(SolutionDir) is only defined when MSBuild is driving a solution, so
-         every path built from it silently collapsed to a relative one under
-         `dotnet build clients/windows/src/Ripcord.App/Ripcord.App.csproj` — a documented workflow. $(RipcordRepoRoot) is
-         derived from this file's own location and is therefore always correct.
+      1. $(RipcordRepoRoot), derived from this file's own location. $(SolutionDir) is only defined when
+         MSBuild is driving a solution.
 
-      2. Which architecture's native interop output does this build consume?  The C++ projects write to
-         $(RipcordRepoRoot)$(Platform)\$(Configuration)\..., but their managed consumers
-         (Ripcord.Media, Ripcord.Input) are AnyCPU projects — $(Platform) there is the literal string
-         "AnyCPU", not an architecture. They resolve $(RipcordNativePlatform) instead.
+      2. $(RipcordNativePlatform), the architecture whose native interop output a build consumes. The
+         managed consumers (Ripcord.Media, Ripcord.Input) are AnyCPU projects, where $(Platform) is the
+         literal string "AnyCPU", not an architecture.
   -->
 
   <PropertyGroup>
@@ -20,14 +16,10 @@
   </PropertyGroup>
 
   <!--
-    Assembly metadata, set once here rather than per-project. Without it every binary in the tree
-    reports its own assembly name as its product and carries no copyright at all, which is what
-    Explorer's file-properties pane and a crash dump both show. $(Product) is deliberately the
-    project name rather than the assembly name, so `Ripcord.Protocol.Halyard.Takion.dll` still says
-    it belongs to Ripcord.
+    Assembly metadata, set once here for every project. $(Product) is the project name, not the assembly
+    name, so `Ripcord.Protocol.Halyard.Takion.dll` still says it belongs to Ripcord.
 
-    The copyright holder is `altrhombus`, matching NOTICE and `git config user.name`. That is
-    deliberate, not a placeholder; leave it as it is.
+    The copyright holder is `altrhombus`, matching NOTICE. That is deliberate, not a placeholder.
   -->
   <PropertyGroup>
     <Product>Ripcord</Product>
@@ -41,30 +33,22 @@
 
   <!--
     The GameInput package version, in one place: Ripcord.Input.Interop references the package, and Ripcord.App
-    ships the GameInputRedist.msi inside it, so the two must agree. GameInput's own README says the redistributable
-    "can and should always be packaged with your title".
+    ships the GameInputRedist.msi inside it, so the two must agree.
   -->
   <PropertyGroup>
     <RipcordGameInputVersion>3.4.218</RipcordGameInputVersion>
   </PropertyGroup>
 
   <!--
-    Normally the SDK's own default, but this file is imported by Microsoft.Common.props *before* that
-    default is applied, so $(Configuration) is empty here unless it arrived as a global property (which is
-    to say: it is set for `msbuild -p:Configuration=...` and empty for a bare `dotnet build`). Since
-    $(RipcordNativeInteropDir) below bakes it into a path, leaving it empty silently produces
-    "<root>\ARM64\\Ripcord.Media.Interop\..." rather than failing. Match the SDK's value explicitly.
+    This file is imported before the SDK applies its own default, so $(Configuration) is empty here for a
+    bare `dotnet build`. $(RipcordNativeInteropDir) below bakes it into a path, so match the SDK's value.
   -->
   <PropertyGroup>
     <Configuration Condition="'$(Configuration)' == ''">Debug</Configuration>
   </PropertyGroup>
 
   <PropertyGroup>
-    <!--
-      Resolved most-explicit-first. Any link in the chain can be pre-empted by passing
-      -p:RipcordNativePlatform=<arch> directly, which is the escape hatch for cross-architecture builds
-      that none of the signals below describe correctly.
-    -->
+    <!-- Resolved most-explicit-first. Passing -p:RipcordNativePlatform=<arch> pre-empts all of it. -->
 
     <!-- 1. An explicitly selected architecture, i.e. the C++ projects and Ripcord.App, which declare
             <Platforms> and so receive a real architecture here. -->
@@ -74,32 +58,19 @@
             referenced by an architecture-specific one (Ripcord.App -> Ripcord.Media / Ripcord.Input). -->
     <RipcordNativePlatform Condition="'$(RipcordNativePlatform)' == '' and $(RuntimeIdentifier.StartsWith('win-'))">$(RuntimeIdentifier.Substring(4))</RipcordNativePlatform>
 
-    <!-- 3. Otherwise build for the machine we are standing on. This is the case that makes a plain
-            `dotnet build` of a single managed project work on an ARM64 dev box without any ceremony.
-
-            OSArchitecture, NOT ProcessArchitecture: the latter is the architecture of the *MSBuild process*,
-            which is not the same question. Visual Studio ships MSBuild.exe three times over (Bin\ is 32-bit,
-            plus Bin\amd64 and Bin\arm64), and driving a solution build with the default 32-bit one on an
-            ARM64 box made this resolve to x86 — after which the C++ projects correctly built ARM64 while the
-            managed projects looked for their output under x86\Debug and failed with a copy error naming a
-            directory nobody asked for. OSArchitecture describes the machine; that is what this rule means.
-            Anyone genuinely cross-building still has $(Platform) and the -p:RipcordNativePlatform escape
-            hatch above, both of which take precedence. -->
+    <!-- 3. Otherwise the machine's architecture, so a plain `dotnet build` of one managed project works
+            on an ARM64 machine. OSArchitecture, not ProcessArchitecture: the latter is the architecture of
+            the MSBuild process, and Visual Studio's default MSBuild.exe is 32-bit. -->
     <RipcordNativePlatform Condition="'$(RipcordNativePlatform)' == ''">$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString())</RipcordNativePlatform>
 
-    <!-- Normalise casing to the folder names the C++ projects actually produce. NTFS would not care, but
-         these strings show up in build logs and error messages, and "Arm64\Debug" next to "ARM64\Debug"
-         reads like two different folders. -->
+    <!-- Normalise casing to the folder names the C++ projects produce. -->
     <RipcordNativePlatform Condition="'$(RipcordNativePlatform.ToLowerInvariant())' == 'arm64'">ARM64</RipcordNativePlatform>
     <RipcordNativePlatform Condition="'$(RipcordNativePlatform.ToLowerInvariant())' == 'x64'">x64</RipcordNativePlatform>
   </PropertyGroup>
 
   <!--
-    Guard. Every signal above is a heuristic, and a heuristic that guesses wrong used to fail late and
-    obscurely: the C++ projects would build the right architecture while the managed ones looked for the
-    output under a directory nobody had asked for, reporting a missing-file copy error several projects
-    downstream of the actual mistake. Windows targets here are x64 and ARM64 only, so anything else is a
-    resolution bug - say so immediately, naming the value and the override.
+    Windows targets here are x64 and ARM64 only, so any other value is a resolution bug. Fail at once,
+    naming the value and the override.
   -->
   <Target Name="RipcordValidateNativePlatform" BeforeTargets="PrepareForBuild;Build">
     <Error Condition="'$(RipcordNativePlatform)' != 'x64' and '$(RipcordNativePlatform)' != 'ARM64'"

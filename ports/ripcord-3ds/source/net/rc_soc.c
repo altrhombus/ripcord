@@ -10,9 +10,8 @@ int rc_soc_init(void)
     if (s_soc_buffer != NULL)
         return 0;
 
-    /* memalign, not malloc: socInit hard-requires 0x1000 alignment. Getting this wrong links and boots
-     * fine and only misbehaves under load - exactly the "drops during keyframe bursts" trap SETUP.md
-     * warns about, which is why it is asserted here rather than left to the caller to remember. */
+    /* memalign, not malloc: socInit requires 0x1000 alignment. A misaligned buffer links and boots,
+     * and only drops packets under load. */
     s_soc_buffer = (u32 *)memalign(0x1000, RC_SOC_BUFFER_SIZE);
     if (s_soc_buffer == NULL)
         return -1;

@@ -8,26 +8,12 @@ using Microsoft.UI.Xaml.Input;
 namespace Ripcord_App.Input;
 
 /// <summary>
-/// Keeps focus on the same <em>item</em> in a list that reorders under the user, rather than on the same
-/// position.
+/// Keeps focus on the same item, not the same position, in a list that reorders under the user. The
+/// discovery list inserts sorted, so a late arrival can slide a different console under the focused container.
 ///
 /// <para>
-/// The discovery list inserts sorted: consoles of the family the user picked go above the rest. A console can
-/// answer a broadcast seconds in and insert <em>above</em> whatever the user is sitting on. A list keeps focus
-/// on the realized container, and the container at that position is now showing a different console, so
-/// pressing Select would pair with a console the user was not looking at.
-/// </para>
-///
-/// <para>
-/// <b>The rule has two halves.</b> Re-focus the container of the item that had focus — never the index. And
-/// <b>never move focus onto a newly arrived item</b>: a result landing under the user's thumb must not steal
-/// the press.
-/// </para>
-///
-/// <para>
-/// Anchoring is driven by the list's own focus events, which bubble from the item containers, so the anchor is
-/// non-null exactly while focus is somewhere inside the list. That is also the guard for the second half of
-/// the rule: with no anchor there was nothing focused here to preserve, and the anchor does nothing at all.
+/// Re-focus the container of the item that had focus, never the index, and never move focus onto a newly
+/// arrived item. The anchor is non-null only while focus is inside the list; without one it does nothing.
 /// </para>
 /// </summary>
 public sealed class FocusAnchor : IDisposable
@@ -47,10 +33,7 @@ public sealed class FocusAnchor : IDisposable
         _list.LostFocus += OnListLostFocus;
     }
 
-    /// <summary>
-    /// Watch a collection. Separate from the constructor because a page sets <c>ItemsSource</c> after the list
-    /// exists, and re-callable so a list that is re-pointed does not keep watching the old collection.
-    /// </summary>
+    /// <summary>Watches a collection, replacing any watched before. Null stops watching.</summary>
     public void Watch(INotifyCollectionChanged? items)
     {
         if (_observed is not null)
@@ -79,10 +62,8 @@ public sealed class FocusAnchor : IDisposable
 
     private void OnListLostFocus(object sender, RoutedEventArgs e)
     {
-        // LostFocus bubbles here for a move *within* the list too, and at that moment the new element does not
-        // report focus yet — so the anchor cannot simply be cleared. Ask once the move has settled: if focus
-        // has genuinely left the list, drop the anchor, which is what stops later arrivals pulling focus back
-        // into a list the user has walked away from.
+        // LostFocus also bubbles for a move within the list, before the new element reports focus. Check once
+        // the move has settled, and drop the anchor only if focus has left the list.
         _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
             if (_list.XamlRoot is null)
@@ -106,8 +87,7 @@ public sealed class FocusAnchor : IDisposable
             return;
         }
 
-        // A reset clears the list outright — a rescan. The anchored item is gone rather than moved, so there is
-        // nothing to restore and the ordinary seeding path should decide what happens next.
+        // A reset (a rescan) removes the anchored item, so there is nothing to restore.
         if (e.Action == NotifyCollectionChangedAction.Reset)
         {
             _anchoredItem = null;
@@ -116,11 +96,10 @@ public sealed class FocusAnchor : IDisposable
 
         object item = _anchoredItem;
 
-        // Containers are generated after the change, so the question can only be asked once layout has caught up.
+        // Containers are generated after the change, so wait for layout.
         _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            // Focus left the list while this was queued: the user moved on, and dragging them back would be a
-            // worse bug than the one being fixed.
+            // Focus left the list while this was queued: do not pull it back.
             if (!ReferenceEquals(_anchoredItem, item) || _list.XamlRoot is null)
             {
                 return;
@@ -131,7 +110,7 @@ public sealed class FocusAnchor : IDisposable
                 return;
             }
 
-            // Already right — the common case, since a container only slides when something inserted above it.
+            // Already focused: the common case.
             if (ReferenceEquals(FocusManager.GetFocusedElement(_list.XamlRoot), target))
             {
                 return;
@@ -161,13 +140,8 @@ public sealed class FocusAnchor : IDisposable
     }
 
     /// <summary>
-    /// The thing focus can actually land on for a container.
-    ///
-    /// <para>
-    /// A plain <c>ItemsControl</c> wraps each item in a <c>ContentPresenter</c>, which is not focusable — what
-    /// takes focus is the control the template puts inside it. (A <c>ListView</c> would hand back a focusable
-    /// <c>ListViewItem</c> directly, so this looks redundant against the more familiar list and is not.)
-    /// </para>
+    /// The control focus can land on for a container. A plain <c>ItemsControl</c> wraps each item in a
+    /// <c>ContentPresenter</c>, which is not focusable; the control the template puts inside it is.
     /// </summary>
     private static Control? Focusable(DependencyObject? container)
         => container switch

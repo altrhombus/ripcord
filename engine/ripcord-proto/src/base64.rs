@@ -1,7 +1,6 @@
-//! Base64 (RFC 4648, standard alphabet, padded), as strict as `ports/libripcord/util/rc_base64.c`: the length is
-//! a multiple of four, padding appears only in the last two places, and nothing outside the alphabet is
-//! skipped, whitespace included. Strict on purpose: a malformed console value costs a retry, where a
-//! lenient decoder could turn it into wrong key material.
+//! Base64 (RFC 4648, standard alphabet, padded), strict: the length is a multiple of four, padding appears
+//! only in the last two places, and nothing outside the alphabet is skipped, whitespace included. A
+//! lenient decoder could turn a malformed console value into wrong key material.
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

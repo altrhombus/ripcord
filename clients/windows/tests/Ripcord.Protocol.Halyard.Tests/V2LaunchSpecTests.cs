@@ -14,17 +14,17 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// v2 launchSpec + SESSION_REQUEST (v2 spec §5/§6). The launchSpec is byte-for-byte the v1 template, AES-128-OFB
 /// under the v1 control KDF (only the counter differs: v2 uses 0), carrying the same client-random
-/// <c>handshakeKey</c> — v2 does NOT drop it (static RE of the vendor's launchSpec builder <c>FUN_9ee50</c> plus
-/// three live v2 sessions confirm the handshakeKey is a no-input client-random value, identical to v1).
-/// SESSION_REQUEST gains field 7, the sentinel sessionId <c>"InvalidSessionId"</c>.
+/// <c>handshakeKey</c>: v2 does not drop it (static analysis of the vendor's launchSpec builder <c>FUN_9ee50</c>
+/// and live v2 sessions confirm it is a no-input client-random value, identical to v1). SESSION_REQUEST gains
+/// field 7, the sentinel sessionId <c>"InvalidSessionId"</c>.
 /// </summary>
 public class V2LaunchSpecTests
 {
     [Fact]
     public void LaunchSpec_V2_CarriesHandshakeKey_SameAsV1()
     {
-        // The builder is version-agnostic for this field: both v1 and v2 pass a fresh 16-byte client-random key,
-        // so the template (given the same key) is byte-identical. X is that key — not a customData1-sealed secret.
+        // Both v1 and v2 pass a fresh 16-byte client-random key, so the template (given the same key) is
+        // byte-identical. X is that key, not a customData1-sealed secret.
         byte[] key = Enumerable.Range(0, 16).Select(i => (byte)i).ToArray();
         string a = HalyardStreamingSession.BuildLaunchSpecJson(key, 1280, 720, 60, 10_000, VideoCodec.H264);
         string b = HalyardStreamingSession.BuildLaunchSpecJson(key, 1280, 720, 60, 10_000, VideoCodec.H264);

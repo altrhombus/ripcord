@@ -1,26 +1,15 @@
 namespace Ripcord.Presentation.Sessions;
 
-/// <summary>
-/// The rules for the files a session writes for diagnosis: how their location is shown, and how many are kept.
-/// </summary>
+/// <summary>Rules for a session's diagnostic files: how their location is shown and how many are kept.</summary>
 public static class DiagnosticFiles
 {
-    /// <summary>
-    /// How many session traces to keep. Every stream writes one, unconditionally, so without a cap they
-    /// accumulate (ninety on one machine, 2026-10-08). Enough to compare an evening's sessions, which is what
-    /// they are read for.
-    /// </summary>
+    /// <summary>How many session traces to keep. Every stream writes one.</summary>
     public const int SessionTracesKept = 20;
 
     /// <summary>
     /// A file's location as it may be shown on screen: under the user's local app data it is written from
-    /// <c>%LOCALAPPDATA%</c>, so the Windows user name is not in it.
-    ///
-    /// <para>
-    /// With the full path on the HUD, every screenshot of the diagnostics somebody posts to a bug report or a
-    /// forum would carry their Windows user name. The variable form still pastes straight into Explorer's
-    /// address bar, which is all the line is for.
-    /// </para>
+    /// <c>%LOCALAPPDATA%</c>, so a screenshot does not carry the Windows user name. Other paths are returned
+    /// unchanged.
     /// </summary>
     public static string ForScreen(string path, string localAppData)
     {

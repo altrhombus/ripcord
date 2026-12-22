@@ -1,16 +1,9 @@
 namespace Ripcord.Presentation.Consoles;
 
 /// <summary>
-/// Which accent slot a surface carries. A semantic token, never a colour: the actual values live in each front
-/// end's own palette — on Windows that is <c>Styles/Ripcord.xaml</c>, which in turn points at
-/// <c>brand/README.md</c> — so the palette keeps exactly one home per platform and this layer stays free of UI
-/// types.
-///
-/// <para>
-/// Deliberately kept distinct from <see cref="ConsoleVendor"/> even though the two map one-to-one.
-/// <c>ConsoleVendor</c> is a domain fact (who makes the console); this is a presentation slot (which accent to
-/// draw with). Two vendors sharing a slot, or one vendor needing two, would make them diverge.
-/// </para>
+/// Which accent slot a surface carries. A semantic token, never a colour: each front end maps it to its own
+/// palette (in the dotnet client, <c>Styles/Ripcord.xaml</c>). Distinct from <see cref="ConsoleVendor"/>,
+/// which says who makes the console.
 /// </summary>
 public enum AccentRole
 {

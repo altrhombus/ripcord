@@ -1,14 +1,8 @@
 /*
- * ripcord-ps3 - the two-button chord state machine, exercised on the host.
+ * ripcord-ps3 - the two-button chord state machine (rc_chord.c), exercised on the host.
  *
- * The chord that opens the in-session menu has two failure modes, each a wrong answer to a particular
- * sequence of (buttons, time): a lone tap that is withheld and then never sent, and a stray press left
- * on the console when the two buttons are released a moment apart. rc_chord.c is that logic with
- * nothing else attached - a mask in, a mask out, the clock an argument - so those sequences run here.
- *
- * The buttons are named as the wire sees them (Options/Create); on the pad they are START/SELECT. The
- * chord is those two together. Every case drives rc_chord_apply step by step and asserts what the console
- * would actually receive.
+ * The buttons are named as the wire sees them (Options/Create); on the pad they are START/SELECT. Every
+ * case drives rc_chord_apply step by step and asserts what the console would receive.
  */
 #include "../source/input/rc_chord.h"
 #include "../../libripcord/input/halyard_input.h"
@@ -28,13 +22,8 @@ static int g_failed;
 #define A HALYARD_PAD_OPTIONS   /* START on the pad */
 #define B HALYARD_PAD_CREATE    /* SELECT on the pad */
 
-/*
- * A LONE TAP MUST STILL REACH THE CONSOLE - otherwise START seems to need holding.
- *
- * Press one button, hold it a moment inside the window, release it before the window closes. While held
- * it is withheld (it might yet be a chord); once released as a tap it is replayed briefly, because
- * withholding it was only ever right until the release. Silence throughout would be the bug.
- */
+/* A lone tap still reaches the console: withheld while held inside the window, then replayed briefly
+ * once released. */
 static void test_lone_tap_is_replayed(void)
 {
     rc_chord c;
@@ -54,9 +43,7 @@ static void test_lone_tap_is_replayed(void)
     CHECK(c.edges == 0u, "a lone tap is not a chord");
 }
 
-/*
- * THE CHORD ITSELF: both buttons together fire it once, and neither reaches the console.
- */
+/* Both buttons together fire the chord once, and neither reaches the console. */
 static void test_chord_fires_and_swallows(void)
 {
     rc_chord c;
@@ -71,13 +58,8 @@ static void test_chord_fires_and_swallows(void)
     CHECK(c.edges == 1u, "and does not count again while held");
 }
 
-/*
- * RELEASING THE CHORD ONE THUMB AT A TIME LEAVES NO STRAY PRESS.
- *
- * After the chord fires, lifting one button before the other must not let the remaining one look like a
- * fresh press. The latch swallows both until both are up; without it a stray START opens the options
- * menu behind the in-session menu every single time.
- */
+/* Releasing the chord one thumb at a time leaves no stray press: the latch swallows both buttons until
+ * both are up. */
 static void test_staggered_release_leaves_nothing(void)
 {
     rc_chord c;
@@ -94,11 +76,8 @@ static void test_staggered_release_leaves_nothing(void)
     CHECK(c.edges == 1u, "the staggered release did not fire a second chord");
 }
 
-/*
- * THE HONEST EDGE THE DESIGN ACCEPTS: a fumbled chord - one button, a long pause, then the other - lets
- * the first button through after the window and still fires the chord. It costs one stray press, by
- * design, and the test states it so a future change cannot quietly turn it into something worse.
- */
+/* A fumbled chord (one button, a long pause, then the other) lets the first button through after the
+ * window and still fires the chord. */
 static void test_fumbled_chord_leaks_the_first_then_fires(void)
 {
     rc_chord c;
@@ -114,10 +93,7 @@ static void test_fumbled_chord_leaks_the_first_then_fires(void)
     CHECK(c.edges == 1u, "and it counts");
 }
 
-/*
- * A BUTTON THAT IS NOT PART OF THE CHORD PASSES STRAIGHT THROUGH, always. The chord must never withhold,
- * swallow or replay anything but its own two buttons.
- */
+/* A button that is not part of the chord always passes straight through. */
 static void test_unrelated_button_untouched(void)
 {
     rc_chord c;

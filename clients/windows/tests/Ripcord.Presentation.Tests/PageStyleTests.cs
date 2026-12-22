@@ -5,27 +5,12 @@ namespace Ripcord.Presentation.Tests;
 
 /// <summary>
 /// Structural guards on the design system: a page may not declare its own <c>Style</c>, and a page may not
-/// hard-code a corner radius the token set already names.
-///
-/// <para>
-/// <b>Why this is a test.</b> Inline styles drift and collide: two pages that each define a
-/// <c>RowLabelStyle</c> with a different definition silently restyle any markup moved between them. Prose
-/// in the dictionary header does not hold either rule.
-/// </para>
-///
-/// <para>
-/// <b>The exemption, and why it is narrow.</b> Item templates and the container style of an items control are
-/// allowed. A <c>GridViewItem</c> container style has no shared home by construction — it configures one
-/// specific list's items — and a <c>DataTemplate</c> is markup, not a style. Everything else belongs in
-/// <c>Styles/Ripcord.*.xaml</c>, where the next surface can find it.
-/// </para>
+/// hard-code a corner radius the token set already names. Item templates and the container style of an items
+/// control are exempt; everything else belongs in <c>Styles/Ripcord.*.xaml</c>.
 /// </summary>
 public class PageStyleTests
 {
-    /// <summary>
-    /// Keys a page may still declare. Container styles for items controls only — see the class note. A key
-    /// added here is a claim that no other surface could ever want it, so it should be rare and argued.
-    /// </summary>
+    /// <summary>Keys a page may still declare: container styles for items controls only.</summary>
     private static readonly string[] PermittedKeys =
     [
         "ConsoleCardContainerStyle",
@@ -37,8 +22,7 @@ public class PageStyleTests
         string appRoot = Path.Combine(RepositoryRoot(), "clients", "windows", "src", "Ripcord.App");
         Assert.True(Directory.Exists(appRoot), $"Could not locate the app project at {appRoot}.");
 
-        // Only <Style ...> declarations, and only the ones that carry an x:Key — an unkeyed implicit style
-        // inside a control template is a different thing and is not what this rule is about.
+        // Only keyed <Style> declarations. An unkeyed implicit style in a control template is not covered.
         var styleWithKey = new Regex(@"<Style\b[^>]*?x:Key=""([^""]+)""", RegexOptions.Singleline);
 
         List<string> offenders = [];
@@ -74,19 +58,8 @@ public class PageStyleTests
     }
 
     /// <summary>
-    /// A page may not hard-code a corner radius at or above the smallest tokenised value.
-    ///
-    /// <para>
-    /// <b>Why the threshold is 4 and not zero.</b> The radius set starts at 4 (tag), so any literal from 4 up
-    /// is a value that should have been picked from <c>Ripcord.Tokens.xaml</c>. Below 4 the number is not a
-    /// pick from that vocabulary at all: it is a capsule, half the height of the thing it rounds, and rule 3
-    /// in the tokens header explains why filing those into a graded set would make the grading meaningless.
-    /// </para>
-    ///
-    /// <para>
-    /// An asymmetric radius ("8,8,0,0") is deliberately not checked. Like an asymmetric Thickness it is a
-    /// layout decision made at the site that needs it, and there is no token that could express it.
-    /// </para>
+    /// A page may not hard-code a corner radius at or above the smallest tokenised value (4). Smaller literals
+    /// are capsules, not picks from the token set. An asymmetric radius ("8,8,0,0") is not checked.
     /// </summary>
     [Fact]
     public void NoPageHardCodesARadiusTheTokensAlreadyName()
@@ -139,17 +112,10 @@ public class PageStyleTests
     [Fact]
     public void TheConsoleCardIsDeclaredExactlyOnce()
     {
-        // The hero and the grid card are one template at three densities. As separate markup they drift: a
-        // state one can show and the other cannot, a button under the touch minimum on one of them, a change
-        // made to one and not to the other.
-        //
-        // This counts the wedge because the wedge is the part that cannot be faked: any second copy of the
-        // card has to draw one, so a second declaration here is the moment the divergence starts, and it
-        // fails on the commit that introduces it rather than on a hardware pass.
+        // One template at three densities. The wedge is counted because any second copy of the card must draw one.
         string path = Path.Combine(RepositoryRoot(), "clients", "windows", "src", "Ripcord.App", "Pages", "ConsolesPage.xaml");
 
-        // Asserted, not assumed. A guard that reads a file it cannot find does not fail - it passes, having
-        // counted nothing, which is the failure mode that makes a structural test worse than no test at all.
+        // Asserted, because a guard that cannot find its file would pass having counted nothing.
         Assert.True(File.Exists(path), $"Expected the console page at {path}.");
 
         int wedges = Regex.Matches(File.ReadAllText(path), "<controls:PlayWedge").Count;

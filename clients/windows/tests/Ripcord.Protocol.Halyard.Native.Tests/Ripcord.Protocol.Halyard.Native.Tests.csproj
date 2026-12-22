@@ -2,7 +2,7 @@
 
   <!--
     The Rust engine's seam implementations, against the engine's own scripted consoles on loopback, and beside
-    the managed implementations against the same consoles (docs/engine-plan.md, Phase 4). Nothing here leaves
+    the managed implementations against the same consoles (docs/engine-plan.md). Nothing here leaves
     the machine: every console is a loopback socket.
 
     It needs the engine's test-support exports, which the shipping library does not carry, so it builds its own

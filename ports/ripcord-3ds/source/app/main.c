@@ -1,14 +1,9 @@
 /*
  * ripcord-3ds - on-device smoke test of the control-plane crypto.
  *
- * Boot the .3dsx and it runs the KDF, the per-field IV derivation and both cipher modes on the handheld,
- * then times 1000 field encryptions on a 268/804 MHz ARM11 core with no crypto extensions and logs the
- * cost of one.
- *
- * It deliberately checks SELF-CONSISTENCY (round trips, determinism) rather than known answers. The
- * known-answer check against the .NET implementation lives in ports/libripcord/tests/vector_runner.c and runs
- * on a host, where a failure is cheap to diagnose; baking expected values in here would mean committing
- * derived vectors to the tree for no gain, since anything wrong here is wrong on the host first.
+ * Runs the KDF, the per-field IV derivation and both cipher modes on the handheld, then times 1000
+ * field encryptions and logs the cost of one. It checks self-consistency (round trips, determinism),
+ * not known answers: those are checked on a host by ports/libripcord/tests/vector_runner.c.
  */
 #include "halyard/halyard_v1.h"
 #include "crypto/rc_crypto.h"
@@ -32,8 +27,7 @@ static void print_hex(const char *label, const uint8_t *data, size_t length)
 
 static int run_checks(void)
 {
-    /* Fixed, obviously-synthetic inputs. Nothing here is a key, a nonce or a pairing value from any real
-     * console - this is a smoke test, not a session. */
+    /* Fixed synthetic inputs. Nothing here is a key, a nonce or a pairing value from a real console. */
     static const uint8_t nonce[16] = {
         0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
         0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff
@@ -72,8 +66,8 @@ static int run_checks(void)
     print_hex("  key      ", key, 16);
     print_hex("  material ", material, 16);
 
-    /* Cross-check these two lines against the host runner's output for the same inputs if anything here
-     * ever looks suspicious - a mismatch would mean an endianness or alignment fault specific to ARM11. */
+    /* If these two lines differ from the host runner's output for the same inputs, suspect an
+     * endianness or alignment fault specific to ARM11. */
 
     /* 2. The IV derivation runs and depends on the counter. */
     halyard_field_iv_derive(halyard_field_context_key(0, 1), material, 0, iv);
@@ -87,8 +81,7 @@ static int run_checks(void)
         }
     }
 
-    /* 3. CFB round-trips at a length that is not a multiple of the block size, which is where the
-     *    partial-final-block rule actually bites. */
+    /* 3. CFB round-trips at a length that is not a multiple of the block size. */
     for (i = 0; i < sizeof(plaintext); i++)
         plaintext[i] = (uint8_t)(i * 7 + 1);
 
@@ -136,8 +129,7 @@ static void run_timing(void)
     if (halyard_control_field_init(&ctx, nonce, companion, 0, HALYARD_VERSION_SELECTOR_PS5) != 0)
         return;
 
-    /* Each iteration is one HMAC-SHA256 plus one AES block - the real per-field cost, since the IV is
-     * re-derived for every field rather than cached. */
+    /* Each iteration is one HMAC-SHA256 plus one AES block: the IV is re-derived for every field. */
     start = osGetTime();
     for (i = 0; i < ITERATIONS; i++)
         halyard_control_field_encrypt(&ctx, (uint64_t)i, plaintext, ciphertext, sizeof(plaintext));
@@ -152,8 +144,7 @@ int main(int argc, char **argv)
 {
     int failures;
 
-    /* Without this a New 3DS runs at the Old 3DS clock speed - the timing number below would describe a
-     * machine we are not targeting. Named directly in SETUP.md's gotcha list. */
+    /* Without this a New 3DS runs at the Old 3DS clock speed. */
     osSetSpeedupEnable(true);
 
     gfxInitDefault();

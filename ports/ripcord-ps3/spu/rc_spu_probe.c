@@ -1,24 +1,16 @@
 /*
- * ripcord-ps3 - the SPU side of the SPE probe: one SPE, doing the most trivial useful thing, so the cost
- * of asking it can be measured.
+ * ripcord-ps3 - the SPU side of the SPE probe.
  *
- * This runs on an SPE, not on the PPE. Different compiler (spu-gcc), different instruction set, no
- * access to main memory except by DMA, and 256 KB of local store for code, data and stack together.
- * Nothing in libripcord can be included here and nothing here may call into the PPU side.
+ * This runs on an SPE, not on the PPE: built with spu-gcc, no access to main memory except by DMA, and
+ * 256 KB of local store for code, data and stack together. Nothing in libripcord can be included here
+ * and nothing here may call into the PPU side.
  *
- * WHAT IT DOES. It copies `size` bytes from one main-memory address to another, 16 KB at a time, then
- * writes a flag the PPE is watching. The point is to find out what it COSTS to hand an SPE a job at
- * all, because that number decides how work is divided: if per-job overhead is large, work must be
- * batched coarsely; if it is small, it can be pipelined finely. Step 6 of BRINGUP.md's order of work
- * records what was measured.
+ * It copies `size` bytes from one main-memory address to another, 16 KB at a time, then writes a flag
+ * the PPE is watching, so the cost of handing an SPE a job can be measured. Single-buffered: issue a
+ * get, wait, issue a put, wait.
  *
- * SINGLE-BUFFERED ON PURPOSE. Issue a get, wait, issue a put, wait. Double-buffering - fetching chunk
- * n+1 while chunk n is being written - roughly doubles the achievable rate, and is left out so that
- * this measurement is the floor a later one can be compared against.
- *
- * THE 16 KB CHUNK IS THE HARDWARE'S LIMIT, not a tuning choice: a single MFC transfer tops out there.
- * Both effective addresses and the local-store buffer must share 16-byte alignment, and sizes must be a
- * multiple of 16 - the PPU side guarantees all of that and says so.
+ * 16 KB is the limit of a single MFC transfer. Both effective addresses and the local-store buffer must
+ * share 16-byte alignment, and sizes must be a multiple of 16. The PPU side guarantees that.
  */
 #include <spu_intrinsics.h>
 #include <spu_mfcio.h>
@@ -29,21 +21,18 @@
 
 #define TAG 1
 
-/* The MFC's maximum single transfer. Not adjustable upward; the loop exists because of it. */
+/* The MFC's maximum single transfer. */
 #define RC_SPU_CHUNK 16384
 
-/* In local store, which is all this program has. 16 KB of the 256 KB budget. */
+/* In local store. 16 KB of the 256 KB budget. */
 static unsigned char ls_buffer[RC_SPU_CHUNK] __attribute__((aligned(128)));
 
-/*
- * In local store, read from outside by the PPE. Deliberately NOT static: the Makefile finds its address
- * with spu-nm after linking, and a local symbol would still be findable but is a worse thing to depend
- * on. See rc_spu_phase.h for what its two values distinguish.
- */
+/* In local store, read from outside by the PPE. Not static: the Makefile finds its address with spu-nm
+ * after linking. See rc_spu_phase.h for its values. */
 volatile uint32_t g_rc_spu_heartbeat = RC_SPU_HEARTBEAT_LOADED;
 
-/* The four effective addresses main() was handed, mirrored where the PPE can read them. See the header
- * for why this is worth four stores. Aligned so the PPE's 8-byte local-store reads are natural. */
+/* The four effective addresses main() was handed, mirrored where the PPE can read them. Aligned for the
+ * PPE's 8-byte local-store reads. */
 volatile uint64_t g_rc_spu_args[RC_SPU_ARG_COUNT] __attribute__((aligned(16)));
 
 static void wait_for_dma(void)
@@ -52,17 +41,15 @@ static void wait_for_dma(void)
     (void)spu_mfcstat(MFC_TAG_UPDATE_ALL);
 }
 
-/* The job block, fetched into local store. 128-byte aligned so the MFC is happy with it either way. */
+/* The job block, fetched into local store. 128-byte aligned for the MFC. */
 static rc_spu_job job __attribute__((aligned(128)));
 
 /*
- * ONE ARGUMENT, and it is an address. See rc_spu_phase.h: lv2 delivered arg3 as zero on b10, and the
- * SDK's own samples never populate anything past arg1, so only the first slot has evidence behind it.
- * Everything else arrives in the block this points at: effective addresses in the PPE's address space,
- * which is the only way this program can refer to main memory at all.
+ * One argument, the address of the job block: lv2 delivers arg3 as zero (see rc_spu_phase.h). The block
+ * holds effective addresses in the PPE's address space.
  *
- * A size of zero is legitimate and is how the PPU side measures pure overhead: the loop does not run,
- * the flag is still written, and what the PPE times is start-to-finish with no copy in it.
+ * A size of zero is legitimate and measures pure overhead: the loop does not run and the flag is still
+ * written.
  */
 int main(uint64_t job_ea, uint64_t unused1, uint64_t unused2, uint64_t unused3)
 {
@@ -76,18 +63,14 @@ int main(uint64_t job_ea, uint64_t unused1, uint64_t unused2, uint64_t unused3)
     /* Aligned because the MFC requires it of a 4-byte transfer's source as well as its destination. */
     uint32_t phase __attribute__((aligned(16))) = RC_SPU_PHASE_ENTERED;
 
-    /*
-     * FIRST INSTRUCTION OF ANY CONSEQUENCE, and it touches nothing but local store. If the PPE reads
-     * RUNNING out of this address, the SPE executed code - whatever else went wrong afterwards. It is
-     * ahead of the DMA below on purpose: the DMA is what is under suspicion.
-     */
+    /* First, and it touches nothing but local store: if the PPE reads RUNNING here, the SPE executed
+     * code. Kept ahead of the DMA below. */
     g_rc_spu_heartbeat = RC_SPU_HEARTBEAT_RUNNING;
 
-    /* The address we were given, before anything can go wrong with it. */
+    /* The address we were given. */
     g_rc_spu_args[0] = job_ea;
 
-    /* Fetch the job. This is the first DMA the program performs, so a fault here means the one
-     * argument that IS delivered did not arrive either - a different and much worse finding. */
+    /* Fetch the job. This is the first DMA the program performs. */
     mfc_get(&job, job_ea, (uint32_t)sizeof(job), TAG, 0, 0);
     wait_for_dma();
 
@@ -104,17 +87,13 @@ int main(uint64_t job_ea, uint64_t unused1, uint64_t unused2, uint64_t unused3)
     g_rc_spu_args[3] = done_ea;
 
     /*
-     * A PROGRESS MARKER, WRITTEN BEFORE ANY WORK. A signal only at the end says nothing when the SPE
-     * does not finish: the run produces no information at all beyond "something in here". One flag
-     * with two values costs one extra DMA and splits that into two very different
-     * findings: nothing at all means the SPE never got here, and ENTERED means it ran and then died or
-     * stalled in the copy. Those point at completely different bugs.
+     * A progress marker, written before any work. If the SPE does not finish, nothing at all on the PPE
+     * means it never got here, and ENTERED means it ran and then died or stalled in the copy.
      */
     mfc_put(&phase, done_ea, 4u, TAG, 0, 0);
     wait_for_dma();
 
-    /* If the PPE reads this, the transfer above returned. An MFC fault stops the SPE, so not reaching
-     * this line is itself the finding - see the header. */
+    /* If the PPE reads this, the transfer above returned. An MFC fault stops the SPE. */
     g_rc_spu_heartbeat = RC_SPU_HEARTBEAT_PASTDMA;
 
     while (moved < size) {
@@ -132,9 +111,8 @@ int main(uint64_t job_ea, uint64_t unused1, uint64_t unused2, uint64_t unused3)
     }
 
     /*
-     * The completion signal, and it must be the LAST thing: the PPE is watching this word, so writing it
-     * before the copy has landed would report a job done that is not. The wait above is what makes that
-     * ordering real rather than hoped for - MFC transfers are not ordered against each other without it.
+     * The completion signal must be the last thing. The wait above is what orders it after the copy:
+     * MFC transfers are not ordered against each other without it.
      */
     phase = RC_SPU_PHASE_DONE;
     mfc_put(&phase, done_ea, 4u, TAG, 0, 0);

@@ -130,27 +130,23 @@ def main(argv):
     selector_zero = unhex("selectorZero", context_keys.get("selectorZero"), CONTEXT_KEY_LENGTH)
     fallback_zero = unhex("fallbackZero", context_keys.get("fallbackZero"), CONTEXT_KEY_LENGTH)
 
-    # The bundle's top-level contextKey is BYTE-IDENTICAL to contextKeys.selectorOne, which NOTICE says
-    # explicitly ("the registration context key is one of the four, stored twice under different
-    # names"), and registration reads the latter rather than carrying a third copy. Verified rather than
-    # assumed: if the two ever drifted, registration would use the wrong field IV, which corrupts exactly
-    # the first 16 bytes of the encrypted field -- where "Client-Type: " sits -- and the console answers
-    # 403 with nothing about why.
+    # The bundle's top-level contextKey is byte-identical to contextKeys.selectorOne (NOTICE), and
+    # registration reads the latter. Checked here: if the two drifted, registration would use the wrong
+    # field IV.
     if context_key is not None and selector_one is not None and context_key != selector_one:
         raise SystemExit(
             "contextKey and contextKeys.selectorOne differ; registration would use the wrong field IV")
 
-    # The PS5 pair and all four context keys are the minimum for a PS5 session.  Anything less and the
-    # session would silently fall back to no encryption on the .NET side; here it must be a hard, named
-    # failure at build time, because a handheld has nowhere good to report it at runtime.
+    # The PS5 pair and all four context keys are the minimum for a PS5 session. Anything less is a hard,
+    # named failure at build time.
     control_complete = all(
         value is not None
         for value in (kdf1, kdf2, codec_in_high, selector_one, selector_zero, fallback_zero)
     )
     has_ps4 = ps4_kdf1 is not None and ps4_kdf2 is not None
 
-    # Registration needs all five together or none of them: a partial set would build, link, and fail at
-    # the one moment a user is standing in front of the console typing a PIN.
+    # Registration needs all five together or none of them: a partial set would build, link, and fail
+    # at registration.
     registration_complete = all(
         value is not None
         for value in (regist, wrap, context_key, selector_one, selector_zero)

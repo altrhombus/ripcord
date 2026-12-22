@@ -5,19 +5,13 @@ using Ripcord.Core.Discovery;
 using Ripcord.Presentation.Accounts;
 using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Pairing;
+using Ripcord.Presentation.Resources;
 using Ripcord.Presentation.Threading;
 using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The add-a-console state machine.
-///
-/// <para>
-/// Driven through fakes, with no app launched and no console on the LAN, so the whole flow — including every
-/// failure path — is exercised one transition at a time.
-/// </para>
-/// </summary>
+/// <summary>The add-a-console state machine, driven through fakes one transition at a time.</summary>
 public class AddConsoleFlowTests
 {
     // ---- fakes ---------------------------------------------------------------------------------
@@ -205,19 +199,14 @@ public class AddConsoleFlowTests
         public AddConsoleFlow Flow { get; }
         public List<AddConsoleCompletion> Completions { get; } = [];
 
-        /// <param name="delay">
-        /// Defaults to completing instantly, so the scan's window backstop does not make every test wait five
-        /// real seconds. Tests that care about the timing pass their own recorder.
-        /// </param>
-        /// <param name="withAccountPairing">
-        /// False builds the flow with no account-pairing seam at all, which is what a front end that composed
-        /// none looks like. Defaulted on, because the seam being present but declining is the ordinary case.
-        /// </param>
+        /// <param name="delay">Defaults to completing instantly, so the scan's backstop costs no real time.</param>
+        /// <param name="withAccountPairing">False builds the flow with no account-pairing seam at all.</param>
         public Harness(
             AddConsoleFlowOptions? options = null,
             Func<TimeSpan, CancellationToken, Task>? delay = null,
             IAccountSession? account = null,
-            bool withAccountPairing = true)
+            bool withAccountPairing = true,
+            bool withAccountRows = false)
         {
             Flow = new AddConsoleFlow(
                 Scanner,
@@ -227,7 +216,15 @@ public class AddConsoleFlowTests
                 options,
                 delay ?? ((_, _) => Task.CompletedTask),
                 account,
-                withAccountPairing ? AccountPairing : null);
+                withAccountPairing ? AccountPairing : null,
+                withAccountRows && account is not null
+                    ? c => new SuggestedConsoleViewModel(
+                        c,
+                        new AccountConsoleAdder(Scanner, AccountPairing, account, Store),
+                        new Ripcord.Core.Settings.InMemorySettingsStore(),
+                        new ImmediateUiDispatcher(),
+                        Strings.Suggestion_AwayOnAccount)
+                    : null);
             Flow.Completed += Completions.Add;
         }
 
@@ -251,10 +248,7 @@ public class AddConsoleFlowTests
         public void EnterValidLinkInput() => Flow.SetLinkInput("12345678", "1234567890123456");
     }
 
-    /// <summary>
-    /// Wait for something a fire-and-forget continuation will make true. Polled rather than signalled because
-    /// the thing under test deliberately hands back no task to await — the cloud lookup is nobody's to wait on.
-    /// </summary>
+    /// <summary>Polls for something a fire-and-forget continuation will make true.</summary>
     private static async Task<bool> WaitUntil(Func<bool> condition)
     {
         for (int i = 0; i < 200 && !condition(); i++)
@@ -265,22 +259,12 @@ public class AddConsoleFlowTests
         return condition();
     }
 
-    /// <summary>
-    /// A backstop delay that never elapses by itself but still honours cancellation. For tests that need a scan
-    /// to stay genuinely in progress, rather than being ended immediately by the window backstop.
-    /// </summary>
+    /// <summary>A backstop delay that never elapses but honours cancellation, so a scan stays in progress.</summary>
     private static Task NeverElapses(TimeSpan span, CancellationToken cancellationToken)
         => Task.Delay(Timeout.Infinite, cancellationToken);
 
     /// <summary>
-    /// A dispatcher that genuinely defers, like the real one.
-    ///
-    /// <para>
-    /// <see cref="ImmediateUiDispatcher"/> applies every mutation inline, which is what makes the other tests
-    /// synchronous — but it also means those tests cannot see a class of bug that only exists when a mutation is
-    /// POSTED: a closure that reads a field later than the code which changed it. Such a bug keeps the
-    /// discovery progress bar on screen, so the ordering has a test of its own.
-    /// </para>
+    /// A dispatcher that defers, like the real one. It exposes bugs that exist only when a mutation is posted.
     /// </summary>
     private sealed class DeferringDispatcher : IUiDispatcher
     {
@@ -307,9 +291,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task StartsByLooking_NotByAsking()
     {
-        // DISCOVERY LEADS. The flow does not open on "which console are you connecting to?" - a question the
-        // scan answers by itself, since every console found reports its own platform and SelectDiscovered
-        // takes the family from the console rather than the guess.
+        // Every console found reports its own platform, so the flow opens on the scan.
         var h = new Harness().WithConsole();
 
         await h.Flow.StartAsync();
@@ -322,8 +304,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task TheScanHeadingNamesNoFamilyUntilSomebodyPicksOne()
     {
-        // It read "Looking for your PS5" on the way in, which is the app telling the user what they are
-        // looking for on the strength of a default nobody chose.
         var h = new Harness().WithConsole();
 
         await h.Flow.StartAsync();
@@ -336,7 +316,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AConsoleFoundByScanningNeverAsksItsFamily()
     {
-        // The whole point. The console reports what it is, so the question never reaches the player.
+        // The console reports what it is.
         var h = new Harness().WithConsole();
 
         await h.Flow.StartAsync();
@@ -347,23 +327,86 @@ public class AddConsoleFlowTests
     }
 
     [Fact]
-    public async Task AnEmptyScanIsWhereTheFamilyQuestionBelongs()
+    public async Task StartingAtAConsoleTheListFound_OpensItsLinkStep_AndBackLeadsToIt()
     {
-        // Nothing answered, so nothing has said what we are looking for - and an address typed by hand cannot
-        // be paired without knowing its family. This is the one place the question is genuinely unanswerable.
+        // Add on a suggestion from this network lands at that console (console-flow step 1).
+        var h = new Harness();
+
+        await h.Flow.StartAtAsync(Console("10.0.0.9", ConsolePlatform.HalyardLegacy, name: "Den"));
+
+        Assert.Equal(AddConsoleStep.Link, h.Flow.State.Step);
+        Assert.Equal(ConsoleFamily.Ps4, h.Flow.State.Family);
+
+        Assert.True(await h.Flow.BackAsync());
+        Assert.Equal(AddConsoleStep.Find, h.Flow.State.Step);
+        Assert.Equal("Den", Assert.Single(h.Flow.Discovered).DisplayName);
+    }
+
+    [Fact]
+    public async Task StartingAtAConsoleAlreadyAdded_GoesToItsCard()
+    {
+        var h = new Harness();
+        h.Store.Upsert(new PairedConsole("host-id", "PlayStation 5", "10.0.0.9", "Ps5", "blob"));
+        AddConsoleCompletion? completed = null;
+        h.Flow.Completed += c => completed = c;
+
+        await h.Flow.StartAtAsync(Console("10.0.0.9"));
+
+        Assert.Equal("host-id", completed?.Console.Id);
+    }
+
+    [Fact]
+    public async Task AnEmptyScanStaysOnTheList_WithTheAddressBoxOpen()
+    {
+        // The family is asked after an address is typed, not before (docs/console-flow.md).
         var h = new Harness();
 
         await h.Flow.StartAsync();
 
+        Assert.Equal(AddConsoleStep.Find, h.Flow.State.Step);
+        Assert.True(h.Flow.State.ManualEntryOpen);
+        Assert.Null(h.Flow.State.FamilyNote);
+        Assert.Equal(Strings.Pairing_NothingOnNetwork, h.Flow.State.FindSubheading);
+        Assert.Equal(Strings.Pairing_FindChecks, h.Flow.State.FindChecks);
+    }
+
+    [Fact]
+    public async Task ATypedAddressAsksTheFamily_ThenGoesStraightToLink()
+    {
+        var h = new Harness();
+        await h.Flow.StartAsync();
+
+        h.Flow.UseTypedAddress("10.0.0.9");
+
         Assert.Equal(AddConsoleStep.Family, h.Flow.State.Step);
-        Assert.NotNull(h.Flow.State.FamilyNote);
+        Assert.Equal(Strings.Pairing_FamilyForAddress, h.Flow.State.FamilyNote);
+        Assert.True(h.Flow.State.HasPreviousStep);
+
+        await h.Flow.SelectFamilyAsync(ConsoleFamily.Ps4);
+
+        Assert.Equal(AddConsoleStep.Link, h.Flow.State.Step);
+        Assert.Equal(ConsoleFamily.Ps4, h.Flow.State.Family);
+        Assert.Equal(1, h.Scanner.ScanCount);
+    }
+
+    [Fact]
+    public async Task BackFromTheFamilyQuestion_ReturnsToTheAddress()
+    {
+        var h = new Harness();
+        await h.Flow.StartAsync();
+        h.Flow.UseTypedAddress("10.0.0.9");
+
+        Assert.True(await h.Flow.BackAsync());
+
+        Assert.Equal(AddConsoleStep.Find, h.Flow.State.Step);
+        Assert.True(h.Flow.State.ManualEntryOpen);
+        Assert.Null(h.Flow.State.FamilyNote);
     }
 
     [Fact]
     public async Task PickingAFamilyAfterAnEmptyScanDoesNotScanAgain()
     {
-        // The scanner is family-agnostic, so a second scan would look for the same consoles in the same place
-        // and find the same nothing, having spent the search window doing it. Go where they were headed.
+        // The scanner is family-agnostic, so a second scan would find the same nothing.
         var h = new Harness();
 
         await h.Flow.StartAsync();
@@ -379,13 +422,12 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task BackFromTheFirstScanLeavesTheFlow()
     {
-        // Find is the first step now. For anybody whose scan found something there is nothing behind it, and
-        // Back means leaving - inventing a step to go back to would be worse.
+        // Find is the first step, so Back leaves the flow.
         var h = new Harness().WithConsole();
 
         await h.Flow.StartAsync();
 
-        // And says so, so the page draws no Back of its own beside the title bar's.
+        // And the page draws no Back of its own.
         Assert.False(h.Flow.State.HasPreviousStep);
         Assert.False(await h.Flow.BackAsync());
     }
@@ -393,10 +435,10 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task UnsupportedFamily_ShowsTheCaveatAndGoesNoFurther()
     {
-        // Reached the way a player now reaches it: a scan found nothing, so the family is asked. Picking one
-        // the app cannot stream must say so and stay put.
+        // Reached by typing an address after an empty scan. An unsupported family says so and stays put.
         var h = new Harness();
         await h.Flow.StartAsync();
+        h.Flow.UseTypedAddress("10.0.0.9");
         Assert.Equal(AddConsoleStep.Family, h.Flow.State.Step);
 
         await h.Flow.SelectFamilyAsync(ConsoleFamily.Xbox);
@@ -415,9 +457,7 @@ public class AddConsoleFlowTests
 
         Assert.Equal(AddConsoleStep.Find, h.Flow.State.Step);
 
-        // Still the first dash. Family and Find share one: discovery leads, and the family question is the
-        // exception rather than a stage - counting it separately would make the common journey look like it
-        // had skipped a step.
+        // Family and Find share the first dash.
         Assert.Equal(1, h.Flow.State.ReachedDash);
         Assert.Equal(1, h.Scanner.ScanCount);
         Assert.Contains("PS5", h.Flow.State.FindHeading);
@@ -442,7 +482,7 @@ public class AddConsoleFlowTests
 
         Task select = h.Flow.SelectFamilyAsync(ConsoleFamily.Ps5);
 
-        // Already visible while the scan is still running, rather than appearing only when the window closes.
+        // Visible while the scan is still running.
         Assert.Single(h.Flow.Discovered);
         Assert.True(h.Flow.State.IsScanning);
 
@@ -466,8 +506,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task Scan_FloatsTheChosenFamilyAboveTheOthers()
     {
-        // Their console is almost certainly the family they said it was, and should not be listed under one they
-        // were not looking for.
         var h = new Harness();
         h.Scanner.Yields(
             Console("10.0.0.8", ConsolePlatform.HalyardLegacy, name: "a-ps4"),
@@ -531,8 +569,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task Scan_ResultArrivingAfterDispose_IsDropped()
     {
-        // The post-navigation mutation bug. The page marshalled each result onto the dispatcher with no way to
-        // ask whether the scan was still current, so a console answering late mutated a dead page's collection.
         var h = new Harness();
         h.Scanner.HoldOpen = true;
         Task select = h.Flow.SelectFamilyAsync(ConsoleFamily.Ps5);
@@ -569,10 +605,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task Scan_EndingOnADeferringDispatcher_StillLowersTheSpinner()
     {
-        // The tests on the immediate dispatcher cannot see the bug this pins: with mutations applied
-        // inline, "is this scan still current?" is evaluated before ownership is released, so the guard passes. On
-        // the real dispatcher the check is POSTED and runs afterwards, the guard fails, and _isScanning is never
-        // lowered — a progress bar that stays up forever while the user watches the list.
+        // Freshness must be decided before posting, or on a deferring dispatcher the spinner never lowers.
         var dispatcher = new DeferringDispatcher();
         var scanner = new FakeScanner();
         scanner.Yields(Console("10.0.0.7"));
@@ -595,10 +628,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task Scan_ThatNeverSignalsCompletion_StillEndsAfterTheWindow()
     {
-        // The live bug this backstop exists for. Ripcord.Core's AsyncObservable swallows
-        // OperationCanceledException and then raises NEITHER OnCompleted NOR OnError, so one discovery family
-        // going quiet meant the merged scan never appeared to finish and the progress bar stayed up forever while
-        // the user watched the list. The window has to be the authority; a terminal signal is only a fast path.
+        // A scan can end with neither OnCompleted nor OnError, so the window decides when it is over.
         var h = new Harness();
         h.Scanner.HoldOpen = true;                 // never completes, never errors
         h.Scanner.Yields(Console("10.0.0.7"));
@@ -631,9 +661,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task SelectDiscovered_MidScan_StopsShowingTheScanAsRunning()
     {
-        // The scan is abandoned, not finished, so its own completion path never runs — but the user has left the
-        // Find step and nothing is scanning any more. A stale IsScanning leaves the progress bar spinning and
-        // Search-again disabled the moment they step back to Find.
+        // The abandoned scan's completion path never runs, so leaving Find must lower IsScanning itself.
         var h = new Harness(delay: NeverElapses);
         h.Scanner.HoldOpen = true;
         h.Scanner.Yields(Console("10.0.0.7"));
@@ -653,8 +681,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task Back_FromLink_LeavesTheFindStepUsable()
     {
-        // Back does not rescan, so whatever IsScanning was left as is what the user sees. It must be false, or
-        // Find comes back with a spinner that never stops and a disabled Search-again button.
+        // Back does not rescan, so IsScanning must already be false.
         var h = new Harness();
         h.Scanner.HoldOpen = true;
         h.Scanner.Yields(Console("10.0.0.7"));
@@ -714,7 +741,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task SelectDiscovered_AdoptsTheConsolesOwnFamily_NotTheGuess()
     {
-        // A PS4 found while PS5 was selected must be treated as a PS4 — the console reports what it is.
+        // A PS4 found while PS5 was selected is treated as a PS4: the console reports what it is.
         var h = new Harness();
         h.Scanner.Yields(Console("10.0.0.8", ConsolePlatform.HalyardLegacy, name: "the-ps4"));
         await h.Flow.SelectFamilyAsync(ConsoleFamily.Ps5);
@@ -727,7 +754,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task LinkInstructions_NameTheRightMenuForTheFamily()
     {
-        // Sending someone to a menu that does not exist on their console is the fastest way to lose them.
         var ps5 = new Harness();
         await ps5.ToLinkViaScanAsync();
         Assert.Contains("System → Remote Play", ps5.Flow.State.ConsoleStepsText);
@@ -761,10 +787,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task NotSignedIn_SignInLeadsAndTheCodeFormWaits()
     {
-        // The code route LOOKS like the low-friction one and is not. It wants somebody at the console,
-        // through its menus, reading an 8-digit code, and holding a numeric account id almost nobody knows -
-        // this app's own caption sends them to a third-party lookup tool for it, and the vendor's client
-        // never asks for that number at all. Signing in wants a password they already have.
         var h = new Harness(account: new FakeAccountSession());
 
         await h.ToLinkViaScanAsync();
@@ -778,8 +800,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task TheCodeRouteIsAlwaysOnePressAway()
     {
-        // Local pairing is a legitimate choice, not a fallback being grudgingly allowed. Somebody who does
-        // not want an account connected reaches the form in one press and without being argued with.
         var h = new Harness(account: new FakeAccountSession());
         await h.ToLinkViaScanAsync();
 
@@ -792,8 +812,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task OnceTheCodeFormIsUp_TheOfferIsTheQuietOneBesideTheField()
     {
-        // Two offers, never both, because they say different things: the lead one promises no code to fetch,
-        // which would be a contradiction sitting above a box asking for a code.
+        // The two offers are never shown together.
         var h = new Harness(account: new FakeAccountSession());
         await h.ToLinkViaScanAsync();
 
@@ -808,8 +827,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task SignedIn_TheFormIsNotWithheld()
     {
-        // Nothing to defer: the account supplies the id, so the form is only ever the code box and there is
-        // no work to spare anybody by hiding it.
+        // The account supplies the id, so the form is only the code box.
         var account = new FakeAccountSession { Current = new AccountIdentity("4200000000000000042", "somebody", "GB") };
         var h = new Harness(account: account);
 
@@ -832,9 +850,7 @@ public class AddConsoleFlowTests
 
     // ---- signing in without leaving the flow -----------------------------------------------------
     //
-    // Sign-in is a modal over this step. Navigating to the settings page for it would complete the sign-in
-    // with the pairing flow abandoned behind the user, and the way back would be to start pairing over. What
-    // is tested is that the step re-aims itself when told the account arrived.
+    // Sign-in is a modal over this step. These test that the step re-aims itself when the account arrives.
 
     [Fact]
     public async Task SigningInMidFlow_TurnsTheStepOverWithoutLeavingIt()
@@ -860,9 +876,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task SigningInMidFlow_WhenTheAccountKnowsTheConsole_DropsTheCodeEntirely()
     {
-        // The whole point of signing in here. The console-list lookup is skipped while there is no account to
-        // ask, so being told about the sign-in has to start it — otherwise the account route stays unavailable
-        // until something unrelated moves, and the user types a code they did not need.
+        // The console-list lookup is skipped while signed out, so the sign-in has to start it.
         var account = new FakeAccountSession();
         var h = new Harness(account: account);
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
@@ -887,15 +901,14 @@ public class AddConsoleFlowTests
 
         Assert.Equal("Couldn't open the sign-in page.", h.Flow.State.SignInError);
 
-        // Still offered, because the failure was ours and retrying is reasonable.
+        // Still offered, because retrying is reasonable.
         Assert.True(h.Flow.State.SignInLeads);
     }
 
     [Fact]
     public async Task ACancelledSignIn_LeavesNothingBehind()
     {
-        // Closing a window you opened is not an error. Reporting it would leave a red bar on the step for
-        // somebody who simply changed their mind.
+        // Closing the sign-in window is not an error.
         var h = new Harness(account: new FakeAccountSession());
         await h.ToLinkViaScanAsync();
 
@@ -909,8 +922,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task ABuildWithNoAccountTier_InvitesNobodyToSignIn()
     {
-        // Offering a sign-in this build cannot perform would be worse than saying nothing: it names a way out
-        // that does not exist, on the one screen somebody is already stuck on.
         var h = new Harness(withAccountPairing: false);
 
         await h.ToLinkViaScanAsync();
@@ -918,16 +929,13 @@ public class AddConsoleFlowTests
         Assert.Empty(h.Flow.State.SignInInvitation);
         Assert.False(h.Flow.State.SignInLeads);
 
-        // And the form is there immediately: with no account to offer, withholding it would be a step that
-        // shows nothing and offers nothing.
+        // And the form is there immediately.
         Assert.True(h.Flow.State.CodeEntryShown);
     }
 
     [Fact]
     public async Task WhenSignedIn_TheAccountIdIsSuppliedRatherThanTyped()
     {
-        // The point of the whole account tier for a LAN-only user: signed out, the account id is something you
-        // have to go and look up somewhere else before you can pair at all.
         var account = new FakeAccountSession { Current = new AccountIdentity("4200000000000000042", "somebody", "GB") };
         var h = new Harness(account: account);
         await h.ToLinkViaScanAsync();
@@ -946,8 +954,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task WhenSignedIn_AnEmptyAccountBoxDoesNotClobberTheSignedInId()
     {
-        // The front end hides the field when signed in, but it still raises change events as the panel is built.
-        // Honouring those would leave Pair disabled with nothing on screen explaining why.
+        // The hidden field still raises change events as the panel is built. They must be ignored.
         var account = new FakeAccountSession { Current = new AccountIdentity("99", "somebody", "GB") };
         var h = new Harness(account: account);
         await h.ToLinkViaScanAsync();
@@ -991,8 +998,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task SigningInWhileTheFlowIsOpen_TakesEffectWithoutResubscribing()
     {
-        // The effective id is derived at read time rather than captured on entry, so a sign-in that happens on
-        // another surface while this flow sits on the link step is picked up without the flow observing anything.
+        // The effective id is derived at read time, not captured on entry.
         var account = new FakeAccountSession();
         var h = new Harness(account: account);
         await h.ToLinkViaScanAsync();
@@ -1028,7 +1034,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task PartOfTheSetup_TheLastStepContinuesTheSetup_AndNeverConnects()
     {
-        // The setup comes next, not a stream: a stream started from it would leave the setup half-done under it.
+        // The setup comes next, not a stream.
         var h = new Harness(new AddConsoleFlowOptions { PartOfSetup = true }, account: SignedInKnowing());
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
         h.Flow.SetLinkInput("12345678", string.Empty);
@@ -1043,8 +1049,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task PairingWithAnAmbiguousCloudName_StoresNoCloudIdRatherThanGuessing()
     {
-        // Two consoles genuinely called the same thing is exactly why nicknames exist. A wrong id here would
-        // send a wake to the other console.
+        // A wrong id here would send a wake to the other console.
         var account = new FakeAccountSession
         {
             Current = new AccountIdentity("42", "somebody", "GB"),
@@ -1067,7 +1072,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task PairingWhenTheCloudLookupFails_StillPairs()
     {
-        // Enrichment is optional. A user pairing a console on their own sofa must not see a cloud error.
+        // Enrichment is optional: a local pairing must not show a cloud error.
         var account = new FakeAccountSession
         {
             Current = new AccountIdentity("42", "somebody", "GB"),
@@ -1087,11 +1092,10 @@ public class AddConsoleFlowTests
 
     // ---- pairing through the account ------------------------------------------------------------
     //
-    // The second route to a paired console: the console delivers the registration seed over the account service
-    // instead of showing an eight-digit code. What is tested here is the decision — when it is offered, when it
-    // is refused, and what the user is told — because the exchange itself belongs to the seam.
+    // The console delivers the registration seed over the account service instead of showing a code. These test
+    // the decision (when it is offered, when refused, what the user is told). The exchange belongs to the seam.
 
-    /// <summary>Signed in, with the console present in the account's list — the case the route exists for.</summary>
+    /// <summary>Signed in, with the console present in the account's list.</summary>
     private static FakeAccountSession SignedInKnowing(string name = "PS5-8A2F", string duid = "duid-living-room")
         => new()
         {
@@ -1101,16 +1105,13 @@ public class AddConsoleFlowTests
 
     // ---- the account's own flags on the console ---------------------------------------------------
     //
-    // The record carries two, and the step reads both before it offers the account route: the console
-    // appearing in the list says only that the account has seen it. Getting this wrong is
-    // expensive and silent - sixty seconds of waiting, then a message about a registration seed for a console
-    // that was never going to answer. The two are not the same KIND of fact, which is the thing these pin.
+    // The record carries two flags, and the step reads both before offering the account route: appearing in the
+    // list says only that the account has seen the console.
 
     [Fact]
     public async Task AccountPairing_WhenRemotePlayIsOffOnTheConsole_IsRefusedAndSaysWhere()
     {
-        // Fatal, and fixable on the console. Offering the route here would be offering something that cannot
-        // work, so the step does not aim at it either.
+        // Fatal, and fixable on the console, so the step does not aim at the route either.
         var account = new FakeAccountSession
         {
             Current = new AccountIdentity("4200000000000000042", "somebody", "GB"),
@@ -1123,15 +1124,14 @@ public class AddConsoleFlowTests
         Assert.Equal(PairingRoute.Code, h.Flow.State.Route);
         Assert.Contains("Remote Play is switched off", h.Flow.State.AccountPairingNote);
 
-        // Caution, not an error tone: a setting being off is not a fault. See StatusTone.Neutral's note.
+        // Caution, not an error tone: a setting being off is not a fault.
         Assert.Equal(StatusTone.Caution, h.Flow.State.AccountPairingNoteTone);
     }
 
     [Fact]
     public async Task AccountPairing_WhenTheConsoleCannotBeWoken_IsStillOfferedWithTheCondition()
     {
-        // A condition, not a refusal: an awake console pairs normally, so refusing would take away a route
-        // that works. What the user needs is to know it before pressing Pair rather than after two timeouts.
+        // A condition, not a refusal: an awake console pairs normally.
         var account = new FakeAccountSession
         {
             Current = new AccountIdentity("4200000000000000042", "somebody", "GB"),
@@ -1144,10 +1144,10 @@ public class AddConsoleFlowTests
         Assert.Equal(PairingRoute.Account, h.Flow.State.Route);
         Assert.Contains("Turn the console on first", h.Flow.State.AccountPairingNote);
 
-        // And still says the code is unnecessary, because that is also true and is why they chose this route.
+        // And still says the code is unnecessary.
         Assert.Contains("No code needed", h.Flow.State.AccountPairingNote);
 
-        // NOT Positive. A green bar carrying an instruction reads as the opposite of its own sentence.
+        // Not Positive: the note carries an instruction.
         Assert.Equal(StatusTone.Caution, h.Flow.State.AccountPairingNoteTone);
     }
 
@@ -1166,9 +1166,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AccountPairing_WhenTheAccountDoesNotKnowTheConsole_TheFlagsClaimNothing()
     {
-        // The flags default to true for an unknown console, so that the note reports the thing that is
-        // actually true - the console is not in the list - rather than inventing a fact about a record that
-        // does not exist.
+        // The flags default to true for an unknown console, so the note reports only that it is not in the list.
         var account = new FakeAccountSession
         {
             Current = new AccountIdentity("4200000000000000042", "somebody", "GB"),
@@ -1185,9 +1183,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AccountPairing_WhenSignedOut_IsNotOfferedAtAll()
     {
-        // The route IS the account. With nobody signed in there is nothing to offer, and an affordance that
-        // explains itself by being disabled is worse here than one that is simply absent — the link step already
-        // says signing in fills the account id in.
         var h = new Harness(account: new FakeAccountSession());
         await h.ToLinkViaScanAsync();
 
@@ -1199,8 +1194,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AccountPairing_WithNoSeamAtAll_IsNotOffered()
     {
-        // A front end that composed no account pairing must behave exactly as the flow did before it existed,
-        // even for a signed-in user.
+        // Even for a signed-in user.
         var h = new Harness(account: SignedInKnowing(), withAccountPairing: false);
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
@@ -1210,9 +1204,7 @@ public class AddConsoleFlowTests
 
     // ---- the route choice -------------------------------------------------------------------------
     //
-    // The link step shows one route at a time. Both at once would read: "no code needed", then how to find a
-    // code on the console, then a box asking for one, with two commit buttons and nothing to say which
-    // belongs to what.
+    // The link step shows one route at a time.
 
     [Fact]
     public async Task WhenBothRoutesWork_TheChoiceIsOfferedAndDefaultsToTheAccount()
@@ -1223,12 +1215,12 @@ public class AddConsoleFlowTests
         Assert.True(h.Flow.State.RouteChoiceOffered);
         Assert.Equal(PairingRoute.Account, h.Flow.State.Route);
 
-        // And the code half of the step is not shown at all, which is the contradiction being removed.
+        // And the code half of the step is not shown.
         Assert.False(h.Flow.State.CodeEntryShown);
         Assert.Contains("No code needed", h.Flow.State.AccountPairingNote);
         Assert.Equal("Pair with my account", h.Flow.State.PairActionLabel);
 
-        // Committable with no code typed -- the account route never asked for one.
+        // Committable with no code typed.
         Assert.True(h.Flow.State.CanPair);
     }
 
@@ -1253,7 +1245,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task WhenOnlyTheCodeRouteWorks_NoChoiceIsPutInFrontOfTheUser()
     {
-        // A console the account has never seen. Asking a question with one answer is worse than not asking.
+        // A console the account has never seen.
         var h = new Harness(account: SignedInKnowing(name: "PS5-SOMEWHERE-ELSE"));
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
@@ -1261,14 +1253,14 @@ public class AddConsoleFlowTests
         Assert.Equal(PairingRoute.Code, h.Flow.State.Route);
         Assert.True(h.Flow.State.CodeEntryShown);
 
-        // The reason the account route is unavailable still shows -- that explains the absent choice.
+        // The reason the account route is unavailable still shows.
         Assert.NotEqual(string.Empty, h.Flow.State.AccountPairingNote);
     }
 
     [Fact]
     public async Task SwitchingToTheAccountRoute_ForgetsAnAbandonedCode()
     {
-        // Otherwise switching back would silently commit digits the user had walked away from.
+        // Otherwise switching back would commit digits the user had walked away from.
         var h = new Harness(account: SignedInKnowing());
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
@@ -1285,8 +1277,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AChosenRouteIsNotOverriddenByTheDefault()
     {
-        // The account capability resolves asynchronously; a user who has started on the code route must not
-        // have the step change under them when it lands.
+        // The account capability resolves asynchronously and must not change the step under a user on the code route.
         var h = new Harness(account: SignedInKnowing());
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
@@ -1311,9 +1302,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AccountPairing_ConsoleTheAccountDoesNotList_IsOfferedButRefusedWithTheFix()
     {
-        // Offered rather than hidden, because the user IS signed in and would otherwise be left wondering why
-        // the thing they read about is missing. The note is the whole value of the state: the fix is on the
-        // console, not in this app.
+        // Offered, not hidden, because the user is signed in. The note says the fix is on the console.
         var h = new Harness(account: SignedInKnowing(name: "PS5-SOMEWHERE-ELSE"));
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
@@ -1339,9 +1328,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AccountPairing_AvailabilityIsAskedForTheConsolesOwnFamily()
     {
-        // The console reports what it actually is, and its family decides which constants are needed. Asking
-        // about the family the user guessed on the first step would answer for the wrong console — and that
-        // assignment happens inside the same mutation, so this is easy to get wrong.
+        // The console's own family decides which constants are needed, not the family guessed on the first step.
         var h = new Harness(account: SignedInKnowing());
         h.Scanner.Yields(Console("10.0.0.7", ConsolePlatform.HalyardLegacy, name: "PS4-8A2F"));
         await h.Flow.SelectFamilyAsync(ConsoleFamily.Ps5);
@@ -1375,9 +1362,7 @@ public class AddConsoleFlowTests
         var h = new Harness(account: SignedInKnowing());
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
-        // Nothing typed, and committable anyway: CanPair is route-aware, and the account route never asks
-        // for a code. Gating the account button on eight digits nobody was asked for is how a working action
-        // arrives disabled. What says no code is wanted is that the code half of the step is not shown.
+        // CanPair is route-aware: the account route never asks for a code.
         Assert.True(h.Flow.State.CanPair);
         Assert.False(h.Flow.State.CodeEntryShown);
 
@@ -1393,11 +1378,36 @@ public class AddConsoleFlowTests
         Assert.Equal(ConsoleFamily.Ps5, request.Family);
     }
 
+    /// <summary>
+    /// A PS4 found here: the account's list never names one (it is asked for PS5s only), but the account wakes
+    /// one by a call that names no console, so the step leads with the account route and sends no id.
+    /// </summary>
+    [Fact]
+    public async Task APs4FoundHere_PairsThroughTheAccount_WithNoIdFromTheList()
+    {
+        var h = new Harness(account: SignedInKnowing());
+        await h.ToLinkViaScanAsync(Console("10.0.0.8", ConsolePlatform.HalyardLegacy, name: "PS4-17C0", id: "ps4-host"));
+
+        Assert.Equal(PairingRoute.Account, h.Flow.State.Route);
+        Assert.True(h.Flow.State.CanPairWithAccount);
+
+        await h.Flow.PairWithAccountAsync();
+
+        Assert.Equal(AddConsoleStep.Done, h.Flow.State.Step);
+        AccountPairingRequest request = Assert.IsType<AccountPairingRequest>(h.AccountPairing.LastRequest);
+        Assert.Equal("10.0.0.8", request.Host);
+        Assert.Equal(string.Empty, request.CloudDeviceId);
+        Assert.Equal(ConsoleFamily.Ps4, request.Family);
+
+        // Stored without an account id: playing it from away needs this wake on the connect path too.
+        h.Flow.Finish("Den", connect: false);
+        Assert.Null(h.Completions.Single().Console.CloudDeviceId);
+    }
+
     [Fact]
     public async Task PairWithAccount_SavesTheSameShapeOfConsoleAsTheCodeRoute()
     {
-        // Where the pairing record came from is the seam's business. What is stored — identity, reported name,
-        // cloud id — must not depend on the route.
+        // What is stored (identity, reported name, cloud id) must not depend on the route.
         var h = new Harness(account: SignedInKnowing());
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
@@ -1407,6 +1417,9 @@ public class AddConsoleFlowTests
         PairedConsole saved = h.Completions.Single().Console;
         Assert.Equal("duid-living-room", saved.CloudDeviceId);
         Assert.Equal("PS5-8A2F", saved.ReportedName);
+
+        // Stamped, so a connect moments later can retry the console's early refusal (FreshPairingSession).
+        Assert.InRange(DateTimeOffset.UtcNow - saved.PairedUtc!.Value, TimeSpan.Zero, TimeSpan.FromMinutes(1));
         Assert.Equal("10.0.0.7", saved.Host);
         Assert.Equal("Living room", saved.Nickname);
     }
@@ -1414,8 +1427,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task PairWithAccount_SaysWhatItIsWaitingFor()
     {
-        // The progress text is the only thing on the pairing panel, and the two routes wait on different things
-        // — one on the user's code reaching the console, one on the console answering the account service.
+        // The two routes wait on different things, and the progress text says which.
         var h = new Harness(account: SignedInKnowing());
         h.AccountPairing.HangForever = true;
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
@@ -1432,8 +1444,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task PairWithAccount_AfterAFailure_TheNextCodeRouteAttemptSaysTheOrdinaryThing()
     {
-        // The route flag is state, and stale state on a progress panel is how a user ends up reading that the
-        // app is waiting on their account when it is waiting on their eight digits.
+        // The route flag must not go stale on the progress panel.
         var h = new Harness(account: SignedInKnowing());
         h.AccountPairing.Result = new ConsoleRegistrationResult(false, "the console said no", null);
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
@@ -1495,9 +1506,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task AccountPairing_CloudListArrivingAfterTheUserHasMovedOn_StillEnablesIt()
     {
-        // The list is fetched alongside the scan, so it can land while the user is already on the link step.
-        // That write has to go through the state machine, or the button stays greyed out until something
-        // unrelated recomposes — which is what happens when a field is assigned from a continuation instead.
+        // The list can land while the user is on the link step. That write must go through the state machine.
         var account = SignedInKnowing();
         var gate = new TaskCompletionSource();
         account.ListGate = gate;
@@ -1526,7 +1535,6 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task Pair_CipherUnavailable_StaysOnLink_AndNeverShowsThePairingStep()
     {
-        // Flashing a progress panel the user cannot act on is worse than telling them on the step they are on.
         var h = new Harness();
         await h.ToLinkViaScanAsync();
         h.EnterValidLinkInput();
@@ -1633,7 +1641,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task DisposeAsync_MidPairing_CancelsTheExchange()
     {
-        // The leak: the page's cancellation source was a timeout, not an ownership handle.
+        // Disposal must cancel the exchange, not wait for the registration timeout.
         var h = new Harness(new AddConsoleFlowOptions { RegistrationTimeout = TimeSpan.FromMinutes(5) });
         await h.ToLinkViaScanAsync();
         h.EnterValidLinkInput();
@@ -1660,22 +1668,19 @@ public class AddConsoleFlowTests
 
         Assert.Equal(AddConsoleStep.Done, h.Flow.State.Step);
 
-        // Three dashes now, not four - the mark's own trail rather than a progress bar.
+        // Three dashes, not four.
         Assert.Equal(3, h.Flow.State.ReachedDash);
         Assert.Equal("PS5-8A2F", h.Flow.State.SuggestedName);
         Assert.Contains("won't need the code again", h.Flow.State.DoneSubtext);
 
-        // Stored ALREADY, which is the point of the step being allowed to say "Paired."
+        // Stored already, which is why the step may say "Paired."
         Assert.Equal("PS5-8A2F", h.Store.Load().Single().DisplayName);
     }
 
     [Fact]
     public async Task Pair_Success_SurvivesWalkingAwayFromTheCelebration()
     {
-        // The step says the console is linked to this PC, so the record is stored by then and not by Finish:
-        // closing the app at the celebration must not lose it. The loss would not be symmetric: the console
-        // HAS registered, so it believes the pairing exists while we hold no credential, and recovering means
-        // fetching a fresh code off its screen.
+        // Stored here, not by Finish: the console has already registered, so closing the app must not lose it.
         var h = new Harness();
         await h.ToLinkViaScanAsync();
         h.EnterValidLinkInput();
@@ -1689,8 +1694,7 @@ public class AddConsoleFlowTests
     [Fact]
     public async Task Finish_WithoutARename_DoesNotStoreASecondTime()
     {
-        // Finish is a way out and a rename, not the save. Accepting the prefilled name must not pin it as a
-        // nickname - a pinned name stops tracking the console if the console is ever renamed.
+        // Finish is a way out and a rename, not the save. Accepting the prefilled name must not pin a nickname.
         var h = new Harness();
         await h.ToLinkViaScanAsync();
         h.EnterValidLinkInput();
@@ -1837,25 +1841,120 @@ public class AddConsoleFlowTests
         Assert.Empty(h.Store.Load());
     }
 
+    // ---- one list: the network and the account together (docs/console-flow.md) -----------------
+
+    private static FakeAccountSession SignedIn(params CloudConsole[] consoles) => new()
+    {
+        Current = new AccountIdentity("1234567890123456", "player", "GB"),
+        Consoles = consoles,
+    };
+
+    private static CloudConsole OnAccount(string id, string name) =>
+        new(id, name, RemotePlayEnabled: true, CanWakeRemotely: true, Platform: "PS5");
+
+    [Fact]
+    public async Task AConsoleOnTheAccountThatDidNotAnswer_IsARowOfTheSameList()
+    {
+        var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);
+        h.Scanner.Yields(Console("10.0.0.7", name: "Den"));
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.OnAccount.Count == 1));
+        Assert.Equal("Living room", h.Flow.OnAccount[0].State.DisplayName);
+        Assert.Equal(Strings.Suggestion_AwayOnAccount, h.Flow.OnAccount[0].State.Where);
+        Assert.False(h.Flow.Discovered.Single().OnAccount);
+        Assert.StartsWith(Strings.Discovered_OnThisNetwork, h.Flow.Discovered.Single().Details);
+    }
+
+    [Fact]
+    public async Task AConsoleInBothPlaces_IsListedOnce_AndSaysSo()
+    {
+        var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);
+        h.Scanner.Yields(Console("10.0.0.7", name: "Living room"));
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.Discovered.Single().OnAccount));
+        Assert.Empty(h.Flow.OnAccount);
+        Assert.StartsWith(Strings.Discovered_HereAndOnAccount, h.Flow.Discovered.Single().Details);
+    }
+
+    [Fact]
+    public async Task AnAddedConsole_SaysSo_AndLeadsToItsCard_NotToASecondPairing()
+    {
+        var h = new Harness();
+        var stored = new PairedConsole("host-id", "PlayStation 5", "10.0.0.20", "Ps5", "");
+        h.Store.Upsert(stored);
+        h.Scanner.Yields(Console("10.0.0.7", id: "host-id"));
+
+        await h.Flow.StartAsync();
+        DiscoveredConsoleCard row = h.Flow.Discovered.Single();
+
+        Assert.True(row.IsAdded);
+        Assert.Equal(Strings.Discovered_Added, row.StatusLabel);
+
+        h.Flow.SelectDiscovered(row);
+
+        AddConsoleCompletion done = Assert.Single(h.Completions);
+        Assert.Equal("host-id", done.Console.Id);
+        Assert.False(done.ConnectNow);
+        Assert.NotEqual(AddConsoleStep.Link, h.Flow.State.Step);
+    }
+
+    [Fact]
+    public async Task NothingFound_SignedOut_LeadsWithSigningIn()
+    {
+        var h = new Harness(account: new FakeAccountSession(), withAccountRows: true);
+
+        await h.Flow.StartAsync();
+
+        Assert.True(h.Flow.State.FindSignInLeads);
+        Assert.Equal(Strings.Pairing_SignInEverywhere, h.Flow.State.FindSignInText);
+        Assert.Equal(Strings.Pairing_FindChecks, h.Flow.State.FindChecks);
+    }
+
+    [Fact]
+    public async Task NothingFound_SignedIn_AndTheAccountListsNothing_SaysBoth()
+    {
+        var h = new Harness(account: SignedIn(), withAccountRows: true);
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.State.FindSubheading == Strings.Pairing_NothingAnywhere));
+        Assert.False(h.Flow.State.FindSignInLeads);
+        Assert.Contains(Strings.Pairing_AccountListsNoConsole, h.Flow.State.FindChecks);
+    }
+
+    [Fact]
+    public async Task NothingFound_ButTheAccountHasOne_OffersIt_WithoutTheChecks()
+    {
+        var h = new Harness(account: SignedIn(OnAccount("duid-lr", "Living room")), withAccountRows: true);
+
+        await h.Flow.StartAsync();
+
+        Assert.True(await WaitUntil(() => h.Flow.OnAccount.Count == 1));
+        Assert.Equal(Strings.Pairing_NothingHereButAccount, h.Flow.State.FindSubheading);
+        Assert.Empty(h.Flow.State.FindChecks);
+    }
+
     // ---- back ----------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Back_FromFind_ReturnsToFamilyAndStopsScanning()
+    public async Task Back_FromFind_Leaves_EvenAfterAFamilyWasChosen()
     {
+        // Find is the first step.
         var h = new Harness();
         await h.Flow.SelectFamilyAsync(ConsoleFamily.Ps5);
 
-        Assert.True(h.Flow.State.HasPreviousStep);
-        Assert.True(await h.Flow.BackAsync());
-
-        Assert.Equal(AddConsoleStep.Family, h.Flow.State.Step);
-        Assert.False(h.Flow.State.IsScanning);
+        Assert.False(h.Flow.State.HasPreviousStep);
+        Assert.False(await h.Flow.BackAsync());
     }
 
     [Fact]
     public async Task Back_FromLink_KeepsTheResultsAlreadyFound()
     {
-        // The page restarted the search here, throwing away what the user had just waited four seconds for.
+        // Back must not restart the search and discard the results.
         var h = new Harness();
         await h.ToLinkViaScanAsync();
         int scansBefore = h.Scanner.ScanCount;

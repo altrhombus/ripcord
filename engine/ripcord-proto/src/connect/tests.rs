@@ -119,6 +119,38 @@ impl Rig {
     }
 }
 
+/// The console's own target reaches the stats in kbps, and a frame carries the time since its first packet:
+/// delivered when the next frame opens, so its age is the gap between the two.
+#[test]
+fn the_consoles_target_and_a_frames_age_reach_the_host() {
+    let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    assert!(r.s.is_streaming(), "stage {:?}", r.s.stage());
+
+    let report = r.c.connection_quality(19_400_000);
+    r.feed_stream(report);
+    r.run_until(|_| false, 300_000);
+    let target = r
+        .events
+        .iter()
+        .rev()
+        .find_map(|e| if let Event::Stats(s) = e { Some(s.console_target_kbps) } else { None });
+    assert_eq!(target, Some(19_400));
+
+    let k1 = r.c.video_keyframe().unwrap();
+    let k2 = r.c.video_keyframe().unwrap();
+    r.feed_stream(k1);
+    r.now += 16_000;
+    r.feed_stream(k2);
+    let ages: Vec<u64> = r
+        .events
+        .iter()
+        .filter_map(|e| if let Event::Video { age_us, .. } = e { Some(*age_us) } else { None })
+        .collect();
+    assert_eq!(ages, [16_000]);
+}
+
 #[test]
 fn a_lan_session_runs_from_the_arm_probe_to_video() {
     let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
@@ -191,6 +223,62 @@ fn a_lan_session_runs_from_the_arm_probe_to_video() {
             Stage::Ended
         ]
     );
+}
+
+/// Every I/O the session has queued, in order.
+fn drain(s: &mut Session) -> Vec<Io> {
+    std::iter::from_fn(|| s.poll_io()).collect()
+}
+
+/// The arm probe goes from the control port, as the vendor's does (`docs/protocol/ps5-local-discovery.md`;
+/// whether that earns the console's reply is `[X]`).
+#[test]
+fn the_arm_probe_is_sent_from_the_control_port() {
+    let mut s = Session::new(config(), Box::new(RustCryptoEcdh), counting());
+    s.connect(1_000_000);
+    let io = drain(&mut s);
+    assert!(
+        io.contains(&Io::UdpOpen { socket: Socket::Arm, local_port: 9295, rcvbuf: 0 }),
+        "the arm socket asks for 9295: {io:?}"
+    );
+}
+
+/// With the control port taken, the probe still goes, from any port, rather than being skipped.
+#[test]
+fn with_the_control_port_taken_the_arm_probe_goes_from_another() {
+    let mut s = Session::new(config(), Box::new(RustCryptoEcdh), counting());
+    s.connect(1_000_000);
+    drain(&mut s);
+    s.on_udp_failed(1_000_100, Socket::Arm);
+    assert_eq!(drain(&mut s), vec![Io::UdpOpen { socket: Socket::Arm, local_port: 0, rcvbuf: 0 }]);
+
+    s.on_udp_opened(1_000_200, Socket::Arm, 50_123, 0);
+    let probes = drain(&mut s)
+        .into_iter()
+        .filter(
+            |io| matches!(io, Io::UdpSend { socket: Socket::Arm, data, .. } if data.as_slice() == b"SRC3"),
+        )
+        .count();
+    assert_eq!(probes, 2, "unicast and broadcast");
+
+    // A second refusal is final for the probe: the connect goes on without it.
+    let mut s = Session::new(config(), Box::new(RustCryptoEcdh), counting());
+    s.connect(1_000_000);
+    drain(&mut s);
+    s.on_udp_failed(1_000_100, Socket::Arm);
+    drain(&mut s);
+    s.on_udp_failed(1_000_200, Socket::Arm);
+    assert!(drain(&mut s).iter().any(|io| matches!(io, Io::TcpConnect(_))), "on to TCP without a probe");
+}
+
+/// A loopback test's session (no broadcast) keeps an ephemeral port beside the scripted console's own.
+#[test]
+fn without_the_broadcast_the_arm_probe_takes_any_port() {
+    let mut cfg = config();
+    cfg.arm_broadcast = false;
+    let mut s = Session::new(cfg, Box::new(RustCryptoEcdh), counting());
+    s.connect(1_000_000);
+    assert!(drain(&mut s).contains(&Io::UdpOpen { socket: Socket::Arm, local_port: 0, rcvbuf: 0 }));
 }
 
 #[test]

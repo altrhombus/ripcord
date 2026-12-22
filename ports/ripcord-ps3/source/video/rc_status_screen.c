@@ -24,30 +24,18 @@ void rc_status_screen_draw(const rc_session_state *state)
     if (state == NULL || !rc_video_info_get(&info))
         return;
 
-    /*
-     * THE SAME BITMAP AS THE DIAGNOSTICS PANEL, moved to the middle. Not thrift: it is in main memory
-     * with a VRAM copy and a blit already worked out, and drawing a second card straight into the back
-     * buffer would mean BLENDING there - reads from RSX memory, which are the slow direction by two
-     * orders of magnitude. Antialiased text needs blending, so the surface it is drawn on has to be one
-     * that can be read cheaply.
-     */
+    /* Drawn on the diagnostics panel's bitmap, centred: antialiased text blends, and blending in the
+     * back buffer would read RSX memory, which is slow. */
     x = (info.width - rc_overlay_width()) / 2;
     y = (info.height - rc_overlay_height()) / 2;
 
     if (!rc_overlay_begin_now()) {
-        /*
-         * SAID, RATHER THAN RETURNED SILENTLY. Declining quietly looks like a blank screen with no
-         * explanation anywhere: the card is asked for and never drawn, and nothing records that.
-         */
+        /* Logged: otherwise this is a blank screen with no record of why. */
         rc_log("ui:    cannot draw - the overlay is not prepared\n");
         return;
     }
 
-    /*
-     * A FAILURE IS COLOURED AND NOTHING ELSE IS. Progress is the normal case, and a screen that shouts
-     * at every step teaches people to ignore it - which is what has to still work the one time it
-     * matters.
-     */
+    /* Only a failure is coloured. */
     accent = rc_session_is_error(state) ? RC_OV_BAD
            : (state->phase == RC_PHASE_ENDED ? RC_OV_LABEL : RC_OV_ACCENT);
 
@@ -67,17 +55,11 @@ void rc_status_screen_draw(const rc_session_state *state)
         line += rc_overlay_px(42);
     }
     if (state->hint[0] != '\0') {
-        /*
-         * The hint is the only line below the headline set in white, because it is the only one the
-         * reader can act on - see rc_session_state.h on why a failure is not allowed to omit it.
-         */
+        /* Set in white: the hint is the one line the reader can act on. */
         rc_overlay_text(pad, line - rc_overlay_ascent(1), 1, RC_OV_TEXT, "%s", state->hint);
     }
 
-    /*
-     * Cleared behind the card because there may be a stale last frame there, and a half-covered picture
-     * under an error message reads as a fault in the message rather than in the stream.
-     */
+    /* Cleared behind the card: a stale last frame may be there. */
     rc_video_clear_back(0x00000000u);
     rc_overlay_end_now(x, y, rc_overlay_width(), rc_overlay_height());
     rc_video_flip();

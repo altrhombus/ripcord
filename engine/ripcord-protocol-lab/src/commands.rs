@@ -1,6 +1,6 @@
 //! The LAN commands' argument handling and output: what `protocol-lab <command>` does, with the printer,
 //! the pairing store and the network as parameters, so the tests run every command against a loopback
-//! console exactly as the binary runs it against a real one.
+//! console as the binary runs it against a real one.
 
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -377,7 +377,7 @@ impl Lab {
             self.store.save(&console)?;
         }
         if wake {
-            // A resting console is woken first, as the dotnet client and the Mac lab do on connect.
+            // A resting console is woken first.
             match lan::wake_if_resting(&self.net, &console, Duration::from_secs(30)) {
                 Ok(Woken::AlreadyAwake) => {}
                 Ok(Woken::Woke { wakes_sent, .. }) => {

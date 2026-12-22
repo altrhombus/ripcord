@@ -322,6 +322,20 @@
     <value>Pairing failed.</value>
     <comment>Fallback message when pairing fails with no more specific reason.</comment>
   </data>
+  <data name="Pairing_NetworkProblem" xml:space="preserve">
+    <value>Couldn't reach PlayStation Network — check your internet connection and try again.</value>
+    <comment>Shown when a network-level error (push channel, STUN, or the registration socket) interrupts account pairing. These are usually transient, so the message invites a retry.</comment>
+  </data>
+  <data name="Engine_Unavailable_Title" xml:space="preserve">
+    <value>Ripcord can't start</value>
+    <comment>Title of the message box shown at start-up when the engine library (ripcord_engine.dll) is missing or does not match this build.</comment>
+  </data>
+  <data name="Engine_Unavailable_Message" xml:space="preserve">
+    <value>A file Ripcord needs is missing or doesn't match this version. Unzip Ripcord again into a new folder, keeping all its files together, and start it from there.
+
+Details: {0}</value>
+    <comment>Body of the start-up message box when the engine library can't load. {0} is the technical reason, for a bug report.</comment>
+  </data>
   <data name="Pairing_HintAccountRoute" xml:space="preserve">
     <value>Nothing to do here — the console is confirming this PC with your account, which can take a moment.</value>
     <comment>Reassurance during account-route pairing, which asks nothing of the user.</comment>
@@ -337,10 +351,6 @@
   <data name="Pairing_LookingForAny" xml:space="preserve">
     <value>Looking for your console</value>
     <comment>Heading while scanning, before anybody has said which console they have — which is now the usual case, because the scan answers that itself.</comment>
-  </data>
-  <data name="Pairing_FamilyNeededForAddress" xml:space="preserve">
-    <value>Nothing answered, so we need to know what to look for. Pick your console, then enter its address.</value>
-    <comment>Shown on the family step when it is reached because a scan found nothing.</comment>
   </data>
   <data name="Pairing_LookingFor" xml:space="preserve">
     <value>Looking for your {0}</value>
@@ -467,6 +477,130 @@ name.</comment>
     <value>Going to sleep…</value>
     <comment>Status label on a console card.</comment>
   </data>
+  <data name="Console_HomeOnly" xml:space="preserve">
+    <value>Home network only</value>
+    <comment>Status label on a console card when this PC is away from the console's network and the console can't be reached through the account.</comment>
+  </data>
+  <data name="Session_ConsoleEndedChecking" xml:space="preserve">
+    <value>Checking on your console…</value>
+    <comment>Detail under "The console ended the stream" while Ripcord asks the console whether it is awake.</comment>
+  </data>
+  <data name="Session_ConsoleEndedAwake" xml:space="preserve">
+    <value>It's still on, so you can pick up where you left off.</value>
+    <comment>Detail under "The console ended the stream" when the console is still awake (for example the player ended it from the console's controller).</comment>
+  </data>
+  <data name="Session_ConsoleEndedResting" xml:space="preserve">
+    <value>It's in rest mode now.</value>
+    <comment>Detail under "The console ended the stream" when the console has gone into rest mode.</comment>
+  </data>
+  <data name="Session_ConsoleEndedSilent" xml:space="preserve">
+    <value>It isn't answering. It may have been turned off, or left this network.</value>
+    <comment>Detail under "The console ended the stream" when the console no longer answers.</comment>
+  </data>
+  <data name="Session_ConnectAgain" xml:space="preserve">
+    <value>Connect again</value>
+    <comment>Button on the ended-stream screen when the console is still awake.</comment>
+  </data>
+  <data name="Session_FinishingPairing" xml:space="preserve">
+    <value>Finishing pairing with your console…</value>
+    <comment>Shown while Ripcord retries a connect that a just-paired console refused.</comment>
+  </data>
+  <data name="Suggestion_Add" xml:space="preserve">
+    <value>Add</value>
+    <comment>The action on a suggested console: pair it through the account.</comment>
+  </data>
+  <data name="Suggestion_Adding" xml:space="preserve">
+    <value>Adding…</value>
+    <comment>The action on a suggested console while it pairs.</comment>
+  </data>
+  <data name="Suggestion_AddNamed" xml:space="preserve">
+    <value>Add {0}</value>
+    <comment>A button that adds a suggested console. {0} is the console's name.</comment>
+  </data>
+  <data name="Suggestion_OnYourAccount" xml:space="preserve">
+    <value>On your account</value>
+    <comment>Where a suggested console was found: the signed-in PlayStation Network account.</comment>
+  </data>
+  <data name="Suggestion_NotNow" xml:space="preserve">
+    <value>Not now</value>
+    <comment>Stops suggesting a console on the account.</comment>
+  </data>
+  <data name="Suggestion_FoundOnAccount" xml:space="preserve">
+    <value>Found on your account</value>
+    <comment>Heading above consoles on the account that can be added with one press, on the empty console list.</comment>
+  </data>
+  <data name="Suggestion_SignIn" xml:space="preserve">
+    <value>Sign in again in Settings to add it.</value>
+    <comment>Why adding a suggested console didn't start: nobody is signed in any more.</comment>
+  </data>
+  <data name="Settings_ConsoleAdded" xml:space="preserve">
+    <value>Added</value>
+    <comment>Beside a console on the account that Ripcord already has.</comment>
+  </data>
+  <data name="Pairing_FamilyForAddress" xml:space="preserve">
+    <value>Which kind of console is at that address?</value>
+    <comment>On the family step, reached after typing an address: the one thing an address doesn't say.</comment>
+  </data>
+  <data name="Pairing_NothingOnNetwork" xml:space="preserve">
+    <value>Nothing answered on this network.</value>
+    <comment>Find step: the scan found no console, and the account has none to offer.</comment>
+  </data>
+  <data name="Pairing_NothingHereButAccount" xml:space="preserve">
+    <value>Nothing answered on this network. These are on your account:</value>
+    <comment>Find step: the scan found nothing, and consoles on the account are listed below.</comment>
+  </data>
+  <data name="Pairing_NothingAnywhere" xml:space="preserve">
+    <value>Nothing answered on this network, and your account doesn't list a console yet.</value>
+    <comment>Find step: the scan found nothing and the signed-in account lists no console.</comment>
+  </data>
+  <data name="Pairing_FindChecks" xml:space="preserve">
+    <value>Check that:
+• Remote Play is turned on in the console's settings
+• The console is on, or in rest mode
+• This PC is on the same network as the console
+Windows Firewall can block the answer too: if this network is set to Public, allow Ripcord under Windows Security &gt; Firewall &amp; network protection &gt; Allow an app through firewall.</value>
+    <comment>Find step: the checks shown when nothing was found. Keep the bullets on their own lines.</comment>
+  </data>
+  <data name="Pairing_AccountListsNoConsole" xml:space="preserve">
+    <value>A console appears on your account once Remote Play is turned on and the console is signed in with this account.</value>
+    <comment>Find step, signed in: why the account may list no console.</comment>
+  </data>
+  <data name="Pairing_SignInEverywhere" xml:space="preserve">
+    <value>Sign in to see your consoles wherever they are.</value>
+    <comment>Find step, signed out, nothing found: what signing in would show.</comment>
+  </data>
+  <data name="Discovered_OnThisNetwork" xml:space="preserve">
+    <value>On this network</value>
+    <comment>Where a console in the add page's list is: it answered on this network.</comment>
+  </data>
+  <data name="Discovered_HereAndOnAccount" xml:space="preserve">
+    <value>On this network and your account</value>
+    <comment>Where a console in the add page's list is: it answered here, and the account lists it.</comment>
+  </data>
+  <data name="Discovered_Added" xml:space="preserve">
+    <value>Added</value>
+    <comment>Status on a console in the add page's list that Ripcord already has.</comment>
+  </data>
+  <data name="Suggestion_AwayOnAccount" xml:space="preserve">
+    <value>On your account, away from here</value>
+    <comment>Where a console in the add page's list is: on the account, and it didn't answer on this network.</comment>
+  </data>
+  <data name="Console_Removed" xml:space="preserve">
+    <value>{0} removed.</value>
+    <comment>After removing a console, beside Undo. {0} is the console's name.</comment>
+  </data>
+  <data name="Console_RemovedOnAccount" xml:space="preserve">
+    <value>{0} removed. It's still on your account, so it stays on your list to add again.</value>
+    <comment>After removing a console that is on the account, beside Undo. {0} is the console's name.</comment>
+  </data>
+  <data name="Console_Undo" xml:space="preserve">
+    <value>Undo</value>
+    <comment>Puts back a console just removed.</comment>
+  </data>
+  <data name="Pairing_AwayNatPerDestination" xml:space="preserve">
+    <value>This network may not let the console reach this PC from outside. Try again on another network, or on the console's own network.</value>
+    <comment>Why pairing from another network failed, when this network's router maps each destination separately.</comment>
+  </data>
   <data name="Console_RestMode" xml:space="preserve">
     <value>Rest mode</value>
     <comment>Status label on a console card - the console is asleep but wakeable.</comment>
@@ -526,10 +660,6 @@ name.</comment>
   <data name="Connect_HevcCheckFailed" xml:space="preserve">
     <value>Ripcord couldn't check for HEVC in time, so this stream uses H.264, without HDR.</value>
     <comment>Connect sequence: appended to the connecting line when checking for the HEVC codec chosen in Settings failed or took too long. HEVC, H.264 and HDR are standard names - do not translate.</comment>
-  </data>
-  <data name="Session_ConsoleEndedDetail" xml:space="preserve">
-    <value>It may have gone into rest mode or been turned off, or another device may have started playing on it.</value>
-    <comment>Status overlay detail under 'The console ended the stream'. Lists the likely reasons without claiming which: the console's own reason is shown small beneath, for a bug report.</comment>
   </data>
   <data name="Session_StopTrying" xml:space="preserve">
     <value>Stop trying</value>
@@ -684,6 +814,46 @@ think the claim above it is conditional.</comment>
     <value>Use my account instead — no code needed</value>
     <comment>Quiet link on the pairing step, offering the other route without weighting it.</comment>
   </data>
+  <data name="Console_MenuLink" xml:space="preserve">
+    <value>Link to your account…</value>
+    <comment>A console card's menu item: link it to the account's entry for it, when matching by name couldn't.</comment>
+  </data>
+  <data name="Console_LinkTitle" xml:space="preserve">
+    <value>Link to your account</value>
+    <comment>Title of the dialog that links a console to the account's entry for it.</comment>
+  </data>
+  <data name="Console_LinkExplanation" xml:space="preserve">
+    <value>Which of your account's consoles is this? Linking it lets Ripcord see and wake it when you're away from home. It doesn't pair it again.</value>
+    <comment>What linking a console does.</comment>
+  </data>
+  <data name="Console_LinkSave" xml:space="preserve">
+    <value>Link</value>
+    <comment>The link dialog's confirm button.</comment>
+  </data>
+  <data name="Console_LinkNone" xml:space="preserve">
+    <value>Your account doesn't list a console like this one that isn't linked already.</value>
+    <comment>Why the link dialog has nothing to pick.</comment>
+  </data>
+  <data name="Console_LinkSignIn" xml:space="preserve">
+    <value>Sign in to your account in Settings to link this console.</value>
+    <comment>Why the link dialog has nothing to pick: nobody is signed in.</comment>
+  </data>
+  <data name="Console_LinkCouldNotAsk" xml:space="preserve">
+    <value>Couldn't get your account's consoles. Try again in a moment.</value>
+    <comment>Why the link dialog has nothing to pick: asking the account failed.</comment>
+  </data>
+  <data name="Console_LinkTaken" xml:space="preserve">
+    <value>Another console here is already linked to that one.</value>
+    <comment>Linking failed because another stored console holds that account entry.</comment>
+  </data>
+  <data name="Console_LinkFailed" xml:space="preserve">
+    <value>Couldn't link this console</value>
+    <comment>Title of the error when linking a console fails.</comment>
+  </data>
+  <data name="Console_Linked" xml:space="preserve">
+    <value>Linked to {0} on your account.</value>
+    <comment>Confirmation after linking a console. {0} is the account's name for it.</comment>
+  </data>
   <data name="Console_MenuShortcut" xml:space="preserve">
     <value>Create a shortcut</value>
     <comment>Card overflow menu: write a desktop shortcut that launches straight into this console.</comment>
@@ -763,18 +933,6 @@ think the claim above it is conditional.</comment>
   <data name="Console_MenuName" xml:space="preserve">
     <value>Options for {0}</value>
     <comment>Screen-reader name of a console card's menu (Rename, Details, Create a shortcut, Remove). {0} is the console's name.</comment>
-  </data>
-  <data name="Console_RemoveTitle" xml:space="preserve">
-    <value>Remove this console?</value>
-    <comment>Title of the destructive remove confirmation.</comment>
-  </data>
-  <data name="Console_RemovePrompt" xml:space="preserve">
-    <value>Ripcord will forget its pairing with {0}. To use it again you will need to enter a new link code from the console.</value>
-    <comment>Remove confirmation body. {0} is the console name.</comment>
-  </data>
-  <data name="Console_RemoveConfirm" xml:space="preserve">
-    <value>Remove</value>
-    <comment>Remove dialog primary button. Destructive.</comment>
   </data>
   <data name="Console_RemoveFailed" xml:space="preserve">
     <value>Couldn't remove that console</value>
@@ -1247,5 +1405,33 @@ think the claim above it is conditional.</comment>
   <data name="KeyBindings_GroupSystem" xml:space="preserve">
     <value>Menu buttons</value>
     <comment>Keyboard controls: section heading, for Options, Create, the PS button and the touchpad.</comment>
+  </data>
+  <data name="ConnectProgress_Asked" xml:space="preserve">
+    <value>Asking your console to answer. If it's in rest mode, it wakes first.</value>
+    <comment>A connect through the player's account, while waiting for the console to join; waking from rest mode can take a while.</comment>
+  </data>
+  <data name="ConnectProgress_Answered" xml:space="preserve">
+    <value>Your console answered. Finding a way to reach it…</value>
+    <comment>A connect through the account: the console answered, and the two are exchanging addresses.</comment>
+  </data>
+  <data name="ConnectProgress_NoAnswer" xml:space="preserve">
+    <value>Your console didn't answer.</value>
+    <comment>A connect through the account: the console didn't answer in time. Ripcord tries again on its own, and says so.</comment>
+  </data>
+  <data name="ConnectProgress_ConsoleGettingReady" xml:space="preserve">
+    <value>Your console is getting ready to stream…</value>
+    <comment>A connect through the account: opening the connection to the console's address.</comment>
+  </data>
+  <data name="ConnectProgress_Securing" xml:space="preserve">
+    <value>Securing the connection…</value>
+    <comment>A connect through the account: the console accepted the connection, and the encrypted session is being set up.</comment>
+  </data>
+  <data name="ConnectProgress_StartingStream" xml:space="preserve">
+    <value>Starting the stream…</value>
+    <comment>A connect through the account: the video and audio connection is being opened.</comment>
+  </data>
+  <data name="Failure_PairingNoAnswer" xml:space="preserve">
+    <value>Your console didn't answer. If it was just in use, wait half a minute and try again. It also needs to be signed in to PlayStation Network.</value>
+    <comment>Adding a console through the account, when the console never answered. Short: it shows on a console suggestion. PlayStation Network is a product name - do not translate.</comment>
   </data>
 </root>

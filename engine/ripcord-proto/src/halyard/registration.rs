@@ -1,5 +1,4 @@
-//! v1 registration (PIN pairing), and the account (no-PIN) route beside it. Ported from
-//! `ports/libripcord/halyard/halyard_registration.c`; the provenance is in `HalyardRegistrationKdf.cs`.
+//! v1 registration (PIN pairing), and the account (no-PIN) route beside it.
 //!
 //! One 16-byte transport key protects the request field and the reply carrying the pairing record:
 //!
@@ -112,19 +111,43 @@ pub fn field(is_ps5: bool, context: &[u8], passcode: u32, material: &[u8; 16]) -
 
 // ---- The account ("web"/no-PIN) route ----
 //
-// Not the PIN route with another bias: the arithmetic and the XOR are in the opposite order, and the
-// constant is 0x2b for both families. The PIN transform here corrupts the first 16 bytes of the field and
-// the console answers 403 / 80108b09. PS5 is [V]; PS4 is [X], never run against a console.
+// Both families' account wraps scramble the material arithmetic-first, then XOR the table: the opposite
+// order from the PIN route's `wrap_material` (`(material ^ table) + bias + i`). The two do not interchange.
+//
+// PS4: `wrapped[i] = ((material[i] - i) - 0x29) ^ table[i]`; the console's inverse recomputes the field-IV
+// material as `((wire[i] ^ table[i]) + 0x29 + i)`. [V] on the wire against the vendor's own account
+// registration: its field IV is `HMAC(ctxKey, ((wire ^ table) + 0x29 + i) || be64(0))`, a full 16-byte
+// match. `(in ^ table) + 0x29 + i` (the console context builder `FUN_1801c2b80`) is the console's unwrap,
+// not the client's wrap: sending it draws 403/80108b09.
+//
+// PS5: `wrapped[i] = ((material[i] - i) + 0x2b) ^ table[i]`, [V] against a console.
 
-/// `wrapped[i] = ((material[i] - i) + 0x2b) ^ table[i]`, truncated to a byte before the XOR.
 pub fn wrap_account_material(is_ps5: bool, material: &[u8; 16], context: &[u8]) -> Option<[u8; 16]> {
     let t = wrap_entry(is_ps5, context)?;
-    Some(std::array::from_fn(|i| material[i].wrapping_sub(i as u8).wrapping_add(ACCOUNT_WRAP_BIAS) ^ t[i]))
+    let bias = if is_ps5 { ACCOUNT_WRAP_BIAS } else { PS4_WRAP_BIAS };
+    // PS5 adds the bias, PS4 subtracts it; both XOR the table last.
+    Some(std::array::from_fn(|i| {
+        let arith = if is_ps5 {
+            material[i].wrapping_sub(i as u8).wrapping_add(bias)
+        } else {
+            material[i].wrapping_sub(i as u8).wrapping_sub(bias)
+        };
+        arith ^ t[i]
+    }))
 }
 
 pub fn unwrap_account_material(is_ps5: bool, wrapped: &[u8; 16], context: &[u8]) -> Option<[u8; 16]> {
     let t = wrap_entry(is_ps5, context)?;
-    Some(std::array::from_fn(|i| (wrapped[i] ^ t[i]).wrapping_sub(ACCOUNT_WRAP_BIAS).wrapping_add(i as u8)))
+    let bias = if is_ps5 { ACCOUNT_WRAP_BIAS } else { PS4_WRAP_BIAS };
+    Some(std::array::from_fn(|i| {
+        let unxored = wrapped[i] ^ t[i];
+        // Invert the family's arithmetic: PS5 subtracts the bias, PS4 adds it back; both re-add i.
+        if is_ps5 {
+            unxored.wrapping_sub(bias).wrapping_add(i as u8)
+        } else {
+            unxored.wrapping_add(bias).wrapping_add(i as u8)
+        }
+    }))
 }
 
 /// The account route's transport key: the raw table entry (a zero PIN folds nothing) XOR the seed.
@@ -166,7 +189,8 @@ mod tests {
             let w = wrap_material(is_ps5, &material, &context).unwrap();
             assert_eq!(unwrap_material(is_ps5, &w, &context), Some(material));
             let a = wrap_account_material(is_ps5, &material, &context).unwrap();
-            assert_ne!(a, w, "the account wrap is a different transform");
+            // Neither family's account wrap equals the PIN-route wrap.
+            assert_ne!(a, w, "the account wrap is a different transform from the PIN route");
             assert_eq!(unwrap_account_material(is_ps5, &a, &context), Some(material));
             let mut scattered = context.clone();
             assert!(scatter(&w, &mut scattered));

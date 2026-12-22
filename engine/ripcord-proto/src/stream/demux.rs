@@ -1,8 +1,7 @@
 //! Splits the multiplexed A/V stream by packet type, authenticates and decrypts each media packet
 //! through the [`PacketOpener`] seam, and reassembles video units into whole Annex-B frames, recovering
-//! lost source units by FEC when enough survive. Ported from `ports/libripcord/stream/stream_demux.c`, and
-//! deliberately exact: the same caps, the same drop rules and the same loss reports, so differential
-//! runs against the C core compare outputs directly.
+//! lost source units by FEC when enough survive. The caps, drop rules and loss reports match the C core's
+//! `stream_demux.c` exactly, so differential runs compare outputs directly.
 //!
 //! Video reassembly keys on the frame index. Units collect at `u * coded_length`, as the console lays
 //! them out (spec sec 6.2), while the index holds, and the frame is flushed when a new index arrives
@@ -21,10 +20,9 @@ pub const VIDEO_UNIT_PREFIX_LENGTH: usize = 2;
 pub const OPUS_CODEC: u8 = 5;
 pub const MAX_CODED_LENGTH: usize = 4096;
 /// Units per frame, which is not the FEC group size: a 1080p frame needs well over a hundred units,
-/// and FEC recovers groups of up to [`fec::MAX_TOTAL_UNITS`]. See `stream_demux.h` for what conflating
-/// the two cost. 256 is the bound the console's own Cauchy builder implies: every coefficient is the
-/// GF(2^8) inverse of `(m + j) ^ i`, defined only below 256, so a codable frame has `k + m <= 256`
-/// (spec §6.2). The largest frame in any of our captures is 130 units.
+/// and FEC recovers groups of up to [`fec::MAX_TOTAL_UNITS`]. 256 is the bound the console's own Cauchy
+/// builder implies: every coefficient is the GF(2^8) inverse of `(m + j) ^ i`, defined only below 256, so
+/// a codable frame has `k + m <= 256` (spec §6.2).
 pub const MAX_UNITS_PER_FRAME: usize = 256;
 pub const VIDEO_HEADER_CAPACITY: usize = 512;
 pub const ASSEMBLY_CAPACITY: usize = MAX_UNITS_PER_FRAME * MAX_CODED_LENGTH + VIDEO_HEADER_CAPACITY;
@@ -48,8 +46,7 @@ pub trait PacketOpener {
     }
 }
 
-/// Identity, matching `PassthroughHalyardSessionCrypto`: lets framing, reassembly and FEC run against
-/// plaintext fixtures.
+/// Identity: lets framing, reassembly and FEC run against plaintext fixtures.
 pub struct Passthrough;
 
 impl PacketOpener for Passthrough {
@@ -74,8 +71,8 @@ impl PacketOpener for PacketCrypto {
         tag_offset: usize,
         payload_offset: usize,
     ) -> bool {
-        // A/V: the tag alone zeroed, the keystream offset not (confirmed byte for byte against live
-        // captures in both layouts; see HalyardPacketCrypto.ComputeTag and the v2 spec §8).
+        // A/V: the tag alone zeroed, the keystream offset not, confirmed against captures in both
+        // layouts (v2 spec §8).
         let keystream_offset = u64::from(keystream_offset);
         if payload_offset > packet.len() || !self.verify(keystream_offset, packet, tag_offset, false) {
             return false;
@@ -119,6 +116,9 @@ impl<T: PacketOpener + ?Sized> PacketOpener for Box<T> {
 
 /// What the demuxer reports. Every slice is borrowed for the call only; copy what you keep.
 pub trait DemuxSink {
+    /// A new frame's first packet arrived: the frame [`video_frame`](Self::video_frame) will later deliver
+    /// (a frame is delivered when the next one opens, or when it completes). A session times frames from here.
+    fn video_frame_opened(&mut self) {}
     fn video_frame(&mut self, _data: &[u8], _is_keyframe: bool) {}
     fn audio_frame(&mut self, _data: &[u8]) {}
     /// An inclusive range of lost frame indices: a frame flushed incomplete, or the index jumped. The
@@ -130,8 +130,8 @@ pub trait DemuxSink {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DemuxCounters {
     pub auth_failures: u64,
-    /// Frames refused because they wanted more than [`MAX_UNITS_PER_FRAME`] units. Counted, because a
-    /// silent refusal looked exactly like a network that had lost everything.
+    /// Frames refused because they wanted more than [`MAX_UNITS_PER_FRAME`] units. Counted, so a refusal
+    /// is not mistaken for network loss.
     pub frames_too_many_units: u64,
 }
 
@@ -233,8 +233,7 @@ impl<O: PacketOpener> StreamDemux<O> {
         }
     }
 
-    /// Frames every packet after this under `layout`. The .NET client's v2 path opened v2 packets at the
-    /// v1 offsets (tag 10, keystream offset 14), so nothing it received ever verified.
+    /// Frames every packet after this under `layout`.
     pub fn set_layout(&mut self, layout: PacketLayout) {
         self.layout = layout;
     }
@@ -327,6 +326,7 @@ impl<O: PacketOpener> StreamDemux<O> {
             }
             self.frame_index = Some(header.frame_index);
             self.open_frame(header, payload);
+            sink.video_frame_opened();
         }
 
         if self.frame_open {
@@ -815,9 +815,9 @@ mod tests {
         assert_eq!(c.video[0].0, &slice[..]);
     }
 
-    /// The captured ground truth (`v2_control_key_vectors.json`, private): every console-to-client A/V
+    /// Captured ground truth (a gitignored fixture; skips without it): every console-to-client A/V
     /// packet's tag verifies at 18 under the rotating GMAC, across several rotation windows, and the CTR
-    /// keystream reproduces the recorded plaintext head (recorded from offset 26). Skips without captures.
+    /// keystream reproduces the recorded plaintext head (recorded from offset 26).
     #[test]
     fn captured_v2_av_packets_verify() {
         use crate::testing::captures;
@@ -842,9 +842,8 @@ mod tests {
         assert!(above_window_0 > 0, "the fixture should exercise the GMAC rotation");
     }
 
-    /// A deterministic sweep of hostile packets that runs on the stable toolchain, which cargo-fuzz does
-    /// not: valid-looking headers with arbitrary geometry, lengths and bodies, through both seams.
-    /// The demuxer must drop what it cannot use and never panic.
+    /// A deterministic sweep of hostile packets: valid-looking headers with arbitrary geometry, lengths
+    /// and bodies, through both seams. The demuxer must drop what it cannot use and never panic.
     #[test]
     fn random_packets_never_panic() {
         let mut state = 0x9e37_79b9_7f4a_7c15u64;

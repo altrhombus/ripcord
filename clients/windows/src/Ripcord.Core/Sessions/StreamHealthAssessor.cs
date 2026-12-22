@@ -22,9 +22,7 @@ public readonly record struct StreamHealthSignals(
     double PipelineLatencyMs, // demux→present latency of the newest frame
     double PacketLossRatio,   // 0..1, A/V unit loss over the last report window
     int DecodeMode,           // 0 = software, 1 = hardware + CPU readback, 2 = hardware zero-copy
-    // Liveness. These are deliberately NOT defaulted: they gate every rule below, and when they were optional
-    // a caller that forgot them silently pinned the verdict to "Starting…" forever with a live stream on
-    // screen. Making them required turns that into a compile error.
+    // Liveness. Required, not defaulted: they gate every rule below.
     bool HasReceivedFrames,          // has ANY frame ever arrived this session?
     double MillisecondsSinceConnect, // since the handshake completed (drives the startup grace period)
     double MillisecondsSinceLastFrame = 0, // since the newest frame (only meaningful once HasReceivedFrames)
@@ -35,14 +33,8 @@ public readonly record struct StreamHealthSignals(
 /// <param name="Headline">What is wrong, in the player's words. The same sentence at every rung.</param>
 /// <param name="Tip">What to do about it, in full. Rung 3, and rung 2's expanded reading.</param>
 /// <param name="Remedy">
-/// The shortest useful form of <paramref name="Tip"/> — a clause, not a sentence, and empty when there is
-/// nothing a player can do.
-///
-/// <para>
-/// Rung 1 is one line over a running game: a headline alone is a diagnosis with no remedy, and the full tip
-/// is two sentences. This clause fits on that line, and it is a separate string so the headline stays
-/// identical at all three rungs.
-/// </para>
+/// The shortest useful form of <paramref name="Tip"/>: a clause, not a sentence, and empty when there is
+/// nothing a player can do. For the one-line rung-1 notice.
 /// </param>
 public readonly record struct StreamHealthVerdict(
     StreamHealthLevel Level,
@@ -50,18 +42,13 @@ public readonly record struct StreamHealthVerdict(
     string Tip,
     string Remedy = "")
 {
-    /// <summary>
-    /// The rung-1 line: the verdict and, when there is one, what to try. Composed here rather than at the
-    /// call site so the em dash and the empty-remedy case have one answer.
-    /// </summary>
+    /// <summary>The rung-1 line: the verdict and, when there is one, what to try.</summary>
     public string Notice => Remedy.Length == 0 ? Headline : $"{Headline} — {Remedy}";
 }
 
 /// <summary>
-/// Turns raw stream telemetry into a single plain-language verdict a non-technical user can act on ("why is
-/// my stream bad?"). Pure and deterministic so it is fully unit-testable off-device; the UI just renders the
-/// result. Rules are evaluated most-actionable-first and the first match wins, so the user sees the one thing
-/// most worth fixing rather than a wall of numbers.
+/// Turns raw stream telemetry into a single plain-language verdict a non-technical user can act on. Pure and
+/// deterministic. Rules are evaluated most-actionable-first and the first match wins.
 /// </summary>
 public static class StreamHealthAssessor
 {
@@ -69,31 +56,17 @@ public static class StreamHealthAssessor
     public const double LossWarnRatio = 0.02; // 2%
     public const double LossBadRatio = 0.10;  // 10%
 
-    // The receive queue is normally ~0 (the processor drains instantly).
-    //
-    // It is NOT a usable discriminator and is not used as one. Measured on ARM64 over four sessions
-    // (~2100 live samples, 2026-09-19) it never once pointed at the right cause, and in the device-starved
-    // run it pointed confidently at the wrong one: every sample carrying real loss read a depth of exactly 0
-    // while the machine was demonstrably the bottleneck, and every excursion above 16 happened on a sample
-    // with exactly zero loss. What it actually records is an instantaneous depth sampled at 2 Hz against
-    // frame-sized arrival bursts - 0 → 34 → 0 inside two seconds, peaking at 266 during a stall whose
-    // neighbouring samples both read 0. No threshold survives that: it is a shape problem, and retuning the
-    // number cannot fix it. Kept as a displayed diagnostic and as the low-water guard on
-    // rule 4, where a spurious reading suppresses a warning rather than inventing one.
+    // The receive queue is normally ~0 (the processor drains instantly). It does not tell device trouble from
+    // network trouble and is not used for that: it is an instantaneous depth sampled at 2 Hz against frame-sized
+    // arrival bursts. Kept as a displayed diagnostic and as the low-water guard on rule 3.
     public const int ReceiveQueueBusyDepth = 16;
 
     /// <summary>
-    /// Presenting below this share of what we decode means the device is shedding frames it has already paid
-    /// to decode — the signal that actually separates "this device cannot keep up" from "the network is
-    /// dropping packets".
-    ///
-    /// <para>
-    /// The logic is mechanical rather than tuned: if the <em>network</em> is the bottleneck the frames never
-    /// arrive, so decode and present fall together and the ratio stays near 1. If the <em>device</em> is the
-    /// bottleneck the frames arrive and decode fine and we fail to put them on screen, so the ratio collapses.
-    /// Measured on the device-starved run, all six samples carrying loss sat between 0.00 and 0.11 against a
-    /// session median of 0.87–0.93, so 0.5 has daylight on both sides rather than being fitted to the data.
-    /// </para>
+    /// Presenting below this share of what we decode means the device is shedding frames it has already decoded:
+    /// the signal that separates "this device cannot keep up" from "the network is dropping packets". If the
+    /// network is the bottleneck, decode and present fall together and the ratio stays near 1; if the device is,
+    /// the ratio collapses. 0.5 is the middle of a measured gap: loss-carrying samples sat at 0.00 to 0.11
+    /// against a session median of 0.87 to 0.93.
     /// </summary>
     public const double PresentedShareBusyRatio = 0.5;
 
@@ -115,8 +88,7 @@ public static class StreamHealthAssessor
 
     public static StreamHealthVerdict Assess(in StreamHealthSignals s)
     {
-        // 0) Liveness comes first: a stalled or never-started stream makes every throughput rule below
-        //    meaningless (they would all read as a healthy zero).
+        // 0) Liveness comes first: a stalled or never-started stream makes every throughput rule below meaningless.
         if (s.HasReceivedFrames && s.MillisecondsSinceLastFrame >= StallMs)
         {
             return new StreamHealthVerdict(StreamHealthLevel.Critical,
@@ -134,8 +106,7 @@ public static class StreamHealthAssessor
                 return new StreamHealthVerdict(StreamHealthLevel.Info, "Starting…", "Waiting for video from the console.");
             }
 
-            // Past it: the handshake succeeded but no picture ever came. That is a real failure, and saying
-            // "Starting…" forever is the single most misleading thing this class could do.
+            // Past it: the handshake succeeded but no picture ever came.
             return new StreamHealthVerdict(StreamHealthLevel.Critical,
                 "No video from the console",
                 "The connection succeeded but no video arrived. Make sure a user is logged in on the console and "
@@ -162,7 +133,7 @@ public static class StreamHealthAssessor
                 "a wired connection will help");
         }
 
-        // 2) Software decode — high CPU/battery, and it can't hold higher resolutions.
+        // 2) Software decode: high CPU/battery, and it can't hold higher resolutions.
         if (s.DecodeMode == 0)
         {
             return new StreamHealthVerdict(StreamHealthLevel.Warning,
@@ -180,11 +151,7 @@ public static class StreamHealthAssessor
                 "try a lower resolution");
         }
 
-        // 3b) Decoding fine, failing to present. Ranked above the readback note below because that note says
-        //     "This is fine", and it was reaching the screen while the stream presented 4 fps out of 60
-        //     decoded - 16-17% of samples in both device-starved runs got a Healthy/Info verdict while
-        //     presenting under 45 fps. A verdict that says everything is fine during a visible stutter is
-        //     worse than no verdict, because it is the one the player checks before giving up.
+        // 3b) Decoding fine, failing to present. Ranked above the readback note below, which says "This is fine".
         if (IsSheddingFrames(s))
         {
             return new StreamHealthVerdict(StreamHealthLevel.Warning,
@@ -194,7 +161,7 @@ public static class StreamHealthAssessor
                 "try a lower resolution");
         }
 
-        // 4) Hardware decode works but isn't zero-copy — a minor extra memory copy per frame.
+        // 4) Hardware decode works but isn't zero-copy: a minor extra memory copy per frame.
         if (s.DecodeMode == 1)
         {
             return new StreamHealthVerdict(StreamHealthLevel.Info,
@@ -202,7 +169,7 @@ public static class StreamHealthAssessor
                 "This is fine. A graphics-driver or GPU update may enable the faster zero‑copy path.");
         }
 
-        // 5) Frame rate below target with no loss — usually the console sending fewer frames, or mild strain.
+        // 5) Frame rate below target with no loss: usually the console sending fewer frames, or mild strain.
         if (s.TargetFps > 0 && s.PresentFps > 0 && s.PresentFps < s.TargetFps * FpsShortfallFactor)
         {
             return new StreamHealthVerdict(StreamHealthLevel.Info,
@@ -210,8 +177,7 @@ public static class StreamHealthAssessor
                 "The console may be sending fewer frames than requested, or the stream is under mild strain.");
         }
 
-        // 6) A clean picture can still feel laggy. Ranked last because it degrades feel rather than fidelity —
-        //    but it is the thing players describe as "input lag", so it must be sayable.
+        // 6) A clean picture can still feel laggy ("input lag"). Ranked last: it degrades feel, not fidelity.
         if (s.RoundTripTimeMs >= RttWarnMs)
         {
             return new StreamHealthVerdict(
@@ -226,12 +192,8 @@ public static class StreamHealthAssessor
     }
 
     /// <summary>
-    /// Are we decoding frames and then failing to put them on screen?
-    ///
-    /// <para>
-    /// <c>DecodeFps &gt; 1</c> guards the degenerate cases: a stream that has stopped, and the first sample of
-    /// one that has not started, both present zero out of zero and would otherwise read as total shedding.
-    /// </para>
+    /// Are we decoding frames and then failing to put them on screen? <c>DecodeFps &gt; 1</c> guards a stream
+    /// that has stopped or not started, which presents zero out of zero.
     /// </summary>
     private static bool IsSheddingFrames(in StreamHealthSignals s)
         => s.DecodeFps > 1 && s.PresentFps < s.DecodeFps * PresentedShareBusyRatio;

@@ -1,34 +1,29 @@
 /*
  * ripcord-3ds - the connect flow: control plane -> senkusha -> Takion -> stream keys -> A/V and input.
  *
- * Nothing below the control plane can be tested in isolation: source/takion/main.c
- * drove an INIT at a console standalone on 2026-08-12 and got silence, because a console opens its
- * stream UDP ports ONLY inside a live session. Validating Takion, the ECDH key agreement, or anything
- * above them means carrying a real control session all the way there. This program does that, then
- * decodes the video (rc_mvd), plays the audio (rc_audio) and sends the 3DS pad as controller input.
+ * A console opens its stream UDP ports only inside a live session, so everything below the control
+ * plane is exercised by carrying a real control session through. This program does that, then decodes
+ * the video (rc_mvd), plays the audio (rc_audio) and sends the 3DS pad as controller input.
  *
- * THE SEQUENCE, and every step's reason (HalyardStreamingSession.ConnectAsync):
- *   1. arm -> /sess/init -> /sess/ctrl                     (halyard_control_session, hardware-confirmed)
- *   2. the binary control channel, answering HEARTBEAT_REQ  - from here to the end, continuously
- *   3. the sign-in gate: wait 1 s for LOGIN_PROMPT (0x0004). A LOCKED CONSOLE SILENTLY DROPS EVERY
- *      TAKION INIT, so this is a hard gate. This program does not answer a PIN prompt (it has no
- *      on-screen entry); it reports and stops.
+ * The sequence:
+ *   1. arm -> /sess/init -> /sess/ctrl                     (halyard_control_session)
+ *   2. the binary control channel, answering HEARTBEAT_REQ from here to the end
+ *   3. the sign-in gate: wait 1 s for LOGIN_PROMPT (0x0004). A locked console silently drops every
+ *      Takion INIT. This program cannot answer a PIN prompt; it reports and stops.
  *   4. wait for session-ready (SESSION_ID, 0x0033)
- *   5. senkusha bring-up on UDP 9297 - the console requires this to have happened before it will answer
- *      the stream's SESSION exchange. Keyless: full Takion framing with the GMAC and keystream-offset
- *      fields left zero. Includes the RTT echo probe and both MTU legs.
- *   6. Takion handshake on UDP 9296 (NOT 9297 - that is senkusha's port)
+ *   5. senkusha bring-up on UDP 9297, which the console requires before it answers the stream's
+ *      SESSION exchange. Keyless: full Takion framing with the GMAC and keystream-offset fields left
+ *      zero. Includes the RTT echo probe and both MTU legs.
+ *   6. Takion handshake on UDP 9296
  *   7. SESSION_REQUEST -> SESSION_REPLY -> per-direction stream keys (takion_session_negotiator)
  *   8. run_media: sealing on, STREAM_INFO acked, then the A/V, input and loss-report loop
  *
  * With probe_resolutions set in the pairing record, run_resolution_probe runs this once per candidate
  * resolution instead, and each connect stops after acking STREAM_INFO.
  *
- * THE CONTROL CHANNEL HAS NO THREAD OF ITS OWN, AND THAT IS THE HARD PART. The console resets the
- * session ~15-30 s after heartbeat replies stop. Steps 5-7 involve UDP waits far longer than that, so
- * every blocking wait here either polls the control channel itself or hands takion_channel_connect_ticked
- * a tick callback that does. A blocking UDP call anywhere in this file is a bug that presents as the
- * console hanging up mid-bring-up.
+ * The control channel has no thread of its own, and the console resets the session about 15-30 s after
+ * heartbeat replies stop. Every wait in this file must poll the control channel itself or hand
+ * takion_channel_connect_ticked a tick callback that does. Never add a blocking UDP call.
  *
  * See HARDWARE-PROBES.md.
  */
@@ -83,26 +78,23 @@
 /* CANDIDATE_DWELL_MS is not referenced in this file. */
 #define CANDIDATE_DWELL_MS        8000u
 #define LOSS_REPORT_INTERVAL_MS   200u
-/* 60 Hz. Integer milliseconds: 16 rather than 16.67, which paces slightly fast and so never starves the
- * display of a frame that is ready. */
+/* 60 Hz in whole milliseconds: 16, not 17, so pacing errs fast and never holds back a ready frame. */
 #define VBLANK_INTERVAL_MS        16u
 
-/* Control DATA/SACK carry the GMAC tag at offset 5 and the keystream offset at 9 (both [V] against captures:
- * 2528 type-0 packets for the offsets, 727/727 for the AAD rule). Loss reports use 7 and 0x0b. */
+/* Control DATA/SACK carry the GMAC tag at offset 5 and the keystream offset at 9 (both [V] against
+ * captures). Loss reports use 7 and 0x0b. */
 #define CONTROL_TAG_OFFSET   5
 #define CONTROL_KEYSTREAM_OFFSET_AT 9
 #define LOSS_REPORT_TAG_OFFSET 7
 #define LOSS_REPORT_KEYSTREAM_OFFSET_AT 0x0b
 
-/* The launch spec's declared MTU when senkusha's measurement legs are not run. LinkMetrics.VendorMtu. */
+/* The launch spec's declared MTU when senkusha's measurement legs are not run. */
 #define DEFAULT_DECLARED_MTU 1454
 
-/* Per-ping echo window. The .NET side uses 80 ms; a LAN round trip is a few ms and anything past this is
- * a lost ping, not a slow one. */
+/* Per-ping echo window. Anything past this is a lost ping, not a slow one. */
 #define SENKUSHA_ECHO_TIMEOUT_MS 80u
 
-/* MTU legs get longer than a ping: the console has to generate a full-size datagram, and the .NET side
- * allows 600 ms per reply for the same reason. */
+/* Per-reply window for the MTU legs: the console has to generate a full-size datagram. */
 #define SENKUSHA_MTU_TIMEOUT_MS 600u
 
 /* Both Takion channels are ~50 KB and must not be locals - see takion_reliable_channel.h. */
@@ -120,19 +112,15 @@ static u64 g_last_heartbeat_ms;
 static long g_heartbeats_answered, g_control_messages_other;
 static uint32_t g_last_control_type = 0xffffffffu;
 
-/* 513 KB - file scope is mandatory, not a preference (stream_demux.h). */
+/* About 2 MB: must stay at file scope (stream_demux.h). */
 static stream_demux g_demux;
 static long g_frames;
 static long g_keyframes;
 static long g_audio_frames;
 static long g_loss_events;
 
-/*
- * The decoder. rc_mvd_decode_frame runs on the same thread as the receive loop, so if it costs more than
- * the inter-packet gap it starves the socket and the symptom (packet loss) looks like a network problem
- * rather than a CPU one. The link test (source/linktest) measured that CPU contention on this core costs
- * real UDP throughput.
- */
+/* The decoder. rc_mvd_decode_frame runs on the receive thread: if it costs more than the inter-packet gap
+ * it starves the socket, and that shows as packet loss. */
 static rc_mvd g_mvd;
 static rc_audio g_audio;
 static halyard_input_writer g_input;
@@ -141,38 +129,24 @@ static u64 g_last_input_ms;
 static u64 g_last_input_history_ms;
 static u64 g_last_input_poll_ms;
 
-/* cap48's cadence: state every 15 ms, history on a transition and again every 200 ms. */
+/* State every 15 ms; history on a transition and again every 200 ms. */
 #define INPUT_STATE_INTERVAL_MS 15u
 #define INPUT_HISTORY_REPEAT_MS 200u
 
-/*
- * INPUT IS POLLED ON A CLOCK, NOT ON THE LOOP. The outer loop iterates at roughly 1 kHz when the socket
- * is quiet, and the RAW circle-pad reading jitters by +/-1 continuously, so an unthrottled "has anything
- * changed" test sent the console about a thousand state packets a second, against a real DualSense's
- * 250 Hz. On hardware that presented as input arriving delayed, repeated, or in the wrong order.
- *
- * 8 ms is 125 Hz: comfortably above the 30-60 fps the picture updates at, and far below the rate at
- * which our own jitter becomes traffic.
- */
+/* Input is polled on a clock, not per loop iteration: the loop runs near 1 kHz when the socket is quiet
+ * and the raw circle pad jitters by +/-1, so an unthrottled poll floods the console with state packets.
+ * 8 ms is 125 Hz. */
 #define INPUT_POLL_INTERVAL_MS 8u
 
-/*
- * Circle-pad deadzone, in raw libctru units (full deflection is ~155). The pad rests a few units off
- * centre and wanders; without this, resting drift is indistinguishable from a real nudge and every
- * sample becomes a state packet. Applied before scaling so the wire sees a clean zero at rest.
- */
+/* Circle-pad deadzone, in raw libctru units (full deflection is ~155). Applied before scaling so the wire
+ * sees zero at rest. */
 #define INPUT_STICK_DEADZONE 12
 
 /*
- * THE 3DS PAD, MAPPED POSITIONALLY.
- *
- * The face buttons go by POSITION, not by letter: the 3DS's B is where the PlayStation's Cross is, and
- * its A is where Circle is. Mapping A->Cross by name would put "confirm" on the wrong side of the pad
- * and feel wrong in every menu.
- *
- * What a 3DS cannot offer: L3/R3 (no stick click), a touchpad, and analog triggers - ZL/ZR are digital,
- * so L2/R2 send 0x00 or 0xff rather than a level. The PS button has no key of its own, so it is
- * START+SELECT together, which is also why both are checked before either is reported alone.
+ * The 3DS pad, mapped by position, not by letter: the 3DS's B sits where Cross is, and its A where
+ * Circle is. A 3DS has no L3/R3, no touchpad and no analog triggers: ZL/ZR are digital, so L2/R2 send
+ * 0x00 or 0xff. START+SELECT together is the PS button, so both are checked before either is reported
+ * alone.
  */
 static uint32_t map_3ds_buttons(u32 down)
 {
@@ -191,7 +165,7 @@ static uint32_t map_3ds_buttons(u32 down)
     if (down & KEY_ZL)     out |= HALYARD_PAD_L2;         /* New 3DS only; digital here */
     if (down & KEY_ZR)     out |= HALYARD_PAD_R2;
 
-    /* START+SELECT together is the PS button - the only chord, because there is no key left for it. */
+    /* START+SELECT together is the PS button. */
     if ((down & KEY_START) && (down & KEY_SELECT)) {
         out |= HALYARD_PAD_PS;
     } else {
@@ -201,16 +175,13 @@ static uint32_t map_3ds_buttons(u32 down)
     return out;
 }
 
-/*
- * The circle pad reads +/-155ish at full deflection; the C-stick (New 3DS) reads a similar range. Scale
- * to the wire's s16 and clamp, then invert Y: the console expects up NEGATIVE, which cap48 established
- * from the scripted "full up" excursion driving left-Y to -32767. libctru reports up POSITIVE.
- */
+/* Scales a circle-pad or C-stick reading (about +/-155 at full deflection) to the wire's s16 and clamps.
+ * The caller inverts Y: the console expects up negative and libctru reports up positive. */
 static int16_t scale_stick(int v)
 {
     long scaled;
 
-    /* Deadzone first: rest must read exactly zero, or drift becomes traffic. */
+    /* Deadzone first: rest must read exactly zero. */
     if (v > -INPUT_STICK_DEADZONE && v < INPUT_STICK_DEADZONE)
         return 0;
     scaled = (long)v * 32767L / 155L;
@@ -227,20 +198,11 @@ static rc_profile g_profile;
 /* argv[0], kept so the video dump can be written beside the .3dsx. */
 static const char *g_argv0;
 /*
- * RAW BITSTREAM DUMP (dumpvideo in the pairing file). Writes the Annex-B elementary stream to the SD card
- * so a PC decoder can say whether the console sends a picture, whether our demuxer assembles it intact,
- * and whether MVD mishandles a good stream:
+ * Raw bitstream dump (dumpvideo in the pairing file): the Annex-B elementary stream, for a PC decoder.
+ * Capped at 2 MB. Diagnostic only.
  *
- *   ffprobe -show_frames video.264      # frame types, resolution, whether it parses at all
- *   ffmpeg -i video.264 frame%03d.png   # look at the pictures
- *
- * Capped at 2 MB (~700 frames at the ~2.8 KB/frame this stream runs at). A diagnostic switch, not
- * something to leave on.
- *
- * BUFFERED IN RAM, WRITTEN AT THE END - because writing during the session damages what it captures.
- * fwrite()ing each frame as it arrives puts SD writes on the receive thread and stalls the drain: a run
- * that did so lost 2168 units, and the captured stream had 332 frame_num discontinuities across 941
- * pictures. ffmpeg conceals such gaps silently, so the capture looked fine on a PC.
+ * Buffered in RAM and written after the session: SD writes on the receive thread stall the drain and
+ * lose the units the dump is meant to capture.
  */
 static uint8_t g_video_dump_buf[2u * 1024u * 1024u];
 static unsigned long g_video_dump_bytes;
@@ -271,9 +233,8 @@ static void on_video_frame(void *userdata, const uint8_t *data, size_t length, i
     g_frames++;
     if (is_keyframe)
         g_keyframes++;
-    /* The first frame is the one worth describing: if the demuxer assembled it and it starts with an
-     * Annex-B start code, then framing, reassembly, the crypto seam and the parameter-set prepend all
-     * worked on real traffic. */
+    /* An Annex-B start code on the first frame shows that framing, reassembly, the crypto seam and the
+     * parameter-set prepend all worked. */
     if (g_frames == 1) {
         rc_log("\x1b[32mFIRST VIDEO FRAME\x1b[0m %u bytes, %s, starts %02x%02x%02x%02x\n",
             (unsigned)length, is_keyframe ? "KEYFRAME" : "inter",
@@ -301,8 +262,8 @@ static void on_audio_frame(void *userdata, const uint8_t *data, size_t length)
 {
     (void)userdata;
     g_audio_frames++;
-    /* `data` is unit 0 only - stream_demux strips the redundant copies. See rc_audio.h for what happens
-     * if the whole payload is handed to Opus instead. */
+    /* `data` is unit 0 only: stream_demux strips the redundant copies, and Opus must not be given them
+     * (rc_audio.h). */
     rc_audio_submit(&g_audio, data, length);
 }
 
@@ -310,14 +271,10 @@ static u64 g_last_idr_request_ms;
 static long g_idr_requests;
 
 /*
- * Ask for a fresh keyframe when a frame is lost. WITHOUT THIS THE PICTURE NEVER RECOVERS: H.264 only
- * resynchronises at an IDR, and the console does not send one unprompted. Hardware runs without it showed
- * one keyframe per session and then 15-181 loss events.
+ * Ask for a fresh keyframe when a frame is lost: H.264 resynchronises only at an IDR, and the console
+ * does not send one unprompted. Rate-limited, because a lossy link produces hundreds of loss events.
  *
- * Rate-limited because asking for a keyframe per loss event is wasteful on a link with hundreds of them.
- *
- * IDR_REQUEST is the blunt instrument; CORRUPT_FRAME (type 5) carries the actual damaged frame range and
- * lets the console decide, which is what the .NET reference sends. This file sends IDR_REQUEST only.
+ * CORRUPT_FRAME (type 5) carries the damaged frame range instead; this file sends IDR_REQUEST only.
  */
 #define IDR_REQUEST_MIN_INTERVAL_MS 500u
 
@@ -330,8 +287,8 @@ static void on_video_loss(void *userdata, int first_frame_index, int last_frame_
     g_loss_events++;
     if (g_loss_events <= 3)
         rc_log("  video loss: frames %d..%d\n", first_frame_index, last_frame_index);
-    /* With skip-until-keyframe on, this stops feeding the decoder until the next keyframe. Otherwise it
-     * does nothing. */
+    /* Stops feeding the decoder until the next keyframe when skip-until-keyframe is on; otherwise a
+     * no-op. */
     rc_mvd_signal_loss(&g_mvd);
 
     if (now_ms - g_last_idr_request_ms >= (u64)IDR_REQUEST_MIN_INTERVAL_MS) {
@@ -347,10 +304,9 @@ static void on_video_loss(void *userdata, int first_frame_index, int last_frame_
 }
 
 /*
- * The stream-plane sender state. One advancing keystream offset is shared by every outgoing sealed packet -
- * control DATA, SACKs, loss reports and input alike - and it advances by the packet's 16-byte-aligned
- * length, not by 1. Reusing a position across two packets reuses a GMAC nonce, which is a real forgery
- * problem and produces no visible symptom.
+ * The stream-plane sender state. Every outgoing sealed packet (control DATA, SACKs, loss reports, input)
+ * shares one keystream offset, which advances by the packet's 16-byte-aligned length, not by 1. Reusing
+ * a position reuses a GMAC nonce, with no visible symptom.
  */
 static stream_packet_crypto g_send_crypto;
 static stream_packet_crypto g_recv_crypto;
@@ -387,11 +343,10 @@ static void seal_control_packet(void *ctx, uint8_t *packet, size_t length)
                                     CONTROL_TAG_OFFSET, 1 /* zero_keystream_offset */);
 }
 
-/* How many control messages service_control drains per call. Bounded so a flood cannot starve the A/V
- * drain - the same reasoning that caps the packet drain at 64. */
+/* Control messages drained per service_control call. Bounded so a flood cannot starve the A/V drain. */
 #define CONTROL_DRAIN_LIMIT 8
 
-/* The console starts every stream HEARTBEAT exchange and the client answers it (cap48). */
+/* The console starts every stream HEARTBEAT exchange and the client answers it. */
 static void answer_stream_heartbeat(const uint8_t *message, size_t message_length)
 {
     uint32_t type = 0xffffffffu;
@@ -406,12 +361,9 @@ static void answer_stream_heartbeat(const uint8_t *message, size_t message_lengt
 }
 
 /*
- * The heartbeat pump. Called from the main loop AND from inside takion_channel_connect_ticked's wait
- * loops, so that a 6-second UDP handshake does not cost us the control connection.
- *
- * Drains the control channel up to CONTROL_DRAIN_LIMIT rather than one message per call. One per call
- * falls behind under a real game: such a session, healthy in every other respect (5% loss, 1.75 Mbps,
- * 25 fps), ended with "control channel closed by console" at 70 seconds.
+ * The heartbeat pump. Called from the main loop and from inside takion_channel_connect_ticked's wait
+ * loops. Drains up to CONTROL_DRAIN_LIMIT messages per call: one per call falls behind under a real
+ * game, and the console closes the channel.
  */
 static void service_control(void *ctx)
 {
@@ -427,33 +379,19 @@ static void service_control(void *ctx)
             u64 now = osGetTime();
 
             g_control_alive = 0;
-            /*
-             * SAY WHAT THE CHANNEL WAS DOING WHEN IT DIED. "closed by console" on its own is consistent
-             * with two different faults: we stopped answering HEARTBEAT_REQ (a starved loop), or the
-             * console stopped asking and hung up for a reason of its own. The gap since the last
-             * heartbeat separates them: a few seconds means the console was still talking to us right
-             * up to the close; tens of seconds means we went deaf first.
-             */
+            /* The gap since the last heartbeat separates two faults: a few seconds means the console
+             * hung up on its own; tens of seconds means this loop stopped answering first. */
             rc_log("\x1b[31mFAIL\x1b[0m control channel %s\n",
                 event.kind == HALYARD_CONTROL_EVENT_CLOSED ? "closed by console" : "errored");
-            /*
-             * Hardware shows a ~37-38 s gap in both observed failures, against a heartbeat that arrives
-             * every ~5 s. The failure count is printed because the reply is fire-and-forget through a
-             * non-blocking socket that can time out.
-             */
+            /* The reply goes through a non-blocking socket that can time out, so failures are counted. */
             rc_log("       last HEARTBEAT_REQ %lu ms ago; %ld answered, %ld other message(s) seen\n",
                 (unsigned long)(g_last_heartbeat_ms ? now - g_last_heartbeat_ms : 0),
                 g_heartbeats_answered, g_control_messages_other);
             rc_log("       %ld heartbeat repl%s FAILED to send\n",
                 g_control.heartbeat_send_failures,
                 g_control.heartbeat_send_failures == 1 ? "y" : "ies");
-            /*
-             * THE TAKION SIDE. The console closes on a fixed ~38 s timer, consistent to within a second
-             * across four runs. If it has already decided the SESSION is dead, the likeliest place for
-             * that is the reliable channel: control DATA that we never acknowledge, or unacked chunks of
-             * ours piling up. A stalled reliable channel is invisible in every other number printed,
-             * because the A/V path is unreliable and keeps flowing regardless.
-             */
+            /* The reliable channel's state. A stalled one shows in no other figure, because the A/V
+             * path is unreliable and keeps flowing. */
             {
                 int i, unacked = 0;
 
@@ -471,17 +409,12 @@ static void service_control(void *ctx)
             if (g_last_control_type != 0xffffffffu) {
                 rc_log("       last control message type was %u\n",
                     (unsigned)g_last_control_type);
+            }
             rc_log("       tcp: %ld recv call(s), %ld byte(s), %ld would-block, %u buffered\n",
                 g_control.recv_calls, g_control.recv_bytes, g_control.recv_would_block,
                 (unsigned)g_control.buffered);
-            /*
-             * WHAT IS STUCK IN THE BUFFER. The control header is 8 bytes with a big-endian payload
-             * length at offset 0, so "56 buffered" was seven complete zero-payload frames - the ~7
-             * heartbeat requests the console sent during its 37 s of apparent silence, received and
-             * never parsed. For the parser to stall on a complete frame, the length it reads must be
-             * implausible - i.e. the buffer is desynced and we are reading a length out of the middle
-             * of a message. These bytes say which.
-             */
+            /* The buffered bytes. The control header is 8 bytes with a big-endian payload length at
+             * offset 0; an implausible length means the buffer is desynced. */
             if (g_control.buffered > 0) {
                 unsigned i, show = g_control.buffered < 24u ? (unsigned)g_control.buffered : 24u;
 
@@ -499,7 +432,6 @@ static void service_control(void *ctx)
                         (unsigned)(((unsigned)g_control.buffer[4] << 8) | g_control.buffer[5]),
                         claimed + 8u > g_control.buffered ? "INCOMPLETE, so we wait forever" : "parseable");
                 }
-            }
             }
             return;
         }
@@ -536,11 +468,8 @@ static int wait_for_session_ready(unsigned timeout_ms)
     return g_control.session_ready;
 }
 
-/*
- * The sign-in gate. Returns 1 if the console is unlocked (no prompt inside the window), 0 if it wants a
- * PIN - which this build cannot supply, and which means every later Takion INIT would be dropped in
- * silence. Reporting that clearly is worth more than proceeding and timing out mysteriously.
- */
+/* The sign-in gate. Returns 1 if the console is unlocked (no prompt inside the window), 0 if it wants a
+ * PIN, which this build cannot supply and without which every later Takion INIT is dropped. */
 static int check_sign_in_gate(void)
 {
     u64 start_ms = osGetTime();
@@ -576,13 +505,8 @@ static int open_udp(const char *host, unsigned port, struct sockaddr_in *out_pee
         return -1;
     fcntl(sock, F_SETFL, O_NONBLOCK);
 
-    /*
-     * A RECEIVE CUSHION BIG ENOUGH FOR A KEYFRAME BURST, as source/linktest/main.c also sets. A 960x540
-     * keyframe is ~24 KB, which arrives as roughly twenty back-to-back datagrams - if the socket's
-     * default buffer is smaller than the burst, the tail is dropped by the stack before any amount of
-     * draining can reach it. Consistent with the profile: moving the scale to core 2 took core 0 down
-     * to ~47% - the same load that lost 1.8% at 640x360 - and the loss stayed at 16%.
-     */
+    /* Big enough for a keyframe burst (about twenty back-to-back datagrams at 960x540): the stack
+     * drops the tail of a burst that a smaller buffer cannot hold. */
     {
         int rcvbuf = 262144;
         setsockopt(sock, SOL_SOCKET, SO_RCVBUF, &rcvbuf, sizeof(rcvbuf));
@@ -630,14 +554,12 @@ static int await_control_message(takion_reliable_channel *ch, uint32_t want_type
 }
 
 /*
- * The senkusha bring-up: handshake, PROTOCOL_VERSION_REQUEST, a KEYLESS SESSION_REQUEST (no ECDH fields,
+ * The senkusha bring-up: handshake, PROTOCOL_VERSION_REQUEST, a keyless SESSION_REQUEST (no ECDH fields,
  * clientVersion 9, empty strings), then the RTT echo probe and both MTU legs (spec 6.4's MTU-in and
- * MTU-out), in the capture's order. The echo leg is run because the declared RTT is an input the console
- * uses; left at 0, every session negotiates against a figure we never measured.
+ * MTU-out), in the capture's order.
  *
- * Best-effort by design, matching the .NET reference: a failure is logged and the flow continues, since
- * the console's requirement is that the bring-up *happened*, and our reading of what it must contain is
- * itself provisional.
+ * Best-effort: a failure is logged and the flow continues. The console requires that the bring-up
+ * happened, and our reading of what it must contain is provisional.
  */
 static int run_senkusha(const char *host)
 {
@@ -665,10 +587,9 @@ static int run_senkusha(const char *host)
 
     /*
      * PROTOCOL_VERSION_REQUEST{supportedVersions=[9]} on channel 0x0015, as a literal. Field 31
-     * length-delimited is (31 << 3) | 2 = 250, which is >= 0x80 and therefore a TWO-byte varint tag,
-     * 0xFA 0x01 - not a single 0xFA. The literal is checked against takion_control_proto.c's varint
-     * writer by ports/libripcord/tests/control_proto_test.c, which carries these exact seven bytes twice and
-     * the same tag arithmetic beside them.
+     * length-delimited is (31 << 3) | 2 = 250, which is a two-byte varint tag: 0xFA 0x01. Checked
+     * against the varint writer by ports/libripcord/tests/control_proto_test.c, which carries the same
+     * seven bytes.
      */
     {
         static const uint8_t kVersionRequest[] = {
@@ -686,7 +607,7 @@ static int run_senkusha(const char *host)
     }
 
     /* The keyless SESSION_REQUEST: clientVersion 9, empty sessionKey/launchSpec, 4 zero encryptedKey
-     * bytes, and NO ecdh fields at all. This is the exchange the console appears to want to have seen. */
+     * bytes, and no ecdh fields. */
     {
         takion_session_request request;
         static const uint8_t kZeroKey[4] = { 0, 0, 0, 0 };
@@ -713,17 +634,11 @@ static int run_senkusha(const char *host)
     }
 
     /*
-     * The RTT echo probe, ported from HalyardSenkusha.RunEchoProbeAsync. Ordered exactly as the capture
-     * shows and spec 6.4 records: after SESSION_REPLY, before DISCONNECT. Arm echo mode, send ten
+     * The RTT echo probe (spec 6.4): after SESSION_REPLY, before DISCONNECT. Arm echo mode, send ten
      * 548-byte pings, time each against its byte-identical reply, disarm.
      *
-     * Needs five of ten, not all ten: cap47 shows a real loss and retry - the first ping went unanswered
-     * for ~200 ms, was resent, and eleven were sent for ten echoes. Takes the MINIMUM of what it gets:
-     * a sample can only be inflated by delay, never deflated, so the smallest is the closest to the
-     * true path time.
-     *
-     * Best-effort throughout. A failed probe leaves g_measured_rtt_ms at 0, and the launch spec then
-     * declares rtt 0.
+     * Needs five of ten echoes and takes the minimum, since delay can only inflate a sample. A failed
+     * probe leaves g_measured_rtt_ms at 0, and the launch spec then declares rtt 0.
      */
     if (ok) {
         uint8_t ping[SENKUSHA_ECHO_PAYLOAD];
@@ -747,8 +662,7 @@ static int run_senkusha(const char *host)
             if (sendto(sock, ping, n, 0, (struct sockaddr *)&peer, sizeof(peer)) < 0)
                 continue;
 
-            /* Wait for THIS ping's echo. A late echo of an earlier one is dropped rather than credited
-             * here, which would report a round trip shorter than it was. */
+            /* Wait for this ping's echo. A late echo of an earlier ping is dropped, not credited here. */
             deadline = sent_ms + SENKUSHA_ECHO_TIMEOUT_MS;
             while (osGetTime() < deadline) {
                 uint8_t rx[SENKUSHA_ECHO_PAYLOAD];
@@ -782,24 +696,19 @@ static int run_senkusha(const char *host)
     }
 
     /*
-     * The MTU legs - spec 6.4's MTU-in (downstream) then MTU-out (upstream), in the capture's order.
+     * The MTU legs: spec 6.4's MTU-in (downstream) then MTU-out (upstream), in the capture's order.
      *
-     * DOWNSTREAM: ask the console for one datagram of the candidate size. ITS ARRIVAL IS THE ENTIRE
-     * RESULT, so the contents are never inspected. The console's reply reports what it SENT, which is a
-     * different question.
+     * Downstream: ask the console for one datagram of the candidate size. Its arrival is the result;
+     * the contents are not inspected.
      *
-     * UPSTREAM: CLIENT_MTU_COMMAND{state=true} puts the console into echo mode for one large packet; we
-     * send it in the echo format at that size, padded with 0x47 rather than zeros because a zero-filled
-     * payload is compressible and a link doing compression would let this pass at a size the path cannot
-     * really carry.
+     * Upstream: CLIENT_MTU_COMMAND{state=true} puts the console into echo mode for one large packet,
+     * sent in the echo format at that size and padded with 0x47, because a zero-filled payload is
+     * compressible.
      *
-     * THE CLOSE IS UNCONDITIONAL. Past the open the console IS in client-MTU mode and has no other way
-     * of being cleared, so state=false is sent on every exit path including failure. The .NET side
-     * records the same rule.
+     * The close (state=false) is sent on every exit path past the open, failure included: nothing else
+     * clears the console's client-MTU mode.
      *
-     * Only the value we actually intend to declare is tested. The vendor probes a smaller size upstream
-     * than downstream, but it has reason to know its own uplink and we do not, so verifying the figure
-     * that will go in the launch spec is more useful than reproducing theirs.
+     * Only the value the launch spec will declare is tested.
      */
     if (ok) {
         int downstream = 0, upstream = 0;
@@ -849,7 +758,7 @@ static int run_senkusha(const char *host)
                 }
             }
 
-            /* Unconditional - see above. */
+            /* Unconditional: see above. */
             payload_len = takion_control_build_client_mtu_command(2u, (uint32_t)DEFAULT_DECLARED_MTU, 0,
                                                                   payload, sizeof(payload));
             if (payload_len > 0)
@@ -867,8 +776,8 @@ static int run_senkusha(const char *host)
         }
     }
 
-    /* DISCONNECT, best-effort: ControlMessage{type=8, disconnectPayload{reason=...}}. Leaving the
-     * association open would have the console still tracking it while we open the stream one. */
+    /* DISCONNECT, best-effort: ControlMessage{type=8, disconnectPayload{reason=...}}, so the console
+     * stops tracking this association before the stream one opens. */
     {
         static const uint8_t kDisconnect[] = {
             0x08, 0x08,             /* field 1 (type) varint = 8, DISCONNECT */
@@ -887,16 +796,9 @@ static int run_senkusha(const char *host)
 static int run_media(int sock); /* defined below; called once the keys exist */
 
 /*
- * RESOLUTION PROBE STATE. The console refuses 400x240 outright (DISCONNECT within a second of sealing)
- * and accepts 640x360. MVD will not scale, so whether the console can be talked into sending something
- * the 3DS screen can display directly decides whether scaling on this side is mandatory.
- *
- * 400x240 is 25x16 by 15x16, i.e. perfectly macroblock-aligned, and it was still refused. So "must be a
- * multiple of 16" is NOT the constraint, and the candidates deliberately mix aligned and unaligned sizes.
- *
- * `g_probe_width/height` override the launch spec when probing; `g_probe_reported_*` capture what
- * STREAM_INFO said the console actually chose - a console may also silently clamp rather than refuse,
- * and that is a different finding from either accepting or rejecting.
+ * Resolution probe state. `g_probe_width/height` override the launch spec when probing;
+ * `g_probe_reported_*` hold what STREAM_INFO said the console chose, since it may clamp silently
+ * instead of refusing.
  */
 static int g_probing;
 static int g_probe_width, g_probe_height;
@@ -930,8 +832,8 @@ static int run_stream(const halyard_pairing_record *rec)
     rc_log("stream: Takion ESTABLISHED (local 0x%08x peer 0x%08x)\n",
         (unsigned)g_stream_channel.local_tag, (unsigned)g_stream_channel.peer_tag);
 
-    /* handshakeKey: 16 real random bytes. A predictable one here would let anything on the LAN that can
-     * inject a DATA chunk substitute its own ECDH key, and the session would still come up. */
+    /* handshakeKey: 16 random bytes. A predictable one lets anything on the LAN that can inject a DATA
+     * chunk substitute its own ECDH key. */
     if (!rc_random_bytes(handshake_key, sizeof(handshake_key))) {
         rc_log("\x1b[31mFAIL\x1b[0m no entropy source; refusing to negotiate with a predictable key\n");
         close(sock);
@@ -939,11 +841,8 @@ static int run_stream(const halyard_pairing_record *rec)
     }
 
     memset(&params, 0, sizeof(params));
-    /*
-     * THE PAIRING RECORD IS COPIED OUT BEFORE ANYTHING READS IT. Copied after the params assignment, the
-     * launch spec is built from g_stream_width's static initialiser while the throughput report sees the
-     * record's value: 640x360 requested, bits/pixel reported against 960x540.
-     */
+    /* Copy the pairing record out first: the params assignment below reads g_stream_width and
+     * g_stream_height. */
     g_video_rgb565 = rec->video_rgb565;
     g_video_dump_armed = rec->dump_video;
     g_scale_thread_enabled = rec->scale_thread;
@@ -957,20 +856,12 @@ static int run_stream(const halyard_pairing_record *rec)
         rc_log("video dump: buffering up to %u KB in RAM, written to video.264 on exit\n",
             (unsigned)(VIDEO_DUMP_LIMIT / 1024u));
 
-    /*
-     * The pairing record's stream size, or the probe candidate. NOT the screen's 400x240: asking for that
-     * produced two DISCONNECT messages within a second of sealing and a closed control channel, twice,
-     * reproducibly. So the mismatch between the stream and a 400x240 screen is resolved on this side -
-     * see rc_mvd.c.
-     */
+    /* The pairing record's stream size, or the probe candidate. Never the screen's 400x240: the console
+     * disconnects within a second of sealing. rc_mvd.c resolves the mismatch on this side. */
     params.width = g_probing ? g_probe_width : g_stream_width;
     params.height = g_probing ? g_probe_height : g_stream_height;
     params.fps = (rec->fps == 60) ? 60 : 30;
-    /* What we ask the console to actually SEND - not RP-StartBitrate. Taken from the pairing record
-     * (streambitrate). The link test measured this hardware's link at 2.16% loss at 2 Mbps and much
-     * worse above ~5, while the vendor default of 10000 asks for five times what the link was shown to
-     * carry. At 10000, hardware runs lost a third of all units, which kept the decoder permanently
-     * waiting for a keyframe. */
+    /* What the console is asked to send (streambitrate in the pairing record), not RP-StartBitrate. */
     params.bitrate_kbps = rec->stream_bitrate_kbps;
     /* DEFAULT_DECLARED_MTU either way: g_measured_mtu is set only when senkusha's MTU legs confirmed
      * that same value in both directions. */
@@ -980,10 +871,8 @@ static int run_stream(const halyard_pairing_record *rec)
     params.is_hevc = 0;   /* MVD decodes H.264 only; HEVC must never be requested from this hardware */
     params.is_hdr = 0;
 
-    /*
-     * SAY WHAT WE ASKED FOR, not only what STREAM_INFO came back with: otherwise a request the console
-     * declined is indistinguishable from a request never made.
-     */
+    /* Log the request as well as STREAM_INFO's answer, so a declined request is distinguishable from one
+     * never made. */
     rc_log("launch spec: requesting %dx%d @ %d fps, bwKbpsSent=%d, rtt=%d ms, mtu=%d\n",
         params.width, params.height, params.fps, params.bitrate_kbps, params.rtt_ms, params.mtu);
 
@@ -1068,11 +957,8 @@ static int run_stream(const halyard_pairing_record *rec)
             svcSleepThread(10000000); /* 10 ms */
         }
 
-        /*
-         * A wait that ends without a result must name itself. "How many reliable messages arrived at
-         * all" is the most useful thing to know next: zero means the console never accepted the
-         * request, non-zero means it was talking to us about something else.
-         */
+        /* Zero reliable messages means the console never accepted the request; non-zero means it was
+         * talking about something else. */
         if (!derived && !rejected) {
             rc_log("\x1b[31mFAIL\x1b[0m no SESSION_REPLY within %u ms (%d reliable message(s) arrived "
                    "on the stream channel)\n", NEGOTIATE_TIMEOUT_MS, messages_seen);
@@ -1085,8 +971,7 @@ static int run_stream(const halyard_pairing_record *rec)
     }
 
     if (derived) {
-        /* The keys themselves are secret and are NOT logged. A prefix of each is enough to compare two
-         * runs or to check against the .NET side by hand, and is what the .NET diagnostics print too. */
+        /* The keys are secret and are not logged. A prefix of each is enough to compare two runs. */
         rc_log("\n\x1b[32mSTREAM KEYS DERIVED\x1b[0m\n");
         rc_log("  send    aes %02x%02x%02x%02x..  iv %02x%02x%02x%02x..\n",
             g_negotiator.send_aes_key[0], g_negotiator.send_aes_key[1],
@@ -1113,25 +998,16 @@ static int run_stream(const halyard_pairing_record *rec)
 }
 
 /*
- * Scale-and-swap, rate-limited to the display. CALLED FROM INSIDE THE DRAIN LOOP as well as after it: a
- * 64-packet drain costs tens of milliseconds on this CPU, so presenting once per outer iteration caps
- * presentation at the drain batch - measured at 6.5 swaps a second against a 60 Hz throttle and a
- * decoder producing 53 pictures a second.
- *
- * It stays cheap to call: the timer check gates it, and rc_mvd_scale_begin returns immediately unless a
- * picture is ready. Nothing here blocks - gspWaitForVBlank is deliberately absent, because
- * stalling the drain is what caused this port's largest loss regression.
+ * Scale-and-swap, rate-limited to the display. Called from inside the drain loop as well as after it:
+ * presenting once per outer iteration caps the frame rate at the drain batch. Nothing here may block
+ * (no gspWaitForVBlank): stalling the drain loses packets.
  */
 static int g_scale_inflight;
 
 static void maybe_present(u64 now_ms)
 {
-    /*
-     * A scale handed to the worker core is collected here rather than waited on: the receive loop must
-     * never block, which is the same rule that keeps gspWaitForVBlank out of this path. When the scale
-     * runs inline (no worker) rc_mvd_scale_complete returns 1 straight away, so the swap happens below
-     * in the same call that began it.
-     */
+    /* A scale on the worker core is collected here, never waited on. An inline scale completes at once,
+     * so the swap happens below in the call that began it. */
     if (g_scale_inflight) {
         if (!rc_mvd_scale_complete())
             return;
@@ -1162,14 +1038,13 @@ static void maybe_present(u64 now_ms)
  * run_media is everything after the key agreement: sealing on, STREAM_INFO acked, heartbeats answered,
  * and the demuxer fed real packets.
  *
- * ORDER MATTERS AND IS NOT NEGOTIABLE. Sealing must be enabled before anything else goes out, because
- * from the console's point of view the session became authenticated the moment it sent SESSION_REPLY.
- * The STREAM_INFO_ACK in particular is sealed - and its SACK is too; leaving the SACK unsealed is the
- * documented way to get dropped with "streaminfoack fail" while believing you acked correctly.
+ * Sealing must be enabled before anything else is sent: the console treats the session as
+ * authenticated from SESSION_REPLY. The STREAM_INFO_ACK is sealed and so is its SACK; an unsealed SACK
+ * gets the session dropped.
  *
- * The client does not REQUEST STREAM_INFO; the console sends it unprompted once the session is sealed,
- * carrying the SPS/PPS parameter sets in resolution[0].videoHeader. Those are NOT in the video stream,
- * so stream_demux is given them and prepends them to the first IDR.
+ * The console sends STREAM_INFO unprompted once the session is sealed, carrying the SPS/PPS parameter
+ * sets in resolution[0].videoHeader. They are not in the video stream, so stream_demux is given them
+ * and prepends them to the first IDR.
  */
 static int run_media(int sock)
 {
@@ -1232,15 +1107,13 @@ static int run_media(int sock)
                         g_probe_reported_width = (int)info.width;
                         g_probe_reported_height = (int)info.height;
                         g_probe_got_stream_info = 1;
-                        /* The SPS/PPS. Without these the first IDR is undecodable, because they are
-                         * not carried in the video stream itself. */
+                        /* The SPS/PPS: not carried in the video stream, and the first IDR is
+                         * undecodable without them. */
                         if (info.video_header_length > 0) {
                             stream_demux_set_video_header(&g_demux, info.video_header,
                                                           info.video_header_length);
                         }
-                        /* Now, not earlier: the console decides the resolution, and configuring MVD for
-                         * what we asked for rather than what we were given is a good way to decode into
-                         * a wrongly-sized buffer. */
+                        /* Configure MVD for the resolution the console chose, not the one requested. */
                         g_actual_width = (int)info.width;
                         g_actual_height = (int)info.height;
                         if (g_actual_width != g_stream_width || g_actual_height != g_stream_height) {
@@ -1248,7 +1121,7 @@ static int run_media(int sock)
                                 g_stream_width, g_stream_height, g_actual_width, g_actual_height);
                         }
                         (void)rc_mvd_init(&g_mvd, (int)info.width, (int)info.height, g_video_rgb565);
-                        /* Independent of video: no sound is a worse session, a dead one is worse still. */
+                        /* Independent of video: an audio failure does not end the session. */
                         (void)rc_audio_init(&g_audio);
                         halyard_input_writer_init(&g_input);
                         if (g_mvd.ready && g_scale_thread_enabled)
@@ -1261,8 +1134,7 @@ static int run_media(int sock)
                     const char *reason = NULL;
                     size_t reason_length = 0;
 
-                    /* Say what the console said. A DISCONNECT carries a reason string, and logging it as
-                     * "type 8" throws away the one piece of information that explains the hang-up. */
+                    /* A DISCONNECT carries a reason string; log it. */
                     if (takion_control_parse_disconnect(message, message_length, &reason, &reason_length)
                         && reason_length > 0) {
                         rc_log("\x1b[31mDISCONNECT\x1b[0m from console: %.*s\n",
@@ -1287,11 +1159,8 @@ static int run_media(int sock)
         return 0;
     }
 
-    /*
-     * When probing resolutions, STREAM_INFO's answer is all that is needed - the console has told us
-     * what it chose. Ack it so the session ends cleanly, and skip the media loop so a sweep of six
-     * resolutions takes under a minute rather than six.
-     */
+    /* When probing, STREAM_INFO's answer is all that is needed. Ack it so the session ends cleanly, and
+     * skip the media loop. */
     if (g_probing) {
         ack_len = takion_control_build_bare(TAKION_CONTROL_STREAM_INFO_ACK, ack, sizeof(ack));
         if (ack_len > 0)
@@ -1308,16 +1177,11 @@ static int run_media(int sock)
     rc_log("stream: STREAM_INFO_ACK sent - A/V should start now\n");
     rc_log("streaming - press HOME and close the app to end the session\n\n");
 
-    /*
-     * 3. The media window. The console's Takion HEARTBEATs are answered as they arrive, and a 200 ms
-     * loss report runs off the same tick as everything else.
-     */
+    /* 3. The media window. The console's Takion HEARTBEATs are answered as they arrive, and a 200 ms
+     * loss report runs off the same tick. */
     start_ms = osGetTime();
-    /*
-     * EVERY BUTTON BELONGS TO THE CONSOLE, so there are no debug bindings: START is Options,
-     * START+SELECT is the PS button, X is Triangle. Exit is HOME, which aptMainLoop already reports:
-     * pressing HOME and closing the app ends this loop.
-     */
+    /* Every button belongs to the console, so there are no debug bindings. HOME ends this loop through
+     * aptMainLoop. */
     while (aptMainLoop()) {
         uint8_t packet[STREAM_PACKET_CRYPTO_MAX_PACKET];
         ssize_t n;
@@ -1339,13 +1203,9 @@ static int run_media(int sock)
             long window_received = 0, window_lost = 0;
 
             /*
-             * REPORT THE LOSS, not only `received`. With `lost` left at zero the console is told every
-             * 200 ms that the link is perfect and has no reason to back off: a run that did so under a
-             * real game (roughly 2.5 Mbps) lost 60,066 units against 39,177 received, and each of the
-             * 314 IDR requests our own loss detection fired added another 30 KB keyframe burst.
-             *
-             * take_packet_stats RESETS the counters as it reads, so this is the periodic drain and the
-             * end-of-run report adds the running totals.
+             * Report `lost` as well as `received`, or the console is told the link is perfect and never
+             * backs off. take_packet_stats resets the counters as it reads; the end-of-run report adds
+             * the running totals.
              */
             stream_demux_take_packet_stats(&g_demux, &window_received, &window_lost);
             g_total_received += window_received;
@@ -1369,18 +1229,16 @@ static int run_media(int sock)
         }
 
         /*
-         * CONTROLLER INPUT, up the same socket.
+         * Controller input, on the same socket.
          *
          * Two packets. Each takes its keystream offset from the shared send counter
          * (reserve_keystream_offset), writes it at offset 4 of the header, AES-CTR encrypts the payload,
          * then calls stream_packet_crypto_seal with the tag at offset 8 and zero_keystream_offset = 0,
-         * so the GMAC's AAD zeroes ONLY the tag. The loss report above passes tag offset 7 and
+         * so the GMAC's AAD zeroes only the tag. The loss report above passes tag offset 7 and
          * zero_keystream_offset = 1, which zeroes the tag and the keystream-offset field. A history
-         * packet goes whenever a button transitioned and again every 200 ms; a state packet every 15 ms
-         * (cap48).
+         * packet goes whenever a button transitioned and again every 200 ms; a state packet every 15 ms.
          *
-         * Sent from the outer loop rather than the drain: input is a wall-clock activity like the
-         * heartbeat, and the drain's period depends on load.
+         * Sent from the outer loop, not the drain, whose period depends on load.
          */
         if (now_ms - g_last_input_poll_ms >= (u64)INPUT_POLL_INTERVAL_MS) {
             halyard_input_state in;
@@ -1398,7 +1256,7 @@ static int run_media(int sock)
             memset(&in, 0, sizeof(in));
             in.buttons = map_3ds_buttons(held);
             in.left_x = scale_stick(circle.dx);
-            in.left_y = (int16_t)-scale_stick(circle.dy);   /* wire wants up NEGATIVE */
+            in.left_y = (int16_t)-scale_stick(circle.dy);   /* wire wants up negative */
             in.right_x = scale_stick(cstick.dx);
             in.right_y = (int16_t)-scale_stick(cstick.dy);
 
@@ -1418,13 +1276,8 @@ static int run_media(int sock)
                 input_packet[6] = (uint8_t)(input_keystream_offset >> 8);
                 input_packet[7] = (uint8_t)input_keystream_offset;
                 /*
-                 * ENCRYPT, THEN SEAL. stream_packet_crypto_seal only computes the GMAC tag; it does not
-                 * touch the payload. Loss reports need nothing more, but spec 6.3 is explicit that input
-                 * payloads ARE AES-CTR encrypted. Sent in plaintext, the console decrypts our button
-                 * events into noise that has passed authentication the whole way.
-                 *
-                 * Order matters: the tag is computed over the packet AS IT GOES ON THE WIRE, i.e. over
-                 * ciphertext.
+                 * Encrypt, then seal. stream_packet_crypto_seal only computes the GMAC tag, and spec 6.3
+                 * says input payloads are AES-CTR encrypted. The tag is computed over the ciphertext.
                  */
                 stream_packet_crypto_crypt_payload(&g_send_crypto, input_keystream_offset,
                                                    input_packet + HALYARD_INPUT_HEADER_LENGTH,
@@ -1464,15 +1317,9 @@ static int run_media(int sock)
         }
 
         /*
-         * DRAIN UNTIL EMPTY, then sleep - never one packet per tick. A single datagram per 2 ms sleep
-         * caps the receive rate at 500 packets/second and guarantees that any burst larger than one
-         * packet overflows the socket buffer, and a keyframe is a burst of a dozen or more units. CPU
-         * cost was ruled out as the cause: the decode-on/decode-off A/B showed identical loss (1799 vs
-         * 1743 units). source/linktest/main.c found the same with a drain loop tied to vblank, which
-         * produced a fake ~2 Mbps ceiling.
-         *
-         * Bounded per tick so the control channel and the button poll still get serviced under a
-         * sustained flood.
+         * Drain until empty, then sleep. One packet per tick overflows the socket buffer on any burst,
+         * and a keyframe is a burst of a dozen or more units. Bounded per tick so the control channel
+         * and the input poll still get serviced under a sustained flood.
          */
         int drained = 0;
         while (drained++ < 64
@@ -1488,23 +1335,17 @@ static int run_media(int sock)
             } else {
                 n = recvfrom(sock, packet, sizeof(packet), 0, NULL, NULL);
                 if (n > 0 && (size_t)n >= STREAM_HEADER_LENGTH) {
-                    /*
-                     * The A/V rule differs from control's: the keystream offset travels IN the packet
-                     * (u32 BE at offset 14) rather than being ours to choose, and only the TAG region is
-                     * zeroed in the AAD, not the keystream offset.
-                     */
+                    /* The A/V rule differs from control's: the keystream offset travels in the packet
+                     * (u32 BE at offset 14), and only the tag region is zeroed in the AAD. */
                     uint64_t keystream_offset =
                         ((uint64_t)packet[STREAM_HEADER_KEYSTREAM_OFFSET_AT + 0] << 24) |
                         ((uint64_t)packet[STREAM_HEADER_KEYSTREAM_OFFSET_AT + 1] << 16) |
                         ((uint64_t)packet[STREAM_HEADER_KEYSTREAM_OFFSET_AT + 2] << 8) |
                         ((uint64_t)packet[STREAM_HEADER_KEYSTREAM_OFFSET_AT + 3]);
                     /*
-                     * SAMPLED, one packet in sixteen. stream_demux_ingest below already verifies every
-                     * packet through its crypto seam (packet_crypto_open_packet) and drops what fails,
-                     * so verifying every packet here too would compute GMAC TWICE - about 10,000
-                     * redundant times a minute at ~1,100 bytes each. The sampled check is kept because
-                     * it is the only thing that distinguishes link corruption from a crypto fault; a
-                     * systematic failure would hit every packet.
+                     * Sampled, one packet in sixteen: stream_demux_ingest below verifies every packet
+                     * through its crypto seam and drops what fails. The sample distinguishes link
+                     * corruption from a crypto fault, which would hit every packet.
                      */
                     int verified = 1;
 
@@ -1524,12 +1365,9 @@ static int run_media(int sock)
                     if (!verified) {
                         verify_failures++;
                         /*
-                         * Log the first few individually. A systematic crypto error fails
-                         * deterministically or in bulk, whereas a corrupted datagram on a 2.4 GHz link
-                         * is isolated and unrepeatable. On 2026-08-12 exactly one packet in 3,879 failed
-                         * on one run and none in the 11,448 that followed. The rotation window is
-                         * printed because a fault at a window boundary would be the one shape that IS a
-                         * crypto bug.
+                         * Log the first few. An isolated failure is link corruption; a crypto error
+                         * fails in bulk. The rotation window is printed because a fault at a window
+                         * boundary would be a crypto bug.
                          */
                         if (verify_failures <= 4) {
                             rc_log("\x1b[33mGMAC fail #%d\x1b[0m base %u, %u bytes, keystream_offset %u "
@@ -1544,9 +1382,8 @@ static int run_media(int sock)
                                verified ? "\x1b[32mVERIFIED\x1b[0m" : "\x1b[31mFAILED\x1b[0m");
                     }
 
-                    /* Into the demuxer: decrypt, reassemble, FEC-recover, emit whole frames. It
-                     * re-verifies the tag itself through the crypto seam; the check above is kept
-                     * separate so a framing bug and an authentication bug stay distinguishable. */
+                    /* Into the demuxer: decrypt, reassemble, FEC-recover, emit whole frames. It verifies
+                     * the tag itself through the crypto seam. */
                     {
                         uint64_t t = rc_profile_start();
                         uint64_t inner0 = g_profile.inner;
@@ -1555,12 +1392,9 @@ static int run_media(int sock)
                     }
 
                     /*
-                     * THE CONTROL CHANNEL IS SERVICED FROM INSIDE THE DRAIN TOO. An outer iteration
-                     * drains up to 64 packets; at 60 fps that is ~20 frames of decode and scale -
-                     * comfortably 200 ms of work between two chances to answer a HEARTBEAT_REQ. Both
-                     * 60 fps runs went black at ~29 s with "control channel closed by console". A TCP
-                     * recv on an empty socket is cheap, so 1-in-16 is frequent enough to be safe and
-                     * rare enough not to matter.
+                     * Service the control channel from inside the drain too: a 64-packet drain at 60 fps
+                     * is about 200 ms of decode and scale, long enough between HEARTBEAT_REQ answers
+                     * that the console closes the channel.
                      */
                     if ((drained & 15) == 0) {
                         service_control(NULL);
@@ -1568,31 +1402,20 @@ static int run_media(int sock)
                             break;
                     }
 
-                    /*
-                     * EVERY FOURTH PACKET, NOT EVERY SIXTEENTH - this interval is the frame-rate cap. At
-                     * ~290 packets/s a 1-in-16 check runs about 18 times a second, and the threaded
-                     * scale needs one call to start and another to collect, which put the ceiling near
-                     * 9 fps: the decoder produced 1,661 pictures and only 1,236 were shown. The check
-                     * itself is a clock comparison and a TryWait.
-                     */
+                    /* Every fourth packet: this interval caps the frame rate, because a threaded scale
+                     * needs one call to start and another to collect. */
                     if ((drained & 3) == 0)
                         maybe_present(osGetTime());
                 }
             }
         }
         /*
-         * Present, on the display's clock rather than the decoder's. rc_mvd scales the decoded frame
-         * into the framebuffer with the CPU and flushes it (rc_mvd_scale_begin inline, the worker when
-         * threaded). libctru documents that flush as required for exactly this software-rendering
-         * case: without it the pixels sit in the data cache and the display controller never sees them
-         * (16 pictures decoded, zero render errors, blank screen). maybe_present swaps only when rc_mvd
-         * reports a picture: swapping at loop rate would flicker the last frame against whatever is in
-         * the other buffer.
+         * Present on the display's clock, not the decoder's. rc_mvd scales the decoded frame into the
+         * framebuffer and flushes it; without the flush the display controller never sees the pixels.
+         * maybe_present swaps only when rc_mvd reports a picture, since swapping at loop rate flickers.
          *
-         * gspWaitForVBlank is deliberately NOT used: it would block the receive loop for up to 16.7 ms,
-         * and a stalled drain is exactly what caused this port's largest packet-loss regression. Instead
-         * the swap is rate-limited to the 60 Hz refresh interval and the loop keeps draining; a frame
-         * that arrives early waits in the back buffer rather than stalling the network.
+         * No gspWaitForVBlank: it would block the receive loop for up to 16.7 ms. The swap is
+         * rate-limited to the refresh interval and the loop keeps draining.
          */
         maybe_present(osGetTime());
         svcSleepThread(1000000); /* 1 ms, and only once the socket is empty */
@@ -1619,7 +1442,7 @@ static int run_media(int sock)
             rc_log("     the decoder may never have had. That would explain the whole thing.\n");
         }
     }
-    /* MEASURED elapsed time, not a constant. Every per-second figure below divides by this. */
+    /* Measured elapsed time: every per-second figure below divides by this. */
     elapsed_ms = osGetTime() - start_ms;
     if (elapsed_ms == 0)
         elapsed_ms = 1;
@@ -1628,10 +1451,8 @@ static int run_media(int sock)
 
     rc_profile_report(&g_profile, (unsigned)elapsed_ms);
     {
-        /*
-         * The running totals plus the tail. take_packet_stats resets as it reads and the loss reporter
-         * drains it every 200 ms, so the read here returns only what arrived since the last report.
-         */
+        /* The running totals plus the tail: take_packet_stats resets as it reads, so the read here
+         * returns only what arrived since the last loss report. */
         long received, lost, tail_received = 0, tail_lost = 0;
 
         stream_demux_take_packet_stats(&g_demux, &tail_received, &tail_lost);
@@ -1645,12 +1466,8 @@ static int run_media(int sock)
             (double)g_presents / elapsed_secs);
         rc_log("       %ld unit(s) received, %ld lost\n", received, lost);
 
-        /*
-         * WHAT THE CONSOLE ACTUALLY SENT. DO NOT READ bits/pixel AS A LEGIBILITY THRESHOLD: decoding a
-         * capture on a PC showed the PS5 home screen with every label legible at 0.10 bits/pixel. The
-         * figure is a description of what arrived, not a verdict.
-         */
-        /* Against the dimensions STREAM_INFO reported, not the ones requested - see below. */
+        /* What the console sent, against the dimensions STREAM_INFO reported. bits/pixel describes
+         * what arrived; it is not a legibility threshold. */
         if (g_frames > 0 && g_actual_width > 0 && g_actual_height > 0) {
             double secs = elapsed_secs;
             double mbps = (double)g_video_bytes * 8.0 / secs / 1000000.0;
@@ -1659,11 +1476,7 @@ static int run_media(int sock)
 
             rc_log("\nvideo throughput: \x1b[36m%.2f Mbps\x1b[0m received (asked for %d kbps)\n",
                 mbps, g_stream_bitrate_kbps);
-            /*
-             * THE RESOLUTION HERE IS THE ONE THAT ARRIVED, not the one requested: the console declines
-             * silently, and dividing by 960x540 while 640x360 is on the wire understates bits/pixel
-             * by 2.25x.
-             */
+            /* The resolution that arrived, not the one requested: the console declines silently. */
             rc_log("       %.1f KB per frame at %dx%d = \x1b[36m%.3f bits/pixel\x1b[0m%s\n",
                 (double)g_video_bytes / (double)g_frames / 1024.0,
                 g_actual_width, g_actual_height, bpp,
@@ -1671,7 +1484,7 @@ static int run_media(int sock)
                     ? "   \x1b[33m(console declined the requested size)\x1b[0m" : "");
         }
     }
-    /* Now that the media window is over and the socket no longer matters, commit the capture. */
+    /* The media window is over and the socket no longer matters, so commit the capture. */
     if (g_video_dump_armed && g_video_dump_bytes > 0) {
         char path[512];
         FILE *f;
@@ -1764,17 +1577,15 @@ static int run_connect(const halyard_pairing_record *rec)
     ok = run_stream(rec);
 
 done:
-    /* REST_MODE is deliberately NOT sent - this probe should leave the console awake for the next run. */
+    /* REST_MODE is not sent: this probe leaves the console awake for the next run. */
     halyard_control_session_close(&g_control);
     g_control_alive = 0;
     takion_session_negotiator_reset(&g_negotiator);
     return ok;
 }
 
-/*
- * Ask the console for each candidate resolution in turn, one full connect per candidate, and report what
- * it actually chose. See the RESOLUTION PROBE STATE comment above run_stream for why this matters.
- */
+/* Asks the console for each candidate resolution in turn, one full connect per candidate, and reports
+ * what it chose. */
 static void run_resolution_probe(const halyard_pairing_record *rec)
 {
     static const struct { int w, h; const char *note; } kCandidates[] = {
@@ -1818,9 +1629,8 @@ static void run_resolution_probe(const halyard_pairing_record *rec)
                 kCandidates[i].w, kCandidates[i].h);
         }
 
-        /* The console needs a real gap between sessions. At 2 s the next connect reliably found the
-         * previous session still tearing down, producing /sess/init -> 403 or an ECONNRESET that looks
-         * exactly like a rejected resolution and is not one. */
+        /* The console needs a gap between sessions. At 2 s the previous session is still tearing down,
+         * and the resulting /sess/init 403 or ECONNRESET looks like a rejected resolution. */
         svcSleepThread(5000000000LL); /* 5 s */
     }
 
@@ -1847,11 +1657,9 @@ int main(int argc, char **argv)
     osSetSpeedupEnable(true);
 
     /*
-     * TOP SCREEN IS RGB565 AND BELONGS TO MVD; the console goes on the bottom. MVD emits 16-bit BGR565,
-     * and gfxInitDefault() gives the top screen a 24-bit BGR8 framebuffer - a format mismatch.
-     * consoleInit(GFX_TOP) would also hand that same framebuffer to the text console. With that setup,
-     * hardware runs produced 0 pictures with 15 render failures per session and ZERO process
-     * errors. Matches the devkitPro MVD example.
+     * The top screen is RGB565 and belongs to MVD; the text console goes on the bottom. gfxInitDefault()
+     * would give the top screen a 24-bit BGR8 framebuffer, which MVD's 16-bit output does not match, and
+     * consoleInit(GFX_TOP) would hand that framebuffer to the text console.
      */
     gfxInit(GSP_RGB565_OES, GSP_BGR8_OES, false);
     consoleInit(GFX_BOTTOM, NULL);

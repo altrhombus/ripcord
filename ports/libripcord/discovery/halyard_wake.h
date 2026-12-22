@@ -1,15 +1,12 @@
 /*
  * libripcord - the LAN wake datagram (rest mode -> awake).
  *
- * The companion to halyard_discovery.h: the SRCH parser reports `is_awake == 0` on a console answering
- * "HTTP/1.1 620 Server Standby", and this wakes it. Rest mode is the ordinary state, not an edge case.
+ * The companion to halyard_discovery.h: a console answering "HTTP/1.1 620 Server Standby" parses as
+ * `is_awake == 0`, and this wakes it. The wake is purely local [V]: no cloud, no OAuth, no TLS.
+ * Source: docs/protocol/ps5-local-discovery.md, "LAN wake (rest mode -> awake)".
  *
- * Derived from docs/protocol/ps5-local-discovery.md, "LAN wake (rest mode -> awake)", marked [V] from
- * cap49 - a capture taken with the console's internet blocked at the router, which is what establishes
- * that the wake is purely local and needs no cloud, no OAuth and no TLS.
- *
- * THE SEQUENCE, all on the discovery port - 9302 for PS5, 987 for PS4, never the `host-request-port:997`
- * the standby reply advertises, which the spec calls a red herring for wake:
+ * The sequence, all on the discovery port (9302 for PS5, 987 for PS4), never the
+ * `host-request-port:997` the standby reply advertises:
  *
  *     client -> SRCH        broadcast
  *     console <- 620 Server Standby
@@ -17,12 +14,9 @@
  *     client -> SRCH        poll
  *     console <- 200 Ok     awake
  *
- * NOTHING ACKNOWLEDGES THE WAKEUP. Readiness is observed by going back to halyard_discovery and watching
- * `is_awake` flip, in the caller's loop. A port that waits for a reply to the WAKEUP waits forever.
+ * Nothing acknowledges the WAKEUP. The caller polls discovery until `is_awake` flips.
  *
- * LINE ENDINGS ARE BARE LINE FEEDS, NOT CRLF. The vendor's SRCH uses CRLF and its WAKEUP does not, in
- * the same exchange, on the same port; the spec records the datagram verbatim. Do not make them
- * consistent.
+ * WAKEUP lines end in bare line feeds, not CRLF, unlike SRCH. Do not make them consistent.
  *
  * The single-letter field values (client-type:vr, auth-type:R, model:w, app-type:r) are copied verbatim
  * and their meanings are not separately derived.
@@ -41,36 +35,24 @@
 /*
  * Derives `user-credential` from the registration key, as text ready to drop into the datagram.
  *
- * `registkey` is the raw key as halyard_pairing_file.c stores it (`record.registkey` /
- * `registkey_length`), which for a real key is 8 bytes of ASCII hex digits. The spec's derivation is
+ * `registkey` is the raw key as the pairing record stores it (`record.registkey` / `registkey_length`),
+ * which for a real key is 8 bytes of ASCII hex digits. The spec's derivation is
  *
  *     user-credential = int(ascii(hex_decode(RP-Registkey)), 16)
  *
- * so the bytes are read as hex TEXT, not as a number that has already been decoded. A key whose bytes
- * are not all hex digits is a corrupt record and is refused rather than guessed at.
+ * so the bytes are read as hex text, and the result is rendered as a signed 32-bit decimal [W]. A key at
+ * or above 0x80000000 rendered unsigned gives a credential the console does not recognise, and it does not
+ * wake.
  *
- * Returns 1 on success, 0 on a bad key, a bad length, or a buffer under HALYARD_WAKE_CREDENTIAL_MAX.
- *
- * *** THE FIELD IS A SIGNED 32-BIT DECIMAL. ***
- *
- * ps5-local-discovery.md pins it in the PS4 section, [W] from cap53-cap57: "the PS4's credential is
- * negative, which pins the field as a signed 32-bit decimal (a detail the positive PS5 sample left
- * ambiguous)". Every PS5 sample we hold is below 2^31, where signed and unsigned render identically.
- * The .NET side renders it signed too (HalyardPairingRecord.TryGetWakeCredential).
- *
- * A key whose ASCII hex is >= 0x80000000 - roughly half of them - rendered unsigned gets a credential
- * the console does not recognise, and the only symptom is a console that does not wake.
+ * Returns 1 on success, 0 on a key that is not all hex digits, a bad length, or a buffer under
+ * HALYARD_WAKE_CREDENTIAL_MAX.
  */
 int halyard_wake_credential(const uint8_t *registkey, size_t registkey_length,
                             char *out, size_t out_size);
 
 /*
  * Builds the WAKEUP datagram for `profile` into `buf`, using a credential from the function above.
- * Returns the number of bytes written, or 0 if `buf` is too small - fail closed rather than send a
- * truncated datagram, the same contract halyard_discovery_build_probe has.
- *
- * The payload is pure and there is no socket here on purpose: a port can assert these bytes against the
- * spec without opening anything, which is what tests/discovery_test.c does.
+ * Returns the number of bytes written, or 0 if `buf` is too small.
  */
 size_t halyard_wake_build_payload(const halyard_discovery_profile *profile, const char *credential,
                                   char *buf, size_t buf_size);

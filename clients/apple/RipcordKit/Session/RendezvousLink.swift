@@ -1,6 +1,6 @@
 // The rendezvous route's meeting point between the session thread and Swift's cloud work.
 //
-// The rendezvous route (ripcord.h, after halyard_client.h's "THE RENDEZVOUS ROUTE") interleaves two
+// The rendezvous route (ripcord.h) interleaves two
 // timelines at exact points: the UDP one, which the engine runs on the session's one host-owned thread, and
 // the cloud one (sign-in, the session, the push channel, OFFER/ACCEPT/RESULT), which is async Swift. Neither
 // may drive the other's calls: the engine is not thread-safe and the cloud work must not block a thread. So
@@ -44,9 +44,9 @@ public struct StunServer: Sendable, Hashable, CustomStringConvertible {
 
     public var description: String { "\(host):\(port)" }
 
-    /// StunClient.DefaultServers' three, reordered so the first two are different operators: the core asks
-    /// in order until two answer and classifies the NAT from the pair, and two names of one provider can be
-    /// one host, which would make a symmetric NAT look consistent (the engine's STUN gatherer).
+    /// Ordered so the first two are different operators: the core asks in order until two answer and
+    /// classifies the NAT from the pair, and two names of one provider can be one host, which would make a
+    /// symmetric NAT look consistent.
     public static let defaults = [
         StunServer(host: "stun.l.google.com", port: 19302),
         StunServer(host: "stun.cloudflare.com", port: 3478),
@@ -54,7 +54,7 @@ public struct StunServer: Sendable, Hashable, CustomStringConvertible {
     ]
 
     /// The first IPv4 address of each server that resolves, at most `limit` of them. A name that does not
-    /// resolve is skipped, as .NET's ResolveAsync skips it.
+    /// resolve is skipped.
     static func resolve(_ servers: [StunServer], limit: Int = 4) -> [RipcordEndpoint] {
         var out: [RipcordEndpoint] = []
         for server in servers where out.count < limit {

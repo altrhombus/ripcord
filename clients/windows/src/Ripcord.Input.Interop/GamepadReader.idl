@@ -1,16 +1,13 @@
 namespace Ripcord.Input.Interop
 {
     // Every connected GameInput gamepad (Xbox-class controllers, including the ROG Xbox Ally X's embedded pad,
-    // and a DualSense's basics). DualSense/DualShock advanced features are the separate raw-HID engine -
-    // GameInput does not expose them.
+    // and a DualSense's basics). DualSense/DualShock advanced features go through the separate raw-HID engine.
     struct GamepadState
     {
-        // Stable while the device stays connected and never reused: a pad unplugged and plugged back in comes
-        // back under a new id. Assigned by this reader, not by GameInput.
+        // Assigned by this reader. Stable while the device stays connected and never reused.
         UInt64 DeviceId;
 
-        // The USB vendor and product ids GameInput reports for the device, so diagnostics can say which pad
-        // this is: an Xbox pad and a DualSense both appear here, and "gamepad 1" does not tell them apart.
+        // The USB vendor and product ids GameInput reports, for diagnostics.
         UInt16 VendorId;
         UInt16 ProductId;
         UInt64 Buttons;
@@ -28,14 +25,11 @@ namespace Ripcord.Input.Interop
     {
         GamepadReader();
 
-        // One reading per connected gamepad, each read from its own device. Asking GameInput for "the latest
-        // reading from ANY gamepad" starves the rest: with a DualSense attached, which reports continuously,
-        // an Xbox pad never produced a single press (measured 2026-08-06). Empty when no pad is connected or
+        // One reading per connected gamepad, each read from its own device. Empty when no pad is connected or
         // the GameInput runtime is unavailable.
         Windows.Foundation.Collections.IVectorView<GamepadState> GetConnectedStates();
 
-        // Whether the GameInput runtime is installed and usable: creates it once and lets it go. False on a machine
-        // that has never installed GameInputRedist.msi, where every Xbox pad is invisible.
+        // Whether the GameInput runtime is installed and usable. False where GameInputRedist.msi is missing.
         static Boolean IsRuntimeAvailable();
     }
 }

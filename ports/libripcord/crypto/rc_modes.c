@@ -1,10 +1,7 @@
 /*
- * AES-128 keystream cipher modes (NIST SP 800-38A): CFB128, OFB, CTR.
- *
- * These mirror Ripcord.Core.Net.Crypto.AesKeystreamModes byte for byte, and the vector runner checks
- * exactly that. The .NET side implements them by hand for the same reason this does: the protocol needs
- * full CFB with a partial trailing block, OFB, and a CTR whose counter increments across the whole 128-bit
- * width in a caller-chosen byte order - none of which the one-shot platform helpers offer.
+ * AES-128 keystream cipher modes (NIST SP 800-38A): CFB128, OFB, CTR. Implemented by hand because the
+ * protocol needs full CFB with a partial trailing block, OFB, and a CTR whose counter increments across
+ * the whole 128-bit width in a caller-chosen byte order.
  */
 #include "rc_crypto.h"
 

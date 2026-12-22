@@ -3,9 +3,7 @@ namespace Ripcord.Presentation.Sessions;
 using System.Globalization;
 using Ripcord.Core.Sessions;
 
-/// <summary>
-/// One row of the session trace: the raw numbers behind a single stats tick.
-/// </summary>
+/// <summary>One row of the session trace: the raw numbers behind a single stats tick.</summary>
 /// <param name="ElapsedSeconds">Seconds since the trace started, so two runs can be lined up.</param>
 /// <param name="PresentFps">Frames actually presented, measured over the interval.</param>
 /// <param name="DecodeFps">Frames decoded over the same interval. Diverges from presented when frames are dropped.</param>
@@ -13,8 +11,8 @@ using Ripcord.Core.Sessions;
 /// <param name="RttMs">Live round-trip time.</param>
 /// <param name="BitrateMbps">Measured bitrate, not the requested one.</param>
 /// <param name="ReceiveQueueDepth">
-/// The reading this trace exists for. It is the discriminator between "the network is dropping packets" and
-/// "this device cannot keep up", and the threshold it is compared against is not known to be right on ARM64.
+/// Tells "the network is dropping packets" from "this device cannot keep up". The threshold it is compared
+/// against is not known to be right on ARM64.
 /// </param>
 /// <param name="DecodeQueueDepth">Frames waiting on the decoder.</param>
 /// <param name="PipelineLatencyMs">Demux to present, end to end.</param>
@@ -39,24 +37,9 @@ public sealed record SessionSample(
     int ConsoleTargetKbps = 0);
 
 /// <summary>
-/// The session trace: every stats tick, as CSV.
-///
-/// <para>
-/// Answering "is the receive-queue threshold right on this hardware" needs a distribution, which a
-/// twice-a-second figure on rung 3 or repeated F8 snapshots cannot give.
-/// </para>
-///
-/// <para>
-/// <b>What it deliberately does not contain.</b> No console name, no address, no host id, no account. A trace
-/// is the thing a person is most likely to paste into an issue, so it carries measurements and nothing that
-/// identifies who took them. The GPU model is the one piece of machine detail included, because "which
-/// adapter" changes the answer and it names a product rather than a person.
-/// </para>
-///
-/// <para>
-/// Formatting is invariant-culture throughout: a trace written on a machine with comma decimals and read on
-/// one without is a silent corruption.
-/// </para>
+/// The session trace: every stats tick, as CSV. It must never contain a console name, address, host id or
+/// account: people paste traces into issues. The GPU model is the one machine detail included. Formatting is
+/// invariant-culture throughout.
 /// </summary>
 public static class SessionSampleLog
 {
@@ -66,9 +49,8 @@ public static class SessionSampleLog
         "receive_queue,decode_queue,pipeline_ms,decode_mode,health";
 
     /// <summary>
-    /// The comment block that opens a trace. Hash-prefixed so it can be skipped by anything reading the CSV,
-    /// and present so a file that arrives on its own still says what it was a trace OF — which run this is
-    /// can otherwise only be reconstructed from the numbers.
+    /// The comment block that opens a trace and says which run it is. Hash-prefixed so a CSV reader can skip
+    /// it.
     /// </summary>
     public static IReadOnlyList<string> Preamble(
         string appVersion, string adapter, string codec, int width, int height, int targetFps, int bitrateCapKbps)

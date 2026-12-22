@@ -1,20 +1,12 @@
 namespace Ripcord.Core.Reactive;
 
 /// <summary>
-/// Minimal IObserver adapter so callers can subscribe with a plain delegate instead of
-/// implementing IObserver themselves, since Ripcord.Core's IObservable-based contracts don't
-/// pull in a System.Reactive dependency.
-///
-/// <para>
-/// Lives in Core beside <see cref="Subject{T}"/> because it is the counterpart to Core's own IObservable
-/// contracts, with consumers in the app, the input stack and the protocol layer. Ripcord.Input targets
-/// net10.0-windows, so portable code could not reach it there.
-/// </para>
+/// Minimal IObserver adapter, so callers can subscribe with a plain delegate without a System.Reactive
+/// dependency.
 /// </summary>
-/// <param name="onNext">Required — the whole point of the adapter.</param>
+/// <param name="onNext">Required.</param>
 /// <param name="onError">
-/// Optional. Omitting it swallows the error, which is fine for a fire-and-forget subscription but wrong for
-/// anything that waits on the sequence: a producer that throws would otherwise never be heard from again.
+/// Optional. Omitting it swallows the error, which is wrong for anything that waits on the sequence.
 /// </param>
 /// <param name="onCompleted">Optional. Needed by callers that wait for a sequence to finish.</param>
 public sealed class AnonymousObserver<T>(

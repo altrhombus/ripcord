@@ -1,8 +1,6 @@
 //! Takion framing: the 13-byte message header and the SCTP-shaped chunks it carries (INIT, INIT_ACK,
-//! COOKIE_ECHO, COOKIE_ACK, DATA, SACK). Ported from `ports/libripcord/takion/takion_{message,handshake,
-//! data_chunk,sack_chunk}.c`, whose references are `TakionMessageHeader.cs`, `TakionHandshake.cs`,
-//! `TakionDataChunk.cs` and `TakionSackChunk.cs`. Takion is SCTP (RFC 4960) carried in UDP with this header
-//! in front (spec sec 8); all integers are big-endian.
+//! COOKIE_ECHO, COOKIE_ACK, DATA, SACK). Takion is SCTP (RFC 4960) carried in UDP with this header in
+//! front (spec sec 8); all integers are big-endian.
 
 pub const HEADER_SIZE: usize = 13;
 /// SCTP handshake and DATA/SACK all ride base type 0.
@@ -44,7 +42,7 @@ fn be32(b: &[u8]) -> u32 {
     u32::from_be_bytes([b[0], b[1], b[2], b[3]])
 }
 
-/// The 13-byte header: base type, the PEER's verification tag (zero before one is negotiated), then the
+/// The 13-byte header: base type, the peer's verification tag (zero before one is negotiated), then the
 /// GMAC tag and keystream offset (zero until stream keys exist).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Header {
@@ -177,8 +175,8 @@ fn build_data(prefix: usize, tsn: u32, channel: u16, ending: bool, payload: &[u8
     }
     let mut c = chunk_header(CHUNK_DATA, if ending { DATA_FLAG_ENDING } else { 0 }, total);
     c.extend_from_slice(&tsn.to_be_bytes());
-    // The channel is in continuations too, at the same offset; only the reserved region shrinks. The C
-    // port once zero-filled it there, which put every continuation on channel 0, the console's own.
+    // The channel is in continuations too, at the same offset; only the reserved region shrinks.
+    // Zero-filling it there puts every continuation on channel 0, the console's own.
     c.extend_from_slice(&channel.to_be_bytes());
     c.resize(4 + prefix, 0);
     c.extend_from_slice(payload);
@@ -266,7 +264,7 @@ mod tests {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
-    /// TakionTests.cs's captured INIT, the vector `ports/libripcord/tests/takion_test.c` also checks.
+    /// A captured INIT, the vector `ports/libripcord/tests/takion_test.c` also checks.
     #[test]
     fn init_matches_the_captured_vector() {
         let packet = Header::control(0).build(&build_init(0x0000_4823));
@@ -287,7 +285,7 @@ mod tests {
         assert!(!is_cookie_ack(&ack), "an INIT_ACK is not a COOKIE_ACK");
     }
 
-    /// TakionDataChunkTests.cs's three captured DATA packets.
+    /// Three captured DATA packets.
     #[test]
     fn data_matches_captured_packets() {
         for (packet, tsn, channel, payload) in [
@@ -334,7 +332,7 @@ mod tests {
         );
     }
 
-    /// TakionReliabilityTests.cs's captured SACK build and parse vectors.
+    /// Captured SACK build and parse vectors.
     #[test]
     fn sack_matches_captured_packets() {
         assert_eq!(

@@ -3,10 +3,7 @@ using Xunit;
 
 namespace Ripcord.Presentation.Tests;
 
-/// <summary>
-/// The last-played caption. Every threshold below is a place this can be off by one unit, and none of them were
-/// testable before the clock was injected — the logic sat in a property reading DateTimeOffset.UtcNow.
-/// </summary>
+/// <summary>The last-played caption and its thresholds, on an injected clock.</summary>
 public class LastPlayedTests
 {
     private static readonly DateTimeOffset Now = new(2026, 8, 5, 12, 0, 0, TimeSpan.Zero);
@@ -59,8 +56,7 @@ public class LastPlayedTests
     [Fact]
     public void AtOneWeek_SwitchesToAnAbsoluteDate()
     {
-        // Past a week, "Played 9 days ago" stops being useful and a date starts being. Asserted loosely on
-        // purpose: the exact rendering is culture-dependent, but it must be a date rather than an elapsed span.
+        // Asserted loosely: the exact rendering is culture-dependent, but it must be a date, not an elapsed span.
         string? described = At(TimeSpan.FromDays(7));
 
         Assert.NotNull(described);
@@ -71,8 +67,7 @@ public class LastPlayedTests
     [Fact]
     public void AClockThatWentBackwards_DoesNotProduceANegativeSpan()
     {
-        // An NTP correction, or a record written on a machine whose clock is ahead. "Played -3 min ago" would be
-        // worse than a small inaccuracy, and the first branch catches it because a negative span is also < 2.
+        // An NTP correction, or a record from a machine whose clock is ahead: a negative span is also < 2.
         Assert.Equal("Played just now", LastPlayed.Describe(Now.AddMinutes(3), Now));
     }
 }

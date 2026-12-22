@@ -1,7 +1,6 @@
 //! A console on the LAN, scripted end to end: the arm probe, /sess/init and /sess/ctrl over TCP, the
 //! binary control channel (SESSION_ID, the sign-in gate), senkusha, and the stream's Takion through key
-//! agreement, STREAM_INFO and sealed A/V. The C core has no counterpart: its connect sequence owns its
-//! sockets, so it cannot be tested without a console.
+//! agreement, STREAM_INFO and sealed A/V.
 //!
 //! It answers; it originates only through [`ScriptedLanConsole::video_keyframe`] and
 //! [`ScriptedLanConsole::disconnect`]. The crypto is the real crypto, with the console's side of every
@@ -659,8 +658,7 @@ impl ScriptedLanConsole {
         out
     }
 
-    /// A v2 console reads loss reports and input at the v2 offsets (§8): where the .NET client's v2 path
-    /// sent them unsealed. Counted either way.
+    /// A v2 console reads loss reports and input at the v2 offsets (§8). Counted either way.
     fn verify_upstream(&mut self, kind: Option<u8>, data: &[u8]) {
         let Some(c) = self.c2s.as_mut() else { return };
         let l = PacketLayout::V2;
@@ -763,7 +761,12 @@ impl ScriptedLanConsole {
         self.frame = self.frame.wrapping_add(n);
     }
 
-    /// The console's heartbeat on the stream: it starts every exchange, and the client answers (cap48).
+    /// The console's heartbeat on the stream: it starts every exchange, and the client answers.
+    /// The console's own CONNECTION_QUALITY report, its target in bits per second.
+    pub fn connection_quality(&mut self, target_bps: u32) -> Vec<u8> {
+        self.stream.data(CHANNEL_SESSION, &tc::build_connection_quality(target_bps, 3.0, 0.0))
+    }
+
     pub fn heartbeat(&mut self) -> Vec<u8> {
         self.stream.data(CHANNEL_SESSION, &tc::build_bare(tc::HEARTBEAT))
     }

@@ -1,5 +1,4 @@
-// ripcord-lab: drives the Rust engine from the Mac, against a real console. The Mac counterpart of
-// clients/windows/tools/Ripcord.ProtocolLab.
+// ripcord-lab: drives the Rust engine from the Mac, against a real console.
 
 import CoreMedia
 import Foundation
@@ -76,7 +75,7 @@ case "discover":
     }
 
 case "bench":
-    // The engine the Mac links; engine/README.md has the C core's figure from this same workload.
+    // The engine the Mac links.
     let engines = arguments.count == 2 ? PacketCryptoBenchmark.Engine(rawValue: arguments[1]).map { [$0] } : PacketCryptoBenchmark.Engine.allCases
     guard let engines else { fail(usage, code: 2) }
     for engine in engines {
@@ -153,8 +152,8 @@ case "connect":
     guard let console = PairingFileStore.lab.load().first(where: { $0.host == host }) else {
         fail("connect: no paired console at \(host); run `ripcord-lab pair` first")
     }
-    // A resting console is woken first, as the dotnet client does on connect. The rendezvous routes wake
-    // it through the account instead (the connect command), which also reaches a console off this network.
+    // A resting console is woken first. The rendezvous routes wake it through the account instead (the
+    // connect command), which also reaches a console off this network.
     let candidates = CandidateBox()
     if route == .local {
         do {
@@ -180,8 +179,8 @@ case "connect":
 
     var handlers = SessionHandlers()
     handlers.log = { line in FileHandle.standardError.write(Data("  core: \(shown(line))\n".utf8)) }
-    // On the LAN, `seconds` runs from the start, as it always has; on a rendezvous route the cloud half alone
-    // can take longer than that, so it runs from the stream being ready.
+    // On the LAN, `seconds` runs from the start; on a rendezvous route the cloud half alone can take longer
+    // than that, so it runs from the stream being ready.
     let armed = Mutex(route == .local)
     handlers.stage = { stage in
         say("\(stamp())  stage \(stage)")

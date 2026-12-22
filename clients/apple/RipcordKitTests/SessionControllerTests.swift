@@ -1,5 +1,5 @@
-// The lifecycle rules, ported from the .NET SessionController tests' cases: the policy on its own, and the
-// loop against fake sessions that stream, fail or flap on cue.
+// The lifecycle rules: the policy on its own, and the loop against fake sessions that stream, fail or flap
+// on cue.
 
 @testable import RipcordKit
 import Foundation

@@ -10,22 +10,22 @@ namespace Ripcord_App.Controls;
 
 /// <summary>
 /// The Ripcord mark used as a connect indicator: the wedge lit throughout, and one dash lighting per phase
-/// reached. See the XAML for why it is the mark and not three dashes in a row.
+/// reached.
 /// </summary>
 public sealed partial class ConnectMark : UserControl
 {
-    /// <summary>How visible an unreached dash is. Present, so the shape is whole from the first frame.</summary>
+    /// <summary>The opacity of an unreached dash.</summary>
     private const double Unlit = 0.22;
 
     public ConnectMark()
     {
         InitializeComponent();
 
-        // A breath left running on a page that has gone keeps the storyboard, and the mark, alive.
+        // Stop the breath on unload, or the running storyboard keeps the mark alive.
         Unloaded += (_, _) => Breathe(null);
     }
 
-    /// <summary>The console's accent, for the trail. Supplied by the caller so high contrast is handled once.</summary>
+    /// <summary>The console's accent, for the trail. The caller resolves it for high contrast.</summary>
     public Brush Accent
     {
         get => (Brush)GetValue(AccentProperty);
@@ -38,7 +38,7 @@ public sealed partial class ConnectMark : UserControl
         typeof(ConnectMark),
         new PropertyMetadata(null, OnVisualChanged));
 
-    /// <summary>The wedge's colour — the app's own, not a vendor's.</summary>
+    /// <summary>The wedge's colour: the app's own, not a vendor's.</summary>
     public Brush WedgeFill
     {
         get => (Brush)GetValue(WedgeFillProperty);
@@ -52,13 +52,8 @@ public sealed partial class ConnectMark : UserControl
         new PropertyMetadata(null, OnVisualChanged));
 
     /// <summary>
-    /// How many dashes are lit: 0 before the sequence starts, 3 when it is through.
-    ///
-    /// <para>
-    /// Clamped rather than validated. This is drawn from a phase enum that may gain a member, and a
-    /// connecting screen that threw because it was handed a four would be a worse outcome than one that
-    /// lights every dash it has.
-    /// </para>
+    /// How many dashes are lit: 0 before the sequence starts, 3 when it is through. Out-of-range values are
+    /// clamped, never rejected.
     /// </summary>
     public int Reached
     {
@@ -73,9 +68,8 @@ public sealed partial class ConnectMark : UserControl
         new PropertyMetadata(0, OnVisualChanged));
 
     /// <summary>
-    /// The dash for the phase in progress breathes: a slow fade down and back, so a wait that runs to twenty
-    /// seconds visibly hasn't stalled. A still mark across a long wake reads as a frozen screen. Off when the
-    /// wait is over, and never with Windows' animation effects off, where the dash is simply lit.
+    /// Whether the dash for the phase in progress breathes (a slow fade down and back), to show a long wait
+    /// has not stalled. With Windows' animation effects off the dash is simply lit.
     /// </summary>
     public bool Breathing
     {
@@ -89,7 +83,7 @@ public sealed partial class ConnectMark : UserControl
         typeof(ConnectMark),
         new PropertyMetadata(false, OnVisualChanged));
 
-    /// <summary>How low the breathing dash fades: well above <see cref="Unlit"/>, so it never reads as unreached.</summary>
+    /// <summary>How low the breathing dash fades. Kept well above <see cref="Unlit"/>.</summary>
     private const double BreathLow = 0.45;
 
 
@@ -122,7 +116,9 @@ public sealed partial class ConnectMark : UserControl
         _ => null,
     };
 
-    /// <summary>Start breathing on <paramref name="dash"/>, or stop. A dash already breathing is left mid-breath.</summary>
+    /// <summary>
+    /// Starts breathing on <paramref name="dash"/>, or stops on null. A dash already breathing is left alone.
+    /// </summary>
     private void Breathe(Rectangle? dash)
     {
         if (ReferenceEquals(dash, _breathing))
@@ -143,7 +139,7 @@ public sealed partial class ConnectMark : UserControl
         {
             From = 1.0,
             To = BreathLow,
-            // Half a breath (RipcordDurationBreath): a full cycle of about 1.2 s is a resting pace, not an alarm.
+            // Half a breath (RipcordDurationBreath); a full cycle is about 1.2 s.
             AutoReverse = true,
             RepeatBehavior = RepeatBehavior.Forever,
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },

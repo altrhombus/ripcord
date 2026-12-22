@@ -1,6 +1,5 @@
 //! The client: the connect sequence and the running session, as a host drives them. The contract is
-//! `ports/libripcord/client/halyard_client.h`'s, so the Mac can move engines by relinking, with these
-//! differences:
+//! `ports/libripcord/client/halyard_client.h`'s, with these differences:
 //!
 //! - **An opaque handle** from [`ripcord_client_new`], instead of storage the host sizes and places.
 //! - **Key agreement and randomness are the host's**, through [`RipcordEcdhBackend`] (null: the engine's
@@ -10,9 +9,9 @@
 //! - **The pairing record's fields are flattened** into [`RipcordClientConfig`]: the engine does not parse
 //!   pairing files.
 //!
-//! Everything else holds: one host-owned thread calls connect and then pump until pump returns false;
-//! every callback runs on that thread from inside those calls; every buffer passed to a callback is
-//! borrowed for that call; and the host's commands, the pad and the passcode are pulled, never pushed.
+//! One host-owned thread calls connect and then pump until pump returns false. Every callback runs on
+//! that thread from inside those calls, every buffer passed to a callback is borrowed for that call, and
+//! the host's commands, the pad and the passcode are pulled, never pushed.
 //!
 //! A callback must not call into its own client: connect, pump, result or any other call on that handle
 //! returns [`RipcordStatus::Busy`] and does nothing. [`ripcord_client_free`] from a callback is deferred
@@ -287,6 +286,8 @@ pub struct RipcordClientStats {
     /// The adaptive ladder's bitrate and rung height.
     pub target_bitrate_kbps: u32,
     pub target_height: u32,
+    /// The bitrate the console says it aims for, from its CONNECTION_QUALITY reports; 0 before the first.
+    pub console_target_kbps: u32,
 }
 
 /// One of our rendezvous legs, for the OFFER.
@@ -393,7 +394,11 @@ pub struct RipcordClientCallbacks {
     pub stage: Option<extern "C" fn(user: *mut c_void, stage: RipcordClientStage)>,
     pub stream_info: Option<extern "C" fn(user: *mut c_void, info: *const RipcordStreamInfo)>,
     /// One Annex-B access unit; keyframes carry the parameter sets.
-    pub video_frame: Option<extern "C" fn(user: *mut c_void, data: *const u8, length: usize, keyframe: bool)>,
+    ///
+    /// `age_us` is how long ago the frame's first packet arrived, in microseconds. A frame is delivered when the
+    /// next one opens, so it is at least a frame interval: the start of a host's latency figure.
+    pub video_frame:
+        Option<extern "C" fn(user: *mut c_void, data: *const u8, length: usize, keyframe: bool, age_us: u32)>,
     /// One Opus packet, 10 ms.
     pub audio_frame: Option<extern "C" fn(user: *mut c_void, data: *const u8, length: usize)>,
     /// The current pad; false when no controller is attached, and then nothing is sent.
@@ -411,8 +416,7 @@ pub struct RipcordClientCallbacks {
         Option<extern "C" fn(user: *mut c_void, leg: *const RipcordLeg, out: *mut RipcordPeer) -> i32>,
 }
 
-/// A host key-agreement backend the session owns. The raw user pointer is why it is not `Send` by
-/// itself; the handle is used from one thread at a time, which is the contract every export states.
+/// A host key-agreement backend the session owns.
 struct OwnedEcdh(RipcordEcdhBackend);
 
 // SAFETY: the backend's user pointer is only dereferenced by the host's own callbacks, on the one
@@ -471,9 +475,9 @@ impl Host for FfiHost<'_> {
                     f(cb.user, &info);
                 }
             }
-            Event::Video { data, keyframe } => {
+            Event::Video { data, keyframe, age_us } => {
                 if let Some(f) = cb.video_frame {
-                    f(cb.user, data.as_ptr(), data.len(), keyframe);
+                    f(cb.user, data.as_ptr(), data.len(), keyframe, age_us.min(u64::from(u32::MAX)) as u32);
                 }
             }
             Event::Audio(data) => {
@@ -498,6 +502,7 @@ impl Host for FfiHost<'_> {
                         rtt_ms: s.rtt_ms,
                         target_bitrate_kbps: s.target_bitrate_kbps,
                         target_height: s.target_height,
+                        console_target_kbps: s.console_target_kbps,
                     };
                     f(cb.user, &out);
                 }
@@ -611,12 +616,9 @@ unsafe fn config_of(c: &RipcordClientConfig) -> Option<Config> {
     let registration_key = unsafe { bytes(c.registration_key, c.registration_key_length) }?.to_vec();
     // SAFETY: forwarded.
     let device_id = unsafe { bytes(c.device_id, c.device_id_length) }?.to_vec();
-    // An empty registration key is a client made only to register (the account route's pairing): its
-    // connect ends at once, saying so. A LAN client has nothing to do without one.
-    // A pairing-only client learns the console's address from begin, so it may have none yet.
-    if registration_key.is_empty() && route == Route::Local
-        || c.console == [0; 4] && !registration_key.is_empty()
-    {
+    // A LAN client needs a key and an address. A rendezvous client may have neither: with no key it
+    // pairs first, and with no address it learns the console's from begin.
+    if route == Route::Local && (registration_key.is_empty() || c.console == [0; 4]) {
         return None;
     }
     let mut pairing = Pairing::new(c.is_ps5, registration_key, c.companion);
@@ -1036,6 +1038,75 @@ pub unsafe extern "C" fn ripcord_loopback_console_start(
     })
 }
 
+/// As [`ripcord_loopback_console_start`], playing a v2 console: it shares `token` (16 bytes; null for the
+/// bundled registration key, a first session's), and with `refuse_token` refuses the v2 `/sess/init` as a
+/// console out of step does (`0x80108d6c`), so the client falls back to v1. No passcode.
+///
+/// # Safety
+/// The out pointers valid for writes; `token` null or valid for 16 bytes.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_console_start_v2(
+    token: *const u8,
+    refuse_token: bool,
+    out_control_port: *mut u16,
+    out_senkusha_port: *mut u16,
+    out_stream_port: *mut u16,
+) -> *mut RipcordLoopbackConsole {
+    guard(std::ptr::null_mut(), || {
+        if out_control_port.is_null() || out_senkusha_port.is_null() || out_stream_port.is_null() {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: null or 16 bytes per the contract.
+        let token = (!token.is_null()).then(|| {
+            let mut t = [0u8; 16];
+            t.copy_from_slice(unsafe { std::slice::from_raw_parts(token, 16) });
+            t
+        });
+        let inner = ripcord_net::testing::LoopbackConsole::start(|c| {
+            c.v2 = true;
+            c.v2_refuse_token = refuse_token;
+            if let Some(t) = token {
+                c.v2_token = t;
+            }
+        });
+        let (control, senkusha, stream) = inner.ports;
+        // SAFETY: non-null, checked above.
+        unsafe {
+            out_control_port.write(control);
+            out_senkusha_port.write(senkusha);
+            out_stream_port.write(stream);
+        }
+        Box::into_raw(Box::new(RipcordLoopbackConsole { inner }))
+    })
+}
+
+/// The key the v2 loopback console took from `/sess/init2` (the client's next token), written to `out`;
+/// false before one arrived.
+///
+/// # Safety
+/// `console` from a `ripcord_loopback_console_start*`; `out` valid for 16 bytes.
+#[cfg(feature = "test-support")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ripcord_loopback_console_v2_verify_key(
+    console: *const RipcordLoopbackConsole,
+    out: *mut u8,
+) -> bool {
+    guard(false, || {
+        // SAFETY: valid per the contract.
+        let Some(c) = (unsafe { console.as_ref() }) else { return false };
+        // SAFETY: valid for 16 bytes per the contract.
+        let Some(out) = (unsafe { bytes_mut(out, 16) }) else { return false };
+        match c.inner.state.lock().ok().and_then(|s| s.v2_verify_key) {
+            Some(key) => {
+                out.copy_from_slice(&key);
+                true
+            }
+            None => false,
+        }
+    })
+}
+
 /// The companion the loopback console's pairing uses: a client config needs it to derive the same keys.
 ///
 /// # Safety
@@ -1112,7 +1183,7 @@ mod tests {
             }
         }
     }
-    extern "C" fn no_video(_: *mut c_void, _: *const u8, _: usize, _: bool) {}
+    extern "C" fn no_video(_: *mut c_void, _: *const u8, _: usize, _: bool, _: u32) {}
     extern "C" fn no_media(_: *mut c_void, _: *const RipcordLeg, _: *mut RipcordPeer) -> i32 {
         -1
     }
@@ -1126,7 +1197,7 @@ mod tests {
     /// under Miri. The ENDED stage arrives from inside connect.
     fn pairing_only(r: &mut Reentry) -> *mut RipcordClient {
         // Every later access goes through this one pointer: the callback reborrows it, and a write through `r`
-        // after handing it out would invalidate it (Miri's Stacked Borrows caught exactly that).
+        // after handing it out would invalidate it.
         let user = r as *mut Reentry;
         let device = [2u8; 16];
         let config = RipcordClientConfig {

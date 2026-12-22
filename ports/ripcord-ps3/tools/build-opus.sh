@@ -1,24 +1,13 @@
 #!/bin/sh
 #
-# ripcord-ps3 - cross-build libopus for the PS3's PPE.
+# ripcord-ps3: cross-build libopus for the PS3's PPE.
 #
-# WHY THIS EXISTS. The console's audio is Opus: 48 kHz stereo in 10 ms frames, the same as every other
-# Ripcord front end sees (clients/windows/src/Ripcord.Media.Audio/OpusAudioDecoder.cs fixes the rate, and ripcord-3ds
-# reaches the same numbers from libopus). ps3dev's portlibs carry libogg, FLAC and two SDL mixers, and
-# no Opus - so it has to be built, the way openh264 is.
+# The console's audio is Opus: 48 kHz stereo in 10 ms frames. ps3dev's portlibs carry no Opus, so it is
+# built here: fetched from a pinned, hash-verified upstream release at build time into a gitignored
+# directory, never vendored. Opus is BSD-3-Clause.
 #
-# SAME SHAPE AS tools/build-openh264.sh, deliberately: fetched from a pinned, hash-verified upstream
-# release at build time into a gitignored directory, never vendored. A checked-in third-party codec is a
-# maintenance and provenance liability, and the reasoning that keeps the interop constants generated
-# rather than copied applies here too.
-#
-# LICENCE. Opus is BSD-3-Clause, which is the permissive-only line this port's dependencies have held
-# (mbedtls Apache-2.0, openh264 BSD-2-Clause). DECODE.md section 1 sets out why that line matters and why
-# an LGPL decoder was recommended against; nothing here complicates it.
-#
-# FLOAT, NOT FIXED POINT. The PPE has a real FPU and this is not the 3DS; opus's float path is the
-# better-tested one and the default. The 1.5 series' neural extensions (DRED, deep PLC, OSCE) are
-# switched off - they are large, they are for lossy links that need reconstruction, and this is a LAN.
+# Built as float, not fixed point. The 1.5 series' neural extensions (DRED, deep PLC, OSCE) are switched
+# off.
 #
 #     PS3DEV=... PSL1GHT=... ./build-opus.sh [output-dir]
 #
@@ -54,11 +43,9 @@ mkdir -p "$BUILD"
 
 cd "$BUILD"
 if [ ! -f Makefile ]; then
-    # --host without --build is enough for autotools to know this is a cross-compile; the rest is
-    # switching off everything that is not the decoder we need.
-    #
-    # -mcpu=cell and -mhard-float match the port's own flags. The Makefile's comment on why those come
-    # from the SDK rather than from the hardware applies to every object that will be linked together.
+    # --host without --build is enough for autotools to treat this as a cross-compile; the rest
+    # switches off everything that is not the decoder. -mcpu=cell and -mhard-float match the port's own
+    # flags.
     "$SRC/configure" \
         --host=powerpc64-ps3-elf \
         --prefix="$OUT" \

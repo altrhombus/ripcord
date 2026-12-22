@@ -22,15 +22,10 @@ public readonly record struct PanelRect(double Left, double Top, double Width, d
 }
 
 /// <summary>
-/// The arithmetic of a panel the player can move and resize: the full diagnostics panel.
-///
-/// <para>
-/// It goes where <see cref="HudPlacement"/> puts it until it is moved; after that it sits where it was put, at the
-/// size it was given, and stays wholly inside the window however the window changes. The position is kept as a
-/// fraction of the room beside it (<see cref="PanelFrame"/>), so a panel put in the right-hand corner is still in
-/// it when the window is resized or the stream goes full screen. Pure, so the clamping is tested here and the page
-/// only turns pointer moves into calls.
-/// </para>
+/// The arithmetic of a panel the player can move and resize: the full diagnostics panel. It goes where
+/// <see cref="HudPlacement"/> puts it until it is moved, then stays where it was put, wholly inside the window.
+/// The position is kept as a fraction of the room beside it (<see cref="PanelFrame"/>), so it survives a
+/// window resize.
 /// </summary>
 public static class MovablePanel
 {

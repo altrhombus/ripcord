@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
-// Aliased, not imported: System.Runtime.Intrinsics.X86 and .Arm both declare an `Aes` class, which would
-// collide with System.Security.Cryptography.Aes used throughout this file.
+// Aliased, not imported: X86 and Arm both declare an `Aes` class, which would collide with
+// System.Security.Cryptography.Aes.
 using X86 = System.Runtime.Intrinsics.X86;
 using Arm = System.Runtime.Intrinsics.Arm;
 using System.Security.Cryptography;
@@ -9,12 +9,10 @@ using System.Security.Cryptography;
 namespace Ripcord.Core.Net.Crypto;
 
 /// <summary>
-/// AES-128 in Galois/Counter Mode (NIST SP 800-38D), implemented from the specification because the
-/// platform <see cref="AesGcm"/> restricts the nonce to 12 bytes, while the Halyard stream MAC uses a
-/// full 16-byte GCM IV (which requires the GHASH-based J0 derivation for non-96-bit IVs). This is a
-/// generic primitive: full GCM encrypt/decrypt plus a GMAC (authentication-only) path. Correctness is
-/// anchored by <c>AesGcmCoreTests</c> against the published SP 800-38D / GCM test vectors, including a
-/// non-96-bit-IV case.
+/// AES-128 in Galois/Counter Mode (NIST SP 800-38D), with a GMAC (authentication-only) path. Implemented here
+/// because the platform <see cref="AesGcm"/> restricts the nonce to 12 bytes, while the Halyard stream MAC uses
+/// a full 16-byte GCM IV, which needs the GHASH-based J0 derivation. Tested in <c>AesGcmCoreTests</c> against
+/// the SP 800-38D vectors.
 /// </summary>
 public static class AesGcmCore
 {
@@ -55,9 +53,8 @@ public static class AesGcmCore
     }
 
     /// <summary>
-    /// GCM decrypt. Verifies the authentication <paramref name="tag"/> (constant time, over the full 16 bytes)
-    /// and, only if it matches, returns the plaintext; otherwise returns <see langword="null"/> and no
-    /// plaintext is produced. The caller supplies the same 16-byte tag <see cref="Encrypt"/> emitted.
+    /// GCM decrypt. Verifies the full 16-byte <paramref name="tag"/> in constant time and returns the plaintext,
+    /// or <see langword="null"/> when the tag does not match.
     /// </summary>
     public static byte[]? Decrypt(
         ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> aad,
@@ -82,17 +79,14 @@ public static class AesGcmCore
         if (tag.Length != BlockSize || !CryptographicOperations.FixedTimeEquals(expected, tag))
             return null;
 
-        // plaintext = GCTR(inc32(J0), ciphertext) — GCTR is symmetric with encryption.
+        // plaintext = GCTR(inc32(J0), ciphertext)
         Span<byte> icb = stackalloc byte[BlockSize];
         j0.CopyTo(icb);
         Inc32(icb);
         return GCtr(aes, icb, ciphertext);
     }
 
-    /// <summary>
-    /// GMAC: the GCM authentication tag over <paramref name="aad"/> with an empty plaintext. Equivalent to
-    /// <see cref="Encrypt"/> with no plaintext but avoids the (unused) ciphertext allocation.
-    /// </summary>
+    /// <summary>GMAC: the GCM authentication tag over <paramref name="aad"/> with an empty plaintext.</summary>
     public static byte[] Mac(ReadOnlySpan<byte> key, ReadOnlySpan<byte> iv, ReadOnlySpan<byte> aad)
     {
         using var aes = CreateEcb(key);
@@ -235,21 +229,10 @@ public static class AesGcmCore
 
     /// <summary>
     /// Multiply two 128-bit blocks in GF(2^128) using the GCM reduction polynomial (bit-reflected,
-    /// R = 0xE1 || 0^120). Operates in place: <paramref name="x"/> := x · y.
-    ///
-    /// <para>
-    /// Dispatches to a carry-less-multiply implementation where the hardware has it: PCLMULQDQ on x86,
-    /// PMULL on ARM64. This is the single dominant cost in the A/V receive path: GHASH calls this once per
-    /// 16-byte block (~90 times for a full packet), and the portable bit-serial form below runs 128 iterations
-    /// of byte-wise XOR and shift per call — measured at ~1.7-1.9 us each, i.e. ~150-175 us per packet, which
-    /// alone capped the receive path near 60 Mbps on both architectures. The PCLMULQDQ path is ~60x faster;
-    /// PMULL took measured per-packet A/V crypto from ~200 us to ~12-15 us on an ARM64 laptop.
-    /// </para>
-    ///
-    /// <para>
-    /// Both hardware paths are held to the bit-serial oracle in <c>GfMulHardwareTests</c>, which skips the
-    /// paths the running host cannot execute — so a green run on one architecture never implies the other.
-    /// </para>
+    /// R = 0xE1 || 0^120). Operates in place: <paramref name="x"/> := x · y. Uses PCLMULQDQ on x86 or PMULL on
+    /// ARM64 where the hardware has it, else the bit-serial form. <c>GfMulHardwareTests</c> holds each hardware
+    /// path to the bit-serial one and skips the paths the host cannot run, so a pass on one architecture does not
+    /// cover the other.
     /// </summary>
     internal static void GfMul(Span<byte> x, ReadOnlySpan<byte> y)
     {
@@ -288,12 +271,8 @@ public static class AesGcmCore
         low = X86.Sse2.Xor(low, X86.Sse2.ShiftLeftLogical128BitLane(mid.AsByte(), 8).AsUInt64());
         high = X86.Sse2.Xor(high, X86.Sse2.ShiftRightLogical128BitLane(mid.AsByte(), 8).AsUInt64());
 
-        // Shift the 256-bit product left by one bit before reducing.
-        //
-        // This step is not optional and is easy to omit: GCM's field is bit-reflected, and reflecting both
-        // operands shifts the product by one power of x relative to the plain carry-less result. Without it the
-        // multiply is wrong for essentially every input — verified against the bit-serial reference, which
-        // matched 0/3000 random cases before this and 3000/3000 after.
+        // Shift the 256-bit product left by one bit before reducing. Required: reflecting both operands shifts the
+        // product by one power of x relative to the plain carry-less result.
         (high, low) = ShiftLeft256By1(high, low);
 
         // Two-step reduction by the reflected GCM polynomial (0xC200000000000000), each fold folding the low
@@ -318,7 +297,7 @@ public static class AesGcmCore
 
     /// <summary>
     /// Shift a 256-bit value, held as (<paramref name="high"/>, <paramref name="low"/>) with lane 0 least
-    /// significant, left by one bit — carrying between lanes and from the low half into the high half.
+    /// significant, left by one bit, carrying between lanes and from the low half into the high half.
     /// </summary>
     private static (Vector128<ulong> High, Vector128<ulong> Low) ShiftLeft256By1(
         Vector128<ulong> high, Vector128<ulong> low)
@@ -345,17 +324,12 @@ public static class AesGcmCore
 
     // ---- ARM64 (NEON PMULL) ---------------------------------------------------------------------
     //
-    // A deliberate near-duplicate of the x86 path above rather than a shared generic implementation. The
-    // reduction sequence is the delicate part: one missing 256-bit shift fails essentially every input (0 of
-    // 3000 vectors passed). Refactoring both onto one generic body would put each path at risk from a host
-    // that cannot execute the other architecture's tests, so each path keeps its own copy and each is held to
-    // the same bit-serial oracle in GfMulHardwareTests. Keep the two in step if the algorithm ever changes.
+    // A deliberate copy of the x86 path, not a shared generic body: a host can run only its own architecture's
+    // tests. Each path is held to the bit-serial form in GfMulHardwareTests. Keep the two in step.
 
     /// <summary>
     /// Hardware GF(2^128) multiply on ARM64, using NEON polynomial multiply (PMULL/PMULL2 via
-    /// <see cref="Arm.Aes.PolynomialMultiplyWideningLower"/>). Structurally identical to
-    /// <see cref="GfMulCarryless"/>: reflect, 128x128 -> 256 carry-less product, shift left one, reduce, reflect
-    /// back. See that method for why each step is there.
+    /// <see cref="Arm.Aes.PolynomialMultiplyWideningLower"/>). Same steps as <see cref="GfMulCarryless"/>.
     /// </summary>
     internal static void GfMulCarrylessArm(Span<byte> x, ReadOnlySpan<byte> y)
     {
@@ -373,7 +347,7 @@ public static class AesGcmCore
         low = Arm.AdvSimd.Xor(low, ShiftLeft8BytesArm(mid));
         high = Arm.AdvSimd.Xor(high, ShiftRight8BytesArm(mid));
 
-        // Not optional — see the note in GfMulCarryless.
+        // Required, as in GfMulCarryless.
         (high, low) = ShiftLeft256By1Arm(high, low);
 
         Vector128<ulong> poly = Vector128.Create(0xC200000000000000UL, 0UL);
@@ -395,9 +369,8 @@ public static class AesGcmCore
         Arm.AdvSimd.ExtractVector128(value.AsByte(), value.AsByte(), 8).AsUInt64();
 
     /// <summary>
-    /// Shift a whole 128-bit vector left by 8 bytes (toward the most significant end), i.e. the ARM64
-    /// counterpart of <c>ShiftLeftLogical128BitLane(v, 8)</c>. EXT concatenates its two operands and takes 16
-    /// bytes starting at the given index, so pulling from (zero, value) at byte 8 yields (0, value.Low).
+    /// Shift a 128-bit vector left by 8 bytes, the ARM64 counterpart of <c>ShiftLeftLogical128BitLane(v, 8)</c>:
+    /// EXT over (zero, value) at byte 8 yields (0, value.Low).
     /// </summary>
     private static Vector128<ulong> ShiftLeft8BytesArm(Vector128<ulong> value) =>
         Arm.AdvSimd.ExtractVector128(Vector128<byte>.Zero, value.AsByte(), 8).AsUInt64();
@@ -429,9 +402,8 @@ public static class AesGcmCore
     }
 
     /// <summary>
-    /// Portable bit-serial GF(2^128) multiply. Retained as the fallback for hardware without carry-less
-    /// multiply, and as the reference implementation the hardware path is differentially tested against — it is
-    /// the form validated directly by the SP 800-38D vectors.
+    /// Portable bit-serial GF(2^128) multiply: the fallback for hardware without carry-less multiply, and the
+    /// reference the hardware paths are tested against.
     /// </summary>
     internal static void GfMulBitSerial(Span<byte> x, ReadOnlySpan<byte> y)
     {

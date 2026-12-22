@@ -3,16 +3,15 @@ using System.Buffers.Binary;
 namespace Ripcord.Protocol.Halyard.Common.Crypto.V2;
 
 /// <summary>
-/// One RPCS message's inner plaintext — what sits inside the GCM envelope of a <see cref="HalyardRpcsChannel"/>
-/// frame (v2 spec §9, confirmed byte-exact from session 004's own decrypt):
+/// One RPCS message's inner plaintext, inside the GCM envelope of a <see cref="HalyardRpcsChannel"/> frame
+/// (v2 spec §9, capture-confirmed):
 ///
 /// <code>be64 seq | be32 payload_len | be16 cmd | be16 flags | payload[payload_len]</code>
 ///
-/// <para>The <see cref="Seq"/> equals the per-direction GCM counter the frame is sealed under — the console sets
-/// it on incoming messages and the client sets it on outgoing ones — so <see cref="HalyardRpcsChannel"/> fills it
-/// from its own send counter rather than leaving it to the caller. <see cref="Flags"/> was 0 in every observed
-/// message. A command with the <see cref="HalyardRpcsCommands.ReplyBit"/> (<c>0x8000</c>) set is a reply to the
-/// request of the same low command (e.g. <c>0x8910</c> answers <c>0x0910</c>).</para>
+/// <para><see cref="Seq"/> equals the per-direction GCM counter the frame is sealed under.
+/// <see cref="Flags"/> was 0 in every observed message. A command with the
+/// <see cref="HalyardRpcsCommands.ReplyBit"/> (<c>0x8000</c>) set is a reply to the request of the same low
+/// command (e.g. <c>0x8910</c> answers <c>0x0910</c>).</para>
 /// </summary>
 public readonly record struct HalyardRpcsMessage(ulong Seq, ushort Cmd, ushort Flags, byte[] Payload)
 {
@@ -22,7 +21,7 @@ public readonly record struct HalyardRpcsMessage(ulong Seq, ushort Cmd, ushort F
     /// <summary>Whether this is a reply (the <see cref="HalyardRpcsCommands.ReplyBit"/> is set in <see cref="Cmd"/>).</summary>
     public bool IsReply => (Cmd & HalyardRpcsCommands.ReplyBit) != 0;
 
-    /// <summary>Serialize to the inner plaintext (header + payload), ready to seal into an RPCS frame.</summary>
+    /// <summary>Serializes to the inner plaintext (header + payload).</summary>
     public byte[] Encode()
     {
         byte[] inner = new byte[HeaderLength + Payload.Length];
@@ -35,8 +34,8 @@ public readonly record struct HalyardRpcsMessage(ulong Seq, ushort Cmd, ushort F
     }
 
     /// <summary>
-    /// Parse a decrypted inner plaintext. Fails if it is shorter than the header or if the declared
-    /// <c>payload_len</c> does not match the bytes present (a malformed or truncated message).
+    /// Parses a decrypted inner plaintext. Fails if it is shorter than the header or the declared
+    /// <c>payload_len</c> does not match the bytes present.
     /// </summary>
     public static bool TryDecode(ReadOnlySpan<byte> inner, out HalyardRpcsMessage message)
     {

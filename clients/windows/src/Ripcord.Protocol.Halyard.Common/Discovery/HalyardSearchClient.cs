@@ -15,14 +15,13 @@ public sealed record HalyardSearchResult(
     bool IsAwake);
 
 /// <summary>
-/// The remote-play LAN discovery probe: a lightweight <c>SRCH * HTTP/1.1</c> broadcast on UDP 9302,
-/// to which a console replies with its host-id, name, type, request-port and firmware version. Fully
-/// specified from our own capture (docs/protocol/ps5-local-discovery.md). The probe/protocol-version
-/// strings are required on-wire tokens.
+/// The remote-play LAN discovery probe: a <c>SRCH * HTTP/1.1</c> broadcast on UDP 9302, to which a console
+/// replies with its host-id, name, type, request-port and firmware version
+/// (docs/protocol/ps5-local-discovery.md). The probe and protocol-version strings are required on-wire tokens.
 /// </summary>
 public sealed class HalyardSearchClient
 {
-    /// <summary>The PS5 discovery port and version — also the default when no profile is supplied.</summary>
+    /// <summary>The PS5 discovery port and version, the default when no profile is supplied.</summary>
     public const int DiscoveryPort = 9302;
     public const string ProtocolVersion = "00030010";
 
@@ -31,9 +30,9 @@ public sealed class HalyardSearchClient
     private readonly IPAddress _searchAddress;
     private readonly byte[] _searchProbe;
 
-    /// <summary>Defaults to the PS5 profile; pass a PS4 profile to probe a PS4 (port 987 / version 00020020).</summary>
-    /// <param name="codec">Who builds the probe and reads the replies: the managed codec unless the Rust engine's is passed.</param>
-    /// <param name="searchAddress">Where the SRCH goes: the LAN broadcast address unless a test points it at loopback.</param>
+    /// <param name="profile">The family to probe; defaults to PS5.</param>
+    /// <param name="codec">Builds the probe and reads the replies; defaults to the managed codec.</param>
+    /// <param name="searchAddress">Where the SRCH goes; defaults to the LAN broadcast address.</param>
     public HalyardSearchClient(
         HalyardDiscoveryProfile? profile = null, IHalyardDiscoveryCodec? codec = null, IPAddress? searchAddress = null)
     {
@@ -43,22 +42,51 @@ public sealed class HalyardSearchClient
         _searchProbe = _codec.BuildSearch(_profile);
     }
 
+    /// <summary>
+    /// How many times one window sends its SRCH: at its start, then a third and two thirds of the way through.
+    /// A single lost datagram would otherwise read as a console that is not there. A probe stops repeating at
+    /// its first answer; a scan keeps on.
+    /// </summary>
+    internal const int SendsPerWindow = 3;
+
     private IPEndPoint SearchEndPoint => new(_searchAddress, _profile.DiscoveryPort);
 
     /// <summary>
-    /// Probe for one known console by address and return its reply, or null if it does not answer within
-    /// <paramref name="window"/>. Distinguishes "in standby" (a reply with
-    /// <see cref="HalyardSearchResult.IsAwake"/> false) from "not answering" (null), which the wake flow
-    /// depends on.
+    /// The SRCH's repeats, after the first: one every third of <paramref name="window"/> until
+    /// <paramref name="cancellationToken"/> ends them. Best effort: a failed send is skipped.
+    /// </summary>
+    private async Task RepeatSearchAsync(UdpChannel udp, TimeSpan window, CancellationToken cancellationToken)
+    {
+        TimeSpan gap = window / SendsPerWindow;
+        try
+        {
+            for (int sent = 1; sent < SendsPerWindow; sent++)
+            {
+                await Task.Delay(gap, cancellationToken).ConfigureAwait(false);
+                await udp.SendAsync(_searchProbe, SearchEndPoint, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the window ended, or the answer came
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            // a repeat is best effort
+        }
+    }
+
+    /// <summary>
+    /// Probes for one known console by address and returns its reply, or null if it does not answer within
+    /// <paramref name="window"/>. A reply with <see cref="HalyardSearchResult.IsAwake"/> false means standby;
+    /// null means not answering.
     ///
-    /// <para>The SRCH is <b>broadcast</b>, then filtered to <paramref name="console"/>, because that is what
-    /// the vendor client does: a <b>resting</b> console answered the broadcast SRCH in cap49, but a unicast
-    /// SRCH got no reply from a sleeping console. Filtering by address keeps the single-console semantics on a
-    /// LAN with several consoles.</para>
+    /// <para>The SRCH is broadcast, then filtered to <paramref name="console"/>: a resting console answers a
+    /// broadcast SRCH but not a unicast one.</para>
     ///
-    /// <para><paramref name="localPort"/> sets the UDP source port. The wake path passes 9303 to match the
-    /// vendor exactly (a sleeping console may be particular about it); the always-on status probe leaves it 0
-    /// (ephemeral) so several rows can probe at once without fighting over one port.</para>
+    /// <para><paramref name="localPort"/> sets the UDP source port, falling back to ephemeral if it is taken.
+    /// The wake path passes 9303; the status probe leaves it 0 (ephemeral) so several probes can run at
+    /// once.</para>
     /// </summary>
     public async Task<HalyardSearchResult?> ProbeAsync(
         IPAddress console, TimeSpan window, CancellationToken cancellationToken, int localPort = 0)
@@ -68,14 +96,14 @@ public sealed class HalyardSearchClient
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(window);
+        Task repeats = RepeatSearchAsync(udp, window, cts.Token);
 
         try
         {
             while (!cts.IsCancellationRequested)
             {
                 var received = await udp.ReceiveAsync(cts.Token).ConfigureAwait(false);
-                // Only the console we asked about — a broadcast hears every console's reply, and on a busy LAN
-                // another one's could otherwise be mistaken for ours.
+                // A broadcast hears every console's reply; keep only the one we asked about.
                 if (received.RemoteEndPoint.Address.Equals(console)
                     && _codec.ParseReply(received.Buffer, received.RemoteEndPoint.Address) is { } result)
                 {
@@ -87,14 +115,19 @@ public sealed class HalyardSearchClient
         {
             // window elapsed with no reply from this console
         }
+        finally
+        {
+            // The repeats send on the socket, so they end before it is disposed.
+            await cts.CancelAsync().ConfigureAwait(false);
+            await repeats.ConfigureAwait(false);
+        }
 
         return null;
     }
 
     /// <summary>
     /// A broadcast-capable socket on <paramref name="localPort"/>, falling back to an ephemeral port if that
-    /// one is already taken — binding a fixed source port is best-effort fidelity, not a hard requirement, and
-    /// must never make a probe throw.
+    /// one is already taken.
     /// </summary>
     private static UdpChannel OpenProbeSocket(int localPort)
     {
@@ -114,14 +147,8 @@ public sealed class HalyardSearchClient
     }
 
     /// <summary>
-    /// Broadcast a SRCH probe and collect console replies for <paramref name="window"/>.
-    ///
-    /// <para>
-    /// <paramref name="onResult"/> is invoked the moment each <em>new</em> console answers, rather than only
-    /// when the window closes, so a UI need not wait. The window still stays open for its full duration: a
-    /// resting console can be slow to reply. Repeat replies from a console already seen do not re-report;
-    /// consoles answer more than once.
-    /// </para>
+    /// Broadcasts a SRCH probe and collects console replies for the whole of <paramref name="window"/>.
+    /// <paramref name="onResult"/> is invoked once per console, as soon as it first answers.
     /// </summary>
     public async Task<IReadOnlyList<HalyardSearchResult>> SearchAsync(
         TimeSpan window, CancellationToken cancellationToken, IProgress<HalyardSearchResult>? onResult = null)
@@ -132,6 +159,7 @@ public sealed class HalyardSearchClient
         var results = new Dictionary<string, HalyardSearchResult>(StringComparer.OrdinalIgnoreCase);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(window);
+        Task repeats = RepeatSearchAsync(udp, window, cts.Token);
 
         try
         {
@@ -153,6 +181,11 @@ public sealed class HalyardSearchClient
         {
             // window elapsed
         }
+        finally
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+            await repeats.ConfigureAwait(false);
+        }
 
         return [.. results.Values];
     }
@@ -168,10 +201,7 @@ public sealed class HalyardSearchClient
         }
 
         // Power state comes from the status line: `200 Ok` = awake, `620 Server Standby` = asleep. Both are
-        // [V], wire-confirmed in cap49 (2026-08-03), a rest-mode capture.
-        //
-        // The logic keys only on 200: anything else is treated as not-awake, which is the conservative
-        // reading and correct for the 620 case.
+        // [V]. Anything but 200 is treated as not awake.
         string[] statusParts = lines[0].Split(' ', 3);
         bool isAwake = statusParts.Length >= 2 && statusParts[1] == "200";
 
