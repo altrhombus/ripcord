@@ -36,8 +36,9 @@ topic, so several cover the same subject from different angles.
 ### Where each kind of record goes
 
 - **A protocol finding:** its spec in [`protocol/`](protocol/), with its marker and date.
-- **A derivation:** [`protocol-research-log.md`](protocol-research-log.md), one row per capture, analysis or
-  reference, what it informed, and which spec section it fed.
+- **The evidence behind a finding:** an `*Evidence:*` line on its spec section, naming rows in
+  [`protocol-research-log.md`](protocol-research-log.md), the index of what each capture, analysis and
+  reference is.
 - **A symptom and its cause:** the failure-signature tables
   ([`protocol/failure-signatures.md`](protocol/failure-signatures.md),
   [`failure-signatures.md`](failure-signatures.md)).
@@ -146,7 +147,7 @@ know, and it runs only where the captures folder exists, which is the owner's ma
 docs/
   README.md                    this file
   architecture.md              how the code is arranged
-  protocol-research-log.md     provenance: the sources behind each spec
+  protocol-research-log.md     provenance: the index of evidence the specs cite
   protocol/                    the wire-protocol specification
     README.md                  spec index and provenance
     IMPLEMENTATION.md          build order and definition of done

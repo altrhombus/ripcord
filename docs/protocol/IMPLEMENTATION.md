@@ -13,8 +13,8 @@ directory. Read this first, then work the spec's §7 checklist top to bottom.
 - **Protobuf:** [`stream_control.proto`](stream_control.proto) + [`bandwidth_probe.proto`](bandwidth_probe.proto):
   `protoc`-compile for the control-plane bindings.
 - **Provenance:** [`README.md`](README.md).
-- **Where it plugs in:** the `IHalyardSessionCrypto` seam (`docs/architecture.md`). Everything else in
-  Phase 1 (discovery, session orchestration, transport demux, the D3D12+WASAPI media pipeline, controller
+- **Where it plugs in:** the `IHalyardSessionCrypto` seam (`docs/architecture.md`). Everything else
+  (discovery, session orchestration, transport demux, the D3D12+WASAPI media pipeline, controller
   input) is already built behind that seam against a passthrough stub; this work fills in the stub.
 
 **The Rust engine under `engine/` is now the reference implementation** (since 2026-11-30;
@@ -153,6 +153,8 @@ JSON template: done. `sessionKey`/`encryptedKey` were pinned, the RP-Did device 
 protocol's own number, not an application version) uses P-521 (133-byte pubkey), auto-detected on receive,
 with the full ECDH X as the KDF secret.
 
+*Evidence:* `rudp_control_setup`, `stream_crypto_reimpl`.
+
 ---
 
 ## Two inputs the spec withholds — and where they are now
@@ -204,6 +206,8 @@ stream crypto. It was **[C]**, the risk area, when this order was written, and h
 console since 2026-07-22 (Readiness, above). A new implementation should still lean hardest on the round-trip
 vector here before going live.
 
+*Evidence:* `field_iv_reimpl`, `kdf_reimpl`, `rp_auth_reimpl`, `stream_crypto_reimpl`, `streaminfo_reimpl`.
+
 ---
 
 ## What does NOT block a first picture
@@ -234,3 +238,5 @@ If 1–5 pass but 6 fails, the fault is almost certainly in the step-7/8 nonce o
 [C] risk when this was written, retired for this client on 2026-07-22 and still where a new implementation
 slips): compare live bytes against `stream_crypto_reimpl.py` at the exact `keystream_offset` on the
 wire.
+
+*Evidence:* `stream_crypto_reimpl`.

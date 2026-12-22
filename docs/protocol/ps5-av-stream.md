@@ -144,6 +144,32 @@ dump.
 IDRs are infrequent: one IDR picture in 1,214, and 89 IDR slices across 941 pictures in the other dump.
 That matches the separately recorded observation of two keyframes in 25 seconds.
 
+This 640×368 H.264 stream declares BT.601 (2026-10-02).
+
+### What the PS5's HEVC streams declare
+
+Read from the parameter sets and SEI of our own decrypted dumps (ITU-T H.265).
+
+- **The console honours `dynamicRange: "HDR"` `[V]`** (2026-08-02): asked for HDR it sends HEVC Main10
+  signalling the PQ (ST 2084) transfer function and BT.2020 primaries; asked for SDR, 8-bit.
+- **The SDR stream** declares limited range and BT.709 (primaries, transfer and matrix all 1), 8-bit Main,
+  1920x1088 (2026-10-02).
+- **The HDR stream** declares BT.2020 primaries, PQ transfer and the BT.2020 matrix, limited range, 10-bit
+  Main10 (2026-10-03). Asked for HDR, the console sends HDR10 whatever the content, and the format holds
+  across a session as the content changes; an SDR game arrives with its white at about 255 nits
+  (2026-10-05).
+- **The HDR stream carries no HDR static metadata `[V]`** (2026-08-02): no ST 2086 mastering-display volume
+  and no MaxCLL/MaxFALL, in the decoder's media type or in SEI types 137 and 144 of the bitstream
+  (emulation-prevention bytes stripped), with the console's HDR set to Always On and an HDR title running.
+  None under "On When Supported" either (2026-10-05). PQ and BT.2020 signalling is the whole HDR delivery.
+- **With the console's HDR on, the SDR stream is clipped in the stream itself** (2026-10-02): in bright
+  frames 10-12% of luma samples sit at exactly 235, where the console's own screenshot of the scene had
+  0.16% near white, and the vendor client shows the same clipping. The same under "On When Supported" with
+  an HDR game running (6-23%, 2026-10-05). With the console's HDR off it keeps its highlights (at most
+  1.5% at 235, 2026-10-03), under the same declaration.
+
+*Evidence:* `run-2026-08-02a`, `run-2026-08-02b`, `run-2026-10-02c`, `run-2026-10-03`, `run-2026-10-05`.
+
 ## Audio channel (`0x03`)
 
 Fixed-structure packets, ~310 bytes on the wire, ~87/s, one encrypted audio unit each (1:1

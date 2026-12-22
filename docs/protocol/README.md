@@ -62,8 +62,9 @@ Two corrections to earlier framing:
 
 - **Where the substance came from** is stated once, in [`NOTICE`](../../NOTICE): our own copies of the vendor's
   client, analysed statically and dynamically, and our own captures of our own console and account. Each
-  capture, analysis and reference is recorded, dated and with what it informed, in
-  [`../protocol-research-log.md`](../protocol-research-log.md). Neither is restated here.
+  capture, analysis and reference is listed, dated, in
+  [`../protocol-research-log.md`](../protocol-research-log.md); a spec section's `*Evidence:*` line names
+  the ones it rests on. Neither is restated here.
 - **Where a value here is an *assumption*** and not something our own evidence established, it is tagged
   **[X]** so it cannot be mistaken for a finding.
 - **Open assumptions are tagged `[X]` in place**, next to the value each one qualifies, and are
@@ -72,6 +73,10 @@ Two corrections to earlier framing:
   it interoperates, but it has not been confirmed against the console. Grep the specs for `[X]` before
   relying on any specific value.
 - **A claim that something works on hardware** names the capture that shows it.
+- **A section with a `[C]`, `[V]` or `[W]` marker ends with an `*Evidence:*` line** naming the captures and
+  analyses behind it, or sits under a section that does. Each name has a row in the research log; a claim
+  whose evidence differs from the rest of its section names its own inline. Code cites the section, never a
+  capture. `tools/evidence-lint/check.py` checks this in CI, and against the captures folder where it exists.
 - The captures-folder research materials (the analysed binary, raw captures, decrypted samples, the working
   RE log, the reimplementation scripts, which embed extracted constants and captured secrets, and the
   vendor↔ours name mapping) live under `captures/` and are **gitignored / not distributed**.

@@ -253,8 +253,8 @@ constants the console computes against (a registration-authentication key among 
 OAuth credential the vendor's own client signs in with. Each is identical for every user and console, each can
 be left out of a build (`-p:BundleInteropConstants=false`, `-p:BundleOAuthClient=false`), and nothing tied to
 any user, console or account is included. [`NOTICE`](NOTICE) describes the methods and both values in full,
-and [`docs/protocol-research-log.md`](docs/protocol-research-log.md) records the captures, analysis and
-references behind each section.
+and [`docs/protocol-research-log.md`](docs/protocol-research-log.md) lists the captures, analyses and
+references the specs cite.
 
 *Nothing here is legal advice, and Ripcord makes no claim about how any law applies to it.*
 

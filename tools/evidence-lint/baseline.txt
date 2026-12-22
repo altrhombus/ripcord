@@ -1,0 +1,38 @@
+# Known gaps for tools/evidence-lint/check.py. Fix one, delete its line.
+uncited: IMPLEMENTATION.md # v1 Remote Play — implementation handoff
+uncited: IMPLEMENTATION.md # Readiness — read before you start
+not in research log: streaminfo_reimpl (IMPLEMENTATION.md # Build order)
+uncited: IMPLEMENTATION.md # What does NOT block a first picture
+uncited: failure-signatures.md # Failure signatures
+uncited: failure-signatures.md # Discovery and wake
+uncited: failure-signatures.md # Session control
+uncited: failure-signatures.md # Rendezvous route
+uncited: failure-signatures.md # Takion transport and stream handshake
+uncited: ps5-av-stream.md # The elementary stream itself **[W]**
+uncited: ps5-cloud-session-api.md # PS5 Remote Play — PSN cloud API (the decrypted tier-1 surface)
+not in research log: rp_cdd (ps5-cloud-session-api.md # The v2 `remotePlay` command and `customData1` — delivers the registration SEED (not the stream key) `[C]`)
+uncited: ps5-controller-input-packet.md # PS5 Remote Play — controller input packet (tentative)
+uncited: ps5-local-discovery.md # LAN wake (rest mode -> awake)  **[V]** from our own capture (2026-08-03)
+uncited: ps5-local-discovery.md # PS4 — same protocol, family-parameterised  **[W]** from our own capture (2026-08-03)
+uncited: ps5-local-discovery.md # The arm probe's source port and timing (2026-12-16)
+uncited: ps5-remoteplay-v1-spec.md # PS5 Remote Play — v1 (older protocol) full traffic specification
+not in research log: streaminfo_reimpl (ps5-remoteplay-v1-spec.md # 0. How to test this spec (test-vector index))
+uncited: ps5-remoteplay-v1-spec.md # 1. Architecture & layering
+not in research log: cap4 (ps5-remoteplay-v1-spec.md # 2.0 Registration / pairing (one-time, per console)  **[C]**)
+not in research log: cap5 (ps5-remoteplay-v1-spec.md # 2.0 Registration / pairing (one-time, per console)  **[C]**)
+not in research log: cap12 (ps5-remoteplay-v1-spec.md # 2.0 Registration / pairing (one-time, per console)  **[C]**)
+not in research log: cap4 (ps5-remoteplay-v1-spec.md # 2.0.1 The account (no-PIN) route — what is now established **[C]**, 2026-08-07)
+not in research log: rgst_keyexchange_reimpl (ps5-remoteplay-v1-spec.md # 2.0.1 The account (no-PIN) route — what is now established **[C]**, 2026-08-07)
+not in research log: streaminfo_reimpl (ps5-remoteplay-v1-spec.md # 4.3 Streaminfo config (`launchSpecJson`)  **[V]**)
+uncited: ps5-remoteplay-v1-spec.md # 6. A/V media & FEC  **[W]/[C]/[I]**
+not in research log: streaminfo_reimpl (ps5-remoteplay-v1-spec.md # 7. Implementation checklist for `IHalyardSessionCrypto` / the transport)
+uncited: ps5-v2-control-plane.md # The v2 control plane (PS5)
+uncited: ps5-v2-control-plane.md # 3. Choosing v1 or v2 per session
+uncited: ps5-v2-control-plane.md # 4. The control plane
+uncited: ps5-v2-control-plane.md # 5. The launch spec
+uncited: ps5-v2-control-plane.md # 6. SESSION_REQUEST
+uncited: ps5-v2-control-plane.md # 8. Per-packet stream crypto
+uncited: ps5-v2-control-plane.md # 9. RPCS: the control connection after `ctrl`
+uncited: ps5-v2-control-plane.md # 10. Bandwidth probe
+uncited: ps5-v2-control-plane.md # 11. Takion
+uncited: ps5-v2-control-plane.md # 12. `RP-DevACha`

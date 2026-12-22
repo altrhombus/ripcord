@@ -35,7 +35,6 @@ public class PublishedTreeSweepTests
         ["172.20.0.9"] = "synthetic client address in protocol-lab's redactor tests, for the same reason",
         ["271fa4e2"] = "SHA-256 prefix of the vendor DLL we analysed - provenance evidence",
         ["fddb4"] = "the suffix half of that same vendor DLL hash",
-        ["464687b3"] = "the bundled contextKey, published in full in halyard-v1-constants.json anyway",
         ["01000000d08c9ddf"] = "the DPAPI blob magic - a fixed Windows constant, not per-machine",
         ["0000000700410080"] = "the duid's 8-byte constant prefix - identical for every client",
         ["1a2b3c4d5e6f0011"] = "this project's synthetic registration key",

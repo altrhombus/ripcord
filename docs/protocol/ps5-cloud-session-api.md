@@ -245,11 +245,14 @@ details (its candidates) are not published in the session readback; they arrive 
 ### Read — `GET remotePlaySessions` (and `?view=v1.0`) → `200 OK`
 
 Returns the current session object(s) for the account: `sessionId`, `createdTimestamp`, and the
-`members` array (accountId, onlineId, platform, deviceUniqueId, joinTimestamp).
+`members` array (accountId, onlineId, platform, deviceUniqueId, joinTimestamp). Without the
+`X-PSN-SESSION-MANAGER-SESSION-IDS` header the call is a `400`, so PSN offers no way to list an account's
+sessions (2026-09-03).
 
 ### Leave / disconnect — `DELETE remotePlaySessions/<sessionId>/members/me` → `204 No Content`
 
 Removing yourself from the session is the disconnect. The request is bare: no body, no query parameters.
+A session the client never left does not block a new one: PSN expires it (2026-09-03).
 
 ## The "put console to sleep on disconnect" choice is NOT a cloud call
 
@@ -306,6 +309,8 @@ carries the fields that seed the *direct* session:
   > field-cipher material); the console encrypts the registration seed with them and returns it as
   > `customData1`. (`data3` is not in this command; the v2 section below gives its reading there.)
 
+*Evidence:* `cap96`.
+
 ### The no-PIN registration seed — `data1`/`data2` + `customData1` `[C]`
 
 The account ("web") registration route delivers its transport seed through the cloud, encrypted with the
@@ -335,6 +340,11 @@ field cipher (`HalyardControlFieldCrypto`; in the engine, `ControlField` in
    registrationTable[ requestContext[0x18d] & 0x1f ]` is the transport key that decrypts the `/sess/rgst`
    response (registkey + companion) — see `ps5-remoteplay-v1-spec.md` §2.0.
 
+In the 5.5 control DLL the seed comes out of the field decrypt `FUN_101f8c20`, with the delivery key and
+material at `conn+0xe38` and `conn+0xe28` (`cap105`, `cap107`, 2026-08-31). The DLL's managed host binds its
+three registration entries by ordinal: the PIN entry takes the PIN, the account entry only the OAuth access
+token, the LAN entry nothing (2026-08-24).
+
 Every primitive is one we already own (`HalyardControlFieldCrypto` + the bundled `contextKey`); the seed is
 received, not derived, so it appears in no plaintext channel and matches no local KDF. This supersedes the
 earlier "`data1/2/3` open `[X]`" and "`customData1` open `[X]`" readings: they are the ephemeral
@@ -353,7 +363,7 @@ decompilation:
 1. The client mints three ephemeral 16-byte values and sends them in the `remotePlay` `commands` call as
    `data1`, `data2`, `data3` — plus `supportCmd` (`"120000"`) and `protocolVer` (`"1.0"`). `data1`/`data2` are
    the field-cipher key/material (from OpenSSL's random generator, `FUN_1d1da0`); `data3` is the control
-   companion `= K16`. Field order:
+   companion `= K16` (a reading left open for a capture, 2026-12-21). Field order:
    `accountId, roomId, sessionId, clientType, data1, data2, supportCmd, protocolVer, data3` `[C]`.
 2. The console joins as the `PROSPERO` member and sets `customData1` (double-base64 over a 17-byte
    ciphertext), readable from `GET remotePlaySessions` as well as the push channel.
@@ -429,6 +439,8 @@ failure is known.
 > follows is step for step the PS5's. Which PS4 answers when an account has two is `[X]`, as is whether
 > the push channel's join names it `PS4` (no capture holds that frame).
 
+*Evidence:* `rp_aeskey`, `rp_cdd`.
+
 ### A console ignores a connect shortly after a session (observed 2026-12-17) `[X]`
 
 Timing every connect command against the console's `members:created` (`PROSPERO`), in our own captures of the
@@ -445,7 +457,9 @@ this route every session registers on its own association before `/sess/init`, w
 client does.
 
 Separately, after about a dozen account-route attempts in quick succession the console stopped joining and
-later refused TCP 9295 while still reporting awake; it recovered on its own after a few minutes `[X]`.
+later refused TCP 9295 while still reporting awake; it recovered on its own after a few minutes `[X]`. A
+console paired seconds after a cloud wake answered `TERMINATE, error=0` and never joined, where one left about
+45 s joined (2026-09-03, four data points, correlation only) `[X]`.
 
 ## Candidate exchange / signaling — `remotePlaySessions/<id>/sessionMessage`
 
@@ -482,7 +496,10 @@ Key points:
   this candidate and the `sessionMessage` channel's job is to *exchange* it.
 - `natType` (what its values mean is `[X]`), `skey` (a session key field: 16 zero bytes in the client's
   OFFER and not filled in later, Ripcord's ACCEPT carries zeros too; the console's own OFFER carries a
-  populated one), `localHashedId` round out the connection request.
+  populated one), `localHashedId` round out the connection request. The console's `skey` is the same across
+  two sessions of one pairing and differs per client device, on a PS4 and after a re-registration `[X]`
+  (`cap71`, `cap72`, `cap73`, `cap76`, 2026-08-20); it is not the companion (`RP-Key`) or a simple transform
+  of it.
 - The exchange is a short state machine, the same from each side: `OFFER (reqId 1)` → the peer's
   `RESULT (1)` → `ACCEPT (reqId 2)` → the peer's `RESULT (2)`, then the direct UDP/TCP session takes over.
   The client's OFFER was observed retried while the console wakes/joins. A second connection in the same
@@ -535,7 +552,7 @@ a console.
 
 ## What this changes for the plan
 
-- **Phase 1 "sign-in + connect" is substantially an HTTPS client**, and it is now specified nearly
+- **Sign-in and connect is substantially an HTTPS client**, and it is now specified nearly
   end to end: OAuth2 (authorization-code first run, then refresh-token), the
   `cloudAssistedNavigation/.../clients` console list, the `remotePlaySessions` create/delete
   lifecycle, the `cloudAssistedNavigation/.../commands` wake/trigger, and the
@@ -571,7 +588,9 @@ a console.
   > certificate-pinned (it rejected the MITM cert with `unknown ca` while every other host accepted it),
   > which broke the push auth and closed the WS with app code `4101`; excluding just that host with mitmproxy
   > `--ignore-hosts` let the push channel authenticate and stream. The push WS endpoint is
-  > `GET /np/pushNotification` (Upgrade → `101`), distinct from the `/np/serveraddr` lookup.
+  > `GET /np/pushNotification` (Upgrade → `101`), distinct from the `/np/serveraddr` lookup. The pin is the
+  > client's post-handshake certificate check (`FUN_101b6eca`); forcing it to accept lets the proxy read that
+  > host too (2026-08-31).
 
   **Frame structure [C].** Push frames are session-manager event notifications: `{version, method: 3001,
   dataType: "psn:sessionManager:sys:rps:<event>", to: {...}, body: {data: {...}}}`. Most are presence/
@@ -634,3 +653,5 @@ a console.
   `data1/2/3` above. `data1`/`data2` are since solved (the no-PIN registration seed) and the v2 section
   gives `data3`'s reading; what `skey` *is* remains open **[X]**, but it is not on the critical path for
   anything.
+
+*Evidence:* `cap64`, `cap66`, `cap67`.

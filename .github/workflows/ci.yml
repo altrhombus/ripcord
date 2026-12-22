@@ -177,6 +177,11 @@ jobs:
       - name: The leak guard's checker
         if: runner.os == 'Linux'
         run: python3 tools/leak-guard/test_check.py
+      # Every marked spec section names its evidence, and every name is in the research log. Known gaps are in
+      # tools/evidence-lint/baseline.txt; CI has no captures folder, so the on-disk check is skipped.
+      - name: The specs cite their evidence
+        if: runner.os == 'Linux'
+        run: python3 tools/evidence-lint/check.py
 
   # The portable C core's own gates: the host suite, `make compile`, the sanitizers and the fuzz harnesses.
   # Linux only. The engine job's ripcord-diff also builds the core under Apple's clang on macOS.

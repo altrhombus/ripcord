@@ -275,10 +275,8 @@ sign-in work.
 
 ## Still needed
 
-- **PIN-based/local "Link Device" pairing capture** — the one pairing mode not yet seen at all,
-  across seven captures now. Possibly relevant: whether this flow works/behaves differently with the
-  console offline from the internet, which would indicate a genuinely console-local trust step
-  distinct from the cloud-mediated account-SSO path documented here.
+- ~~PIN-based/local "Link Device" pairing capture~~ **Done.** The PIN route is specified in
+  `ps5-remoteplay-v1-spec.md` §2.0: a console-local `/sess/rgst` exchange on TCP 9295.
 - What determines choice of control-channel transport (RUDP/UDP-9303 vs. plain TCP) - console
   internet access, discovery method, or something else - see `ps5-local-discovery.md`.
 - What actually identifies a session/peer at the RUDP layer, now that the field previously assumed

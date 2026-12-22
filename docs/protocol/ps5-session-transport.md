@@ -20,7 +20,7 @@ documentation space, and client-side addresses are described rather than printed
 The low-level reliable-UDP-style framing layer carrying both the HTTP-style session-establishment
 exchange (`ps5-v2-control-plane.md`) and the binary `RPCS` control frames described below.
 Video/audio streaming (a separate UDP flow, different port) and controller-input framing are not
-covered here — see the "Not yet captured" section.
+covered here — see `ps5-av-stream.md`.
 
 ## Transport overview
 
@@ -71,14 +71,16 @@ fixed 4-byte magic. It is kept for the reasoning that ruled out the "per-session
 
 ## The account-route control transport (UDP 9303) — derived 2026-09-03 **[C]**
 
-> **Provenance.** Derived from our own capture (the authors' own client, own console, own account).
-> See `docs/protocol-research-log.md`. The account route's `/sess/rgst`, `/sess/init` and `/sess/ctrl` all
+> **Provenance.** Derived from our own capture (the authors' own client, own console, own account;
+> `cap64`, 2026-09-03). The account route's `/sess/rgst`, `/sess/init` and `/sess/ctrl` all
 > run over this transport; a PIN-route console uses plain TCP 9295 for the same HTTP shapes instead.
 >
 > **The capture is a WAN pair.** The client sat on a phone hotspot with the console off that network, so
 > every exchange below went to the console's reflexive address on 9303. The LAN candidate was probed and
 > never answered. **[X] Whether a same-LAN client may skip straight to the chunk layer is untested** — the
 > faithful implementation performs the prelude either way.
+
+*Evidence:* `cap64`.
 
 ### Phase 1 — the 88-byte INIT/COOKIE prelude (types 6 and 7)
 
@@ -205,7 +207,9 @@ logical streams by the port pair: Takion's A/V on one, the 9295 control stream o
 structural reason `rgst`/`init`/`ctrl` are byte-identical over 9303 and TCP 9295 — same stream, different
 wrapper — and the reason the `0x24` acknowledgement and the `0xD0` cookie are
 **control messages of that library** rather than anything the account route invented, which is why no
-account-route capture explains them.
+account-route capture explains them. In the 5.5 control DLL the transport sits at about `0x225000` to
+`0x23e000`: socket wrappers `FUN_233460` and `FUN_233430`, a select-based receive pump `FUN_23d390`, five
+send paths, and the hello's `0x0582` four times there and nowhere else.
 
 
 #### Who opens it, and why it matters `[C]`
@@ -223,6 +227,8 @@ held `[X]` here until then.
 
 The client's first hello frequently goes unanswered and its second, about a second later, is the one the
 console replies to — so a single attempt proves nothing.
+
+*Evidence:* `cap91`, `cap94`.
 
 #### The handshake, and one connection per request
 
@@ -255,7 +261,9 @@ A payload-carrying control frame is encrypted with the **§2.1 control-field cip
 counter 0, and every payload-carrying frame after it takes the next one, in arrival order. Heartbeats carry
 no payload and spend nothing. Each direction has its own counter starting at 0, which is why the client's
 first frame is counter 5 — its five `/sess/ctrl` request fields spent 0–4 (and why the login passcode, the
-only client frame previously implemented, is documented at counter 5).
+only client frame previously implemented, is documented at counter 5). The passcode's payload is its four
+ASCII digits under the same context key as `RP-Auth` `[V]` (`cap50`, 2026-08-03). In the client the encrypt
+and decrypt counters are `conn+0xe48` and `conn+0xe50`, over the same key and material (2026-09-05).
 
 Confirmed with a **known-plaintext oracle** rather than by inspection: the session-id frame decrypts at
 counter 2 to a length-prefixed ASCII `"InvalidSessionId"`, and at no other counter in 0–31 to anything at
@@ -275,7 +283,8 @@ visible" note in the `RPCS` section further down, as this paragraph first claime
 control plane's frame, which is sealed differently (`ps5-v2-control-plane.md` §9). Anything still marked `[X]`
 above is unknown *content*, not unknown encoding.
 
-A `0x0003` frame (4 bytes) arrived after a rest-mode ack (`0x8050`); its meaning is `[X]`.
+A `0x0003` frame (4 bytes) arrived after a rest-mode ack (`0x8050`, itself a 4-byte opaque payload,
+2026-08-03); its meaning is `[X]`.
 
 #### Frame shapes from the client's own receive dispatcher (2026-09-05)
 
@@ -304,7 +313,11 @@ So these three move from "unknown contents" to "known shape, unknown meaning". N
 
 `00` means the passcode was accepted, `01` means it was wrong. Established by controlled experiment against
 one console, one variable changed: the right passcode drew `00`, a deliberately wrong one drew `01`,
-repeatedly. Values other than these two have not been seen.
+repeatedly. Values other than these two have not been seen. After a wrong one the console takes another
+`0x8004` on the same connection: six in a row drew no lockout (2026-08-03).
+
+The prompt is a `0x0004` frame with no payload, and no header announces it: a locked console's `/sess/ctrl`
+response carried `RP-ReqMoreInfo: 0` (`cap50`, 2026-08-03).
 
 Not "opaque and different every time", the earlier note: the byte differs every time only as ciphertext,
 because a stream cipher at a fresh counter produces different bytes for the same plaintext.
@@ -313,12 +326,15 @@ A client that does not read this byte cannot tell a wrong passcode from a right 
 session-ready before the timeout". And on the rendezvous route session-ready is slow: the console answers the
 login in ~0.2 s and then renegotiates the connection, running a second candidate exchange over the cloud
 before declaring the session ready at ~5.0 s (measured). Against a six-second timeout that is a race, which
-is why a correct passcode was sometimes reported as rejected.
+is why a correct passcode was sometimes reported as rejected. On the LAN the result came about 20 ms after
+the submit and session-ready about 2.3 s after a correct one (2026-08-03).
 
 **Recorded as a correction:** not "the console accepts the passcode and then abandons the session", written
 up here briefly from runs that timed out inside that five-second window. It is slow; it abandons nothing. One
 earlier run did sit for twenty-five seconds with nothing, on a console locked by idling rather than woken
 from standby; that remains `[X]` and unexplained.
+
+*Evidence:* `cap50`, `cap51`.
 
 #### The client's frame senders, from first-party static RE (2026-09-05)
 
@@ -343,7 +359,9 @@ whole vocabulary and each frame's payload length:
 Five of its entries are independently confirmed by our own captures: `0x50`/0 (rest mode), `0x8004`/4 (login
 passcode), `0x36`/4, `0x910`/4, `0x0e`/24, all matching the lengths observed on the wire. Two of those
 (`0x50`, `0x8004`) were already implemented from capture alone, so they are a check on the RE rather than a
-product of it.
+product of it. The table holds 26 types against the 27 wrappers counted; which one it lacks is open. `0x0e`
+is sent near teardown, with or without rest mode and after failed logins (2026-08-03); what it means is
+`[X]`.
 
 `0x0d` and `0x0e` are emitted as `0x50d`/`0x50f` instead when `FUN_101dec40` returns non-zero, which happens
 for four values of an internal mode word. The captures of both console families carry the low forms (the frame
