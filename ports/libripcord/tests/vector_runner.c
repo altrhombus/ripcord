@@ -6,7 +6,7 @@
  *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * and checks the core's control-plane crypto against it, line by line. Every answer in that file was
- * computed by the .NET implementation; every answer here is computed by the C one. Where they disagree,
+ * computed by the Rust engine, the reference; every answer here is computed by the C one. Where they disagree,
  * one of the two has misread docs/protocol/ps5-remoteplay-v1-spec.md.
  *
  * THIS BUILDS FOR THE HOST, NOT A CONSOLE. It is plain C99 with no console SDK involved, so the crypto

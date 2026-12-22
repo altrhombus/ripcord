@@ -42,10 +42,11 @@ would be, and neither project has a project reference that could supply one.
 Solid arrows are assembly references on the managed side, Swift and Cargo dependencies on the Apple side, and
 ordinary compilation on the ports side. Dotted lines are porting, not linking: the C core and the Rust engine
 are this project's own re-implementations of the .NET protocol stack. Since 2026-11-30 the Rust engine is the
-reference implementation, and the .NET code is the second implementation of the derivations (key schedules,
-KDFs, field ciphers, codecs). The engine's `protocol-lab vectors` generates the known-answer vectors every
-implementation is tested against, and CI requires the .NET generator to write the same files
-([`engine-plan.md`](engine-plan.md), "The reference implementation").
+reference implementation. The engine's `protocol-lab vectors` generates the known-answer vectors every
+implementation is tested against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The .NET
+protocol code is the second implementation of the derivations until the managed engine retires (decided
+2026-12-16, [`engine-plan.md`](engine-plan.md), "Retiring the managed engine"); after that the C core checks
+the vectors, and the engine checks itself against our captures.
 
 The ports exist partly as completeness tests for the specification: a spec is only as good as its ability to
 produce a working implementation by someone who wasn't in the room when it was written. A port contains its

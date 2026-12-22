@@ -6,7 +6,7 @@
  *     cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
  *
  * and checks halyard_registration.c against it line by line. Every answer in that file was computed by
- * the .NET implementation; every answer here is computed by the C one.
+ * the Rust engine, the reference; every answer here is computed by the C one.
  *
  * The registration key exchange fails SILENTLY: a wrong transport key produces a console that responds
  * 403 with a generic application reason, which reads exactly like a mistyped PIN, a stale search probe,
