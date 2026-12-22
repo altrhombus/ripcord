@@ -28,9 +28,9 @@ the client ABI (`ripcord_client_*`), which Swift and .NET both drive end to end.
 reasons below say otherwise. Since 2026-11-30 the engine is the project's reference implementation
 ([`docs/engine-plan.md`](../docs/engine-plan.md), "The reference implementation"). It first ran against a console on 2026-09-26 (docs/journal.md, "The Rust
 engine's first session on hardware"). The Mac has run on this engine since that day (Phase 3's relink). The
-dotnet client runs its managed engine by default; since 2026-11-30 `RIPCORD_ENGINE=rust` moves its first
-seam, discovery and the LAN wake, onto this one (`clients/windows/src/Ripcord.Protocol.Halyard.Native`,
-built but not yet on hardware).
+dotnet client runs on it too, for discovery, wake, pairing and sessions
+(`clients/windows/src/Ripcord.Protocol.Halyard.Native`; on x64 hardware since 2026-12-16, and the app's only
+engine since 2026-12-21).
 
 ## Layout
 
@@ -39,7 +39,7 @@ built but not yet on hardware).
 | `ripcord-proto/` | The protocol as sans-IO state machines. No sockets, no clock, no threads | forbidden |
 | `ripcord-ffi/` | The C ABI: every export. Its `build.rs` generates `ripcord.h` (cbindgen) and `NativeMethods.g.cs` (csbindgen) into `target/include/` | the only crate that uses it |
 | `ripcord-kat/` | Runs the `.kat` files `protocol-lab vectors` generates, unchanged | forbidden |
-| `ripcord-protocol-lab/` | The harness, binary `protocol-lab`, on Windows, macOS and Linux. `vectors [--out <dir>]` writes the same nine `.kat` files as .NET's `ProtocolLab vectors`, byte for byte (LF), from this engine's derivations (the C core reads eight; `v2-control.kat` is the engine's); the LAN commands drive a console over `ripcord-net` ([below](#the-labs-lan-commands)) | forbidden |
+| `ripcord-protocol-lab/` | The harness, binary `protocol-lab`, on Windows, macOS and Linux. `vectors [--out <dir>]` writes the nine `.kat` files (LF) from this engine's derivations, and is their only writer (the C core reads eight; `v2-control.kat` is the engine's); the LAN commands drive a console over `ripcord-net` ([below](#the-labs-lan-commands)) | forbidden |
 | `ripcord-net/` | The I/O driver: runs `connect::Session` on `std::net` sockets (plus `socket2` for the receive buffer), on the caller's thread, with the C client's threading contract | forbidden |
 | `ripcord-diff/` | Differential tests: builds the C core from `ports/libripcord/` with the `cc` crate and runs it beside the Rust engine on generated inputs | in its wrappers only: test tooling, never linked into a host |
 | `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings, a differential run against the managed engine, and the benchmark on both | — |

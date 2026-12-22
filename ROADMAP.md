@@ -18,11 +18,12 @@ sense, and there were bigger v1 blockers to work through anyway. Here's the orde
 3. **Flip the reference.** The constants bundle moves under `engine/`, `Client-Type` gets one home in it,
    `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
    finished in Rust.
-4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware; the Rust engine is the
-   default since 2026-12-16 (`RIPCORD_ENGINE=managed` opts out). Seam 1, discovery and
-   the LAN wake, and seam 2, PIN pairing, were built behind `RIPCORD_ENGINE=rust` and passed on x64 hardware
-   on 2026-12-16; both still need their run on the ARM64 Surface. Seam 3, the LAN session, is built behind
-   the same switch and waits for its hardware run.
+4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. All four seams
+   (discovery and the LAN wake, PIN pairing, the LAN session, the account route) passed on x64 hardware
+   between 2026-12-16 and 2026-12-21, and since 2026-12-21 the Rust engine is the only engine the app can
+   run. Still owed: the ARM64 Surface run of all four, and moving the capture-grounded tests from the .NET
+   suite to the engine, which is what the managed code waits on before it's deleted
+   ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine").
 
 Then 1.0 picks up where it left off, below. Most of its hardware checks will need running again on the
 engine. (I knew that going in!)

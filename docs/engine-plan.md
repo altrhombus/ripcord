@@ -188,11 +188,10 @@ leave the project's most-tested code in its least-used place.
 **Known-answer vectors cannot be committed**, because they are derived from the bundled constants
 (`ports/libripcord/README.md`, "The interop constants are generated, never copied"). A vector exists only while
 code exists to generate it. That code is the engine's `protocol-lab vectors` (`engine/ripcord-protocol-lab`),
-and the C core, the engine and the Apple clients check against what it writes. The .NET generator
-(`ProtocolLab vectors`) draws the same inputs through the .NET derivations, and CI requires its files to be
-byte-identical to the engine's, line endings aside. That diff is the .NET cross-check for every derivation
-the vectors cover, without a second set of readers. **It goes when the managed engine retires** (decided
-2026-12-16, "Retiring the managed engine" below); the C core's readers stay.
+and the C core, the engine and the Apple clients check against what it writes. Until 2026-12-21 a .NET
+generator (`ProtocolLab vectors`) drew the same inputs through the .NET derivations and CI required its files
+to be byte-identical to the engine's. That generator and its CI step are gone ("Retiring the managed engine"
+below): the engine is the vectors' only writer, and the C core's readers stay.
 
 The rule:
 
@@ -426,10 +425,22 @@ the managed branches' entry points cut:
    envelope sealing, RPCS framing, the HMACs) are checked only against themselves. Step 1 narrows that; the
    rest is accepted, recorded here when it is.
 3. **The ARM64 run** of the seams on the Rust default.
-4. **Then, on its own branch:** remove the engine switch and the managed branches in the app layer, with a
-   plain error when the engine can't load; delete what the trace calls unreached, and the tests that cover
-   only it; drop the .NET vectors step from CI and `--engine managed` from `ProtocolLab`; tag the last commit
-   with the managed engine; rerun the trace on the result.
+4. **Then, on its own branch:** remove the managed branches in the app layer; delete what the trace calls
+   unreached, and the tests that cover only it; drop `--engine managed` from `ProtocolLab`; tag the last
+   commit with the managed engine; rerun the trace on the result.
+
+**Brought forward (2026-12-21).** Part of step 4 was done ahead of steps 1 and 3, because waiting had a cost:
+the PS4 account wrap was corrected in the engine and the .NET copy of it was not, so CI's vector diff failed
+and the fallback would have run a derivation known to be wrong.
+
+- The engine switch is gone. `HalyardAppServices.Create` builds the Rust seams only, `RIPCORD_ENGINE` is read
+  by nothing, and a library that can't load is a start-up message (`EngineUnavailableException`), not a
+  fallback. There is no opt-out before the ARM64 run: a fault found there is fixed in the engine.
+- The .NET vector generator and its CI step are removed. That settles step 2 as recorded there:
+  `v2-control.kat` is checked against the one capture fixture the engine reads and otherwise against itself.
+- `ProtocolLab` runs the Rust engine by default; `--engine managed` stays for comparison runs until step 4.
+- The managed code is still in the tree, unreachable from the app, with its tests. The .NET PS4 account wrap
+  (`HalyardRegistrationKdf`) is known to be wrong and is not being fixed; it goes with the rest.
 
 ### Phase 5 and on — iOS and iPadOS, Linux, Android
 

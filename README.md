@@ -48,8 +48,8 @@ This is the flagship, and the one heading for 1.0. It's been run against real co
 
 ### One engine to run them all
 
-The protocol also lives in a **Rust engine** (`engine/`), which will become the one engine under every
-first-class client. It's about **fourteen times faster per packet** than the C core it grew from (0.53 µs
+The protocol lives in a **Rust engine** (`engine/`), the one engine under every first-class client: the dotnet
+client and the Apple clients both run on it. It's about **fourteen times faster per packet** than the C core it grew from (0.53 µs
 against 7.7 µs), it's fuzzed every night across ten targets with Miri watching over its C interface, and its
 first session on real hardware streamed 1080p60 HEVC for twenty seconds without losing a packet.
 
@@ -180,9 +180,10 @@ msbuild Ripcord.slnx -restore -p:Platform=x64 -p:Configuration=Release
 dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=x64
 ```
 
-The dotnet client runs its own managed engine by default. `RIPCORD_ENGINE=rust` moves what has moved so far
-onto the Rust engine, today discovery and the LAN wake ([`docs/engine-plan.md`](docs/engine-plan.md), Phase 4);
-it is a developer setting, read once at start-up.
+The dotnet client runs on the Rust engine: discovery, wake, pairing and sessions, on the LAN and through your
+account ([`docs/engine-plan.md`](docs/engine-plan.md), Phase 4). Building the solution builds the engine with
+cargo and ships it as `ripcord_engine.dll`. There's no second engine to switch to; if that file is missing,
+the app says so and stops.
 
 Build Release for handhelds: Debug builds of the native DLLs link the Visual C++ debug runtime, which a
 machine without Visual Studio doesn't have. From WSL, pass `--artifacts-path` to keep build output off the

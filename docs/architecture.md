@@ -43,10 +43,11 @@ Solid arrows are assembly references on the managed side, Swift and Cargo depend
 ordinary compilation on the ports side. Dotted lines are porting, not linking: the C core and the Rust engine
 are this project's own re-implementations of the .NET protocol stack. Since 2026-11-30 the Rust engine is the
 reference implementation. The engine's `protocol-lab vectors` generates the known-answer vectors every
-implementation is tested against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The .NET
-protocol code is the second implementation of the derivations until the managed engine retires (decided
-2026-12-16, [`engine-plan.md`](engine-plan.md), "Retiring the managed engine"); after that the C core checks
-the vectors, and the engine checks itself against our captures.
+implementation is tested against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The C core
+checks itself against those vectors, and the engine checks itself against our captures. The managed engine is
+retired ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine"): since 2026-12-21 the app cannot
+run it and nothing compares against it, and its code stays only until the tests that read our captures have
+moved to the engine.
 
 The ports exist partly as completeness tests for the specification: a spec is only as good as its ability to
 produce a working implementation by someone who wasn't in the room when it was written. A port contains its
@@ -97,8 +98,8 @@ What each project is responsible for:
   ([`engine-plan.md`](engine-plan.md), Phase 4): the generated bindings, the platform's key agreement for the
   engine (CNG), the load-time layout check, and native implementations of the seams `Ripcord.Presentation`
   defines, one seam at a time. Building it runs cargo; the app ships the engine as `ripcord_engine.dll`.
-  `HalyardAppServices.Create` chooses between it and the managed implementations once, from
-  `RIPCORD_ENGINE`.
+  `HalyardAppServices.Create` builds these and nothing else; when the library can't load it throws
+  `EngineUnavailableException`, and the shell shows the reason and exits.
 - **`Ripcord.Media` / `Ripcord.Media.Audio` / `Ripcord.Media.Interop`** — D3D12 video decode/present
   pipeline and WASAPI audio; `.Interop` is the native C++/WinRT half.
 - **`Ripcord.Input` / `Ripcord.Input.Common` / `Ripcord.Input.Interop`** — controller sources

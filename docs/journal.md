@@ -10,6 +10,32 @@ different purpose.
 
 ## Session log
 
+### One engine: the switch, the fallback and the .NET vectors are gone (2026-12-21)
+
+Owner's decision after a review of the branch: the Rust engine is the engine, the C# one goes, and the C core
+stays for the console ports. The review had found the PS4 account wrap corrected in the engine only. The C
+core and the .NET copy still added `0x2b` for both families, so CI's vector diff failed on `account-pairing.kat`
+(24 lines) and the C core's own account-pairing test failed 20 checks against the engine's vectors.
+
+What changed:
+
+- **The C core's PS4 account wrap** is ported from the engine (subtract `0x29`; the unwrap adds it back).
+- **No engine switch.** `HalyardAppServices.Create` builds the Rust seams only. `RIPCORD_ENGINE` is read by
+  nothing, there is no fallback and no opt-out, and a library that is missing or built for another ABI is a
+  message box at start-up with the reason, then exit.
+- **The .NET vector generator and its CI step are removed.** The engine is the vectors' only writer.
+- **`ProtocolLab` defaults to the Rust engine;** `--engine managed` stays for comparison runs.
+- `cargo fmt` over three engine files that had failed CI's formatting check since 2026-12-17.
+
+The managed protocol code is still in the tree, unreachable from the app. Its PS4 account wrap is known to be
+wrong and stays that way. It is deleted after the capture-grounded tests move to the engine and the ARM64 run
+passes (`engine-plan.md`, "Retiring the managed engine").
+
+Run: MSBuild x64; native 62, presentation 636, protocol 1,132 (6 skipped); engine workspace 219 (without
+`ripcord-diff`), clippy and fmt; the C core's host suite in WSL against fresh vectors. The app was launched twice: with the library set aside it shows
+"Ripcord can't start" and the reason; with it in place it opens. **Not run:** ARM64, `ripcord-diff`, the Apple
+clients, anything on a console.
+
 ### A PS4 pairs through the account, on hardware: the wrap was inverted (2026-12-21)
 
 The 403 `80108b09` from the 2026-12-17 run was the PS4 account route's **material wrap**, and nothing else.
