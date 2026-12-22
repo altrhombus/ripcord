@@ -226,6 +226,19 @@ purchased signing certificate.
             `((material - i) - 0x29) ^ table`, confirmed on hardware (paired and streamed); the seed context key
             and transport key were right. Still open: the same wake on the **connect** path, so a paired PS4 plays
             from away (pairing proven; the away-connect wake is untested).
+      - [ ] **A PS4 paired through the account keeps offering "Link to account."** After a successful account-route
+            pairing the card still shows Link in its menu (cap131, 2026-12-21). `ConsoleLinking.CanLink` is true
+            whenever a stored console has no `CloudDeviceId`, and a PS4 never gets one: the account list is queried
+            `?platform=PS5`, so the PS4 isn't in it, and the account route wakes it by online ID, not a per-console
+            cloud id (`AddConsoleFlow.cs` pairs it with an empty `cloudDeviceId`). The option is cosmetic, not
+            blocking — the online-ID wake needs no `CloudDeviceId` — and offers no valid target (the list is
+            PS5-only). Decide: hide Link for a console already paired through the account, or record a PS4 account
+            identity at pairing time (needs a PS4 account-list query first, `[X]` whether one exists).
+      - [ ] **Does a PS4 go to rest when the session ends?** After streaming, "put to rest" left the PS4 awake
+            (observed 2026-12-21). It is not a cloud call (the session DELETE is a bare teardown); the standby
+            signal rides the encrypted stream (9295–9297), which cap131 didn't record. Capture a full-stream PS4
+            session to see whether we send a standby the PS4 refuses, or never send one — then wire it on the PS4
+            teardown path if it's missing. `[X]`.
 
 - [ ] **`PersistRefreshed` does DPAPI and disk I/O under the token provider's lock,** and `_account` is read
       from other threads without a fence. Neither has bitten; both are worth tidying.
