@@ -125,7 +125,7 @@ public sealed class HalyardAccountConsoleSession
         if (!await _gateway.EnsureSignedInAsync(cancellationToken).ConfigureAwait(false))
         {
             return HalyardAccountSessionResult.Failed(
-                "Sign in to your PlayStation Network account to connect over the account route.");
+                "Sign in to your PlayStation Network account to connect through your account.");
         }
 
         if (_engineSession is not null)

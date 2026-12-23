@@ -29,13 +29,20 @@ public static class FailureCopy
         // The account's pairing, when the console never joined its session. The usual cause is a console still
         // settling after a session that just ended.
         ("never joined the session", () => Strings.Failure_PairingNoAnswer),
+
+        // The same console, having joined and then gone quiet: seen on a pairing started straight after another
+        // was stopped.
+        ("stopped answering on it", () => Strings.Failure_PairingNoAnswer),
     ];
+
+    // Opens every sentence that asks for a sign-in; a connect failure carrying it offers the way to Settings.
+    private const string SignInMarker = "Sign in to your PlayStation Network account";
 
     // Failures already written for a person, shown as they are. Checked before ConnectRules.
     private static readonly string[] AlreadyPlain =
     [
         "login passcode", "rejected the passcode", "accepted the passcode",
-        "paired without an account", "Sign in to your PlayStation Network account",
+        "paired without an account", SignInMarker,
         "is not an address this console can be reached at", "dropped each one immediately",
         "This build cannot connect through an account",
     ];
@@ -83,7 +90,7 @@ public static class FailureCopy
         {
             if (raw.Contains(marker, StringComparison.OrdinalIgnoreCase))
             {
-                return new PlainFailure(raw, string.Empty);
+                return new PlainFailure(raw, string.Empty, OffersSignIn: marker == SignInMarker);
             }
         }
 

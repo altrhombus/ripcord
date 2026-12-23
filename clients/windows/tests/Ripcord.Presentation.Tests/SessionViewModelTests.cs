@@ -993,7 +993,7 @@ public class SessionViewModelTests
     public void ALongWake_KeepsItsHeadline_AndSaysOnceThatItIsNormal()
     {
         (SessionViewModel vm, _, TestClock clock) = Build();
-        vm.ShowConnectStage(new ConnectStage("Waking your console…", "If it's in rest mode, Ripcord wakes it first.", Terminal: false, ConnectPhase.Waking));
+        vm.ShowConnectStage(new ConnectStage("Waking your console…", Strings.Connect_WakeDetail, Terminal: false, ConnectPhase.Waking));
         clock.Advance(ConnectGate.Dwell);
         vm.TickConnect();
         string before = vm.State.StatusDetail;
@@ -1004,7 +1004,7 @@ public class SessionViewModelTests
 
         Assert.Equal("Waking your console…", vm.State.StatusHeadline);
         Assert.StartsWith(before, vm.State.StatusDetail);
-        Assert.Equal(1, CountOf(vm.State.StatusDetail, "a little longer"));
+        Assert.Equal(1, CountOf(vm.State.StatusDetail, Strings.Connect_WakeTakesAWhile));
     }
 
     private static int CountOf(string text, string part)

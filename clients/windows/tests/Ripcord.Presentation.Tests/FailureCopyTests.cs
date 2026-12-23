@@ -24,6 +24,7 @@ public class FailureCopyTests
     [InlineData("Could not reach the console for registration: No route to host", "couldn't reach the console")]
     [InlineData("Couldn't reach PlayStation Network: timed out", "Check your internet connection")]
     [InlineData("The console never joined the session, so it never got as far as publishing a registration seed.", "wait half a minute")]
+    [InlineData("Could not register over the account route's association: the console stopped answering on it.", "wait half a minute")]
     public void Pairing_KnownFailures_LeadWithPlainWords(string raw, string expected)
         => Assert.Contains(expected, FailureCopy.ForPairing(raw).Message, StringComparison.Ordinal);
 
@@ -54,6 +55,8 @@ public class FailureCopyTests
     [Theory]
     [InlineData("Couldn't start a session: PlayStation Network refused the request (HTTP 401).", true)]
     [InlineData("Couldn't start a session: Not signed in.", true)]
+    [InlineData("Sign in to your PlayStation Network account to connect through your account.", true)]
+    [InlineData("Couldn't reach this console at its last known address. It was paired without an account, so it can only be reached on its own network.", false)]
     [InlineData("Control setup timed out after 20s at: /sess/init. The console did not answer.", false)]
     public void Connect_AFailureThatSaysToSignInAgain_OffersTheWayThere(string raw, bool offers)
         => Assert.Equal(offers, FailureCopy.ForConnect(raw).OffersSignIn);
