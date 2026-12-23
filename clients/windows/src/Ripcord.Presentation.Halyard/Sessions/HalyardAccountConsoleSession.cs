@@ -203,7 +203,7 @@ public sealed class HalyardAccountConsoleSession
             }
 
             var rendezvous = new HalyardAccountPairing(
-                new HalyardCloudSignalingClient(_gateway.Cloud),
+                new HalyardCloudSignalingClient(_gateway.Cloud, PlatformTag(platform)),
 
                 // Only PairAsync reaches this; a connect registers through the callback below, over the very
                 // association it is about to run the session on.
@@ -441,7 +441,7 @@ public sealed class HalyardAccountConsoleSession
                     ? HalyardDatagramRegistrationTransport.DefaultRouteAddress()
                     : HalyardDatagramRegistrationTransport.LocalAddressFor(address);
                 var rendezvous = new HalyardAccountPairing(
-                    new HalyardCloudSignalingClient(_gateway.Cloud),
+                    new HalyardCloudSignalingClient(_gateway.Cloud, PlatformTag(platform)),
                     _ => throw new InvalidOperationException("A connect registers through the link, never this factory."),
                     contextKey,
                     _options);
@@ -527,6 +527,13 @@ public sealed class HalyardAccountConsoleSession
             await DisposeQuietlyAsync(pushChannel).ConfigureAwait(false);
         }
     }
+
+    // What a session message's `to` calls the console. Named by the wrong family's tag, the service answers
+    // 404 "Member not joined session." though the console has joined.
+    private static string PlatformTag(HalyardConsolePlatform platform)
+        => platform == HalyardConsolePlatform.Ps4
+            ? HalyardEndpoints.LegacyPlatformTag
+            : HalyardEndpoints.CurrentGenPlatformTag;
 
     private static async Task DisposeQuietlyAsync(IAsyncDisposable? disposable)
     {
