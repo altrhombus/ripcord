@@ -54,6 +54,8 @@ public class FailureCopyTests
 
     [Theory]
     [InlineData("Couldn't start a session: PlayStation Network refused the request (HTTP 401).", true)]
+    [InlineData("Couldn't reach the console through your account: PlayStation Network refused the request: POST https://example.invalid/sessionMessage failed (403).", true)]
+    [InlineData("Couldn't reach the console through your account: PlayStation Network refused the request: POST https://example.invalid/sessionMessage failed (404).", false)]
     [InlineData("Couldn't start a session: Not signed in.", true)]
     [InlineData("Sign in to your PlayStation Network account to connect through your account.", true)]
     [InlineData("Couldn't reach this console at its last known address. It was paired without an account, so it can only be reached on its own network.", false)]

@@ -87,7 +87,7 @@ public sealed class HalyardAccountConsoleSession
     }
 
     /// <param name="consoleHost">The console's address, which also keys its pairing record.</param>
-    /// <param name="consoleDuid">The cloud device id, as the account's console list reports it.</param>
+    /// <param name="consoleDuid">The cloud device id, as the account's console list reports it. Empty for a PS4.</param>
     /// <param name="loginPinProvider">Supplies the console login passcode when the console's user is locked.</param>
     public Task<HalyardAccountSessionResult> ConnectAsync(
         string consoleHost,
@@ -116,7 +116,13 @@ public sealed class HalyardAccountConsoleSession
     {
         ArgumentException.ThrowIfNullOrEmpty(consoleId);
         ArgumentNullException.ThrowIfNull(consoleHost);
-        ArgumentException.ThrowIfNullOrEmpty(consoleDuid);
+        ArgumentNullException.ThrowIfNull(consoleDuid);
+
+        // A PS4 has no id on the account: it is woken by the account's online ID and named by what it joins as.
+        if (consoleDuid.Length == 0 && platform != HalyardConsolePlatform.Ps4)
+        {
+            throw new ArgumentException("Only a PS4 connects without the account's id for it.", nameof(consoleDuid));
+        }
 
         // Logged first, ahead of even the signed-in check, so the trace shows the route was entered.
         _options.Log?.Invoke("account route entered");
@@ -197,7 +203,7 @@ public sealed class HalyardAccountConsoleSession
             }
 
             var rendezvous = new HalyardAccountPairing(
-                new HalyardCloudSignalingClient(_gateway.Cloud),
+                new HalyardCloudSignalingClient(_gateway.Cloud, PlatformTag(platform)),
 
                 // Only PairAsync reaches this; a connect registers through the callback below, over the very
                 // association it is about to run the session on.
@@ -435,7 +441,7 @@ public sealed class HalyardAccountConsoleSession
                     ? HalyardDatagramRegistrationTransport.DefaultRouteAddress()
                     : HalyardDatagramRegistrationTransport.LocalAddressFor(address);
                 var rendezvous = new HalyardAccountPairing(
-                    new HalyardCloudSignalingClient(_gateway.Cloud),
+                    new HalyardCloudSignalingClient(_gateway.Cloud, PlatformTag(platform)),
                     _ => throw new InvalidOperationException("A connect registers through the link, never this factory."),
                     contextKey,
                     _options);
@@ -455,7 +461,8 @@ public sealed class HalyardAccountConsoleSession
                             Platform: platform,
                             LocalHashedId: HalyardLocalHashedId.Fresh(),
                             LocalEndpoint: (localAddress, leg.LocalPort),
-                            ReflexiveEndpoint: leg.Reflexive),
+                            ReflexiveEndpoint: leg.Reflexive,
+                            OnlineId: _gateway.Account!.OnlineId),
                         pushChannel,
                         pushServer,
                         accessToken,
@@ -520,6 +527,13 @@ public sealed class HalyardAccountConsoleSession
             await DisposeQuietlyAsync(pushChannel).ConfigureAwait(false);
         }
     }
+
+    // What a session message's `to` calls the console. Named by the wrong family's tag, the service answers
+    // 404 "Member not joined session." though the console has joined.
+    private static string PlatformTag(HalyardConsolePlatform platform)
+        => platform == HalyardConsolePlatform.Ps4
+            ? HalyardEndpoints.LegacyPlatformTag
+            : HalyardEndpoints.CurrentGenPlatformTag;
 
     private static async Task DisposeQuietlyAsync(IAsyncDisposable? disposable)
     {

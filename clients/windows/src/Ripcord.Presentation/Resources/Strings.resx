@@ -489,6 +489,10 @@ name.</comment>
     <value>Going to sleep…</value>
     <comment>Status label on a console card.</comment>
   </data>
+  <data name="Console_NeedsSignIn" xml:space="preserve">
+    <value>Sign in to reach it</value>
+    <comment>Status label on a console card when this PC is away from the console's network, the account could reach the console, and nobody is signed in.</comment>
+  </data>
   <data name="Console_HomeOnly" xml:space="preserve">
     <value>Home network only</value>
     <comment>Status label on a console card when this PC is away from the console's network and the console can't be reached through the account.</comment>
@@ -1230,6 +1234,10 @@ think the claim above it is conditional.</comment>
     <value>PlayStation Network didn't accept the request. Sign out and in again in Settings, then try again.</value>
     <comment>The 'Couldn't connect' screen, in plain words; the raw reason is shown smaller beneath it. PlayStation Network is a product name - do not translate.</comment>
   </data>
+  <data name="Failure_ConnectPsnDeclined" xml:space="preserve">
+    <value>PlayStation Network didn't accept the request. Try again in a moment.</value>
+    <comment>The 'Couldn't connect' screen, in plain words; the raw reason is shown smaller beneath it. Shown when the refusal is not about the sign-in. PlayStation Network is a product name - do not translate.</comment>
+  </data>
   <data name="Failure_ConnectSignIn" xml:space="preserve">
     <value>Your PlayStation Network sign-in has ended. Sign in again in Settings, then try again.</value>
     <comment>The 'Couldn't connect' screen, in plain words; the raw reason is shown smaller beneath it. PlayStation Network is a product name - do not translate.</comment>
@@ -1423,8 +1431,8 @@ think the claim above it is conditional.</comment>
     <comment>Keyboard controls: section heading, for Options, Create, the PS button and the touchpad.</comment>
   </data>
   <data name="ConnectProgress_Asked" xml:space="preserve">
-    <value>Asking your console to answer. If it's in rest mode, it wakes first.</value>
-    <comment>A connect through the player's account, while waiting for the console to join; waking from rest mode can take a while.</comment>
+    <value>Asking your console to answer. This takes longer if it's in rest mode.</value>
+    <comment>A connect through the player's account, while waiting for the console to join. Ripcord can't tell from here whether the console is in rest mode, so the line doesn't say it is waking.</comment>
   </data>
   <data name="ConnectProgress_Answered" xml:space="preserve">
     <value>Your console answered. Finding a way to reach it…</value>

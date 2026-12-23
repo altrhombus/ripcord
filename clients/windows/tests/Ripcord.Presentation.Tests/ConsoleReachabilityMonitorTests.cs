@@ -415,6 +415,36 @@ public class ConsoleReachabilityMonitorTests
         Assert.Equal(ConsoleReachability.Offline, card.Reachability);
     }
 
+    [Theory]
+    // Signed in: a PS4 is never on the account's list, and the account route is still tried for it.
+    [InlineData("Ps4", null, true, ConsoleReachability.Away)]
+    [InlineData("Ps5", null, true, ConsoleReachability.HomeOnly)]
+    [InlineData("Ps5", "duid-9", true, ConsoleReachability.HomeOnly)]
+    // Signed out: what the account could reach says so; a console paired by code does not.
+    [InlineData("Ps4", null, false, ConsoleReachability.NeedsSignIn)]
+    [InlineData("Ps5", "duid-9", false, ConsoleReachability.NeedsSignIn)]
+    [InlineData("Ps5", null, false, ConsoleReachability.HomeOnly)]
+    public async Task AwayFromItsNetwork_TheCardSaysWhatSigningInWouldChange(
+        string platform, string? cloudId, bool signedIn, ConsoleReachability expected)
+    {
+        var card = new ConsoleCardViewModel(
+            Console("10.0.0.5", platform) with { CloudDeviceId = cloudId }, new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            accountConsoles: _ => Listed(),
+            isOnThisNetwork: _ => false,
+            signedIn: () => signedIn);
+
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
+
+        Assert.Equal(expected, card.Reachability);
+        if (expected == ConsoleReachability.NeedsSignIn)
+        {
+            Assert.Equal(Ripcord.Presentation.Resources.Strings.Console_NeedsSignIn, card.State.StatusLabel);
+            Assert.False(card.State.IsReachable);
+        }
+    }
+
     [Fact]
     public async Task AwayFromItsNetwork_AConsoleNothingReaches_IsHomeOnly()
     {
