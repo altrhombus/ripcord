@@ -148,9 +148,6 @@ purchased signing certificate.
 - [ ] **A two-word name trims on a regular card at 150% text** ("Bedroom PS4" shows as "Bedroom…"): at that
       size the card has room for one line of name. Nothing is lost (the status line is kept, and the full name
       is in the tooltip). A design call: taller cards, or a smaller name at large text sizes.
-- [ ] **A console found on one network is still offered after the machine moves to another.** The add
-      page keeps "on this network" for a console the new network can't reach. Clear suggestions on a network
-      change.
 - [ ] **The account route says "Waking your console" for a PS4 that is already on.** The PS4 wake is the
       connect command, sent either way; the stage text shouldn't claim a wake it can't know happened.
 - [ ] **Pad focus inside dialogs.** Directional focus doesn't reach into `ContentDialog`s: the rename dialog,

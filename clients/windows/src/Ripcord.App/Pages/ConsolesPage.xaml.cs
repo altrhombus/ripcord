@@ -269,11 +269,65 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
         foreach (Ripcord.Core.Discovery.DiscoveredConsole console in found)
         {
-            // It may need a code, so Add opens the add page at its link step rather than pairing on the tile.
-            SuggestedConsoleViewModel suggestion = _services.CreateNetworkSuggestion(console);
-            suggestion.PairOnAddPage += chosen => Frame.Navigate(typeof(AddConsolePage), chosen);
-            suggestion.Dismissed += () => RemoveSuggestion(suggestion);
-            _suggestions.Add(suggestion);
+            AddNetworkSuggestion(console);
+        }
+
+        PlaceSuggestions();
+    }
+
+    private void AddNetworkSuggestion(Ripcord.Core.Discovery.DiscoveredConsole console)
+    {
+        if (_suggestions.Any(s => IsSuggestionFor(s, console)))
+        {
+            return;
+        }
+
+        // It may need a code, so Add opens the add page at its link step rather than pairing on the tile.
+        SuggestedConsoleViewModel suggestion = _services.CreateNetworkSuggestion(console);
+        suggestion.PairOnAddPage += chosen => Frame.Navigate(typeof(AddConsolePage), chosen);
+        suggestion.Dismissed += () => RemoveSuggestion(suggestion);
+        _suggestions.Add(suggestion);
+    }
+
+    private static bool IsSuggestionFor(SuggestedConsoleViewModel suggestion, Ripcord.Core.Discovery.DiscoveredConsole console)
+        => suggestion.Found is { } shown && string.Equals(shown.Id, console.Id, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The network changed: scans again and drops the suggestions that no longer answer, adding any that now
+    /// do. The ones that still answer stay as they are, so focus on one is kept.
+    /// </summary>
+    private async Task RescanNetworkSuggestionsAsync()
+    {
+        if (_suggestCts is not { } cts)
+        {
+            return;
+        }
+
+        IReadOnlyList<Ripcord.Core.Discovery.DiscoveredConsole> found;
+        try
+        {
+            found = await _services.SuggestedOnThisNetworkAsync(
+                [.. _items.OfType<ConsoleCardViewModel>().Select(c => c.Console)], cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(_suggestCts, cts) || cts.IsCancellationRequested)
+        {
+            return;
+        }
+
+        foreach (SuggestedConsoleViewModel gone in _suggestions
+                     .Where(s => s.Found is not null && !found.Any(f => IsSuggestionFor(s, f))).ToList())
+        {
+            _suggestions.Remove(gone);
+        }
+
+        foreach (Ripcord.Core.Discovery.DiscoveredConsole console in found)
+        {
+            AddNetworkSuggestion(console);
         }
 
         PlaceSuggestions();
@@ -559,7 +613,8 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
     }
 
     /// <summary>
-    /// The network changed: re-runs the reachability check only, so focus and the cards stay put. Raised
+    /// The network changed: re-runs the reachability check and the scan for suggestions, so focus and the
+    /// cards stay put. Raised
     /// several times per switch on a pool thread, so the check waits for the changes to stop.
     /// </summary>
     private void OnNetworkChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
@@ -569,7 +624,11 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
             _networkSettle = DispatcherQueue.CreateTimer();
             _networkSettle.Interval = TimeSpan.FromSeconds(3);
             _networkSettle.IsRepeating = false;
-            _networkSettle.Tick += (_, _) => RecheckReachability();
+            _networkSettle.Tick += (_, _) =>
+            {
+                RecheckReachability();
+                _ = RescanNetworkSuggestionsAsync();
+            };
         }
 
         _networkSettle.Stop();
