@@ -148,6 +148,11 @@ purchased signing certificate.
 - [ ] **A two-word name trims on a regular card at 150% text** ("Bedroom PS4" shows as "Bedroom…"): at that
       size the card has room for one line of name. Nothing is lost (the status line is kept, and the full name
       is in the tooltip). A design call: taller cards, or a smaller name at large text sizes.
+- [ ] **A console found on one network is still offered after the machine moves to another.** The add
+      page keeps "on this network" for a console the new network can't reach. Clear suggestions on a network
+      change.
+- [ ] **The account route says "Waking your console" for a PS4 that is already on.** The PS4 wake is the
+      connect command, sent either way; the stage text shouldn't claim a wake it can't know happened.
 - [ ] **Pad focus inside dialogs.** Directional focus doesn't reach into `ContentDialog`s: the rename dialog,
       the remove confirmation and `LoginPinDialog`.
 - [ ] **The page renames** from the app plan: `ConsolesPage` → `HomePage`, `AddConsolePage` → `PairPage`,
@@ -210,18 +215,14 @@ purchased signing certificate.
             (paired and streamed). The 403 `80108b09` was the PS4 account material wrap: the engine applied the
             console's unwrap as the client's wrap (non-involutive), corrupting the field IV and so the first
             block, the `Client-Type:` header. Fixed to `((material - i) - 0x29) ^ table`; the seed context key
-            and transport key were right. Still open: the same wake on the connect path, so a paired PS4 plays
-            from away (pairing proven; the away-connect wake is untested).
+            and transport key were right.
       - [ ] **A PS4 paired through the account keeps offering "Link to account."** After a successful account-route
             pairing the card still shows Link in its menu (our own capture, 2026-12-21). `ConsoleLinking.CanLink`
             is true whenever a stored console has no `CloudDeviceId`, and a PS4 never gets one: the account list
             is queried `?platform=PS5`, so the PS4 isn't in it, and the account route wakes it by online ID, not
             a per-console cloud id (`AddConsoleFlow.cs` pairs it with an empty `cloudDeviceId`). The option
-            offers no valid target (the list is PS5-only). The missing id also kept a PS4 off the account route
-            from another network (hardware, 2026-12-22); `ChooseRouteAsync` now gives any paired PS4 that
-            route, and the session wakes it by online ID. `[X]` until a PS4 plays from away. Decide: hide Link for a console already paired through the account, or record
-            a PS4 account identity at pairing time (needs a PS4 account-list query first, `[X]` whether one
-            exists).
+            offers no valid target (the list is PS5-only), and a PS4 needs no link: any paired PS4 takes the
+            account route from another network. Hide Link for a PS4.
       - [ ] **Does a PS4 go to rest when the session ends?** After streaming, "put to rest" left the PS4 awake
             (observed 2026-12-21). It is not a cloud call (the session DELETE is a bare teardown); the standby
             signal rides the encrypted stream (9295–9297), which our own capture didn't record. Capture a

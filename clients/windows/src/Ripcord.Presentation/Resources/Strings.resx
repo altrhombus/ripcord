@@ -1234,6 +1234,10 @@ think the claim above it is conditional.</comment>
     <value>PlayStation Network didn't accept the request. Sign out and in again in Settings, then try again.</value>
     <comment>The 'Couldn't connect' screen, in plain words; the raw reason is shown smaller beneath it. PlayStation Network is a product name - do not translate.</comment>
   </data>
+  <data name="Failure_ConnectPsnDeclined" xml:space="preserve">
+    <value>PlayStation Network didn't accept the request. Try again in a moment.</value>
+    <comment>The 'Couldn't connect' screen, in plain words; the raw reason is shown smaller beneath it. Shown when the refusal is not about the sign-in. PlayStation Network is a product name - do not translate.</comment>
+  </data>
   <data name="Failure_ConnectSignIn" xml:space="preserve">
     <value>Your PlayStation Network sign-in has ended. Sign in again in Settings, then try again.</value>
     <comment>The 'Couldn't connect' screen, in plain words; the raw reason is shown smaller beneath it. PlayStation Network is a product name - do not translate.</comment>

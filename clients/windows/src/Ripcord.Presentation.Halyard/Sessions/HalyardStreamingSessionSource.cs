@@ -116,8 +116,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// <summary>
     /// A PS4 never has a <see cref="PairedConsole.CloudDeviceId"/>: the account's list holds no PS4, and the
     /// account wakes one by the account's online ID, naming no console (docs/protocol/ps5-cloud-session-api.md,
-    /// "Asked for PS5s only, even for a PS4"). So the account route is open to any paired PS4. [X]: from another
-    /// network, unconfirmed on hardware.
+    /// "Asked for PS5s only, even for a PS4"). So the account route is open to any paired PS4.
     /// </summary>
     private static bool IsPs4(PairedConsole console)
         => console.Platform.Equals("PS4", StringComparison.OrdinalIgnoreCase);

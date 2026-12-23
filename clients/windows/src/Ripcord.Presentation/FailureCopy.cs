@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Ripcord.Presentation.Resources;
 
 namespace Ripcord.Presentation;
@@ -13,7 +14,7 @@ public sealed record PlainFailure(string Message, string Technical, bool OffersS
 /// Plain words for the failures that reach a screen. Matches markers in the raw text the backends write and
 /// keeps that text as <see cref="PlainFailure.Technical"/>.
 /// </summary>
-public static class FailureCopy
+public static partial class FailureCopy
 {
     private static readonly (string Marker, Func<string> Message)[] PairingRules =
     [
@@ -79,6 +80,9 @@ public static class FailureCopy
     /// A connect failure, from the session controller's final reason. Anything unrecognised gets a general
     /// sentence and keeps its raw text as the technical detail.
     /// </summary>
+    [GeneratedRegex(@"\((?:HTTP )?40[13]\)")]
+    private static partial Regex AuthStatus();
+
     public static PlainFailure ForConnect(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -99,6 +103,13 @@ public static class FailureCopy
             if (raw.Contains(marker, StringComparison.OrdinalIgnoreCase))
             {
                 string plain = message();
+
+                // Only a 401 or 403 is about the sign-in; any other refusal is not mended by signing in again.
+                if (plain == Strings.Failure_ConnectPsnRefused && !AuthStatus().IsMatch(raw))
+                {
+                    plain = Strings.Failure_ConnectPsnDeclined;
+                }
+
                 return new PlainFailure(
                     plain, raw, OffersSignIn: plain == Strings.Failure_ConnectPsnRefused || plain == Strings.Failure_ConnectSignIn);
             }
