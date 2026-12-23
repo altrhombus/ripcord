@@ -211,13 +211,6 @@ purchased signing certificate.
             console's unwrap as the client's wrap (non-involutive), corrupting the field IV and so the first
             block, the `Client-Type:` header. Fixed to `((material - i) - 0x29) ^ table`; the seed context key
             and transport key were right.
-      - [ ] **A PS4 paired through the account keeps offering "Link to account."** After a successful account-route
-            pairing the card still shows Link in its menu (our own capture, 2026-12-21). `ConsoleLinking.CanLink`
-            is true whenever a stored console has no `CloudDeviceId`, and a PS4 never gets one: the account list
-            is queried `?platform=PS5`, so the PS4 isn't in it, and the account route wakes it by online ID, not
-            a per-console cloud id (`AddConsoleFlow.cs` pairs it with an empty `cloudDeviceId`). The option
-            offers no valid target (the list is PS5-only), and a PS4 needs no link: any paired PS4 takes the
-            account route from another network. Hide Link for a PS4.
       - [ ] **Does a PS4 go to rest when the session ends?** After streaming, "put to rest" left the PS4 awake
             (observed 2026-12-21). It is not a cloud call (the session DELETE is a bare teardown); the standby
             signal rides the encrypted stream (9295–9297), which our own capture didn't record. Capture a
