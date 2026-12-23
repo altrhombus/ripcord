@@ -1431,8 +1431,8 @@ think the claim above it is conditional.</comment>
     <comment>Keyboard controls: section heading, for Options, Create, the PS button and the touchpad.</comment>
   </data>
   <data name="ConnectProgress_Asked" xml:space="preserve">
-    <value>Asking your console to answer. If it's in rest mode, it wakes first.</value>
-    <comment>A connect through the player's account, while waiting for the console to join; waking from rest mode can take a while.</comment>
+    <value>Asking your console to answer. This takes longer if it's in rest mode.</value>
+    <comment>A connect through the player's account, while waiting for the console to join. Ripcord can't tell from here whether the console is in rest mode, so the line doesn't say it is waking.</comment>
   </data>
   <data name="ConnectProgress_Answered" xml:space="preserve">
     <value>Your console answered. Finding a way to reach it…</value>
