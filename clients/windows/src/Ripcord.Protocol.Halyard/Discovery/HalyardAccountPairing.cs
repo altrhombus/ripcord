@@ -841,7 +841,7 @@ public sealed class HalyardAccountPairing(
                 ReleaseAcks();
             }
 
-            // A PS4 woken without being named may not be the one that was chosen, when the account has two [X].
+            // The unnamed wake reaches the account's primary PS4, which may not be the one that was chosen.
             // Logged, not refused: which addresses a console offers is not known to be all of its own.
             if (wakesLegacy && request.ConsoleHost.Length > 0
                 && !consoleOffer.Candidates.Any(c => string.Equals(c.Address, request.ConsoleHost, StringComparison.Ordinal)))

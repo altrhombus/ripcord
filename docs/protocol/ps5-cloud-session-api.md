@@ -426,8 +426,10 @@ failure is known.
 > (the spaces as captured) and a `204` back. A later capture of the vendor client also carries `supportCmd`
 > (`"130000"`) and `protocolVer` (`"10.0"`); Ripcord sends both `[X]`. It names no console; the PS4 joins about 18 s later as member
 > `PS4`, and every message's `to` names it `PS4` with the id it joined with. The OFFER/RESULT/ACCEPT exchange that
-> follows is step for step the PS5's. Which PS4 answers when an account has two is `[X]`, as is whether
-> the push channel's join names it `PS4` (no capture holds that frame).
+> follows is step for step the PS5's. An account plays remotely only the PS4 activated as its primary (the
+> vendor's public setup guidance; the owner's two-PS4 check agreed, 2026-12-22, no capture), so the unnamed
+> wake has one console to reach. What a second, non-primary PS4 does with the wake on the wire is `[X]`, as is
+> whether the push channel's join names it `PS4` (no capture holds that frame).
 
 ### A console ignores a connect shortly after a session (observed 2026-12-17) `[X]`
 
