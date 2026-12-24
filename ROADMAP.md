@@ -303,6 +303,9 @@ purchased signing certificate.
       hardware; pairing and streaming passed on ARM64 for both families. Left on ARM64: the LAN wake, the
       account route, and seam 1's address-change step, none run there by name. Left out of seam 3: v2
       sessions. The cloud half of the account route is still in .NET.
+- [ ] **The dotnet client embeds the whole constants bundle and reads only the field context keys from it,**
+      for the account route's seed delivery. Call the engine's `ripcord_account_seed_recover` instead, then drop
+      the embedded copy and the .NET field cipher, so the app ships the constants once.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a
