@@ -155,7 +155,10 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 : Open();
 
             // From a network the console isn't on, its last address is a last resort: one try, said plainly.
-            return _isOnThisNetwork(console.Host)
+            // A console the account route could serve is here only because the network changed after the
+            // route was chosen, so its failure stays the transport's own.
+            bool accountCouldServe = (!string.IsNullOrEmpty(console.CloudDeviceId) || IsPs4(console)) && _accountAvailable();
+            return _isOnThisNetwork(console.Host) || accountCouldServe
                 ? session
                 : new LastAddressSession(session, LastAddressFailure(console));
         }

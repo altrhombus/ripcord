@@ -126,6 +126,10 @@ public class HalyardStreamingSessionSourceTests
 
     private static (HalyardStreamingSessionSource Source, List<ScriptedSession> Opened) Scripted(
         bool onThisNetwork, params SessionHandshakeResult[] answers)
+        => Scripted(onThisNetwork, hasAccount: false, answers);
+
+    private static (HalyardStreamingSessionSource Source, List<ScriptedSession> Opened) Scripted(
+        bool onThisNetwork, bool hasAccount, params SessionHandshakeResult[] answers)
     {
         var opened = new List<ScriptedSession>();
         var source = new HalyardStreamingSessionSource(
@@ -136,7 +140,7 @@ public class HalyardStreamingSessionSourceTests
                 return session;
             },
             _ => null,
-            accountAvailable: () => false,
+            accountAvailable: () => hasAccount,
             hasInteropConstants: true,
             isOnThisNetwork: _ => onThisNetwork,
             now: () => Now);
@@ -230,6 +234,24 @@ public class HalyardStreamingSessionSourceTests
         Assert.Equal(SessionFailureKind.Permanent, result.Kind);
         Assert.Contains("paired without an account", result.FailureReason);
         Assert.Single(opened);
+    }
+
+    [Fact]
+    public async Task ANetworkLostAfterTheRouteWasChosen_KeepsTheTransportsFailure()
+    {
+        // The account could have served this console, so "this build cannot connect through an account"
+        // would be untrue: the local route was chosen while the console was still on this network.
+        (HalyardStreamingSessionSource source, _) = Scripted(
+            onThisNetwork: false,
+            hasAccount: true,
+            new SessionHandshakeResult(false, "The connection to the console failed while starting.", SessionFailureKind.Retryable));
+
+        IStreamingSession session = await source.OpenAsync(
+            Console("10.0.0.7", "duid"), StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.Equal(SessionFailureKind.Retryable, result.Kind);
+        Assert.Contains("failed while starting", result.FailureReason);
     }
 
     [Fact]
