@@ -326,10 +326,6 @@ purchased signing certificate.
       report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
       v1's offsets (a v2 session counts failures instead of dropping; enforce the check once that is
       settled). The .NET v2 path is frozen as it is.
-- [ ] **Takion retransmission never backs off or gives up.** Every unacknowledged chunk is resent each
-      300 ms for as long as the session lives, and the unacknowledged list is unbounded
-      (`takion/connection.rs`). The dotnet client's stall watchdog is the only limit. Add a backoff, a
-      give-up that ends the session, and a bound on the list.
 - [ ] **Show the engine's `verify_dropped` count** in the diagnostics overlay, so a burst of rejected control
       packets is visible. The stats carry it; no client reads it.
 - [ ] **`protocol-lab`'s LAN commands on hardware.** `discover`, `pair`, `wake` and `connect` are in, on
