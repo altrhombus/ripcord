@@ -10,7 +10,7 @@ namespace Ripcord.Presentation.Consoles;
 
 /// <summary>What a suggested console shows: one console on the account, or on this network, that isn't added yet.</summary>
 /// <param name="Where">Where Ripcord knows it from, said plainly: "On your account" or "On this network".</param>
-/// <param name="ActionLabel">"Add", or "Adding…" while it pairs.</param>
+/// <param name="ActionLabel">"Add", "Adding…" while it pairs, or "Open Settings" once Add found nobody signed in.</param>
 /// <param name="Note">Why the last Add didn't work, in one sentence, or empty.</param>
 /// <param name="AddNamed">"Add {name}", for a surface with room for only the button.</param>
 public sealed record SuggestedConsoleState(
@@ -48,7 +48,9 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
     private readonly AccountConsoleAdder? _adder;
     private readonly ISettingsStore _settings;
     private readonly string _where;
+    private readonly Action? _openAccountSettings;
     private bool _adding;
+    private bool _needsSignIn;
     private string _note = string.Empty;
 
     /// <param name="console">The account's entry for the console.</param>
@@ -59,12 +61,17 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
     /// Where to say it is: "On your account" on the console list (the default), "On your account, away from
     /// here" on the add page.
     /// </param>
+    /// <param name="openAccountSettings">
+    /// Opens the account section of Settings. With it, an Add that found nobody signed in turns the button
+    /// into the way there, for one press.
+    /// </param>
     public SuggestedConsoleViewModel(
         CloudConsole console, AccountConsoleAdder adder, ISettingsStore settings, IUiDispatcher dispatcher,
-        string? where = null)
+        string? where = null, Action? openAccountSettings = null)
         : base(dispatcher)
     {
         _where = where ?? Strings.Suggestion_OnYourAccount;
+        _openAccountSettings = openAccountSettings;
         Console = console ?? throw new ArgumentNullException(nameof(console));
         Id = console.Id;
         _adder = adder ?? throw new ArgumentNullException(nameof(adder));
@@ -118,6 +125,17 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
             return;
         }
 
+        if (_needsSignIn && _openAccountSettings is { } open)
+        {
+            _needsSignIn = false;
+            Mutate(() =>
+            {
+                _note = string.Empty;
+                open();
+            });
+            return;
+        }
+
         _adding = true;
         Mutate(() => _note = string.Empty);
 
@@ -139,6 +157,7 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
         }
 
         _adding = false;
+        _needsSignIn = outcome.Result == AccountAddResult.NotSignedIn && _openAccountSettings is not null;
         Mutate(() =>
         {
             _note = outcome.Message;
@@ -173,14 +192,16 @@ public sealed class SuggestedConsoleViewModel : ObservableState<SuggestedConsole
         string name = Found is { } here
             ? (string.IsNullOrWhiteSpace(here.DisplayName) ? here.IpAddress.ToString() : here.DisplayName)
             : Console!.Name;
-        string action = _adding ? Strings.Suggestion_Adding : Strings.Suggestion_Add;
+        string action = _adding ? Strings.Suggestion_Adding
+            : _needsSignIn ? Strings.Session_OpenSettings
+            : Strings.Suggestion_Add;
         return new SuggestedConsoleState(
             DisplayName: name,
             FamilyShortName: family.ShortName,
             Accent: family.Accent,
             Where: _where,
             ActionLabel: action,
-            AddNamed: string.Format(Strings.Suggestion_AddNamed, name),
+            AddNamed: _needsSignIn ? Strings.Session_OpenSettings : string.Format(Strings.Suggestion_AddNamed, name),
             IsAdding: _adding,
             CanAdd: !_adding,
             Note: _note,

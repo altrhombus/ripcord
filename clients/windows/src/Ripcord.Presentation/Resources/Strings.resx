@@ -288,7 +288,7 @@
   </data>
   <data name="Session_OpenSettings" xml:space="preserve">
     <value>Open Settings</value>
-    <comment>Button on the 'Couldn't connect' screen when the message says to sign in again in Settings. Opens the account section of Settings.</comment>
+    <comment>Button beside a message that says to sign in again in Settings: on the 'Couldn't connect' screen, on a suggested console, and in the link dialog. Opens the account section of Settings.</comment>
   </data>
   <data name="Pairing_AccountConfirmTimedOut" xml:space="preserve">
     <value>The console didn't confirm this PC through your account in time.</value>
