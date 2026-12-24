@@ -1,8 +1,9 @@
 #!/bin/sh
 # The leak guard (tools/leak-guard/check.py) on the commit message. Turned on with: git config core.hooksPath .githooks
-# Without the captures folder there is nothing to check against, so a clone pays nothing.
+# Without the captures folder there is nothing to check against, so a clone pays nothing. The test is for the
+# name, not the directory: a link whose target is missing still runs the guard, which refuses.
 root=$(git rev-parse --show-toplevel) || exit 0
-[ -d "$root/docs/protocol/captures" ] || exit 0
+ls -A "$root/docs/protocol" 2>/dev/null | grep -qx captures || exit 0
 . "$root/.githooks/find-python"
 # $python unquoted: it can be "py -3", a command and its argument.
 exec $python "$root/tools/leak-guard/check.py" --message "$1"
