@@ -210,8 +210,12 @@ def main():
     root = git("rev-parse", "--show-toplevel").strip()
     os.chdir(root)
     captures = os.path.join("docs", "protocol", "captures")
-    if not os.path.isdir(captures):
+    if not os.path.lexists(captures):
         return 0   # a clone without the captures folder: nothing to check against
+    if not os.path.isdir(captures):
+        print("leak-guard: docs/protocol/captures is there but does not open (a link whose target is missing?); "
+              "nothing can be checked until it does", file=sys.stderr)
+        return 1
     if not os.path.exists(DENYLIST):
         print("leak-guard: the captures folder has no denylist; run tools/leak-guard/build-denylist.py",
               file=sys.stderr)
@@ -232,6 +236,9 @@ def main():
         return 0
 
     deny = Denylist(DENYLIST, read_allowed())
+    if not (deny.ipv4 or deny.numbers or deny.words or deny.hex):
+        print("leak-guard: the denylist holds no values; run tools/leak-guard/build-denylist.py", file=sys.stderr)
+        return 1
     warn_if_stale(captures)
 
     if mode == "--staged":
