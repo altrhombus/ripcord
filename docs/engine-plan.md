@@ -370,24 +370,22 @@ cloud wake, the rendezvous signaling), mDNS, and whatever the Rust path calls in
 removes what the Rust path does not reach; it does not remove projects wholesale.
 
 **What is left (2026-12-23, the trace rerun after the deletion).** `Ripcord.Protocol.Halyard.Takion` is gone,
-and the two remaining protocol projects hold about 3,500 lines, all reached but one file:
+and the two remaining protocol projects hold about 2,500 lines, all reached:
 
 | Area | Lines |
 |---|---:|
-| `Common/Crypto` | 1,413 |
+| `Common/Crypto` | 388 |
 | `Common/Discovery` | 532 |
 | `Protocol.Halyard/Discovery` | 1,165 |
-| `Protocol.Halyard/Session` | 352 |
+| `Protocol.Halyard/Session` | 307 |
 | `Protocol.Halyard/Transport` | 87 |
 
-- **Kept:** the registration crypto and the pairing record (the format stored credentials are kept in), the
-  control field crypto and KDF (the account route's seed delivery uses them), LAN discovery and the search and
-  wake clients, `HalyardConsoleCandidates`, `HalyardLocalNetwork`, the device identity and the interop
-  constants.
-- **Unreached and kept:** `HalyardRegistrationMessage`, which holds the dotnet client's generated copy of
-  `Client-Type` (`NOTICE`). Removing it changes where that constant is carried, so it is a separate decision.
-- **Known wrong and still reached:** the .NET PS4 account wrap in `HalyardRegistrationKdf`. The engine's is
-  the correct one; nothing on the app's path runs the .NET copy for a PS4 account pairing.
+- **Kept:** the pairing record (the format stored credentials are kept in), the field cipher for the account
+  route's seed delivery, LAN discovery and the search and wake clients, `HalyardConsoleCandidates`,
+  `HalyardLocalNetwork`, the device identity, and the bundle's context keys.
+- **Gone with the rest:** the .NET registration cipher and KDF (the PS4 account wrap among them), the control
+  KDF, and the dotnet client's generated copy of `Client-Type`. The engine reads `clientType` from the bundle;
+  the C core's checked copy is the only other one.
 
 **What has to happen before the managed code is deleted:**
 

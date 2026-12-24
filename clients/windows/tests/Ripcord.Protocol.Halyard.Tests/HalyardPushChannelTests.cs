@@ -180,9 +180,9 @@ public class HalyardPushChannelTests
     {
         // The account seed-delivery path through the push-channel dispatch: the console seals a seed with the
         // client's data1/data2, publishes it as customData1, and the client recovers exactly that seed.
-        var bundled = HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps5);
+        byte[]? bundled = HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps5);
         Skip.If(bundled is null, "Build omitted the interop constants (-p:BundleInteropConstants=false).");
-        byte[] contextKey = bundled!.Value.ContextKey;
+        byte[] contextKey = bundled!;
 
         var (data1, data2) = HalyardAccountSeedDelivery.GenerateEphemeralKeyMaterial();
         byte[] seed = RandomNumberGenerator.GetBytes(16);

@@ -60,7 +60,7 @@ them (needs `pip install cryptography`); each prints `OK`:
 | Streaminfo config | `streaminfo_reimpl.py` | `AES-128-OFB(out1)` regenerates the captured keystream **[V]** |
 | Stream key schedule + GMAC | `stream_crypto_reimpl.py` | ECDH→KDF→per-packet GMAC round-trip + rotation **[C]** |
 | Stream key derivation vs hardware | `dumped_console_keys_reproduce` | `derive_direction` (`engine/ripcord-proto/src/stream/key_schedule.rs`) reproduces the dumped console send/recv keys **[V]** |
-| Registration framing | `RegistrationMessageTests` | endpoint/token/HTTP framing + pairing-record parse (structural, synthetic) **[C]**; body cipher **[I]** |
+| Registration framing | `the_message_layer_matches_the_c_fixtures` (`engine/ripcord-proto/src/sess/regist.rs`) | endpoint/token/HTTP framing + pairing-record parse (structural, synthetic) **[C]**; body cipher **[I]** |
 
 `kdf_reimpl.py` needs the client control library beside it (gitignored). Protobuf schema:
 [`stream_control.proto`](stream_control.proto) + [`bandwidth_probe.proto`](bandwidth_probe.proto) (compile with `protoc`). A decrypted
@@ -138,7 +138,8 @@ newer-client addition (plausibly the v2 ECDH handshake bleeding into shared head
 **The account route is confirmed present and dissected, and the "PIN route minus the fold" hypothesis is
 falsified (2026-08-07).** One off-network session of the older vendor client contains a successful
 PS5 and a successful PS4 no-PIN pair (plus two PS4 attempts that died in the RUDP `06`-type INIT with no
-server reply: reachability, not auth). Findings, all validated in `NoPinRegistrationVectorTests` against the
+server reply: reachability, not auth). Findings, all validated in the engine's registration tests (`engine/ripcord-proto/src/halyard/registration.rs`,
+`sess/regist.rs`) against the
 gitignored `nopin_registration_vectors.json` fixture:
 - **The whole control plane is on UDP 9303**, with no TCP 9295 anywhere in the capture. `rgst`, `init`, `ctrl`
   all run over the 9303 reliable-UDP framing.
@@ -153,7 +154,8 @@ gitignored `nopin_registration_vectors.json` fixture:
 
 **The `data1/2` hypothesis is falsified (2026-08-07).** A first-time no-PIN pair on a PS5, and another on a
 PS4, were each recorded as a Fiddler `.saz` *and* a raw `.pcapng` simultaneously, so the cloud bodies and the
-9303 exchange are both readable for one event. Findings (validated in `NoPinKeyCorrelationTests` against the
+9303 exchange are both readable for one event. Findings (validated in
+`no_function_of_the_commands_data_or_the_companion_opens_a_captured_account_reply` against the
 gitignored `nopin_correlation_ps5.json`):
 
 - **The cloud `commands` `initialParams` carries `data1` + `data2`, 16 bytes each (no `data3` this time).**
@@ -178,7 +180,7 @@ reading of these values.
 account-route registration key comes from the seed the console publishes in `customData1`, recovered with
 `data1`/`data2`: the transport key is the selected table entry XOR that seed (§2.0.2). The per-pairing
 material is then wrapped into the context by a transform **distinct from the PIN route's** over the same wrap
-table (`HalyardRegistrationKdf.WrapAccountMaterial`; engine: `wrap_account_material` and
+table (`wrap_account_material` and
 `derive_account_key`, `engine/ripcord-proto/src/halyard/registration.rs`). The two routes' wraps differ in
 bias and in the order of the arithmetic and the XOR; their keys differ only in the seed taking the PIN's
 place. It is `[V]`: it decrypts three independent captured sessions' `/sess/rgst` fields from first
@@ -262,17 +264,12 @@ Runtime map (RVA): `FUN_101f5290` registration entry (PS4/PS5 branch via `0x101d
 dispatch) → KDF core `FUN_101fd830` (RP-Version 1.0 variant). The request context is CSPRNG-filled
 (`FUN_101e99d0`→`FUN_100403b0`), which is why `K` is per-pairing and never a static function of the PIN.
 
-**Implementation.** Committed, cross-platform, and unit-tested against the live vectors:
-`HalyardRegistrationKdf` (the `K` derivation) + `HalyardRegistrationSecrets` (the table + selector offset,
-from a captures-folder fixture or the bundled constants) + `HalyardRegistrationCipher` (ties `K` to the §2.1 field cipher for both directions).
-`LiveRegistrationVectorTests` loads the gitignored fixture (`registration_crypto_vectors.json`, produced by
-`gen_registration_fixture.py`) and reproduces the captured keys and pairing records; it `Skip`s when the
-fixture is absent, so CI stays green and no captured vectors are committed. The structural HTTP half
-(`HalyardRegistrationMessage`: endpoints, HTTP/1.1 framing, response splitting → `HalyardPairingRecord`)
-predates this and has since been brought to the wire shape above, with no `Np-AccountId` or `Content-Type`
-header. The engine's equivalents are `engine/ripcord-proto/src/halyard/registration.rs` (the `K` derivation,
-the material wraps and the field cipher's inputs) and `engine/ripcord-proto/src/sess/regist.rs` (the request,
-the reply and the pairing record, on both routes).
+**Implementation.** `engine/ripcord-proto/src/halyard/registration.rs` (the `K` derivation, the material
+wraps and the field cipher's inputs) and `engine/ripcord-proto/src/sess/regist.rs` (the request, the reply and
+the pairing record, on both routes, with no `Np-AccountId` or `Content-Type` header). Their tests read the
+gitignored fixture (`registration_crypto_vectors.json`, produced by `gen_registration_fixture.py`) and
+reproduce the captured keys and pairing records; they skip when it is absent, so no captured vectors are
+committed.
 
 **Remaining (implementation detail, not research):** extract the other ~10 variant
 `(table, selectorOffset)` tuples for other protocols and keytypes; the bundle carries the PS5 and PS4 tables
@@ -293,7 +290,7 @@ field block carrying `PS5-RegistKey`, `RP-Key` (companion), nickname, MAC, `RP-K
 
 The transport key is `key' = seed XOR registrationTable[ context[0x18d] & 0x1f ]` — the no-PIN analog of the
 PIN route (where the PIN folds into `registrationTable[sel]`; here a per-registration **seed** XORs the whole
-entry). `registrationTable` and the selector are the ones already in `HalyardRegistrationKdf`. Verified by
+entry). `registrationTable` and the selector are the PIN route's. Verified by
 decrypting a live `/sess/rgst` request offline (blocks 1..n of CFB are IV-independent, so `key'` validates
 outright) and, separately, the response.
 

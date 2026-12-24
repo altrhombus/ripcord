@@ -230,7 +230,7 @@ match. Only five wire values differ, and each is a straightforward console-famil
 | `RP-Version` header on `/sess/rgst` | **`10.0`** | `1.0` |
 
 All five were already in our code as PS4 groundwork (`HalyardConsolePlatform.Ps4`,
-`HalyardRegistrationMessage.EndpointPath`/`RpVersion`, the control search); this capture is their first
+the registration endpoint path and `RP-Version`, the control search); this capture is their first
 on-wire confirmation. There are two distinct probes, exactly as on PS5: the 4-byte binary `SRC2`/`RES2`
 sent before the TCP 9295 control connect (whether the console needs it is `[X]`, see below; in the capture,
 client→`.255:9295` `SRC2`, then console→client `RES2 01 05 00`), and the HTTP-like `SRCH * HTTP/1.1`
@@ -284,7 +284,7 @@ path is fully `[V]`, mechanism and failure mode both.
 Not the PS5 control-field KDF: a full parameter sweep with it failed to reproduce the fields. The KDF
 variant differs: the dispatcher `FUN_101ede80` selects one of ~15 variants by a mode (protocol/
 version discriminator; PS5 = 1, PS4 = 0) and then by RP-KeyType (1/2/3/4/6). PS5 is (mode 1, keytype 2) →
-`FUN_1fe340` (our existing `HalyardControlKdf`); PS4 is (mode 0, keytype 2) → `FUN_1fdd80`, reversed
+`FUN_1fe340` (the engine's `kdf`, `engine/ripcord-proto/src/halyard/control.rs`); PS4 is (mode 0, keytype 2) → `FUN_1fdd80`, reversed
 statically from our own DLL:
 
 ```

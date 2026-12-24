@@ -14,15 +14,17 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 /// The cipher is the §2.1 field cipher (<see cref="HalyardControlFieldCrypto"/>: AES-128-CFB,
 /// <c>IV = HMAC-SHA256(contextKey, data2‖be64(0))[:16]</c>, <c>contextKey</c> the bundled PS5 HMAC key,
 /// counter 0). The recovered seed drives the transport key
-/// <c>key' = seed XOR registrationTable[ context[selectorOffset] &amp; 0x1f ]</c> (see
-/// <see cref="HalyardRegistrationCipher.BuildAccountRequest"/>). Verified byte-exact against captured account
-/// pairings. See <c>docs/protocol/ps5-cloud-session-api.md</c> and <c>ps5-remoteplay-v1-spec.md</c> §2.0.2.
+/// <c>key' = seed XOR registrationTable[ context[selectorOffset] &amp; 0x1f ]</c>, which the engine derives.
+/// Verified byte-exact against captured account pairings. See <c>docs/protocol/ps5-cloud-session-api.md</c> and <c>ps5-remoteplay-v1-spec.md</c> §2.0.2.
 /// </para>
 /// </summary>
 public static class HalyardAccountSeedDelivery
 {
     /// <summary>The seed, key, and material are each 16 bytes.</summary>
     public const int KeyLength = 16;
+
+    /// <summary>The field cipher's counter for the seed: always 0.</summary>
+    private const ulong FieldCounter = 0;
 
     /// <summary>
     /// Generates the per-connect <c>data1</c> (field-cipher key) and <c>data2</c> (field-cipher material):
@@ -56,7 +58,7 @@ public static class HalyardAccountSeedDelivery
         if (ciphertext.Length < KeyLength) throw new ArgumentException("Ciphertext is shorter than the seed.", nameof(ciphertext));
 
         byte[] plaintext = new HalyardControlFieldCrypto(data1, data2, contextKey)
-            .DecryptField(HalyardRegistrationCipher.FieldCounter, ciphertext);
+            .DecryptField(FieldCounter, ciphertext);
         return plaintext.AsSpan(0, KeyLength).ToArray();
     }
 
@@ -75,7 +77,7 @@ public static class HalyardAccountSeedDelivery
     {
         if (seed.Length != KeyLength) throw new ArgumentException("Seed must be 16 bytes.", nameof(seed));
         return new HalyardControlFieldCrypto(data1, data2, contextKey)
-            .EncryptField(HalyardRegistrationCipher.FieldCounter, seed);
+            .EncryptField(FieldCounter, seed);
     }
 
     /// <summary>Encodes a seed ciphertext as the double-base64 <c>customData1</c> wire value.</summary>

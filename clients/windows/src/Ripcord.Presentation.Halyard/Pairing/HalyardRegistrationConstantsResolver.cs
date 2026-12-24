@@ -2,21 +2,20 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ripcord.Core.Platform;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 using Ripcord.Protocol.Halyard.Session;
 
 namespace Ripcord.Presentation.Halyard.Pairing;
 
 /// <summary>
-/// Builds the real registration cipher from the v1 interop constants (the key table, selector offset, material
-/// wrap table, and context key).
+/// Finds the v1 registration constants and hands out the field context key, the one value the dotnet client
+/// uses itself (the engine derives the rest).
 ///
 /// <para>
 /// Resolution is most-explicit-first: <c>RIPCORD_REGIST_FIXTURE</c>, then the platform config directory, then a
 /// walk up to the dev-tree fixture, then the constants bundled with this build
 /// (<see cref="HalyardInteropConstants"/>). Resolution is per family: a fixture that cannot serve the requested
-/// console family (a PS5-only fixture asked for PS4) is skipped in favour of the bundle. Returns
-/// <see cref="UnavailableRegistrationCipher"/> only if every source fails, including a build made with
+/// console family (a PS5-only fixture asked for PS4) is skipped in favour of the bundle. Reports unavailable
+/// only if every source fails, including a build made with
 /// <c>-p:BundleInteropConstants=false</c>. <c>source</c> always reports which path won, and why a located
 /// fixture lost.
 /// </para>
@@ -26,7 +25,7 @@ namespace Ripcord.Presentation.Halyard.Pairing;
 /// them is a behaviour change.
 /// </para>
 /// </summary>
-public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistrationCipherResolver
+public sealed partial class HalyardRegistrationConstantsResolver : IHalyardRegistrationConstantsResolver
 {
     private readonly IPlatformPaths _paths;
     private readonly string? _baseDirectory;
@@ -35,13 +34,13 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
     /// Where the dev-tree walk starts. Defaults to <see cref="AppContext.BaseDirectory"/>; a parameter so the
     /// resolution order can be tested.
     /// </param>
-    public HalyardRegistrationCipherResolver(IPlatformPaths? paths = null, string? baseDirectory = null)
+    public HalyardRegistrationConstantsResolver(IPlatformPaths? paths = null, string? baseDirectory = null)
     {
         _paths = paths ?? new DefaultPlatformPaths();
         _baseDirectory = baseDirectory;
     }
 
-    public HalyardRegistrationCipherResolution Resolve(HalyardConsolePlatform platform)
+    public HalyardRegistrationConstants Resolve(HalyardConsolePlatform platform)
     {
         bool ps4 = platform == HalyardConsolePlatform.Ps4;
 
@@ -51,7 +50,7 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
         string? skipped = null;
         if (path is not null)
         {
-            HalyardRegistrationCipherResolution? fromFixture = TryLoadFixture(path, ps4, out skipped);
+            HalyardRegistrationConstants? fromFixture = TryLoadFixture(path, ps4, out skipped);
             if (fromFixture is not null)
             {
                 return fromFixture;
@@ -60,19 +59,17 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
 
         // The constants bundled with this build. Absent when built with -p:BundleInteropConstants=false, in
         // which case pairing reports unavailable.
-        var bundled = HalyardInteropConstants.Registration(platform);
+        byte[]? bundled = HalyardInteropConstants.RegistrationContextKey(platform);
         if (bundled is not null)
         {
-            return new HalyardRegistrationCipherResolution(
-                new HalyardRegistrationCipher(
-                    new HalyardRegistrationKdf(bundled.Value.Secrets, bundled.Value.VersionSelector),
-                    bundled.Value.ContextKey),
+            return new HalyardRegistrationConstants(
+                true,
                 skipped is null ? "bundled interop constants" : $"bundled interop constants ({skipped})",
-                bundled.Value.ContextKey);
+                bundled);
         }
 
-        return new HalyardRegistrationCipherResolution(
-            new UnavailableRegistrationCipher(),
+        return new HalyardRegistrationConstants(
+            false,
             skipped ?? (ps4
                 ? "PS4 registration constants not found (bundle omits the PS4 tables; set RIPCORD_REGIST_FIXTURE)"
                 : "registration constants not found (set RIPCORD_REGIST_FIXTURE)"),
@@ -80,10 +77,10 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
     }
 
     /// <summary>
-    /// Builds the cipher from <paramref name="path"/>, or returns null with <paramref name="reason"/> set when
+    /// Reads the constants from <paramref name="path"/>, or returns null with <paramref name="reason"/> set when
     /// that fixture cannot serve the requested family; the caller then falls back to the bundle.
     /// </summary>
-    private static HalyardRegistrationCipherResolution? TryLoadFixture(string path, bool ps4, out string? reason)
+    private static HalyardRegistrationConstants? TryLoadFixture(string path, bool ps4, out string? reason)
     {
         try
         {
@@ -103,18 +100,17 @@ public sealed partial class HalyardRegistrationCipherResolver : IHalyardRegistra
                 return null;
             }
 
-            var secrets = new HalyardRegistrationSecrets(
-                Convert.FromHexString(fx.RegistrationTable),
-                fx.SelectorOffset,
-                fx.MaterialWrapTable is null ? default : Convert.FromHexString(fx.MaterialWrapTable),
-                ps4Table is null ? default : Convert.FromHexString(ps4Table),
-                ps4WrapTable is null ? default : Convert.FromHexString(ps4WrapTable));
+            // Only the context key is used here, but a fixture whose tables do not parse must still lose.
+            foreach (string? table in new[] { fx.RegistrationTable, fx.MaterialWrapTable, ps4Table, ps4WrapTable })
+            {
+                if (table is not null)
+                {
+                    _ = Convert.FromHexString(table);
+                }
+            }
+
             reason = null;
-            byte[] contextKey = Convert.FromHexString(contextKeyHex!);
-            return new HalyardRegistrationCipherResolution(
-                new HalyardRegistrationCipher(new HalyardRegistrationKdf(secrets, ps4 ? 0 : 1), contextKey),
-                path,
-                contextKey);
+            return new HalyardRegistrationConstants(true, path, Convert.FromHexString(contextKeyHex!));
         }
         catch (Exception ex)
         {

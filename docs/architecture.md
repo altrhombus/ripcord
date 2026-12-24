@@ -83,8 +83,8 @@ What each project is responsible for:
   primitives.
 - **`Ripcord.Cloud.Halyard`** — the PSN cloud REST client (OAuth2, console list, session
   create/wake/signaling). Pure HTTPS/JSON.
-- **`Ripcord.Protocol.Halyard.Common`**: the registration crypto, the pairing record (the format stored
-  credentials are kept in), the control field crypto and KDF, and LAN discovery.
+- **`Ripcord.Protocol.Halyard.Common`**: the pairing record (the format stored credentials are kept in), the
+  field cipher for the account route's seed delivery, and LAN discovery.
 - **`Ripcord.Protocol.Halyard`**: the search and wake clients, console candidates and the account route's
   cloud half.
 - **`Ripcord.Protocol.Halyard.Native`** — the Rust engine in the dotnet client

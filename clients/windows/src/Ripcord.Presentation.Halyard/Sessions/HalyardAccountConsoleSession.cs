@@ -57,7 +57,7 @@ public delegate IStreamingSession EngineAccountSessionFactory(
 public sealed class HalyardAccountConsoleSession
 {
     private readonly HalyardAccountGateway _gateway;
-    private readonly IHalyardRegistrationCipherResolver _cipherResolver;
+    private readonly IHalyardRegistrationConstantsResolver _constantsResolver;
     private readonly Func<IWebSocketChannel> _socketFactory;
     private readonly HalyardAccountPairingOptions _options;
     private readonly Action<HalyardPushChannel>? _observeChannel;
@@ -68,14 +68,14 @@ public sealed class HalyardAccountConsoleSession
     public HalyardAccountConsoleSession(
         HalyardAccountGateway gateway,
         EngineAccountSessionFactory engineSession,
-        IHalyardRegistrationCipherResolver? cipherResolver = null,
+        IHalyardRegistrationConstantsResolver? constantsResolver = null,
         Func<IWebSocketChannel>? socketFactory = null,
         HalyardAccountPairingOptions? options = null,
         Action<HalyardPushChannel>? observeChannel = null)
     {
         _engineSession = engineSession ?? throw new ArgumentNullException(nameof(engineSession));
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
-        _cipherResolver = cipherResolver ?? new HalyardRegistrationCipherResolver();
+        _constantsResolver = constantsResolver ?? new HalyardRegistrationConstantsResolver();
         _socketFactory = socketFactory ?? (() => new ClientWebSocketChannel());
         _options = options ?? new HalyardAccountPairingOptions();
         _observeChannel = observeChannel;
@@ -155,7 +155,7 @@ public sealed class HalyardAccountConsoleSession
         }
 
         // Only the seed's recovery needs the constants here: the engine carries its own for the registration.
-        HalyardRegistrationCipherResolution resolved = _cipherResolver.Resolve(platform);
+        HalyardRegistrationConstants resolved = _constantsResolver.Resolve(platform);
         if (resolved.ContextKey.Length != 16)
         {
             return HalyardAccountSessionResult.Failed(

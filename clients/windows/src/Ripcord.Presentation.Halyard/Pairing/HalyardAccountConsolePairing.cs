@@ -36,7 +36,7 @@ namespace Ripcord.Presentation.Halyard.Pairing;
 public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
 {
     private readonly HalyardAccountGateway _gateway;
-    private readonly IHalyardRegistrationCipherResolver _cipherResolver;
+    private readonly IHalyardRegistrationConstantsResolver _constantsResolver;
     private readonly Func<IWebSocketChannel> _socketFactory;
     private readonly HalyardAccountPairingOptions _options;
     private readonly Action<HalyardPushChannel>? _observeChannel;
@@ -56,14 +56,14 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     public HalyardAccountConsolePairing(
         HalyardAccountGateway gateway,
         Func<HalyardConsolePlatform, IReadOnlyList<IPEndPoint>, NativeAccountRegistration> engineAssociation,
-        IHalyardRegistrationCipherResolver? cipherResolver = null,
+        IHalyardRegistrationConstantsResolver? constantsResolver = null,
         Func<IWebSocketChannel>? socketFactory = null,
         HalyardAccountPairingOptions? options = null,
         Action<HalyardPushChannel>? observeChannel = null)
     {
         _engineAssociation = engineAssociation ?? throw new ArgumentNullException(nameof(engineAssociation));
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
-        _cipherResolver = cipherResolver ?? new HalyardRegistrationCipherResolver();
+        _constantsResolver = constantsResolver ?? new HalyardRegistrationConstantsResolver();
         _socketFactory = socketFactory ?? (() => new ClientWebSocketChannel());
         _options = options ?? new HalyardAccountPairingOptions();
         _observeChannel = observeChannel;
@@ -155,8 +155,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 + "shown on the console.");
         }
 
-        HalyardRegistrationCipherResolution resolved = _cipherResolver.Resolve(family.ToHalyardPlatform());
-        if (!resolved.Cipher.IsAvailable)
+        HalyardRegistrationConstants resolved = _constantsResolver.Resolve(family.ToHalyardPlatform());
+        if (!resolved.IsAvailable)
         {
             return new AccountPairingAvailability(false, resolved.Source);
         }
@@ -176,8 +176,8 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
         ArgumentNullException.ThrowIfNull(request);
 
         HalyardConsolePlatform platform = request.Family.ToHalyardPlatform();
-        HalyardRegistrationCipherResolution resolved = _cipherResolver.Resolve(platform);
-        if (!resolved.Cipher.IsAvailable || resolved.ContextKey.Length != 16)
+        HalyardRegistrationConstants resolved = _constantsResolver.Resolve(platform);
+        if (!resolved.IsAvailable || resolved.ContextKey.Length != 16)
         {
             return new ConsoleRegistrationResult(false, CheckAvailability(request.Family).Detail, null);
         }
