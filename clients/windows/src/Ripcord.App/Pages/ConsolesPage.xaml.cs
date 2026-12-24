@@ -1081,10 +1081,21 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
             dialog.IsPrimaryButtonEnabled = false;
             list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null;
         }
+        else if (offer.NeedsSignIn)
+        {
+            dialog.PrimaryButtonText = ConsoleCardCopy.OpenSettings;
+        }
 
         try
         {
-            if (await ModalHost.ShowAsync(dialog) != ContentDialogResult.Primary
+            ContentDialogResult pressed = await ModalHost.ShowAsync(dialog);
+            if (pressed == ContentDialogResult.Primary && offer.NeedsSignIn)
+            {
+                _services.Shell.ShowSettings(SettingsDestination.Account);
+                return;
+            }
+
+            if (pressed != ContentDialogResult.Primary
                 || list.SelectedItem is not ListViewItem { Tag: CloudConsole chosen })
             {
                 return;

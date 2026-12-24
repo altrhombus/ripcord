@@ -31,6 +31,8 @@ public static class ConsoleCardCopy
 
     public static string LinkSave => Strings.Console_LinkSave;
 
+    public static string OpenSettings => Strings.Session_OpenSettings;
+
     public static string LinkTaken => Strings.Console_LinkTaken;
 
     public static string LinkFailed => Strings.Console_LinkFailed;
