@@ -109,7 +109,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                     ? string.Join(",", f)
                     : "(none)";
 
-                Log($"  {(isTarget ? "->" : "  ")} name=\"{console.Device.Name}\" platform={console.Platform} "
+                Log($"  {(isTarget ? "->" : "  ")} name=<{console.Device.Name?.Length ?? 0} chars> platform={console.Platform} "
                     + $"remotePlay={console.RemotePlayEnabled} duid={console.Duid}");
                 Log($"       wakeupEnabledPowerModes=[{modes}]");
                 Log($"       enabledFeatures=[{features}]");

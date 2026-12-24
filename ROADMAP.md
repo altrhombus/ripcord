@@ -376,8 +376,6 @@ purchased signing certificate.
       stranger downloading and playing. Artifact Signing can sign an exe inside a zip, not only an MSIX. Also
       check in CI that the notices are fresh, not only present. Only `dotnet publish` makes the self-contained
       build (`msbuild -t:Publish` doesn't set `_IsPublishing`).
-- [ ] **ProtocolLab's `register` and `pair`** still print the registration key and `RP-Key`; route them through
-      the redactor. And the leak guard should warn, not stay silent, when it can't read its denylist.
 - [ ] **`halyard_client.c` has no production consumer** (second review). Freeze it or delete it. The rest of
       what that review found untracked (the engine's re-entrancy and its `free` case, the CSPRNG refusal, the
       build script reaching into the C# tree, `overflow-checks` in release) has landed.

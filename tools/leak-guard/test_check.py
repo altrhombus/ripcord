@@ -160,6 +160,36 @@ class LeakGuardTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("build-denylist.py", err)
 
+    def test_a_captures_folder_that_does_not_open_refuses(self):
+        # What a link looks like once its target is gone: the name is there and is not a directory.
+        shutil.rmtree(self.captures)
+        self.write(os.path.join("docs", "protocol", "captures"), "")
+        code, err = self.staged("anything\n")
+        self.assertEqual(code, 1)
+        self.assertIn("does not open", err)
+
+    def test_a_dangling_link_refuses(self):
+        shutil.rmtree(self.captures)
+        target = os.path.join(self.root, "elsewhere")
+        os.makedirs(target)
+        if os.name == "nt":
+            made = subprocess.run(["cmd", "/c", "mklink", "/J", self.captures, target], capture_output=True)
+            if made.returncode != 0:
+                self.skipTest("no junction could be made here")
+        else:
+            os.symlink(target, self.captures)
+        os.rmdir(target)
+        code, err = self.staged("anything\n")
+        self.assertEqual(code, 1)
+        self.assertIn("does not open", err)
+
+    def test_an_empty_denylist_refuses(self):
+        with open(os.path.join(self.captures, "leak-denylist.tsv"), "w") as f:
+            f.write("# synthetic\n")
+        code, err = self.staged("anything\n")
+        self.assertEqual(code, 1)
+        self.assertIn("holds no values", err)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
