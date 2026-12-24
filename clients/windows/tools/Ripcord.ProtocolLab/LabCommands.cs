@@ -12,11 +12,8 @@ using Ripcord.Presentation.Consoles;
 using Ripcord.Presentation.Halyard.Pairing;
 using Ripcord.Presentation.Halyard.Sessions;
 using Ripcord.Presentation.Pairing;
-using Ripcord.Protocol.Halyard.Common.Control;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Common.Discovery;
-using Ripcord.Protocol.Halyard.Common.Input;
-using Ripcord.Protocol.Halyard.Common.Streaming;
 using Ripcord.Protocol.Halyard.Discovery;
 using Ripcord.Protocol.Halyard.Native;
 using Ripcord.Protocol.Halyard.Session;
@@ -49,92 +46,19 @@ internal static class LabCommands
     // ---- registration (PIN pairing) ----
 
     /// <summary>
-    /// register &lt;consoleIp&gt; &lt;passcode&gt; &lt;accountId&gt; [clientIdHex(32B)] [ps4|ps5] [v1|v2]
-    /// Drives a live first-time pairing: derives the transport key from a fresh context and the on-screen
-    /// passcode, POSTs the registration request, and decrypts the response into the pairing record
-    /// (registkey and companion).
+    /// register &lt;consoleIp&gt; &lt;passcode&gt; &lt;accountId&gt; [ps4|ps5] [v1|v2]
+    /// Drives a live first-time pairing through <see cref="NativeConsoleRegistrar"/>, the object the app builds.
+    /// A PS5 pairs as <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/> says (v2) unless <c>v1</c> or
+    /// <c>v2</c> is given.
     /// </summary>
     public static async Task<int> RegisterAsync(string[] args)
     {
         if (args.Length < 4)
         {
-            Console.Error.WriteLine("usage: register <consoleIp> <passcode> <accountId> [clientIdHex(32B)] [ps4|ps5] [v1|v2]");
+            Console.Error.WriteLine("usage: register <consoleIp> <passcode> <accountId> [ps4|ps5] [v1|v2]");
             return 1;
         }
 
-        if (LabEngine.Native)
-        {
-            return await RegisterNativeAsync(args);
-        }
-
-        string consoleIp = args[1];
-        string passcode = args[2];
-        string accountId = args[3];
-        byte[] clientId = args.Length > 4 && args[4].Length == 64
-            ? Convert.FromHexString(args[4])
-            : System.Security.Cryptography.RandomNumberGenerator.GetBytes(32); // the 32-byte Client-Type id
-        var platform = args.Any(a => a.Equals("ps4", StringComparison.OrdinalIgnoreCase))
-            ? HalyardConsolePlatform.Ps4 : HalyardConsolePlatform.Ps5;
-
-        // The same resolver the app uses.
-        HalyardRegistrationCipherResolution resolved = new HalyardRegistrationCipherResolver().Resolve(platform);
-        IHalyardRegistrationCipher cipher = resolved.Cipher;
-        Console.WriteLine($"registration cipher: available={cipher.IsAvailable}  family={platform}  ({resolved.Source})");
-        if (!cipher.IsAvailable)
-        {
-            Console.Error.WriteLine($"no registration constants for {platform}; supply docs/protocol/captures/registration_crypto_vectors.json or build with the bundled constants.");
-            return 1;
-        }
-
-        var request = new HalyardRegistrationRequest(
-            ConsoleId: consoleIp,
-            ConsoleHost: consoleIp,
-            AccountId: accountId,
-            Passcode: passcode,
-            ClientDeviceId: clientId,
-            Platform: platform);
-
-        // No shape rule knows a passcode, or an account id in this form.
-        LabOutput.Redactor.Deny(passcode);
-        LabOutput.Redactor.Deny(accountId);
-        WarnSecretsFollow();
-        Console.WriteLine($"pairing {platform} at {consoleIp} (passcode {passcode}, account {accountId}, client-type {Convert.ToHexString(clientId).ToLowerInvariant()})...");
-        var client = new HalyardRegistrationClient(cipher);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        HalyardRegistrationResult result = await client.RegisterAsync(request, cts.Token);
-
-        if (!result.Succeeded)
-        {
-            Console.Error.WriteLine($"registration FAILED: {result.FailureReason}");
-            return 1;
-        }
-
-        HalyardPairingRecord rec = result.Record!;
-        string registKeyAscii = System.Text.Encoding.ASCII.GetString(rec.RegistrationKey);
-        string registKeyHex = Convert.ToHexString(rec.RegistrationKey).ToLowerInvariant();
-
-        // An ASCII-hex registration key's hex is all digits, which the redactor's hex rule doesn't catch.
-        LabOutput.Redactor.Deny(registKeyAscii);
-        LabOutput.Redactor.Deny(registKeyHex);
-        LabOutput.Redactor.Deny(Convert.ToHexString(rec.Companion));
-        WarnSecretsFollow();
-        Console.WriteLine("registration SUCCEEDED — pairing record:");
-        Console.WriteLine($"  registkey (ascii): {registKeyAscii}");
-        Console.WriteLine($"  registkey (hex)  : {registKeyHex}");
-        Console.WriteLine($"  companion (RP-Key): {Convert.ToHexString(rec.Companion).ToLowerInvariant()}");
-        Console.WriteLine($"  keytype          : {rec.KeyType}");
-        Console.WriteLine("  (persist rec.Serialize() as the credential blob for later sessions)");
-        return 0;
-    }
-
-    /// <summary>
-    /// <c>register --engine native</c>: through <see cref="NativeConsoleRegistrar"/>, the object the app builds.
-    /// A PS5 pairs as <see cref="NativeConsoleRegistrar.PairPs5AsV2ByDefault"/> says (v2) unless <c>v1</c> or
-    /// <c>v2</c> is given; the managed path always asks a PS5 for v2. The engine supplies its own client id, so
-    /// <c>clientIdHex</c> is ignored here.
-    /// </summary>
-    private static async Task<int> RegisterNativeAsync(string[] args)
-    {
         string consoleIp = args[1];
         bool ps4 = args.Any(a => a.Equals("ps4", StringComparison.OrdinalIgnoreCase));
         bool? v2 = args.Any(a => a.Equals("v2", StringComparison.OrdinalIgnoreCase)) ? true
@@ -186,25 +110,13 @@ internal static class LabCommands
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("usage: accountpair <consoleIp> <duid> [ps4|ps5] [--frames] [--hello=pair|single|addr]");
-            Console.Error.WriteLine("       (run `cloud` to list duids; --hello selects the chunk header's word count)");
+            Console.Error.WriteLine("usage: accountpair <consoleIp> <duid> [ps4|ps5] [--frames]");
+            Console.Error.WriteLine("       (run `cloud` to list duids)");
             return 1;
         }
 
         // Off by default: a frame can carry the encrypted seed and always carries account and device ids.
         bool dumpFrames = args.Any(a => a.Equals("--frames", StringComparison.OrdinalIgnoreCase));
-
-        // Which lookup our hello lands in on the console: `pair` (word count 3) carries port words; `addr`
-        // (count 1) carries none and is matched on the peer address record instead.
-        string helloArg = args.FirstOrDefault(a =>
-            a.StartsWith("--hello=", StringComparison.OrdinalIgnoreCase))?.Split('=', 2)[1] ?? "pair";
-        HalyardControlAddressing addressing = helloArg.ToLowerInvariant() switch
-        {
-            "pair" => HalyardControlAddressing.PortPair,
-            "single" => HalyardControlAddressing.SinglePort,
-            "addr" => HalyardControlAddressing.PeerAddressOnly,
-            _ => throw new ArgumentException($"--hello must be pair, single or addr; got '{helloArg}'."),
-        };
 
         string consoleIp = args[1];
         string duid = args[2];
@@ -221,11 +133,9 @@ internal static class LabCommands
 
         var pairing = new HalyardAccountConsolePairing(
             gateway,
-            options: new HalyardAccountPairingOptions
-            {
-                Log = line => Console.WriteLine($"  · {line}"),
-                HelloAddressing = addressing,
-            },
+            // The engine's association and registration, as the app's.
+            (platform, stun) => NativeAccountRegistration.Open(platform, stun, line => Console.WriteLine($"  · {line}")),
+            options: new HalyardAccountPairingOptions { Log = line => Console.WriteLine($"  · {line}") },
 
             // Every raw push frame, summarised, so a failure shows how far the pairing got.
             observeChannel: channel => channel.FrameReceived += frame =>
@@ -235,13 +145,7 @@ internal static class LabCommands
                 {
                     Console.WriteLine($"    {frame}");
                 }
-            },
-
-            // --engine native: the engine's association and registration, as the app's.
-            // The hello addressing is the managed transport's own setting and does not apply.
-            engineAssociation: LabEngine.Native
-                ? (platform, stun) => NativeAccountRegistration.Open(platform, stun, line => Console.WriteLine($"  · {line}"))
-                : null);
+            });
 
         AccountPairingAvailability availability = pairing.CheckAvailability(family);
         Console.WriteLine($"account pairing: available={availability.Available}  family={family.Key}  ({availability.Detail})");
@@ -255,7 +159,6 @@ internal static class LabCommands
         Console.WriteLine($"this client's device id: {HalyardClientDeviceId.For(new DefaultDeviceIdentity())}");
         Console.WriteLine("the console must be reachable on this network: the seed comes over the cloud, the");
         Console.WriteLine("registration POST does not.");
-        Console.WriteLine($"hello addressing: {addressing} (chunk header word count {(int)addressing})");
 
         ConsoleRegistrationResult result = await pairing.PairAsync(
             new AccountPairingRequest(consoleIp, account.AccountId, duid, family), CancellationToken.None);
@@ -376,14 +279,12 @@ internal static class LabCommands
             return 1;
         }
 
-        HalyardSessionFactory factory = HalyardSessionFactory.CreateDefault(out string cryptoSource);
         bool paired = await HalyardPairingCredentialStore.ForCurrentUser()
             .LoadAsync(consoleIp, CancellationToken.None) is not null;
 
         Console.WriteLine(paired
             ? $"using the stored pairing for {consoleIp}"
             : $"no stored pairing for {consoleIp} - /sess/init will be refused; run `accountpair` first");
-        Console.WriteLine($"session crypto: {(factory.HasRealCrypto ? "real" : "PASSTHROUGH")} - {cryptoSource}");
 
         Func<bool, CancellationToken, Task<string?>>? login = null;
         if (!string.IsNullOrWhiteSpace(passcode))
@@ -399,7 +300,9 @@ internal static class LabCommands
 
         var connector = new HalyardAccountConsoleSession(
             gateway,
-            factory,
+            // The engine's account session, as the app's.
+            (id, address, drive, stun, pin, family) => NativeStreamingSession.ForAccount(
+                id, address, HalyardPairingCredentialStore.ForCurrentUser(), drive, stun, pin, Console.WriteLine, family),
             options: new HalyardAccountPairingOptions { Log = line => Console.WriteLine($"  . {line}") },
             observeChannel: channel => channel.FrameReceived += frame =>
             {
@@ -408,13 +311,7 @@ internal static class LabCommands
                 {
                     Console.WriteLine($"    {frame}");
                 }
-            },
-
-            // --engine native: the engine's account session, as the app's.
-            engineSession: LabEngine.Native
-                ? (id, address, drive, stun, pin, platform) => NativeStreamingSession.ForAccount(
-                    id, address, HalyardPairingCredentialStore.ForCurrentUser(), drive, stun, pin, Console.WriteLine, platform)
-                : null);
+            });
 
         WarnSecretsFollow();
         Console.WriteLine($"connecting to {consoleIp} (duid {duid}) over the account route...");
@@ -477,10 +374,8 @@ internal static class LabCommands
 
         foreach (HalyardDiscoveryProfile profile in HalyardDiscoveryProfile.All)
         {
-            // Under --engine native the engine builds each probe and reads each reply; the sockets are .NET's
-            // either way.
-            var discovery = new HalyardLanDiscoveryService(
-                profile: profile, codec: LabEngine.Native ? NativeDiscoveryCodec.Instance : null);
+            // The engine builds each probe and reads each reply; the sockets are .NET's.
+            var discovery = new HalyardLanDiscoveryService(profile: profile, codec: NativeDiscoveryCodec.Instance);
             var done = new TaskCompletionSource();
             HalyardDiscoveryProfile captured = profile;
             subscriptions.Add(discovery.Discover(CancellationToken.None).Subscribe(
@@ -583,34 +478,9 @@ internal static class LabCommands
         return 0;
     }
 
-    /// <summary>The packets through the passthrough demuxer of the engine <c>--engine</c> chose.</summary>
+    /// <summary>The packets through the engine's passthrough demuxer.</summary>
     private static ReplayCounts Demux(IReadOnlyList<byte[]> packets, bool printFrames)
-    {
-        if (LabEngine.Native)
-        {
-            return LabNativeReplay.Demux(packets, printFrames);
-        }
-
-        var demuxer = new HalyardStreamDemuxer(new PassthroughHalyardSessionCrypto());
-        int video = 0, audio = 0, control = 0;
-        demuxer.VideoFrameReady += f =>
-        {
-            video++;
-            if (printFrames) Console.WriteLine($"  video frame: {f.Payload.Length} bytes, key={f.IsKeyFrame}");
-        };
-        demuxer.AudioFrameReady += f =>
-        {
-            audio++;
-            if (printFrames) Console.WriteLine($"  audio frame: {f.Payload.Length} bytes");
-        };
-        demuxer.ControlPacketReceived += (_, _) => control++;
-        foreach (byte[] packet in packets)
-        {
-            demuxer.Ingest(packet);
-        }
-
-        return new ReplayCounts(video, audio, control);
-    }
+        => LabNativeReplay.Demux(packets, printFrames);
 
     // ---- cloud ----
 
@@ -726,32 +596,18 @@ internal static class LabCommands
     {
         if (args.Length < 2 || !IPAddress.TryParse(args[1], out IPAddress? ip))
         {
-            Console.Error.WriteLine("usage: connect <ip> [ctrlPort] [strmPort] [--passcode=<digits>] [--watch=<seconds>]");
+            Console.Error.WriteLine("usage: connect <ip> [--passcode=<digits>] [--watch=<seconds>]");
             Console.Error.WriteLine("       (the passcode is the console's login passcode, for a locked user;");
             Console.Error.WriteLine("        RIPCORD_CONSOLE_PASSCODE works too)");
             return 1;
         }
 
-        // Positional ports, skipping any --flags.
-        string[] positional = [.. args.Skip(2).Where(a => !a.StartsWith("--", StringComparison.Ordinal))];
-        int ctrlPort = positional.Length >= 1 ? int.Parse(positional[0]) : 9295;
-        int strmPort = positional.Length >= 2 ? int.Parse(positional[1]) : 9296;
-
-        var parameters = new HalyardConnectionParameters(
-            ConsoleId: ip.ToString(),
-            ControlEndpoint: new IPEndPoint(ip, ctrlPort),
-            StreamEndpoint: new IPEndPoint(ip, strmPort));
-
-        // Built through the same factory the app uses: the real control crypto when HalyardControlSecretsLoader
-        // finds its constants (cryptoSource says where), and the per-user credential store.
-        HalyardSessionFactory factory = HalyardSessionFactory.CreateDefault(out string cryptoSource);
         bool paired = await HalyardPairingCredentialStore.ForCurrentUser()
             .LoadAsync(ip.ToString(), CancellationToken.None) is not null;
 
         Console.WriteLine(paired
             ? $"using the stored pairing for {ip}"
             : $"no stored pairing for {ip} - /sess/init will be refused; pair first with `accountpair` or `register`");
-        Console.WriteLine($"session crypto: {(factory.HasRealCrypto ? "real" : "PASSTHROUGH (the console will reject the MAC)")} - {cryptoSource}");
 
         // The console login passcode, for a locked user: from --passcode= or RIPCORD_CONSOLE_PASSCODE, never
         // prompted, so a scripted run cannot hang.
@@ -772,19 +628,11 @@ internal static class LabCommands
             };
         }
 
-        // --engine native: the app's session on the Rust engine, over the same pairing store. The engine takes
-        // only the console's own ports.
-        if (LabEngine.Native && (ctrlPort != 9295 || strmPort != 9296))
-        {
-            Console.Error.WriteLine("connect --engine native uses the console's own ports (9295, 9296); drop the port arguments");
-            return 1;
-        }
+        // The app's session on the Rust engine, over the same pairing store.
+        await using IStreamingSession session = new NativeStreamingSession(
+            ip.ToString(), ip, HalyardPairingCredentialStore.ForCurrentUser(), login, Console.WriteLine);
 
-        await using IStreamingSession session = LabEngine.Native
-            ? new NativeStreamingSession(ip.ToString(), ip, HalyardPairingCredentialStore.ForCurrentUser(), login, Console.WriteLine)
-            : factory.Create(parameters, login);
-
-        Console.WriteLine($"connecting to {ip}:{ctrlPort} (control) / {strmPort} (stream)...");
+        Console.WriteLine($"connecting to {ip}...");
         var config = new SessionConfig(1280, 720, 60, 10_000, VideoCodec.H264, LatencyMode.Balanced);
         SessionHandshakeResult result = await session.ConnectAsync(config, CancellationToken.None);
 
@@ -797,57 +645,7 @@ internal static class LabCommands
             await WatchStreamAsync(session, watch);
         }
 
-        return result.Succeeded ? 0 : 0; // a rejection here is expected until Stage 5; not a lab failure
-    }
-
-    // ---- media + input wiring ----
-
-    public static async Task<int> MediaDemoAsync()
-    {
-        var crypto = new PassthroughHalyardSessionCrypto();
-        var pipeline = new CountingDecodePipeline();
-        var config = new SessionConfig(1280, 720, 60, 10_000, VideoCodec.H264, LatencyMode.Balanced);
-        await pipeline.StartAsync(config, CancellationToken.None);
-
-        // Media path: demuxer -> decode pipeline, fed by synthetic stream packets.
-        var demuxer = new HalyardStreamDemuxer(crypto);
-        demuxer.VideoFrameReady += pipeline.SubmitEncodedVideo;
-        demuxer.AudioFrameReady += pipeline.SubmitEncodedAudio;
-
-        uint seq = 0;
-        demuxer.Ingest(SynthVideo(seq++, 0, 0, 12, Bytes(0x11, 1200)));
-        demuxer.Ingest(SynthVideo(seq++, 0, 1, 12, Bytes(0x22, 300)));
-        demuxer.Ingest(SynthAudio(seq++, Bytes(0x44, 280)));
-        demuxer.Ingest(SynthVideo(seq++, 1, 0, 1, Bytes(0x55, 400)));
-        demuxer.Ingest(SynthVideo(seq++, 2, 0, 1, Bytes(0x66, 400)));
-        Console.WriteLine($"decode pipeline received {pipeline.VideoCount} video, {pipeline.AudioCount} audio frame(s)");
-
-        // Input path: controller frames -> input packets (state type 6, history type 1). The first frame sets
-        // the baseline; the second (buttons and sticks changed) yields both a history and a state packet.
-        var writer = new HalyardInputPacketWriter(crypto);
-        long t0 = DateTime.UtcNow.Ticks;
-        writer.BuildPackets(new ControllerStateFrame(
-            t0, ControllerButtons.None,
-            LeftStickX: 0f, LeftStickY: 0f, RightStickX: 0f, RightStickY: 0f,
-            LeftTrigger: 0f, RightTrigger: 0f, Gyro: null, Accel: null, Touchpad: null));
-        var frame = new ControllerStateFrame(
-            t0 + TimeSpan.TicksPerMillisecond * 5,
-            ControllerButtons.South | ControllerButtons.DPadUp,
-            LeftStickX: 0.5f, LeftStickY: -0.5f, RightStickX: 0f, RightStickY: 0f,
-            LeftTrigger: 0.2f, RightTrigger: 0f, Gyro: null, Accel: null, Touchpad: null);
-        IReadOnlyList<byte[]> packets = writer.BuildPackets(frame);
-
-        bool hasState = false, hasHistory = false;
-        foreach (byte[] p in packets)
-        {
-            Console.WriteLine($"input packet built: {p.Length} bytes, type=0x{p[0]:x2}");
-            hasState |= p[0] == 0x06;
-            hasHistory |= p[0] == 0x01;
-        }
-
-        bool ok = pipeline.VideoCount >= 2 && pipeline.AudioCount >= 1 && hasState && hasHistory;
-        await pipeline.DisposeAsync();
-        return ok ? 0 : 2;
+        return result.Succeeded ? 0 : 1;
     }
 
     // ---- helpers ----
@@ -1122,17 +920,22 @@ internal static class LabCommands
     /// A video packet with no parity units. After the header's 3-byte prefix, each source unit opens with its
     /// 2-byte size extension (zero: no padding), then the slice.
     /// </summary>
+    private const int StreamHeaderLength = 18;
+    private const int KeystreamOffsetAt = 14;
+    private const byte TypeVideo = 0x02;
+    private const byte TypeAudio = 0x03;
+
     private static byte[] SynthVideo(uint seq, ushort frameIndex, byte unitIndex, int unitsTotal, byte[] slice)
     {
-        const int payloadOffset = HalyardStreamHeader.BaseLength + 3;
+        const int payloadOffset = StreamHeaderLength + 3;
         byte[] payload = [0x00, 0x00, .. slice];
         byte[] packet = new byte[payloadOffset + payload.Length];
-        packet[0] = HalyardStreamHeader.TypeVideo;
+        packet[0] = TypeVideo;
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(1), (ushort)seq);   // packet_index
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(3), frameIndex);    // frame_index
         uint packed = ((uint)unitIndex << 21) | ((uint)(unitsTotal - 1) << 10); // parity_units = 0
         BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(5), packed);
-        BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(HalyardStreamHeader.KeystreamOffsetAt), seq * 0x400u);
+        BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(KeystreamOffsetAt), seq * 0x400u);
         payload.CopyTo(packet.AsSpan(payloadOffset));
         return packet;
     }
@@ -1143,13 +946,13 @@ internal static class LabCommands
     /// </summary>
     private static byte[] SynthAudio(uint seq, byte[] payload)
     {
-        const int payloadOffset = HalyardStreamHeader.BaseLength + 2;
+        const int payloadOffset = StreamHeaderLength + 2;
         const byte opus = 5;
         byte[] packet = new byte[payloadOffset + payload.Length];
-        packet[0] = HalyardStreamHeader.TypeAudio;
+        packet[0] = TypeAudio;
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(1), (ushort)seq);
         packet[9] = opus;
-        BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(HalyardStreamHeader.KeystreamOffsetAt), seq * 0x100u);
+        BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(KeystreamOffsetAt), seq * 0x100u);
         payload.CopyTo(packet.AsSpan(payloadOffset));
         return packet;
     }

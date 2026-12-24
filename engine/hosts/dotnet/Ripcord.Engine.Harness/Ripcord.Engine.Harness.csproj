@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The Rust engine reached through its generated bindings, a differential run against the managed engine,
-    and the per-packet benchmark on both (engine-plan.md). Outside Ripcord.slnx: CI runs it from the
-    engine job on every host.
+    The Rust engine reached through its generated bindings, and its per-packet benchmark (engine-plan.md).
+    Outside Ripcord.slnx: CI runs it from the engine job on every host.
 
     The bindings and the platform's key agreement (PlatformEcdh, CNG on Windows) are
     Ripcord.Protocol.Halyard.Native's, the one copy the dotnet client uses too; this harness reaches them
@@ -22,7 +21,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../../../clients/windows/src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj" />
     <ProjectReference Include="../../../../clients/windows/src/Ripcord.Protocol.Halyard.Native/Ripcord.Protocol.Halyard.Native.csproj" />
   </ItemGroup>
 

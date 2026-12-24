@@ -40,8 +40,7 @@ public static class HalyardRegistrationMessage
     /// <c>Np-AccountId</c> or <c>Content-Type</c> header; the account id travels inside the encrypted body.
     /// </summary>
     /// <param name="registrationHmacBase64">
-    /// The v2 PIN-registration <c>RP-Hmac</c> (base64 of <c>HMAC-SHA256(K16_reg, PIN u32 LE)</c>,
-    /// <see cref="Crypto.V2.HalyardV2Registration"/>), or <see langword="null"/> for a v1 registration, which
+    /// The v2 PIN-registration <c>RP-Hmac</c> (base64 of <c>HMAC-SHA256(K16_reg, PIN u32 LE)</c>), or <see langword="null"/> for a v1 registration, which
     /// omits the header. With it the console pairs the client as v2-capable, and the request also carries
     /// <c>RP-SupportCmd</c>. <b>[X]</b> the header encoding (base64 assumed) and its position are unconfirmed
     /// against a console.

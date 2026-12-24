@@ -99,7 +99,7 @@ public class LiveControlVectorTests
 
     private static string LocateFixture()
     {
-        // An explicit override first: the RIPCORD_CONTROL_FIXTURE the production loader honours. Without it
+        // An explicit override first, RIPCORD_CONTROL_FIXTURE. Without it
         // these tests skip whenever the build output lands outside the repo tree.
         string? env = Environment.GetEnvironmentVariable("RIPCORD_CONTROL_FIXTURE");
         if (!string.IsNullOrEmpty(env) && File.Exists(env))

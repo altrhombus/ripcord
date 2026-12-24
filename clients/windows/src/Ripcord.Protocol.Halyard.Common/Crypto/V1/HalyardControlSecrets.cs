@@ -14,10 +14,8 @@ namespace Ripcord.Protocol.Halyard.Common.Crypto.V1;
 ///   selection rule. See <see cref="HalyardFieldContextKeys"/>.</description></item>
 /// </list>
 /// </para>
-/// <c>HalyardControlSecretsLoader</c> (Ripcord.Protocol.Halyard) populates this type from the first source
-/// that exists: the file named by <c>RIPCORD_CONTROL_FIXTURE</c>, <c>control_crypto_vectors.json</c> in the
-/// platform config directory, the same file in a dev tree's captures folder, then the constants bundled
-/// with the build (<c>engine/data/halyard-v1-constants.json</c>; <c>NOTICE</c> describes them).
+/// <c>HalyardInteropConstants</c> populates this type from the constants bundled with the build
+/// (<c>engine/data/halyard-v1-constants.json</c>; <c>NOTICE</c> describes them).
 /// </summary>
 public sealed class HalyardControlSecrets
 {

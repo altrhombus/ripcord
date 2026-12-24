@@ -34,7 +34,6 @@
     <ProjectReference Include="..\Ripcord.Core.Net\Ripcord.Core.Net.csproj" />
     <ProjectReference Include="..\Ripcord.Cloud.Halyard\Ripcord.Cloud.Halyard.csproj" />
     <ProjectReference Include="..\Ripcord.Protocol.Halyard.Common\Ripcord.Protocol.Halyard.Common.csproj" />
-    <ProjectReference Include="..\Ripcord.Protocol.Halyard.Takion\Ripcord.Protocol.Halyard.Takion.csproj" />
   </ItemGroup>
 
 </Project>

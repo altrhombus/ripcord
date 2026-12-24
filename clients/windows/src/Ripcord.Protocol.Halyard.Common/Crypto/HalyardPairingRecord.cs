@@ -31,7 +31,7 @@ public sealed record HalyardPairingRecord(
 
     /// <summary>
     /// Whether the console advertised <c>RP-SupportGcm</c> at registration, i.e. it speaks the v2 control plane.
-    /// It selects the first session's init (<see cref="Crypto.V2.HalyardInitSelection"/>); reconnects are
+    /// It selects the first session's init; reconnects are
     /// driven by <see cref="RolledToken"/>. v1/PS4 pairings leave it false.
     /// </summary>
     public bool SupportsGcm { get; init; }

@@ -3,7 +3,6 @@ using Ripcord.Core.Consoles;
 using Ripcord.Core.Sessions;
 using Ripcord.Presentation.Sessions;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Session;
 using Ripcord.Protocol.Halyard.Transport;
 
 namespace Ripcord.Presentation.Halyard.Sessions;
@@ -18,11 +17,10 @@ public delegate IStreamingSession LocalSessionFactory(
 /// </summary>
 public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
 {
-    private readonly HalyardSessionFactory _factory;
     private readonly Func<IProgress<string>?, HalyardAccountConsoleSession?> _accountSession;
     private readonly Func<bool> _accountAvailable;
     private readonly Func<string, bool> _isOnThisNetwork;
-    private readonly LocalSessionFactory? _localSession;
+    private readonly LocalSessionFactory _localSession;
     private readonly Func<DateTimeOffset> _now;
 
     /// <param name="accountSession">
@@ -36,34 +34,29 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// Whether this build has an account tier, asked when choosing a route. Separate from
     /// <paramref name="accountSession"/> because deciding must not build one.
     /// </param>
-    /// <param name="localSession">
-    /// Builds the LAN route's sessions in place of <paramref name="factory"/>: the Rust engine's session, which
-    /// the app always supplies. Null keeps the managed session, for the lab's comparison runs.
-    /// </param>
+    /// <param name="localSession">Builds the LAN route's sessions.</param>
+    /// <param name="hasInteropConstants">Whether the engine was built with the constants a session needs.</param>
     /// <param name="now">The clock that decides whether a console was paired moments ago; the system's by default.</param>
     public HalyardStreamingSessionSource(
-        HalyardSessionFactory factory,
+        LocalSessionFactory localSession,
         Func<IProgress<string>?, HalyardAccountConsoleSession?> accountSession,
         Func<bool> accountAvailable,
-        string cryptoSource,
+        bool hasInteropConstants,
         Func<string, bool>? isOnThisNetwork = null,
-        LocalSessionFactory? localSession = null,
         Func<DateTimeOffset>? now = null)
     {
         _now = now ?? (() => DateTimeOffset.UtcNow);
-        _factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        _localSession = localSession ?? throw new ArgumentNullException(nameof(localSession));
         _accountSession = accountSession ?? throw new ArgumentNullException(nameof(accountSession));
         _accountAvailable = accountAvailable ?? throw new ArgumentNullException(nameof(accountAvailable));
         _isOnThisNetwork = isOnThisNetwork ?? DefaultIsOnThisNetwork;
-        _localSession = localSession;
 
-        Availability = factory.HasRealCrypto
-            ? new StreamingAvailability(true, cryptoSource)
+        Availability = hasInteropConstants
+            ? new StreamingAvailability(true, "bundled interop constants")
             : new StreamingAvailability(
                 false,
                 "Streaming needs the protocol's control-plane constants, which are normally bundled with the "
-                + "build. This build either omitted them (BundleInteropConstants=false) or has a broken "
-                + $"override.{Environment.NewLine}{Environment.NewLine}Detail: {cryptoSource}");
+                + "build. This build omitted them (BundleInteropConstants=false).");
     }
 
     /// <inheritdoc />
@@ -134,7 +127,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
 
     private static bool DefaultIsOnThisNetwork(string host)
         => IPAddress.TryParse(host, out IPAddress? address)
-           && HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(address);
+           && HalyardLocalNetwork.SharesSubnetWithLocalInterface(address);
 
     /// <inheritdoc />
     public async Task<IStreamingSession> OpenAsync(
@@ -154,8 +147,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                     $"'{console.Host}' is not an address this console can be reached at.");
             }
 
-            IStreamingSession Open() => _localSession?.Invoke(console.Id, address, loginPin)
-                ?? _factory.Create(console.Id, address, loginPinProvider: loginPin);
+            IStreamingSession Open() => _localSession(console.Id, address, loginPin);
 
             // A console paired moments ago can refuse for a few seconds; such a connect tries once more.
             IStreamingSession session = FreshPairingSession.IsFresh(console.PairedUtc, _now())

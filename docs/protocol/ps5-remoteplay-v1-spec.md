@@ -59,7 +59,7 @@ them (needs `pip install cryptography`); each prints `OK`:
 | `/sess/ctrl` field encryption | `rp_auth_reimpl.py` | full `RP-Auth`+`RP-OSType` reproduce wire-confirmed values **[V]** |
 | Streaminfo config | `streaminfo_reimpl.py` | `AES-128-OFB(out1)` regenerates the captured keystream **[V]** |
 | Stream key schedule + GMAC | `stream_crypto_reimpl.py` | ECDH→KDF→per-packet GMAC round-trip + rotation **[C]** |
-| Stream key derivation vs hardware | `LiveStreamKeyVectorTests` | `DeriveDirection` reproduces the dumped console send/recv keys **[V]**; the engine's is `derive_direction`, `engine/ripcord-proto/src/stream/key_schedule.rs` |
+| Stream key derivation vs hardware | `dumped_console_keys_reproduce` | `derive_direction` (`engine/ripcord-proto/src/stream/key_schedule.rs`) reproduces the dumped console send/recv keys **[V]** |
 | Registration framing | `RegistrationMessageTests` | endpoint/token/HTTP framing + pairing-record parse (structural, synthetic) **[C]**; body cipher **[I]** |
 
 `kdf_reimpl.py` needs the client control library beside it (gitignored). Protobuf schema:
@@ -652,7 +652,7 @@ aes_key = block[0:16]      base_iv = block[16:32]                  # AES-128
 > that produced wrong keys. Corrected by brute-forcing the KDF structure against a real console, then
 > confirming byte-for-byte: with the full 66-byte P-521 X as the HMAC key and the dumped 16-byte
 > `handshakeKey`, `DeriveDirection` reproduces **both** the console's client→server (`dir 2`) and
-> server→client (`dir 3`) AES key + base IV exactly (`LiveStreamKeyVectorTests`). This closes the last
+> server→client (`dir 3`) AES key + base IV exactly (`dumped_console_keys_reproduce`). This closes the last
 > unvalidated step of the stream key agreement — §5.2/§5.3/§5.4 are now all [V] end to end. The engine's
 > derivation is `derive_direction`, `engine/ripcord-proto/src/stream/key_schedule.rs`.
 
@@ -1107,13 +1107,13 @@ Corroborating detail:
 
 **Scope of the claim:** this is the ordering the console and vendor client *do* follow in our sessions. It is
 not evidence that the order is mandatory, nor that a client may not reorder or skip legs —
-`HalyardSenkusha` (the engine's echo packet is `engine/ripcord-proto/src/takion/senkusha.rs`) deliberately
+the engine (`engine/ripcord-proto/src/connect/session.rs`) deliberately
 treats probe failure as non-fatal, which is our design choice, not a
 protocol requirement (§6). The `BANDWIDTH_COMMAND` leg is absent from every capture we hold and stays `[X]`.
 
 ---
 
-## 7. Implementation checklist for `IHalyardSessionCrypto` / the transport
+## 7. Implementation checklist for the session crypto and the transport
 
 Ready to build now (spec complete, test vectors green):
 - [x] Control `/sess/ctrl` field crypto — `kdf_reimpl.py` + `field_iv_reimpl.py` + `rp_auth_reimpl.py`.

@@ -81,7 +81,7 @@ public class ConsoleCandidatesTests
     [Fact]
     public void TheDefaultRouteAddress_IsAnIPv4Address()
         => Assert.True(IPAddress.TryParse(
-               Ripcord.Protocol.Halyard.Transport.HalyardDatagramRegistrationTransport.DefaultRouteAddress(),
+               Ripcord.Protocol.Halyard.Transport.HalyardLocalNetwork.DefaultRouteAddress(),
                out IPAddress? address)
            && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
 

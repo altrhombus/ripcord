@@ -1,35 +1,5 @@
 namespace Ripcord.Protocol.Halyard.Common.Crypto;
 
-/// <summary>
-/// Inputs to the v1 control-plane crypto (the symmetric <c>/sess/ctrl</c> field cipher), from the
-/// <c>/sess/init</c> response and the stored pairing record.
-/// </summary>
-/// <param name="Nonce">The 16-byte RP-Nonce from the console's <c>/sess/init</c> response.</param>
-/// <param name="Companion">The 16-byte companion (the stored RP-Key from pairing).</param>
-/// <param name="CodecSelector">The codec/type selector that helps pick the per-field IV context key.</param>
-/// <param name="VersionSelector">The protocol/version selector that picks the KDF variant + context key.</param>
-public readonly record struct HalyardControlKeyMaterial(
-    ReadOnlyMemory<byte> Nonce,
-    ReadOnlyMemory<byte> Companion,
-    int CodecSelector,
-    int VersionSelector);
-
-/// <summary>
-/// Where a packet's crypto fields sit. A/V packets carry the tag at offset 10 and the keystream offset at 14;
-/// input packets carry the tag at offset 8 and the keystream offset at offset 4 (spec §3, §6.1).
-/// </summary>
-/// <param name="KeystreamOffset">The packet's 64-bit keystream offset (from the header; drives the nonce + rotation).</param>
-/// <param name="TagOffset">Byte offset of the 4-byte GMAC tag within the packet.</param>
-/// <param name="PayloadOffset">Byte offset where the (encrypted) media/input payload begins.</param>
-public readonly record struct HalyardPacketLayout(ulong KeystreamOffset, int TagOffset, int PayloadOffset)
-{
-    /// <summary>A/V (video/audio) packet: tag at offset 10.</summary>
-    public static HalyardPacketLayout Av(ulong keystreamOffset, int payloadOffset) => new(keystreamOffset, 10, payloadOffset);
-
-    /// <summary>Input packet: tag at offset 8, keystream offset at offset 4.</summary>
-    public static HalyardPacketLayout Input(ulong keystreamOffset, int payloadOffset) => new(keystreamOffset, 8, payloadOffset);
-}
-
 /// <summary>Input to first-time registration (obtaining a registration key for this client+console+account).</summary>
 /// <param name="ConsoleId">Discovery identity of the console being paired.</param>
 /// <param name="ConsoleHost">The console's address (registration is HTTP/1.1 over TCP 9295, spec §2.0).</param>
