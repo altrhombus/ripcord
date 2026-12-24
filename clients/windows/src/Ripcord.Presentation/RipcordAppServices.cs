@@ -282,7 +282,20 @@ public sealed class RipcordAppServices
 
         // The scan's subscription is disposed before RediscoverAsync returns, so the list is no longer written.
         cancellationToken.ThrowIfCancellationRequested();
-        return ConsoleSuggestions.OnThisNetwork(paired, answered, listed, [.. Settings.Current.DismissedSuggestionIds()]);
+        string[] dismissed = [.. Settings.Current.DismissedSuggestionIds()];
+        if (DiagnosticTrace is { } trace)
+        {
+            trace($"suggestions: {answered.Count} answered on this network, {listed.Count} on the account");
+            foreach (DiscoveredConsole console in answered)
+            {
+                string verdict = ConsoleSuggestions.WhyNotSuggested(console, paired, listed, dismissed) is { } why
+                    ? "not suggested: " + why
+                    : "suggested";
+                trace($"suggestions: a {ConsoleFamily.ForPlatform(console.Platform).Key}, {(console.IsAwake ? "awake" : "resting")}, {verdict}");
+            }
+        }
+
+        return ConsoleSuggestions.OnThisNetwork(paired, answered, listed, dismissed);
     }
 
     /// <summary>A suggestion for a console on this network: its Add opens the add page at it.</summary>
