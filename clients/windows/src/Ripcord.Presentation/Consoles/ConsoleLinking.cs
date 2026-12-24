@@ -7,7 +7,8 @@ namespace Ripcord.Presentation.Consoles;
 /// <summary>What a card's Link can offer: the account's consoles to pick from, or why there are none.</summary>
 /// <param name="Choices">The account's consoles the card could be linked to.</param>
 /// <param name="Problem">One sentence when there is nothing to pick; null when <paramref name="Choices"/> has some.</param>
-public sealed record ConsoleLinkChoices(IReadOnlyList<CloudConsole> Choices, string? Problem);
+/// <param name="NeedsSignIn">The problem is that nobody is signed in, so the dialog offers the way to Settings.</param>
+public sealed record ConsoleLinkChoices(IReadOnlyList<CloudConsole> Choices, string? Problem, bool NeedsSignIn = false);
 
 /// <summary>
 /// Links a stored console to the account's entry for it by hand, when matching by name couldn't

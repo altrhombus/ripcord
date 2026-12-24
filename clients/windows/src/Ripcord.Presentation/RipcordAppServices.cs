@@ -244,7 +244,8 @@ public sealed class RipcordAppServices
 
     /// <summary>A suggested console's view-model, per surface.</summary>
     public SuggestedConsoleViewModel CreateSuggestion(CloudConsole console, string? where = null)
-        => new(console, ConsoleAdder, Settings, Dispatcher, where);
+        => new(console, ConsoleAdder, Settings, Dispatcher, where,
+            openAccountSettings: () => Shell.ShowSettings(SettingsDestination.Account));
 
     /// <summary>
     /// The consoles on this network to suggest (<see cref="ConsoleSuggestions.OnThisNetwork"/>): one short scan,
@@ -297,7 +298,7 @@ public sealed class RipcordAppServices
         ArgumentNullException.ThrowIfNull(console);
         if (!Account.CanSignIn || !Account.HasStoredSession)
         {
-            return new ConsoleLinkChoices([], Strings.Console_LinkSignIn);
+            return new ConsoleLinkChoices([], Strings.Console_LinkSignIn, NeedsSignIn: true);
         }
 
         IReadOnlyList<CloudConsole> listed;

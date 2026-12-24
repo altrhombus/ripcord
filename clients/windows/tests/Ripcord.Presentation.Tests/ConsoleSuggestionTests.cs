@@ -327,6 +327,30 @@ public class ConsoleSuggestionTests
     }
 
     [Fact]
+    public async Task ASuggestionAddedWhileSignedOut_OffersSettingsForOnePress()
+    {
+        int opened = 0;
+        var suggestion = new SuggestedConsoleViewModel(
+            Listed("duid-lr", "Living room"),
+            Adder(new Scanner(), new Pairing(), new FakeAccountSession(), new InMemoryPairedConsoleStore()),
+            new InMemorySettingsStore(),
+            new ImmediateUiDispatcher(),
+            openAccountSettings: () => opened++);
+
+        await suggestion.AddAsync();
+
+        Assert.Equal(Strings.Suggestion_SignIn, suggestion.State.Note);
+        Assert.Equal(Strings.Session_OpenSettings, suggestion.State.ActionLabel);
+        Assert.Equal(0, opened);
+
+        await suggestion.AddAsync();
+
+        Assert.Equal(1, opened);
+        Assert.Equal(Strings.Suggestion_Add, suggestion.State.ActionLabel);
+        Assert.False(suggestion.State.HasNote);
+    }
+
+    [Fact]
     public void NotNow_IsRemembered_AndSaidOnce()
     {
         var settings = new InMemorySettingsStore();
