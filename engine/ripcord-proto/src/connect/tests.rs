@@ -31,6 +31,8 @@ struct Rig {
     passcodes: Vec<Option<String>>,
     tcp_open: bool,
     closed_sockets: Vec<Socket>,
+    /// The console no longer hears UDP: what the session sends is dropped.
+    deaf: bool,
 }
 
 impl Rig {
@@ -44,6 +46,7 @@ impl Rig {
             passcodes: Vec::new(),
             tcp_open: false,
             closed_sockets: Vec::new(),
+            deaf: false,
         }
     }
 
@@ -56,6 +59,7 @@ impl Rig {
                 match io {
                     Io::UdpOpen { socket, .. } => self.s.on_udp_opened(self.now, socket, 50_000, 1 << 20),
                     Io::UdpClose(socket) => self.closed_sockets.push(socket),
+                    Io::UdpSend { .. } if self.deaf => {}
                     Io::UdpSend { socket, to, data } => {
                         for reply in self.c.on_udp(to.port, &data) {
                             let from = Endpoint::new(CONSOLE, to.port);
@@ -597,6 +601,30 @@ fn a_lost_frame_is_reported_as_corrupt_and_repaired() {
     assert!(r.c.stream_messages.contains(&tc::CORRUPT_FRAME));
     r.run_until(|_| false, 300_000);
     assert!(r.c.idr_requests > asked, "and a keyframe asked for");
+}
+
+#[cfg(feature = "interop-constants")]
+#[test]
+fn a_console_that_stops_acknowledging_ends_the_session_in_thirty_seconds() {
+    let mut r = Rig::new(config(), ScriptedLanConsole::new(true));
+    r.s.connect(r.now);
+    r.run_until(Session::is_streaming, 60_000_000);
+    for _ in 0..2 {
+        let k = r.c.video_keyframe().unwrap();
+        r.feed_stream(k);
+    }
+    r.deaf = true;
+    r.c.skip_frames(2);
+    let k = r.c.video_keyframe().unwrap();
+    let sent = r.now;
+    r.feed_stream(k);
+    assert_eq!(r.s.outcome().corrupt_frames_sent, 1, "a reliable message the console never acknowledges");
+    r.run_until(Session::is_ended, 29_000_000);
+    assert!(!r.s.is_ended());
+    r.run_until(Session::is_ended, 2_000_000);
+    assert!(r.s.is_ended());
+    assert_eq!(r.s.outcome().end_reason, Some(EndReason::Timeout));
+    assert!(r.now - sent >= 30_000_000);
 }
 
 #[cfg(feature = "interop-constants")]

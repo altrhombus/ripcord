@@ -995,6 +995,10 @@ impl Session {
         }
         if let Some(s) = self.stream.as_mut() {
             s.handle_timeout(now_us);
+            if s.state() == connection::State::Lost && self.end.is_none() {
+                self.log(LogLevel::Warn, "the console stopped acknowledging the stream's control messages");
+                self.request_end(EndReason::Timeout);
+            }
         }
         if let Some(c) = self.channel.as_mut() {
             c.handle_timeout(now_us);
