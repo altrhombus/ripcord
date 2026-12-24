@@ -94,6 +94,9 @@ internal static class LabCommands
             ClientDeviceId: clientId,
             Platform: platform);
 
+        // No shape rule knows a passcode, or an account id in this form.
+        LabOutput.Redactor.Deny(passcode);
+        LabOutput.Redactor.Deny(accountId);
         WarnSecretsFollow();
         Console.WriteLine($"pairing {platform} at {consoleIp} (passcode {passcode}, account {accountId}, client-type {Convert.ToHexString(clientId).ToLowerInvariant()})...");
         var client = new HalyardRegistrationClient(cipher);
@@ -107,10 +110,17 @@ internal static class LabCommands
         }
 
         HalyardPairingRecord rec = result.Record!;
+        string registKeyAscii = System.Text.Encoding.ASCII.GetString(rec.RegistrationKey);
+        string registKeyHex = Convert.ToHexString(rec.RegistrationKey).ToLowerInvariant();
+
+        // An ASCII-hex registration key's hex is all digits, which the redactor's hex rule doesn't catch.
+        LabOutput.Redactor.Deny(registKeyAscii);
+        LabOutput.Redactor.Deny(registKeyHex);
+        LabOutput.Redactor.Deny(Convert.ToHexString(rec.Companion));
         WarnSecretsFollow();
         Console.WriteLine("registration SUCCEEDED — pairing record:");
-        Console.WriteLine($"  registkey (ascii): {System.Text.Encoding.ASCII.GetString(rec.RegistrationKey)}");
-        Console.WriteLine($"  registkey (hex)  : {Convert.ToHexString(rec.RegistrationKey).ToLowerInvariant()}");
+        Console.WriteLine($"  registkey (ascii): {registKeyAscii}");
+        Console.WriteLine($"  registkey (hex)  : {registKeyHex}");
         Console.WriteLine($"  companion (RP-Key): {Convert.ToHexString(rec.Companion).ToLowerInvariant()}");
         Console.WriteLine($"  keytype          : {rec.KeyType}");
         Console.WriteLine("  (persist rec.Serialize() as the credential blob for later sessions)");
