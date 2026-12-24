@@ -63,7 +63,7 @@ public static class ConsoleSuggestions
 
     /// <summary>
     /// Why a console that answered is not suggested, or null when it is. For the diagnostic trace: it names
-    /// the rule, never the console. The order is <see cref="OnThisNetwork"/>'s.
+    /// the rule, never the console.
     /// </summary>
     public static string? WhyNotSuggested(
         DiscoveredConsole found,
@@ -72,6 +72,17 @@ public static class ConsoleSuggestions
         IReadOnlyCollection<string> dismissed)
     {
         ArgumentNullException.ThrowIfNull(found);
+
+        // Added first: it is the usual reason, and an added console can also be dismissed or on the account.
+        if (paired.FirstOrDefault(p => IsAdded(p, found)) is { } added)
+        {
+            return string.Equals(added.HostId, found.Id, StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(added.Id, found.Id, StringComparison.OrdinalIgnoreCase)
+                ? "it is added already (same id)"
+                : string.Equals(added.Host, found.IpAddress.ToString(), StringComparison.OrdinalIgnoreCase)
+                    ? "an added console has its address"
+                    : "an added console of its family has its name";
+        }
 
         if (found.Id is not { Length: > 0 })
         {
@@ -93,18 +104,7 @@ public static class ConsoleSuggestions
             return "a console on the account has its name, so the account's suggestion stands for it";
         }
 
-        PairedConsole? added = paired.FirstOrDefault(p => IsAdded(p, found));
-        if (added is null)
-        {
-            return null;
-        }
-
-        return string.Equals(added.HostId, found.Id, StringComparison.OrdinalIgnoreCase)
-               || string.Equals(added.Id, found.Id, StringComparison.OrdinalIgnoreCase)
-            ? "it is added already (same id)"
-            : string.Equals(added.Host, found.IpAddress.ToString(), StringComparison.OrdinalIgnoreCase)
-                ? "an added console has its address"
-                : "an added console of its family has its name";
+        return null;
     }
 
     /// <summary>
