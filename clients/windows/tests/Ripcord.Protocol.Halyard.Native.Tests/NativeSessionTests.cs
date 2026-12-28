@@ -169,6 +169,20 @@ public sealed class NativeSessionTests
     }
 
     [Fact]
+    public void APs4ThatEndsTheSessionOverAResolutionAbove720p_SaysSo()
+    {
+        RipcordClientResult refused = Result(RipcordClientEnd.ConsoleClosed, RipcordClientStage.StreamKeys);
+
+        Assert.Equal(
+            (NativeStreamingSession.Ps4RefusedResolution, SessionFailureKind.Permanent),
+            NativeStreamingSession.Failure(refused, ps4Above720p: true));
+        Assert.Equal(SessionFailureKind.EndedByConsole, NativeStreamingSession.Failure(refused).Kind);
+        Assert.Equal(
+            SessionFailureKind.EndedByConsole,
+            NativeStreamingSession.Failure(Result(RipcordClientEnd.ConsoleClosed, RipcordClientStage.SignedIn), ps4Above720p: true).Kind);
+    }
+
+    [Fact]
     public void FailuresSayWhatWasHappeningAndWhetherToRetry()
     {
         (string reason, SessionFailureKind kind) = NativeStreamingSession.Failure(Result(RipcordClientEnd.Timeout, RipcordClientStage.SessionReady));

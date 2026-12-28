@@ -455,7 +455,7 @@ public sealed class NativeStreamingSession : IStreamingSession
             {
                 (string reason, SessionFailureKind kind) = _fault is { } fault
                     ? ($"The session failed inside the app: {fault.Message}", SessionFailureKind.Retryable)
-                    : Failure(result);
+                    : Failure(result, ps4Above720p: !_isPs5 && request.Config.Height > 720);
                 Trace($"engine: connect ended at {result.stage}, {result.end_reason}");
                 _handshake!.TrySetResult(new SessionHandshakeResult(false, reason, kind)
                 {
@@ -922,8 +922,18 @@ public sealed class NativeStreamingSession : IStreamingSession
     // ---- what the session's result means, in words ----
 
     /// <summary>Why a connect that did not reach the stream failed, and whether trying again could help.</summary>
-    internal static (string Reason, SessionFailureKind Kind) Failure(RipcordClientResult r)
+    /// <summary>Asked of a PS4 that cannot do it, the console ends the session as the stream's keys are exchanged.</summary>
+    internal const string Ps4RefusedResolution =
+        "This PS4 ended the session when asked for a resolution above 720p. Only a PS4 Pro streams at 1080p: "
+        + "choose 720p in Settings for this console.";
+
+    internal static (string Reason, SessionFailureKind Kind) Failure(RipcordClientResult r, bool ps4Above720p = false)
     {
+        if (ps4Above720p && r is { end_reason: RipcordClientEnd.ConsoleClosed, stage: RipcordClientStage.StreamKeys })
+        {
+            return (Ps4RefusedResolution, SessionFailureKind.Permanent);
+        }
+
         string during = Doing(r.stage);
         return r.end_reason switch
         {
