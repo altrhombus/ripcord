@@ -149,8 +149,17 @@ fn launch_specs(k: &mut Kat, s: &mut DerivedBytes) {
         let handshake_key = s.next16();
         // `launchspec1` is the single-resolution form.
         for single_resolution in [false, true] {
-            let params =
-                launch_spec::Params { width, height, fps, bitrate_kbps, mtu, rtt_ms, hevc, hdr, single_resolution };
+            let params = launch_spec::Params {
+                width,
+                height,
+                fps,
+                bitrate_kbps,
+                mtu,
+                rtt_ms,
+                hevc,
+                hdr,
+                single_resolution,
+            };
             let json = launch_spec::build(&params, &handshake_key);
             k.line(format!(
                 "launchspec{} {width} {height} {fps} {bitrate_kbps} {mtu} {rtt_ms} {} {} {} {}",

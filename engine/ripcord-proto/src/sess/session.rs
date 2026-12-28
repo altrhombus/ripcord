@@ -194,7 +194,8 @@ impl ControlSession {
 /// else is not an id.
 fn session_id(payload: &[u8]) -> Option<Vec<u8>> {
     let (&len, id) = payload.split_first()?;
-    (usize::from(len) == id.len() && !id.is_empty() && id.iter().all(u8::is_ascii_graphic)).then(|| id.to_vec())
+    (usize::from(len) == id.len() && !id.is_empty() && id.iter().all(u8::is_ascii_graphic))
+        .then(|| id.to_vec())
 }
 
 // An inert build compiles out the tests that need the bundled constants.
