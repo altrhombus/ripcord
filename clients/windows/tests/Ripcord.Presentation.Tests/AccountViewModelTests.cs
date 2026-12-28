@@ -156,6 +156,17 @@ public class AccountViewModelTests
     }
 
     [Fact]
+    public void BeginSignIn_LeavesNothingBusy_SoAClosedSignInPageNeedsNoAnswer()
+    {
+        AccountViewModel vm = Build(new FakeAccountSession());
+
+        Assert.NotNull(vm.BeginSignIn());
+
+        Assert.False(vm.State.IsBusy);
+        Assert.Equal(AccountStep.SignedOut, vm.State.Step);
+    }
+
+    [Fact]
     public async Task CompleteSignIn_ThatFails_ReportsThroughStateRatherThanThrowing()
     {
         // Called from a web-view navigation handler, where an escaping exception has nowhere to go.
