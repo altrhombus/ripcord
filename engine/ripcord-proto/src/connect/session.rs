@@ -2168,7 +2168,8 @@ impl Session {
                 };
                 let Some(neg) = self.negotiator.take() else { return true };
                 if tc::parse_session_reply(&reply).is_some_and(|r| !r.encrypted_key_accepted) {
-                    self.log(LogLevel::Warn, "SESSION_REPLY: the console did not accept the session key");
+                    // [X] what the flag reports; seen when a PS4 was offered a resolution ladder (§4.3).
+                    self.log(LogLevel::Warn, "SESSION_REPLY: encryptedKeyAccepted is false");
                 }
                 match neg.accept_reply(&reply, self.ecdh.as_ref()) {
                     Ok(keys) => {
@@ -2628,9 +2629,9 @@ impl Session {
             .map_or(DECLARED_MTU, |m| m.saturating_sub(MTU_OVERHEAD).clamp(DECLARED_MTU_MIN, DECLARED_MTU))
     }
 
-    /// PROBE_REPORT is required: without it a console on the rendezvous route never sends STREAM_READY and
-    /// answers SESSION_REQUEST with no key, and some on the LAN answer `encryptedKeyAccepted` false and
-    /// never describe the stream. Which slot means what is [X].
+    /// PROBE_REPORT is required on the rendezvous route: without it the console never sends STREAM_READY
+    /// and answers SESSION_REQUEST with no key. On the LAN it is sent because the vendor sends it. Which
+    /// slot means what is [X].
     fn send_probe_report(&mut self) {
         let (mtu, rtt) = self.declared();
         let report = ctrl::probe_report_plaintext(self.cfg.bitrate_kbps as u32, mtu, f64::from(rtt));
@@ -2725,8 +2726,7 @@ impl Session {
         let mut fill = move |b: &mut [u8]| {
             random.fill(b);
         };
-        // The request's session key is the id the console sent on the control channel (§4.3). A console
-        // given another answers `encryptedKeyAccepted` false and never describes the stream.
+        // The request's session key is the id the console sent on the control channel (§4.3).
         let session_key = self
             .control
             .session()
