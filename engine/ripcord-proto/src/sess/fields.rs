@@ -4,6 +4,8 @@
 //! RP-StreamingType 4. Anything encrypted later on the same connection, the login passcode first, continues
 //! from there. Restarting it reuses an IV.
 
+use crate::halyard::control::ControlField;
+
 pub const COUNTER_AUTH: u64 = 0;
 pub const COUNTER_DID: u64 = 1;
 pub const COUNTER_OS_TYPE: u64 = 2;
@@ -11,6 +13,18 @@ pub const COUNTER_START_BITRATE: u64 = 3;
 pub const COUNTER_STREAMING_TYPE: u64 = 4;
 /// The console's own frames on the channel start at 1.
 pub const COUNTER_CONSOLE_START: u64 = 1;
+/// The console's `RP-Server-Type` in the /sess/ctrl answer is sealed at its counter 0.
+pub const COUNTER_SERVER_TYPE: u64 = 0;
+
+/// `RP-Server-Type` of a PS4 that is not a Pro [W]; a Pro answered 1 and a PS5 2 (§4.3).
+pub const SERVER_TYPE_PS4: u8 = 0;
+
+/// The value of a decoded `RP-Server-Type`: 16 bytes, the first the type and the rest zero. Anything else
+/// is not read.
+pub fn server_type(field: &ControlField, mut sealed: Vec<u8>) -> Option<u8> {
+    field.decrypt(COUNTER_SERVER_TYPE, &mut sealed);
+    (sealed.len() == 16 && sealed[1..].iter().all(|&b| b == 0)).then(|| sealed[0])
+}
 
 /// Where the login passcode lands: after the headers actually sent. PS5 sends five (0 to 4), so 5; PS4
 /// sends four, so 4. [C] from a hook on our own vendor client's field cipher.
@@ -48,4 +62,26 @@ pub fn os_type_plaintext(major: i32, minor: i32) -> Vec<u8> {
 /// RP-StartBitrate and RP-StreamingType: a little-endian i32.
 pub fn int32le_plaintext(value: i32) -> [u8; 4] {
     value.to_le_bytes()
+}
+
+#[cfg(all(test, feature = "interop-constants"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_type_is_one_byte_and_fifteen_zeros_at_the_consoles_counter_0() {
+        let field = ControlField::new(&[3; 16], &[4; 16], 2, 1).unwrap();
+        let seal = |plain: [u8; 16], counter| {
+            let mut sealed = plain.to_vec();
+            field.encrypt(counter, &mut sealed);
+            sealed
+        };
+        let mut pro = [0u8; 16];
+        pro[0] = 1;
+
+        assert_eq!(server_type(&field, seal([0; 16], COUNTER_SERVER_TYPE)), Some(SERVER_TYPE_PS4));
+        assert_eq!(server_type(&field, seal(pro, COUNTER_SERVER_TYPE)), Some(1));
+        assert_eq!(server_type(&field, seal(pro, 1)), None);
+        assert_eq!(server_type(&field, vec![0; 4]), None);
+    }
 }

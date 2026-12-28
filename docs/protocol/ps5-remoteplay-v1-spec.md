@@ -380,6 +380,14 @@ leg straight to :9297 and expects Takion there immediately; on `3` it instead of
 through the cloud, which the client must answer and prelude first. Declaring `1` while taking the rendezvous
 route makes the console wait for a leg that will never open on those terms.
 
+**The console's `RP-Server-Type`, in its `/sess/ctrl` answer, names its kind `[W]` (2026-12-28).** It is 16
+bytes under the field cipher at the console's counter 0: one byte, then fifteen zeros. A PS4 that is not a Pro
+answered `0`, a PS4 Pro `1` and a PS5 `2`, one console of each. The `0` console ends a session whose launch
+spec asks for more than 1280x720 (§4.3) and the `1` console streams 1920x1080; that `0` covers every PS4 that
+is not a Pro is `[X]`.
+
+*Evidence:* the 2026-12-28 hardware run of the engine against the authors' three consoles.
+
 ---
 
 ## 3. Streaming transport (Takion over UDP)  **[V]/[C]**
