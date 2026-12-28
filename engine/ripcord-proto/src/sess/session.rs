@@ -43,6 +43,8 @@ pub struct ControlSession {
     outbox: VecDeque<Vec<u8>>,
     session_ready: bool,
     session_id: Option<Vec<u8>>,
+    /// The SESSION_ID payload's length, and the counter it read as an id at, when it did.
+    session_id_seen: Option<(usize, Option<u64>)>,
     /// Resynchronisations and the bytes they discarded; should stay zero.
     pub resyncs: u64,
     pub resync_discarded: u64,
@@ -60,6 +62,7 @@ impl ControlSession {
             outbox: VecDeque::new(),
             session_ready: false,
             session_id: None,
+            session_id_seen: None,
             resyncs: 0,
             resync_discarded: 0,
         }
@@ -67,6 +70,11 @@ impl ControlSession {
 
     pub fn session_ready(&self) -> bool {
         self.session_ready
+    }
+
+    /// The SESSION_ID payload's length and the counter it read as an id at, for the log.
+    pub fn session_id_seen(&self) -> Option<(usize, Option<u64>)> {
+        self.session_id_seen
     }
 
     /// The id SESSION_ID carried: what the stream's SESSION_REQUEST names as its session key.
@@ -165,7 +173,15 @@ impl ControlSession {
             },
             ctrl::SESSION_ID => {
                 self.session_ready = true;
-                self.session_id = plaintext.as_deref().and_then(session_id);
+                // An id is self-evident (a length byte, then that many printable characters), so when the
+                // expected counter does not yield one the nearby counters are tried [X].
+                let found = std::iter::once(counter).chain(0..16).find_map(|c| {
+                    let mut p = payload.clone();
+                    self.field.decrypt(c, &mut p);
+                    session_id(&p).map(|id| (id, c))
+                });
+                self.session_id_seen = Some((payload.len(), found.as_ref().map(|f| f.1)));
+                self.session_id = found.map(|f| f.0);
                 Event::SessionReady
             }
             ctrl::STREAM_READY => Event::StreamReady,

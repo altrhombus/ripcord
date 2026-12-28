@@ -2167,6 +2167,9 @@ impl Session {
                     return false;
                 };
                 let Some(neg) = self.negotiator.take() else { return true };
+                if tc::parse_session_reply(&reply).is_some_and(|r| !r.encrypted_key_accepted) {
+                    self.log(LogLevel::Warn, "SESSION_REPLY: the console did not accept the session key");
+                }
                 match neg.accept_reply(&reply, self.ecdh.as_ref()) {
                     Ok(keys) => {
                         self.keys = Some(keys);
@@ -2728,6 +2731,15 @@ impl Session {
             .session()
             .and_then(|s| s.session_id())
             .map_or_else(|| negotiator::DEFAULT_SESSION_KEY.to_vec(), <[u8]>::to_vec);
+        if let Some((len, at)) = self.control.session().and_then(|s| s.session_id_seen()) {
+            self.log(
+                LogLevel::Info,
+                match at {
+                    Some(c) => format!("session key: the console's id, {} characters, read at counter {c}", session_key.len()),
+                    None => format!("session key: the constant; the SESSION_ID payload of {len} bytes did not read as an id"),
+                },
+            );
+        }
         let begun = Negotiator::begin_with(
             version,
             &handshake_key,
