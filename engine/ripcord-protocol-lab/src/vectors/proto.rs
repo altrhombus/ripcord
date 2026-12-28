@@ -147,25 +147,29 @@ fn launch_specs(k: &mut Kat, s: &mut DerivedBytes) {
     ];
     for (width, height, fps, bitrate_kbps, mtu, rtt_ms, hevc, hdr) in cases {
         let handshake_key = s.next16();
-        let params = launch_spec::Params {
-            width,
-            height,
-            fps,
-            bitrate_kbps,
-            mtu,
-            rtt_ms,
-            hevc,
-            hdr,
-            single_resolution: false,
-        };
-        let json = launch_spec::build(&params, &handshake_key);
-        k.line(format!(
-            "launchspec {width} {height} {fps} {bitrate_kbps} {mtu} {rtt_ms} {} {} {} {}",
-            u8::from(hevc),
-            u8::from(hdr),
-            hex(&handshake_key),
-            hex(json.as_bytes())
-        ));
+        // `launchspec1` is the single-resolution form.
+        for single_resolution in [false, true] {
+            let params = launch_spec::Params {
+                width,
+                height,
+                fps,
+                bitrate_kbps,
+                mtu,
+                rtt_ms,
+                hevc,
+                hdr,
+                single_resolution,
+            };
+            let json = launch_spec::build(&params, &handshake_key);
+            k.line(format!(
+                "launchspec{} {width} {height} {fps} {bitrate_kbps} {mtu} {rtt_ms} {} {} {} {}",
+                if single_resolution { "1" } else { "" },
+                u8::from(hevc),
+                u8::from(hdr),
+                hex(&handshake_key),
+                hex(json.as_bytes())
+            ));
+        }
     }
     k.blank();
 }

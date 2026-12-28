@@ -97,8 +97,20 @@ size_t halyard_launch_spec_build(const halyard_launch_spec_params *params,
         return 0;
     out[0] = '\0';
 
-    if (halyard_launch_spec_resolutions(params->width, params->height, params->fps,
-                                        ladder, sizeof(ladder)) == 0) {
+    if (params->single_resolution) {
+        size_t ladder_length = 0;
+
+        append(ladder, sizeof(ladder), &ladder_length, "{\"resolution\":{\"width\":");
+        append_int(ladder, sizeof(ladder), &ladder_length, params->width);
+        append(ladder, sizeof(ladder), &ladder_length, ",\"height\":");
+        append_int(ladder, sizeof(ladder), &ladder_length, params->height);
+        append(ladder, sizeof(ladder), &ladder_length, "},\"maxFps\":");
+        append_int(ladder, sizeof(ladder), &ladder_length, params->fps);
+        append(ladder, sizeof(ladder), &ladder_length, ",\"score\":10}");
+        if (ladder_length > sizeof(ladder))
+            return 0;
+    } else if (halyard_launch_spec_resolutions(params->width, params->height, params->fps,
+                                               ladder, sizeof(ladder)) == 0) {
         return 0;
     }
     if (rc_base64_encode(handshake_key, 16, handshake_b64, sizeof(handshake_b64)) == 0)

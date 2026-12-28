@@ -2083,6 +2083,7 @@ static int stream_session_exchange(const halyard_pairing_record *rec,
     params.rtt_ms = g_measured_rtt_ms;   /* 0 if the echo probe did not get a majority */
     params.is_hevc = 0;  /* H.264 only                                            */
     params.is_hdr = 0;
+    params.single_resolution = !rec->is_ps5;
 
     out->asked_width = params.width;
     out->asked_height = params.height;
