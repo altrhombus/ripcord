@@ -13,7 +13,7 @@
     <comment>Title of the sign-in dialog. 'PlayStation Network' is a product name - do not translate.</comment>
   </data>
   <data name="AccountSignInDialog_Disclaimer.Text" xml:space="preserve">
-    <value>This is Sony's own sign-in page. Ripcord never sees your password — it receives only a sign-in token when you're done.</value>
+    <value>This is Sony's own sign-in page. Ripcord never sees your password. It receives only a sign-in token when you're done.</value>
     <comment>Reassurance above an embedded vendor sign-in page. 'Sony' and 'Ripcord' are names - do not translate.</comment>
   </data>
   <data name="AccountSignInDialog_Loading.Text" xml:space="preserve">
@@ -181,7 +181,7 @@
     <comment>Static text on the add-a-console flow.</comment>
   </data>
   <data name="AddConsolePage_NumericIdBehindPsn.Text" xml:space="preserve">
-    <value>The numeric id behind your PSN account — not your online ID or email address. Signing in fills it in for you.</value>
+    <value>The numeric id behind your PSN account, not your online ID or email address. Signing in fills it in for you.</value>
     <comment>Static text on the add-a-console flow.</comment>
   </data>
   <data name="AddConsolePage_Paired.Text" xml:space="preserve">
@@ -233,7 +233,7 @@
     <comment>Static text on the console list (the home screen).</comment>
   </data>
   <data name="ConsolesPage_AddConsoleOnceStays.Text" xml:space="preserve">
-    <value>Ripcord finds your console on your network — keep both on the same Wi‑Fi or wired connection. Add it once and it stays paired.</value>
+    <value>Ripcord finds your console on your network. Keep both on the same Wi‑Fi or wired connection. Add it once and it stays paired.</value>
     <comment>Static text on the console list (the home screen). Ripcord is a product or standard name - do not translate.</comment>
   </data>
   <data name="ConsolesPage_Consoles.Text" xml:space="preserve">
@@ -285,7 +285,7 @@
     <comment>The label on a control on the key-bindings page. Keep it short; it sits on a control.</comment>
   </data>
   <data name="KeyBindingsPage_EscapeFFStay.Text" xml:space="preserve">
-    <value>Escape, F3 and F11 stay with the app — leave the stream, diagnostics, fullscreen — and cannot be bound.</value>
+    <value>Escape (leave the stream), F3 (diagnostics) and F11 (full screen) stay with the app and cannot be bound.</value>
     <comment>Static text on the key-bindings page. F3 is a product or standard name - do not translate.</comment>
   </data>
   <data name="KeyBindingsPage_PressChangeThenPress.Text" xml:space="preserve">
@@ -305,7 +305,7 @@
     <comment>Hint on the login passcode dialog, shown when a controller is attached. The controller's buttons type the passcode digits exactly as the console's own passcode screen reads them.</comment>
   </data>
   <data name="LoginPinDialog_ConsoleSignedOutNeeds.Text" xml:space="preserve">
-    <value>Your console is signed out and needs its login passcode — the one set under Settings → Users and Accounts → Login Settings. This is not the pairing code.</value>
+    <value>Your console is signed out and needs its login passcode: the one set under Settings → Users and Accounts → Login Settings. This is not the pairing code.</value>
     <comment>Static text on the pairing-code dialog.</comment>
   </data>
   <data name="LoginPinDialog_EnterConsoleLoginPasscode.CloseButtonText" xml:space="preserve">
@@ -397,7 +397,7 @@
     <comment>Name on the in-stream session page.</comment>
   </data>
   <data name="SessionPage_PsButton.ToolTipService.ToolTip" xml:space="preserve">
-    <value>PS button — hold for the power menu</value>
+    <value>PS button (hold for the power menu)</value>
     <comment>ToolTip on the in-stream session page.</comment>
   </data>
   <data name="SessionPage_Resolution.Text" xml:space="preserve">

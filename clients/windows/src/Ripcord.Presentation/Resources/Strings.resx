@@ -95,11 +95,11 @@
     <comment>Shown on the settings page. {0} is the system error message.</comment>
   </data>
   <data name="Settings_AdapterNoHardwareDecode" xml:space="preserve">
-    <value> — no hardware video decoding</value>
+    <value> (no hardware video decoding)</value>
     <comment>Suffix appended to a graphics adapter's name. Keep the leading space and dash.</comment>
   </data>
   <data name="Settings_AdapterNotDrivingDisplay" xml:space="preserve">
-    <value> — not driving a display (adds a copy each frame)</value>
+    <value> (not driving a display, which adds a copy each frame)</value>
     <comment>Suffix appended to a graphics adapter's name. Keep the leading space and dash.</comment>
   </data>
   <data name="Settings_BitrateMbps" xml:space="preserve">
@@ -139,7 +139,7 @@
     <comment>{0} describes how they are stored.</comment>
   </data>
   <data name="Settings_ExitGestureHeld" xml:space="preserve">
-    <value>Hold {0} ({1} on an Xbox controller) briefly. The PS and Xbox buttons are deliberately not used — they have to reach the console.</value>
+    <value>Hold {0} ({1} on an Xbox controller) briefly. The PS and Xbox buttons are deliberately not used: they have to reach the console.</value>
     <comment>{0} is the button combination as a DualSense names it, {1} the same combination as an Xbox controller names it. Button names and 'PS'/'Xbox' are printed on the controllers - do not translate them.</comment>
   </data>
   <data name="Settings_ExitGestureKeyboard" xml:space="preserve">
@@ -187,7 +187,7 @@
     <comment>Name of one row in the HDR readiness checklist.</comment>
   </data>
   <data name="Settings_HdrCheckedOnConnect" xml:space="preserve">
-    <value>Checked once you connect — the diagnostics overlay (F3) reports what arrived.</value>
+    <value>Checked once you connect. The diagnostics overlay (F3) reports what arrived.</value>
     <comment>Why the console row of the HDR checklist cannot be answered yet. F3 is a key name.</comment>
   </data>
   <data name="Settings_HdrChooseHevc" xml:space="preserve">
@@ -231,7 +231,7 @@
     <comment>Help text under the codec picker. 'HEVC' is a standard name.</comment>
   </data>
   <data name="Settings_HevcUnavailable" xml:space="preserve">
-    <value>HEVC is unavailable on this PC — no HEVC decoder is installed. Takes effect on the next connection.</value>
+    <value>HEVC is unavailable on this PC: no HEVC decoder is installed. Takes effect on the next connection.</value>
     <comment>Help text under the codec picker when no decoder is present.</comment>
   </data>
   <data name="Settings_KeysBound" xml:space="preserve">
@@ -335,7 +335,7 @@
     <comment>Fallback message when pairing fails with no more specific reason.</comment>
   </data>
   <data name="Pairing_NetworkProblem" xml:space="preserve">
-    <value>Couldn't reach PlayStation Network — check your internet connection and try again.</value>
+    <value>Couldn't reach PlayStation Network. Check your internet connection and try again.</value>
     <comment>Shown when a network-level error (push channel, STUN, or the registration socket) interrupts account pairing. These are usually transient, so the message invites a retry.</comment>
   </data>
   <data name="Engine_Unavailable_Title" xml:space="preserve">
@@ -349,7 +349,7 @@ Details: {0}</value>
     <comment>Body of the start-up message box when the engine library can't load. {0} is the technical reason, for a bug report.</comment>
   </data>
   <data name="Pairing_HintAccountRoute" xml:space="preserve">
-    <value>Nothing to do here — the console is confirming this PC with your account, which can take a moment.</value>
+    <value>Nothing to do here. The console is confirming this PC with your account, which can take a moment.</value>
     <comment>Reassurance during account-route pairing, which asks nothing of the user.</comment>
   </data>
   <data name="Pairing_HintCodeRoute" xml:space="preserve">
@@ -373,7 +373,7 @@ Details: {0}</value>
     <comment>Shown when the build has no account credential. 'PlayStation Network' is a product name - do not translate.</comment>
   </data>
   <data name="Pairing_NoCodeNeeded" xml:space="preserve">
-    <value>No code needed — {0} confirms this PC through your account.</value>
+    <value>No code needed. {0} confirms this PC through your account.</value>
     <comment>Shown when the account route means no code is required. {0} is the console's name.</comment>
   </data>
   <data name="Pairing_RemotePlayOff" xml:space="preserve">
@@ -383,7 +383,7 @@ the console, not in the app. {0} is the console's name. The menu path is the CON
 what it says in your language, as with Pairing_ConsoleSteps.</comment>
   </data>
   <data name="Pairing_NoCodeNeededButAwake" xml:space="preserve">
-    <value>No code needed — {0} confirms this PC through your account. Turn the console on first, though: your account isn't allowed to wake it from rest.</value>
+    <value>No code needed. {0} confirms this PC through your account. Turn the console on first, though: your account isn't allowed to wake it from rest.</value>
     <comment>The account route works, with one caveat. Said together rather than as two notes, because the
 reassurance and the condition belong to the same decision: the user is about to press Pair and needs to know
 the console has to be awake for it. Not a refusal - an awake console pairs normally. {0} is the console's
@@ -394,7 +394,7 @@ name.</comment>
     <comment>Shown when the signed-in account does not know this console. The fix is on the console, not in the app.</comment>
   </data>
   <data name="Pairing_NothingAnswered" xml:space="preserve">
-    <value>Nothing answered. The console needs to be switched on, on the same network, and reachable — some networks block the broadcast this uses. Windows Firewall can block the answer too: if Windows asked about Ripcord and it wasn't allowed, or this network is set to Public, allow Ripcord under Windows Security &gt; Firewall &amp; network protection &gt; Allow an app through firewall. You can also enter the console's address instead.</value>
+    <value>Nothing answered. The console needs to be switched on, on the same network, and reachable. Some networks block the broadcast this uses. Windows Firewall can block the answer too: if Windows asked about Ripcord and it wasn't allowed, or this network is set to Public, allow Ripcord under Windows Security &gt; Firewall &amp; network protection &gt; Allow an app through firewall. You can also enter the console's address instead.</value>
     <comment>Shown when a network scan finds no console.</comment>
   </data>
   <data name="Pairing_PickConsole" xml:space="preserve">
@@ -402,7 +402,7 @@ name.</comment>
     <comment>Shown above the list of discovered consoles.</comment>
   </data>
   <data name="Pairing_PickConsoleMixedFamilies" xml:space="preserve">
-    <value>Pick your console. We also found consoles from another family — they're listed too, in case you picked the wrong one.</value>
+    <value>Pick your console. We also found consoles from another family. They're listed too, in case you picked the wrong one.</value>
     <comment>Shown above the results when consoles of more than one family were found. 'Family' means PS5 vs PS4.</comment>
   </data>
   <data name="Pairing_Registering" xml:space="preserve">
@@ -454,7 +454,7 @@ name.</comment>
     <comment>Body of the account panel before signing in - why signing in is worth it.</comment>
   </data>
   <data name="Account_SignInUnavailableBody" xml:space="preserve">
-    <value>Ripcord ships without an account credential, so it can't reach the PlayStation Network. Playing over your local network doesn't need one — pair a console and it will work.</value>
+    <value>Ripcord ships without an account credential, so it can't reach the PlayStation Network. Playing over your local network doesn't need one: pair a console and it will work.</value>
     <comment>Body of the account panel for builds with no credential. 'Ripcord' and 'PlayStation Network' are names - do not translate.</comment>
   </data>
   <data name="Account_SignInUnavailableTitle" xml:space="preserve">
@@ -470,7 +470,7 @@ name.</comment>
     <comment>Body of the account panel once signed in, when no region is known.</comment>
   </data>
   <data name="Account_SignedInWithRegion" xml:space="preserve">
-    <value>Signed in — {0}. Your consoles are listed below, wherever they are.</value>
+    <value>Signed in ({0}). Your consoles are listed below, wherever they are.</value>
     <comment>Body of the account panel once signed in. {0} is the account's country, already in the reader's language (for example "United States").</comment>
   </data>
   <data name="Account_SigningIn" xml:space="preserve">
@@ -800,7 +800,7 @@ Windows Firewall can block the answer too: if this network is set to Public, all
     <comment>Card overflow menu: show what is known about this console.</comment>
   </data>
   <data name="Pairing_SignInSaves" xml:space="preserve">
-    <value>Sign in and Ripcord pairs this console for you — no code to fetch, no account ID to look up, and your consoles can be reached away from home, where your network allows it.</value>
+    <value>Sign in and Ripcord pairs this console for you: no code to fetch, no account ID to look up, and your consoles can be reached away from home, where your network allows it.</value>
     <comment>Invitation under the account-id field when nobody is signed in. Says only what is true and unconditional: signing in fills that field. It must NOT promise that the code is unnecessary — that holds only when the account already knows the console, and it would sit above a box asking for one.</comment>
   </data>
   <data name="Pairing_UseCodeAnyway" xml:space="preserve">
@@ -831,7 +831,7 @@ think the claim above it is conditional.</comment>
     <comment>Quiet link on the pairing step, offering the other route without weighting it.</comment>
   </data>
   <data name="Pairing_UseAccountInstead" xml:space="preserve">
-    <value>Use my account instead — no code needed</value>
+    <value>Use my account instead (no code needed)</value>
     <comment>Quiet link on the pairing step, offering the other route without weighting it.</comment>
   </data>
   <data name="Console_MenuLink" xml:space="preserve">
@@ -935,7 +935,7 @@ think the claim above it is conditional.</comment>
     <comment>Title of the rename dialog.</comment>
   </data>
   <data name="Console_RenameExplanation" xml:space="preserve">
-    <value>Give this console a name you will recognise — useful when you have more than one.</value>
+    <value>Give this console a name you will recognise. Useful when you have more than one.</value>
     <comment>Rename dialog: why you might rename a console.</comment>
   </data>
   <data name="Console_RenameHint" xml:space="preserve">
@@ -1347,7 +1347,7 @@ think the claim above it is conditional.</comment>
     <comment>Hint shown briefly over a stream. {0} names the controller buttons, e.g. "Hold Options + Create + L1 + R1". Esc is the key's name.</comment>
   </data>
   <data name="Session_WindowedHint" xml:space="preserve">
-    <value>Windowed — press F11 for full screen, or Esc again to disconnect</value>
+    <value>Windowed. Press F11 for full screen, or Esc again to disconnect</value>
     <comment>Hint shown after Esc leaves full screen. F11 and Esc are key names.</comment>
   </data>
   <data name="About_Version" xml:space="preserve">
@@ -1407,7 +1407,7 @@ think the claim above it is conditional.</comment>
     <comment>Settings, Account: a console listed from the account.</comment>
   </data>
   <data name="Settings_ConsoleReadyNoWake" xml:space="preserve">
-    <value>Ready, but it can't be woken remotely — turn on Remote Play rest-mode wake on the console.</value>
+    <value>Ready, but it can't be woken remotely. Turn on Remote Play rest-mode wake on the console.</value>
     <comment>Settings, Account: a console listed from the account. Remote Play is a product name - do not translate.</comment>
   </data>
   <data name="Settings_SomeNotLoaded" xml:space="preserve">

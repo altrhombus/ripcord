@@ -29,7 +29,7 @@ public sealed class FocusTrace : IDisposable
     {
         _path = path;
 
-        Write($"==== focus trace: {label} — {DateTimeOffset.Now:O} ====");
+        Write($"==== focus trace: {label}, {DateTimeOffset.Now:O} ====");
 
         FocusManager.GettingFocus += OnGettingFocus;
         FocusManager.LosingFocus += OnLosingFocus;

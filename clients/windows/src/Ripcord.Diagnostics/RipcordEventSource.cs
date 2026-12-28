@@ -94,7 +94,7 @@ public sealed class RipcordEventSource : EventSource
     }
 
     [Event(12, Level = EventLevel.Warning, Keywords = Keywords.Frames,
-        Message = "Backlog {0} frames — resynchronising on the next key frame")]
+        Message = "Backlog {0} frames, resynchronising on the next key frame")]
     public void BacklogResync(int queueDepth)
     {
         if (IsEnabled())

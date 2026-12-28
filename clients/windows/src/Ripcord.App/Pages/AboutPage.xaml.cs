@@ -118,7 +118,7 @@ public sealed partial class AboutPage : Page
             DecodeNoteText.Text = failure;
             DecodeNoteText.Visibility = Visibility.Visible;
             SetPill(HevcPill, HevcPillIcon, HevcPillText, PillTone.Caution, Strings.About_CouldntCheck);
-            Record("Video decoding", $"could not be checked — {failure}");
+            Record("Video decoding", $"could not be checked: {failure}");
             Record("HEVC", "could not be checked");
             return;
         }

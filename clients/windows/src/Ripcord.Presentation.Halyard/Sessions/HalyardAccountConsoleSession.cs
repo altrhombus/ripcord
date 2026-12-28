@@ -184,7 +184,7 @@ public sealed class HalyardAccountConsoleSession
                       + leg.EndpointIndependent switch
                       {
                           true => "and the NAT maps consistently, so a distant console can reach it",
-                          false => "but the NAT maps per destination (symmetric) — a console on another "
+                          false => "but the NAT maps per destination (symmetric): a console on another "
                                    + "network will NOT be able to reach this address",
                           null => "NAT behaviour undetermined (only one server answered)",
                       }
