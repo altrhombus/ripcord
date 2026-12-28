@@ -67,6 +67,13 @@ public sealed record PairedConsole(string Id, string Name, string Host, string P
     public bool AccountCannotWake { get; init; }
 
     /// <summary>
+    /// The console ended a session that asked for more than 720p, so it is asked for no more. Never cleared:
+    /// it is the console's hardware.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StreamsNoHigherThan720p { get; init; }
+
+    /// <summary>
     /// What to show as this console's name: the nickname, else what the console calls itself, else
     /// <see cref="Name"/> (the family label in older records).
     /// </summary>

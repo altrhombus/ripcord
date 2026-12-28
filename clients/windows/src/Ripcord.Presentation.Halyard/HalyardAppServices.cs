@@ -174,7 +174,9 @@ public static class HalyardAppServices
                 : null,
             () => gateway() is not null,
             NativeEngine.HasInteropConstants,
-            ps4AccountConnect: (id, connected) => PrimaryPs4.Record(consoles, id, connected));
+            ps4AccountConnect: (id, connected) => PrimaryPs4.Record(consoles, id, connected),
+            ps4LimitedTo720p: id => Ps4ResolutionSession.IsLimited(consoles, id),
+            ps4RefusedAbove720p: id => Ps4ResolutionSession.Remember(consoles, id));
     }
 
     /// <summary>

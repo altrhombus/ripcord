@@ -273,6 +273,57 @@ public class HalyardStreamingSessionSourceTests
     }
 
     [Fact]
+    public async Task APs4ThatRefusesMoreThan720p_IsRememberedAndAskedFor720pFromThenOn()
+    {
+        var store = new InMemoryPairedConsoleStore();
+        PairedConsole ps4 = Console("10.0.0.7", null) with { Platform = "Ps4" };
+        store.Add(ps4);
+        var opened = new List<ScriptedSession>();
+        var source = new HalyardStreamingSessionSource(
+            (_, _, _) =>
+            {
+                var session = new ScriptedSession(opened.Count == 0
+                    ? new SessionHandshakeResult(
+                        false, Ripcord.Protocol.Halyard.Native.NativeStreamingSession.Ps4RefusedResolution, SessionFailureKind.Permanent)
+                    : new SessionHandshakeResult(true, null));
+                opened.Add(session);
+                return session;
+            },
+            _ => null,
+            accountAvailable: () => false,
+            hasInteropConstants: true,
+            isOnThisNetwork: _ => true,
+            now: () => Now,
+            ps4LimitedTo720p: id => Ps4ResolutionSession.IsLimited(store, id),
+            ps4RefusedAbove720p: id => Ps4ResolutionSession.Remember(store, id));
+        SessionConfig fullHd = Config with { Width = 1920, Height = 1080 };
+
+        // The controller holds the record it started with, so the second attempt is given the unmarked copy.
+        IStreamingSession first = await source.OpenAsync(ps4, StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult refused = await first.ConnectAsync(fullHd, CancellationToken.None);
+        IStreamingSession second = await source.OpenAsync(ps4, StreamingRoute.Local, null, null, CancellationToken.None);
+        SessionHandshakeResult retried = await second.ConnectAsync(fullHd, CancellationToken.None);
+
+        Assert.Equal((Ps4ResolutionSession.TryingAt720p, SessionFailureKind.Retryable), (refused.FailureReason, refused.Kind));
+        Assert.True(retried.Succeeded);
+        Assert.Equal((1920, 1080), (opened[0].Asked!.Width, opened[0].Asked!.Height));
+        Assert.Equal((1280, 720), (opened[1].Asked!.Width, opened[1].Asked!.Height));
+        Assert.True(Assert.Single(store.Load()).StreamsNoHigherThan720p);
+    }
+
+    [Fact]
+    public async Task APs5IsAskedForWhatWasChosen()
+    {
+        (HalyardStreamingSessionSource source, List<ScriptedSession> opened) = Scripted(new SessionHandshakeResult(true, null));
+        PairedConsole ps5 = Console("10.0.0.7", null) with { StreamsNoHigherThan720p = true };
+
+        IStreamingSession session = await source.OpenAsync(ps5, StreamingRoute.Local, null, null, CancellationToken.None);
+        await session.ConnectAsync(Config with { Width = 1920, Height = 1080 }, CancellationToken.None);
+
+        Assert.Equal(1080, opened[0].Asked!.Height);
+    }
+
+    [Fact]
     public void APs4ReachedThroughTheAccount_MarksTheOtherPs4s_UntilItsRouteFails()
     {
         var store = new InMemoryPairedConsoleStore();
@@ -339,8 +390,13 @@ public class HalyardStreamingSessionSourceTests
 
         public int KeyFrames { get; private set; }
 
+        public SessionConfig? Asked { get; private set; }
+
         public Task<SessionHandshakeResult> ConnectAsync(SessionConfig config, CancellationToken cancellationToken)
-            => Task.FromResult(answer);
+        {
+            Asked = config;
+            return Task.FromResult(answer);
+        }
 
         public IObservable<EncodedVideoFrame> VideoFrames => throw new NotSupportedException();
 
