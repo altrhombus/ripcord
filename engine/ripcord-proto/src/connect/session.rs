@@ -1687,6 +1687,23 @@ impl Session {
                     }
                     let leftover = buf[reply.consumed..].to_vec();
                     let Some(field) = field else { return true };
+                    let kind = reply
+                        .header("RP-Server-Type")
+                        .and_then(crate::base64::decode)
+                        .and_then(|sealed| crate::sess::fields::server_type(&field, sealed));
+                    if let Some(kind) = kind {
+                        log(&mut self.events, LogLevel::Info, format!("the console's server type is {kind}"));
+                    }
+                    // A PS4 of this type ends the session when asked for more (§4.3).
+                    if kind == Some(crate::sess::fields::SERVER_TYPE_PS4) && !self.cfg.pairing.is_ps5 && self.cfg.height > 720 {
+                        log(
+                            &mut self.events,
+                            LogLevel::Info,
+                            format!("asking for 1280x720 in place of {}x{}", self.cfg.width, self.cfg.height),
+                        );
+                        self.cfg.width = 1280;
+                        self.cfg.height = 720;
+                    }
                     *session = Some(ControlSession::new(field, self.cfg.pairing.is_ps5, &leftover));
                     buf.clear();
                     self.reach(Stage::ControlOpen);
