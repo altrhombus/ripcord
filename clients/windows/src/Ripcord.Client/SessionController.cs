@@ -318,8 +318,9 @@ public sealed class SessionController : IAsyncDisposable
                         reason: isRetry ? lastReason : null);
                 }
 
-                ConnectOutcome outcome = await ConnectWithinDeadlineAsync(cancellationToken)
-                    .ConfigureAwait(false);
+                ConnectOutcome outcome = isRetry && everStreamed && _options.HasNetwork?.Invoke() == false
+                    ? new ConnectOutcome(false, Retryable: true, NoNetwork)
+                    : await ConnectWithinDeadlineAsync(cancellationToken).ConfigureAwait(false);
 
                 if (outcome.Connected)
                 {
@@ -535,6 +536,9 @@ public sealed class SessionController : IAsyncDisposable
             Retryable: true,
             $"The console didn't answer within {Math.Round(_options.ConnectTimeout.TotalSeconds)}s.");
     }
+
+    /// <summary>Why a reconnect attempt was not made.</summary>
+    public const string NoNetwork = "This PC has no network connection.";
 
     private readonly record struct ConnectOutcome(bool Connected, bool Retryable, string Detail, bool EndedByConsole = false);
 

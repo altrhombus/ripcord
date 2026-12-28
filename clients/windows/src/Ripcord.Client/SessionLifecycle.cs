@@ -116,4 +116,10 @@ public sealed record SessionControllerOptions
 
     /// <inheritdoc cref="FirstKeyFrameGrace"/>
     public TimeSpan FirstKeyFrameRetryInterval { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Whether this machine has a network to connect over. While it has none, a reconnect attempt is counted
+    /// without being made, so a lost link is given up on in the backoffs' time. Null means always yes.
+    /// </summary>
+    public Func<bool>? HasNetwork { get; init; }
 }

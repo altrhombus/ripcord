@@ -489,7 +489,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                 wakeProgress),
             _pipeline!,
             _inputSource,
-            _powerMonitor);
+            _powerMonitor,
+            new SessionControllerOptions { HasNetwork = Ripcord.Core.Net.LocalRoute.Exists });
 
         _statusSubscription = _controller.Status.Subscribe(
             new AnonymousObserver<SessionStatus>(OnStatusChanged));
