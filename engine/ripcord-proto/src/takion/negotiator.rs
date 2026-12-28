@@ -28,9 +28,8 @@ pub const V2_OFFERED_VERSIONS: [u32; 11] = [9, 10, 11, 13, 14, 15, 16, 17, 18, 1
 pub const V2_SESSION_ID: &[u8] = b"InvalidSessionId";
 /// The session-key string the vendor client sends on a direct LAN session: a literal, not a placeholder.
 pub const DEFAULT_SESSION_KEY: &[u8] = b"InvalidSessionId";
-/// The unused required `encryptedKey`: four zero bytes, which the console accepts on hardware. The vendor sends
-/// it present and empty (`22 00`), so these are ours rather than the wire's.
-const ENCRYPTED_KEY: [u8; 4] = [0; 4];
+/// The unused required `encryptedKey`: present and empty (`22 00`), as the vendor sends it.
+const ENCRYPTED_KEY: [u8; 0] = [];
 
 /// The curve for a negotiated version: 0x0d to 0x11 are P-521, and so is 0x14, the v2 path's [W]. Nothing
 /// else has been validated.
@@ -203,7 +202,7 @@ mod tests {
         let parsed = control::parse_session_request(&request).unwrap();
         assert_eq!(
             (parsed.client_version, parsed.session_key, parsed.encrypted_key),
-            (17, DEFAULT_SESSION_KEY, &[0u8; 4][..])
+            (17, DEFAULT_SESSION_KEY, &[][..])
         );
         assert_eq!(parsed.ecdh_public_key.unwrap().len(), 133);
         let (reply, console_keys) = console_reply(&request, &hk, |_| {});

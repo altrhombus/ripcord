@@ -243,7 +243,7 @@ enum Control {
     None,
     Tcp {
         buf: Vec<u8>,
-        session: Option<ControlSession>,
+        session: Option<Box<ControlSession>>,
     },
     Dgram(Box<ControlPlane>),
     /// v2: RPCS on the connection that carried /sess/ctrl.
@@ -253,7 +253,7 @@ enum Control {
 impl Control {
     fn session(&mut self) -> Option<&mut ControlSession> {
         match self {
-            Control::Tcp { session, .. } => session.as_mut(),
+            Control::Tcp { session, .. } => session.as_deref_mut(),
             Control::Dgram(plane) => plane.session(),
             Control::None | Control::Rpcs(_) => None,
         }
@@ -1687,7 +1687,7 @@ impl Session {
                     }
                     let leftover = buf[reply.consumed..].to_vec();
                     let Some(field) = field else { return true };
-                    *session = Some(ControlSession::new(field, self.cfg.pairing.is_ps5, &leftover));
+                    *session = Some(Box::new(ControlSession::new(field, self.cfg.pairing.is_ps5, &leftover)));
                     buf.clear();
                     self.reach(Stage::ControlOpen);
                     self.start_signin(now);
@@ -2167,6 +2167,10 @@ impl Session {
                     return false;
                 };
                 let Some(neg) = self.negotiator.take() else { return true };
+                if tc::parse_session_reply(&reply).is_some_and(|r| !r.encrypted_key_accepted) {
+                    // [X] what the flag reports; seen when a PS4 was offered a resolution ladder (§4.3).
+                    self.log(LogLevel::Warn, "SESSION_REPLY: encryptedKeyAccepted is false");
+                }
                 match neg.accept_reply(&reply, self.ecdh.as_ref()) {
                     Ok(keys) => {
                         self.keys = Some(keys);
@@ -2602,8 +2606,9 @@ impl Session {
         if self.cfg.route == Route::Local {
             self.send_control_echo_probe();
         }
+        // On both routes, as the vendor sends it. On the LAN it is not waited on.
+        self.send_probe_report();
         if self.cfg.route == Route::Rendezvous {
-            self.send_probe_report();
             self.step = Step::StreamReadyWait { deadline: now + STREAM_READY_WINDOW_US };
         } else {
             self.start_takion(now);
@@ -2627,7 +2632,8 @@ impl Session {
     }
 
     /// PROBE_REPORT is required on the rendezvous route: without it the console never sends STREAM_READY
-    /// and answers SESSION_REQUEST with no key. Which slot means what is [X].
+    /// and answers SESSION_REQUEST with no key. On the LAN it is sent because the vendor sends it. Which
+    /// slot means what is [X].
     fn send_probe_report(&mut self) {
         let (mtu, rtt) = self.declared();
         let report = ctrl::probe_report_plaintext(self.cfg.bitrate_kbps as u32, mtu, f64::from(rtt));
@@ -2700,6 +2706,7 @@ impl Session {
             rtt_ms: rtt as i32,
             hevc: self.cfg.allow_hevc,
             hdr: self.cfg.hdr,
+            single_resolution: !self.cfg.pairing.is_ps5,
         };
         // Encrypted under the control session's streaminfo cipher at counter 0: wire-confirmed, "do not
         // fix the counter".
@@ -2721,12 +2728,32 @@ impl Session {
         let mut fill = move |b: &mut [u8]| {
             random.fill(b);
         };
-        // §6: field 7 on the v2 path, as the vendor sends it.
-        let session_id = self.v2.is_some().then_some(negotiator::V2_SESSION_ID);
+        // The request's session key is the id the console sent on the control channel (§4.3).
+        let session_key = self
+            .control
+            .session()
+            .and_then(|s| s.session_id())
+            .map_or_else(|| negotiator::DEFAULT_SESSION_KEY.to_vec(), <[u8]>::to_vec);
+        if let Some((len, at)) = self.control.session().and_then(|s| s.session_id_seen()) {
+            self.log(
+                LogLevel::Info,
+                match at {
+                    Some(c) => format!("session key: the console's id, {} characters, read at counter {c}", session_key.len()),
+                    None => format!("session key: the constant; the SESSION_ID payload of {len} bytes did not read as an id"),
+                },
+            );
+        }
+        // Field 7: the literal on the v2 path (§6), and on v1 the console's id when it issued a real one,
+        // each as the vendor sends it. Whether the vendor sends the literal there on v1 is [X].
+        let session_id = if self.v2.is_some() {
+            Some(negotiator::V2_SESSION_ID)
+        } else {
+            (session_key != negotiator::DEFAULT_SESSION_KEY).then_some(&session_key[..])
+        };
         let begun = Negotiator::begin_with(
             version,
             &handshake_key,
-            negotiator::DEFAULT_SESSION_KEY,
+            &session_key,
             spec_b64.as_bytes(),
             session_id,
             self.ecdh.as_ref(),

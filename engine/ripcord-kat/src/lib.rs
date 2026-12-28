@@ -385,6 +385,7 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
                 rtt_ms: number(f(6)?)?,
                 hevc: number::<u8>(f(7)?)? != 0,
                 hdr: number::<u8>(f(8)?)? != 0,
+                single_resolution: false,
             };
             check(report, line, "json", launch_spec::build(&params, &hex16(f(9)?)?).as_bytes(), f(10)?);
         }

@@ -42,6 +42,9 @@ pub struct ControlSession {
     inbound: Vec<u8>,
     outbox: VecDeque<Vec<u8>>,
     session_ready: bool,
+    session_id: Option<Vec<u8>>,
+    /// The SESSION_ID payload's length, and the counter it read as an id at, when it did.
+    session_id_seen: Option<(usize, Option<u64>)>,
     /// Resynchronisations and the bytes they discarded; should stay zero.
     pub resyncs: u64,
     pub resync_discarded: u64,
@@ -58,6 +61,8 @@ impl ControlSession {
             inbound: leftover.to_vec(),
             outbox: VecDeque::new(),
             session_ready: false,
+            session_id: None,
+            session_id_seen: None,
             resyncs: 0,
             resync_discarded: 0,
         }
@@ -65,6 +70,16 @@ impl ControlSession {
 
     pub fn session_ready(&self) -> bool {
         self.session_ready
+    }
+
+    /// The SESSION_ID payload's length and the counter it read as an id at, for the log.
+    pub fn session_id_seen(&self) -> Option<(usize, Option<u64>)> {
+        self.session_id_seen
+    }
+
+    /// The id SESSION_ID carried: what the stream's SESSION_REQUEST names as its session key.
+    pub fn session_id(&self) -> Option<&[u8]> {
+        self.session_id.as_deref()
     }
 
     /// The counter our next encrypted payload takes.
@@ -158,12 +173,29 @@ impl ControlSession {
             },
             ctrl::SESSION_ID => {
                 self.session_ready = true;
+                // An id is self-evident (a length byte, then that many printable characters), so when the
+                // expected counter does not yield one the nearby counters are tried [X].
+                let found = std::iter::once(counter).chain(0..16).find_map(|c| {
+                    let mut p = payload.clone();
+                    self.field.decrypt(c, &mut p);
+                    session_id(&p).map(|id| (id, c))
+                });
+                self.session_id_seen = Some((payload.len(), found.as_ref().map(|f| f.1)));
+                self.session_id = found.map(|f| f.0);
                 Event::SessionReady
             }
             ctrl::STREAM_READY => Event::StreamReady,
             _ => Event::Frame { kind, payload, plaintext, counter },
         })
     }
+}
+
+/// The id inside a SESSION_ID payload: one length byte, then that many printable characters. Anything
+/// else is not an id.
+fn session_id(payload: &[u8]) -> Option<Vec<u8>> {
+    let (&len, id) = payload.split_first()?;
+    (usize::from(len) == id.len() && !id.is_empty() && id.iter().all(u8::is_ascii_graphic))
+        .then(|| id.to_vec())
 }
 
 // An inert build compiles out the tests that need the bundled constants.
@@ -183,6 +215,14 @@ mod tests {
         ctrl::build(kind, &p)
     }
 
+    #[test]
+    fn a_session_id_is_its_length_byte_then_printable_characters() {
+        assert_eq!(session_id(b"\x03abc"), Some(b"abc".to_vec()));
+        assert_eq!(session_id(b"\x04abc"), None);
+        assert_eq!(session_id(b"\x03a\x00c"), None);
+        assert_eq!(session_id(b"\x00"), None);
+    }
+
     #[cfg(feature = "interop-constants")]
     #[test]
     fn heartbeats_are_answered_and_spend_no_counter() {
@@ -195,6 +235,7 @@ mod tests {
         s.on_bytes(&console_frame(ctrl::SESSION_ID, b"\x10InvalidSessionId", 2));
         assert_eq!(s.poll_event(), Some(Event::SessionReady));
         assert!(s.session_ready());
+        assert_eq!(s.session_id(), Some(&b"InvalidSessionId"[..]));
     }
 
     #[cfg(feature = "interop-constants")]
