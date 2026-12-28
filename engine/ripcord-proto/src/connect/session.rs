@@ -2603,8 +2603,9 @@ impl Session {
         if self.cfg.route == Route::Local {
             self.send_control_echo_probe();
         }
+        // On both routes, as the vendor sends it. On the LAN it is not waited on.
+        self.send_probe_report();
         if self.cfg.route == Route::Rendezvous {
-            self.send_probe_report();
             self.step = Step::StreamReadyWait { deadline: now + STREAM_READY_WINDOW_US };
         } else {
             self.start_takion(now);
@@ -2627,8 +2628,9 @@ impl Session {
             .map_or(DECLARED_MTU, |m| m.saturating_sub(MTU_OVERHEAD).clamp(DECLARED_MTU_MIN, DECLARED_MTU))
     }
 
-    /// PROBE_REPORT is required on the rendezvous route: without it the console never sends STREAM_READY
-    /// and answers SESSION_REQUEST with no key. Which slot means what is [X].
+    /// PROBE_REPORT is required: without it a console on the rendezvous route never sends STREAM_READY and
+    /// answers SESSION_REQUEST with no key, and some on the LAN answer `encryptedKeyAccepted` false and
+    /// never describe the stream. Which slot means what is [X].
     fn send_probe_report(&mut self) {
         let (mtu, rtt) = self.declared();
         let report = ctrl::probe_report_plaintext(self.cfg.bitrate_kbps as u32, mtu, f64::from(rtt));
