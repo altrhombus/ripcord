@@ -147,7 +147,17 @@ fn launch_specs(k: &mut Kat, s: &mut DerivedBytes) {
     ];
     for (width, height, fps, bitrate_kbps, mtu, rtt_ms, hevc, hdr) in cases {
         let handshake_key = s.next16();
-        let params = launch_spec::Params { width, height, fps, bitrate_kbps, mtu, rtt_ms, hevc, hdr, single_resolution: false };
+        let params = launch_spec::Params {
+            width,
+            height,
+            fps,
+            bitrate_kbps,
+            mtu,
+            rtt_ms,
+            hevc,
+            hdr,
+            single_resolution: false,
+        };
         let json = launch_spec::build(&params, &handshake_key);
         k.line(format!(
             "launchspec {width} {height} {fps} {bitrate_kbps} {mtu} {rtt_ms} {} {} {} {}",
