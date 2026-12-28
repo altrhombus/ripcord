@@ -104,8 +104,14 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
             return null;
         }
 
-        // The generation bump abandons any restore still in flight.
-        BeginWork();
+        // The generation bump abandons any restore still in flight. Not busy: the sign-in page may be
+        // closed without an answer, and nothing would clear it. CompleteSignInAsync marks its own work.
+        _generation++;
+        Mutate(() =>
+        {
+            _isBusy = false;
+            _error = null;
+        });
         return _session.BeginSignIn();
     }
 
