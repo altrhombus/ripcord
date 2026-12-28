@@ -1502,7 +1502,7 @@ public class PublishedTreeSweepTests
     /// layout under <c>ports/</c> must land on the strict side by default.
     /// </summary>
     [Theory]
-    [InlineData("clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/V1/HalyardControlFieldCrypto.cs", true)]
+    [InlineData("clients/windows/src/Ripcord.Protocol.Halyard.Native/NativeAccountSeed.cs", true)]
     [InlineData("clients/windows/tools/Ripcord.ProtocolLab/Program.cs", true)]
     [InlineData("clients/windows/tests/Ripcord.Protocol.Halyard.Tests/CaptureProvenanceTests.cs", false)]
     [InlineData("ports/ripcord-3ds/source/util/rc_random.c", true)]

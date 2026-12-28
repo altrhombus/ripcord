@@ -1,6 +1,5 @@
 using Ripcord.Core.Discovery;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 using Ripcord.Protocol.Halyard.Session;
 using Xunit;
 

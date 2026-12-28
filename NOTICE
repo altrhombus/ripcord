@@ -56,9 +56,8 @@ registration-authentication key — the fixed value the console checks a pairing
 request's authentication code against) that the console itself computes against. A client cannot speak this protocol without them, and they
 cannot be altered without breaking interoperability.
 They are data, kept in one committed file, and every client reads that file
-rather than keeping a copy. The dotnet client includes it as a resource, read at
-run time through the same configuration seam that accepts a local override. The
-Rust engine, which the Apple clients use, and the portable C core, which the
+rather than keeping a copy. The dotnet client gets them through the Rust engine. The
+Rust engine, which the Apple clients use too, and the portable C core, which the
 console ports use, generate lookup tables from the same file at build time and
 compile those in; the generated source is never committed. Either way the values
 are the same tables the derivations look up, not program logic.

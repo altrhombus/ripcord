@@ -2,7 +2,6 @@ using System.Text.Json;
 using Ripcord.Core.Discovery;
 using Ripcord.Core.Sessions;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 
 namespace Ripcord.ProtocolLab;
 

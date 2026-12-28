@@ -57,7 +57,6 @@ public delegate IStreamingSession EngineAccountSessionFactory(
 public sealed class HalyardAccountConsoleSession
 {
     private readonly HalyardAccountGateway _gateway;
-    private readonly IHalyardRegistrationConstantsResolver _constantsResolver;
     private readonly Func<IWebSocketChannel> _socketFactory;
     private readonly HalyardAccountPairingOptions _options;
     private readonly Action<HalyardPushChannel>? _observeChannel;
@@ -68,14 +67,12 @@ public sealed class HalyardAccountConsoleSession
     public HalyardAccountConsoleSession(
         HalyardAccountGateway gateway,
         EngineAccountSessionFactory engineSession,
-        IHalyardRegistrationConstantsResolver? constantsResolver = null,
         Func<IWebSocketChannel>? socketFactory = null,
         HalyardAccountPairingOptions? options = null,
         Action<HalyardPushChannel>? observeChannel = null)
     {
         _engineSession = engineSession ?? throw new ArgumentNullException(nameof(engineSession));
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
-        _constantsResolver = constantsResolver ?? new HalyardRegistrationConstantsResolver();
         _socketFactory = socketFactory ?? (() => new ClientWebSocketChannel());
         _options = options ?? new HalyardAccountPairingOptions();
         _observeChannel = observeChannel;
@@ -154,19 +151,10 @@ public sealed class HalyardAccountConsoleSession
             return HalyardAccountSessionResult.Failed($"'{consoleHost}' is not an IPv4 address this console was paired at.");
         }
 
-        // Only the seed's recovery needs the constants here: the engine carries its own for the registration.
-        HalyardRegistrationConstants resolved = _constantsResolver.Resolve(platform);
-        if (resolved.ContextKey.Length != 16)
-        {
-            return HalyardAccountSessionResult.Failed(
-                $"The account route needs the registration constants, which are unavailable: {resolved.Source}");
-        }
-
         IReadOnlyList<IPEndPoint> stun = await StunReflexiveAddress.ResolveServersAsync(cancellationToken).ConfigureAwait(false);
         _options.Log?.Invoke($"the Rust engine will run the account route ({stun.Count} STUN server(s) resolved)");
 
         string accountId = _gateway.Account!.AccountId;
-        byte[] contextKey = resolved.ContextKey.ToArray();
 
         async Task DriveAsync(NativeRendezvousLink link, CancellationToken token)
         {
@@ -196,7 +184,7 @@ public sealed class HalyardAccountConsoleSession
                 var rendezvous = new HalyardAccountPairing(
                     new HalyardCloudSignalingClient(_gateway.Cloud, PlatformTag(platform)),
                     _ => throw new InvalidOperationException("A connect registers through the link, never this factory."),
-                    contextKey,
+                    NativeAccountSeed.Recover,
                     _options);
 
                 // Not disposed here on success: the cloud session must stay joined for as long as the stream runs.

@@ -3,7 +3,6 @@ using System.Threading.Channels;
 using Ripcord.Cloud.Halyard;
 using Ripcord.Core.Net.WebSockets;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 using Ripcord.Protocol.Halyard.Session;
 using Xunit;
 
@@ -173,35 +172,6 @@ public class HalyardPushChannelTests
 
         Assert.Equal("bTNadUEzNy9NcGFic1k5", Assert.Single(customData));
         Assert.True(Assert.Single(signaling).IsConsoleOffer);   // the OFFER still comes through, on its own event
-    }
-
-    [SkippableFact]
-    public async Task DeliversTheAccountRegistrationSeed_EndToEnd()
-    {
-        // The account seed-delivery path through the push-channel dispatch: the console seals a seed with the
-        // client's data1/data2, publishes it as customData1, and the client recovers exactly that seed.
-        byte[]? bundled = HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps5);
-        Skip.If(bundled is null, "Build omitted the interop constants (-p:BundleInteropConstants=false).");
-        byte[] contextKey = bundled!;
-
-        var (data1, data2) = HalyardAccountSeedDelivery.GenerateEphemeralKeyMaterial();
-        byte[] seed = RandomNumberGenerator.GetBytes(16);
-        string customData1 = HalyardAccountSeedDelivery.EncodeCustomData1(
-            HalyardAccountSeedDelivery.SealSeed(data1, data2, seed, contextKey));
-
-        var socket = new FakeWebSocket();
-        socket.Enqueue(CustomData1Frame(customData1));
-        socket.Close();
-
-        byte[]? recovered = null;
-        await using var channel = new HalyardPushChannel(socket);
-        channel.CustomData1Received += value =>
-            recovered = HalyardAccountSeedDelivery.RecoverSeed(data1, data2, value, contextKey);
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        await channel.RunAsync(Server, "test-token", cts.Token);
-
-        Assert.Equal(seed, recovered);
     }
 
     [Fact]

@@ -1,9 +1,9 @@
 using System.Net;
+using System.Security.Cryptography;
 using Ripcord.Cloud.Halyard;
 using Ripcord.Cloud.Halyard.Rendezvous;
 using Ripcord.Protocol.Halyard.Transport;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 
 namespace Ripcord.Protocol.Halyard.Discovery;
 
@@ -120,7 +120,7 @@ public sealed class HalyardAccountPairingOptions
 ///   console, so the seed cannot arrive unheard.</description></item>
 ///   <item><description>Create the session and send the connect command carrying <c>data1</c>/<c>data2</c>.</description></item>
 ///   <item><description>The console field-encrypts the seed with them and publishes it as <c>customData1</c>;
-///   recover it (<see cref="HalyardAccountSeedDelivery"/>).</description></item>
+///   recover it (<see cref="HalyardAccountSeedRecovery"/>).</description></item>
 ///   <item><description>Run the direct <c>/sess/rgst</c> registration with that seed and return the pairing
 ///   record.</description></item>
 /// </list>
@@ -137,15 +137,14 @@ public sealed class HalyardAccountPairingOptions
 public sealed class HalyardAccountPairing(
     IHalyardSignalingClient signaling,
     Func<HalyardAccountTransportContext, IHalyardRegistration> registration,
-    ReadOnlyMemory<byte> contextKey,
+    HalyardAccountSeedRecovery recoverSeed,
     HalyardAccountPairingOptions? options = null)
 {
     private readonly IHalyardSignalingClient _signaling = signaling ?? throw new ArgumentNullException(nameof(signaling));
     private readonly Func<HalyardAccountTransportContext, IHalyardRegistration> _registration =
         registration ?? throw new ArgumentNullException(nameof(registration));
-    private readonly byte[] _contextKey = contextKey.Length == 16
-        ? contextKey.ToArray()
-        : throw new ArgumentException("Context key must be 16 bytes.", nameof(contextKey));
+    private readonly HalyardAccountSeedRecovery _recoverSeed =
+        recoverSeed ?? throw new ArgumentNullException(nameof(recoverSeed));
     private readonly HalyardAccountPairingOptions _options = options ?? new HalyardAccountPairingOptions();
 
     /// <summary>
@@ -312,7 +311,9 @@ public sealed class HalyardAccountPairing(
         ArgumentNullException.ThrowIfNull(pushChannel);
         ArgumentNullException.ThrowIfNull(pushServer);
 
-        (byte[] data1, byte[] data2) = HalyardAccountSeedDelivery.GenerateEphemeralKeyMaterial();
+        // The seed delivery's key (data1) and material (data2): two independent draws, fresh per attempt.
+        byte[] data1 = RandomNumberGenerator.GetBytes(16);
+        byte[] data2 = RandomNumberGenerator.GetBytes(16);
 
         // Set as soon as the session exists, so the teardown can leave it on the failure paths too.
         string? joinedSessionId = null;
@@ -321,11 +322,10 @@ public sealed class HalyardAccountPairing(
         // disposes it.
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        // Completed by the first customData1 that decrypts under our data1/data2. Any other is ignored.
+        // Completed by the first customData1 the recovery accepts. Any other is ignored.
         var seed = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // Counted so a timeout can tell a seed that arrived and did not open (our key material, context key or
-        // encoding is wrong) from one that never arrived.
+        // Counted so a timeout can tell a seed that arrived and could not be read from one that never arrived.
         int customDataSeen = 0;
         int customDataUnreadable = 0;
 
@@ -333,18 +333,13 @@ public sealed class HalyardAccountPairing(
         {
             Interlocked.Increment(ref customDataSeen);
 
-            try
+            if (_recoverSeed(request.Platform, data1, data2, customData1) is { } recovered)
             {
-                seed.TrySetResult(HalyardAccountSeedDelivery.RecoverSeed(data1, data2, customData1, _contextKey));
+                seed.TrySetResult(recovered);
             }
-            catch (FormatException)
+            else
             {
-                // Not a valid double-base64 customData1 for us: keep waiting.
-                Interlocked.Increment(ref customDataUnreadable);
-            }
-            catch (ArgumentException)
-            {
-                // Wrong length after decode: keep waiting.
+                // Not a customData1 we can read: keep waiting.
                 Interlocked.Increment(ref customDataUnreadable);
             }
         }

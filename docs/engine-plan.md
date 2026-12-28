@@ -112,9 +112,9 @@ The rule in `ports/libripcord/README.md` holds unchanged: the bundle in
 `build.rs` reads that one file and generates a Rust module into `OUT_DIR`, as
 `ports/libripcord/tools/gen_constants.py` does for C. No copy is checked in.
 
-The bundle lives in `engine/data/` since 2026-11-30, and the dotnet client embeds it from there.
+The bundle lives in `engine/data/` since 2026-11-30, and the dotnet client gets it through the engine.
 `Client-Type` is in it too, under `clientType`: `build.rs` reads it,
-and the dotnet client generates its constant from it at build time. The C core keeps one literal so its
+and the dotnet client carries no copy. The C core keeps one literal so its
 message builder can concatenate it at compile time; `BundledInteropConstantsTests` holds that copy to the
 bundle and checks that no other committed file carries the value.
 
@@ -380,9 +380,8 @@ and the two remaining protocol projects hold about 2,500 lines, all reached:
 | `Protocol.Halyard/Session` | 307 |
 | `Protocol.Halyard/Transport` | 87 |
 
-- **Kept:** the pairing record (the format stored credentials are kept in), the field cipher for the account
-  route's seed delivery, LAN discovery and the search and wake clients, `HalyardConsoleCandidates`,
-  `HalyardLocalNetwork`, the device identity, and the bundle's context keys.
+- **Kept:** the pairing record (the format stored credentials are kept in), LAN discovery and the search and
+  wake clients, `HalyardConsoleCandidates`, `HalyardLocalNetwork` and the device identity.
 - **Gone with the rest:** the .NET registration cipher and KDF (the PS4 account wrap among them), the control
   KDF, and the dotnet client's generated copy of `Client-Type`. The engine reads `clientType` from the bundle;
   the C core's checked copy is the only other one.

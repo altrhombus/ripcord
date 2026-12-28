@@ -134,7 +134,7 @@ public sealed record HalyardCloudSession(
     // The console delivers the account-registration seed here (double-base64 over a field-encrypted 17-byte
     // value), set once it has joined as the PROSPERO member; the client can read it back from GET
     // remotePlaySessions as well as from the push channel. It is the v1 account-seed-delivery value
-    // (HalyardAccountSeedDelivery.RecoverSeed), not the stream handshakeKey, which is client-random and rides
+    // (the engine recovers the seed from it), not the stream handshakeKey, which is client-random and rides
     // the launchSpec, not customData1. Absent on a freshly created session, so nullable.
     [property: JsonPropertyName("customData1")] string? CustomData1 = null);
 
