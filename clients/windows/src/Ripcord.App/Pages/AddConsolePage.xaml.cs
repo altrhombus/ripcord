@@ -168,6 +168,22 @@ public sealed partial class AddConsolePage : Page, IStepBack
 
     private void OnRescanLostFocus(object sender, RoutedEventArgs e) => _awaitingFirstResult = false;
 
+    /// <summary>
+    /// The code route's exchange is left to finish, as Back is: leaving the page would cancel it part-way.
+    /// The account route's wait has Stop, and leaving stops it.
+    /// </summary>
+    protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+    {
+        AddConsoleFlowState state = _flow.State;
+        if (state.IsPairing && !state.CanStopPairing)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        base.OnNavigatingFrom(e);
+    }
+
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         // Cancels an in-flight scan and an in-flight pairing.
