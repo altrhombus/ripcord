@@ -31,7 +31,10 @@ public sealed record AccountViewState(
     string AccountName,
     string AccountId,
     IReadOnlyList<CloudConsole> Consoles,
-    bool ConsolesLoaded)
+    bool ConsolesLoaded,
+
+    // The raw reason behind Error, for a bug report. Shown small beneath it.
+    string? ErrorDetail = null)
 {
     /// <summary>
     /// True when the account id is known, so pairing need not ask for it. Also true for a cached identity
