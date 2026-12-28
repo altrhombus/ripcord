@@ -2703,6 +2703,7 @@ impl Session {
             rtt_ms: rtt as i32,
             hevc: self.cfg.allow_hevc,
             hdr: self.cfg.hdr,
+            single_resolution: !self.cfg.pairing.is_ps5,
         };
         // Encrypted under the control session's streaminfo cipher at counter 0: wire-confirmed, "do not
         // fix the counter".
