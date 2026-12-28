@@ -584,6 +584,16 @@ client's template, and Ripcord sends that string.
 > the wire keystream (`streaminfo_reimpl.py`). So the template is our client's genuine structure, not a
 > third-party guess. `sessionKey` in the enclosing SESSION_REQUEST is the literal `"InvalidSessionId"` and
 > `encryptedKey` is unused (§4.2, wire-parsed).
+>
+> **`sessionKey` is the id the console sent in `SESSION_ID`, not a constant `[W]` (2026-12-28).** A PS4 sent a
+> `SESSION_ID` with a 75-byte payload, one length byte and a 74-character id of digits and capitals, and the
+> vendor client's SESSION_REQUEST carried a 74-character `sessionKey`; the reply had `encryptedKeyAccepted`
+> true, echoed that key, and `STREAM_INFO` followed. Ripcord sent the literal to the same console: the reply
+> had `encryptedKeyAccepted` false, echoed the literal, and the console sent nothing more. That the two
+> 74-character strings are equal is `[X]`: the control channel was not decrypted. Every earlier console sent
+> the literal as its id, so both readings agreed until now. What makes a console issue a real id is `[X]`.
+>
+> *Evidence:* `cap132_slim_vendor_then_ours.pcapng`.
 
 ---
 

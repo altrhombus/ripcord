@@ -2721,10 +2721,17 @@ impl Session {
         };
         // §6: field 7 on the v2 path, as the vendor sends it.
         let session_id = self.v2.is_some().then_some(negotiator::V2_SESSION_ID);
+        // The request's session key is the id the console sent on the control channel (§4.3). A console
+        // given another answers `encryptedKeyAccepted` false and never describes the stream.
+        let session_key = self
+            .control
+            .session()
+            .and_then(|s| s.session_id())
+            .map_or_else(|| negotiator::DEFAULT_SESSION_KEY.to_vec(), <[u8]>::to_vec);
         let begun = Negotiator::begin_with(
             version,
             &handshake_key,
-            negotiator::DEFAULT_SESSION_KEY,
+            &session_key,
             spec_b64.as_bytes(),
             session_id,
             self.ecdh.as_ref(),
