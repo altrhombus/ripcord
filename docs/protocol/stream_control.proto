@@ -165,6 +165,7 @@ message FpsChangePayload {
   required uint32 fps = 1;
 }
 
+// The reasons seen on the wire: ps5-remoteplay-v1-spec.md §4.
 message DisconnectPayload {
   required string reason = 1;
   optional EventCode extendedInfo = 2;
@@ -301,9 +302,14 @@ message SystemMenuCommandPayload {
 
 // Console -> client, about once a second (2026-10-02, our capture of our own vendor client: the client sent none,
 // and the console ignored one sent to it). targetBitrate is seen on the wire [W]; its unit, bits per second, is
-// inferred [I]: in two sessions it came to about 97% of the client's starting bitrate in bps (research log; the
-// earlier [X] rows predate the capture). Field 2 arrived near 5 [W], which doesn't fit its name here [X]. The
+// inferred [I]: in two sessions it came to about 97% of the client's starting bitrate in bps (40,000 kbps asked,
+// about 38.8 Mbps reported; 15,000 kbps asked, 14,563,000 reported; the relation is [X]). The console's value
+// held for 400 s, with rtt about 0.7. Field 2 arrived near 5 [W], which doesn't fit its name here [X]. The
 // console also sent a field 8, a varint near 1,400, which this schema does not name [X].
+// A client-sent targetBitrate did not move the console (2026-10-02): under 5% added loss it sent 13-16 Mbps
+// against 2 Mbps asked as kbps and about 10 Mbps against 20, the same as with no reports; on a clean link,
+// one fixed 5 Mbps target asked as bps and as kbps each drew the 17-25 Mbps it sends unasked. So the unit the
+// console would read from a client is [X].
 message ConnectionQualityPayload {
   optional uint32 targetBitrate = 1;
   optional uint32 upstreamBitrate = 2;

@@ -21,8 +21,8 @@ onto it before 1.0, so that 1.0 doesn't ship on an engine about to be left. The 
    (discovery and the LAN wake, PIN pairing, the LAN session, the account route) passed on x64 hardware
    between 2026-12-16 and 2026-12-21, and since 2026-12-21 the Rust engine is the only engine the app can
    run. Pairing and streaming passed on ARM64 for both families on 2026-12-23 and the managed engine is
-   deleted ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine"). Still owed: the tag
-   on the last commit that had it.
+   deleted ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine"). The tag
+   `managed-engine-final` is on the last commit that had it.
 
 Then 1.0 resumes, below. Most of its hardware checks need running again on the engine.
 
@@ -254,9 +254,10 @@ purchased signing certificate.
 - [ ] **Capture `BANDWIDTH_COMMAND`**, the one senkusha piece never seen (absent from two LAN captures). Try
       automatic quality, a bad Wi‑Fi link, or an internet session.
 - [ ] **Is there any way to steer the console's bitrate mid-session?** Not `CONNECTION_QUALITY`: it runs
-      console to client, and the vendor client never sends one (2026-10-02, research log). What the vendor client
-      does send is `CORRUPT_FRAME` about once a second. A capture of it on real hardware (not a VM, which corrupted
-      frames on its own) under added loss would show whether that, or anything else, moves the console's rate.
+      console to client, and the vendor client never sends one (2026-10-02, `stream_control.proto`). What the
+      vendor client does send is `CORRUPT_FRAME` about once a second. A capture of it on real hardware (not a
+      VM, which corrupted frames on its own) under added loss would show whether that, or anything else, moves
+      the console's rate.
       Then remove Ripcord's unused send path (`ConnectionQualityReporter` and the stream's send).
 - [ ] **Make a reconnect start from the recommendation.** The adaptive controller works out a lower quality
       under loss, and nothing acts on it: a reconnect starts at the configured settings. Start the next session's
@@ -272,8 +273,9 @@ purchased signing certificate.
       with each off would say. `ps5-remoteplay-v1-spec.md` §4.3.
 - [ ] **The MTU the launch spec declares.** The vendor declared 1454 on a network where our probe confirmed
       1382 and we declared that. Whether the vendor's is a measurement or a ceiling is `[X]`.
-- [ ] **Check resolution against bitrate.** The console grants resolution by bitrate `[X]` (two runs), and the default
-      is 20,000 kb/s. Measure what a default session actually gets.
+- [ ] **Check resolution against bitrate.** The console grants resolution by bitrate `[X]` (two runs,
+      `ps5-remoteplay-v1-spec.md` §4.3), and the default is 20,000 kb/s. Measure what a default session
+      actually gets.
 - [ ] **Latency polish, only if measurement says so:** D3D12-native decode, PTS-based A/V sync, an early demuxer
       flush, `CODECAPI_AVLowLatencyMode`, the unused `LatencyMode`, GHASH aggregation, caching the GMAC key per
       rotation window, and the A/V loop's allocation churn.
@@ -302,8 +304,18 @@ purchased signing certificate.
       as a retry after a refused connect, in the engine and the C core. And find what earns the vendor its
       reply `[X]`, and whether a resting console needs the probe.
 - [ ] **Protocol questions carried from the C core,** each `[X]`: the opener's request word (0x40), a login prompt
-      after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
-      association, registering on every connect, and PS4's account route.
+      after the 1 s window, the console refusing TCP 9295 for a few seconds after a rendezvous session (once),
+      servicing the 9303 association, registering on every connect, and PS4's account route.
+- [ ] **Which capture shows the client's signaling `ACCEPT`?** The 2026-08-07 re-read found the client sending
+      `OFFER` and `RESULT` only, yet it does answer the console's `OFFER` with an `ACCEPT` `[X]`
+      (`ps5-cloud-session-api.md`, "Candidate exchange / signaling"). Check it against a capture.
+- [ ] **Is `data3` the control companion?** `ps5-cloud-session-api.md` reads the v2 `remotePlay` command's
+      `data3` that way; no capture has confirmed it.
+- [ ] **27 or 26 control-frame senders?** `ps5-session-transport.md` ("The client's frame senders") counts 27
+      wrappers of `FUN_1020a0a0`; our own readings disagree by one. Settle it against a capture.
+- [ ] **The pre-SCTP version datagrams.** The v1 spec records `0x06`/`0x07` datagrams ahead of the Takion
+      `INIT` (§8); the engine's LAN sequence sends none and offers the version once Takion is up. Capture which
+      a console sees from the vendor client today.
 - [ ] **Windows onto the engine: what is left** (see "On hold" at the top). All four seams passed on x64
       hardware; pairing and streaming passed on ARM64 for both families. Left on ARM64: the LAN wake, the
       account route, and seam 1's address-change step, none run there by name. Left out of seam 3: v2

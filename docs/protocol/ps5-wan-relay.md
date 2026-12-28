@@ -204,8 +204,9 @@ IP level, and "only the destination IP changes". If that is right, a client that
 
 **Untested either way.** Our own off-network session (2026-09-05) was direct, not relayed: our STUN
 reflexive address measured on the console's LAN was the same address the console advertises as its `STATIC`
-candidate, i.e. the home network's public IP, so the client hole-punched straight to it. Nothing has yet
-exercised a path where a direct one was impossible.
+candidate, i.e. the home network's public IP, so the client hole-punched straight to it. The vendor
+client's own WAN session (`cap73`, 2026-08-20) reached the console at a public address on UDP 9303 and
+9297. Nothing has yet exercised a path where a direct one was impossible.
 
 ## What's still needed
 
@@ -218,7 +219,8 @@ exercised a path where a direct one was impossible.
   pattern could be characterized further, including whether its sub-flag byte behaves like the
   input channel's slow counter or differently) given how central it appears to be to WAN quality
   telemetry.
-- The rest-mode instruction at the byte level. The TLS-decrypted capture this list once asked for
-  was taken (the 2026-07-12 update above; `ps5-cloud-session-api.md` for the cloud-API surface) and
-  ruled out a cloud call. `ps5-local-discovery.md` (LAN wake, 2026-08-03) places the
-  disconnect-to-standby command on the encrypted Takion control channel; its bytes are not yet read.
+- ~~The rest-mode instruction at the byte level.~~ **Done** (2026-08-03): it is an empty `0x0050` frame on
+  the binary control channel, acked `0x8050` **[V]**, and not the Takion `DISCONNECT`
+  (`ps5-local-discovery.md`, "LAN wake").
+
+*Evidence:* `cap52`.

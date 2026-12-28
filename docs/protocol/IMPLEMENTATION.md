@@ -151,6 +151,8 @@ JSON template: done. `sessionKey`/`encryptedKey` were pinned, the RP-Did device 
 protocol's own number, not an application version) uses P-521 (133-byte pubkey), auto-detected on receive,
 with the full ECDH X as the KDF secret.
 
+*Evidence:* `rudp_control_setup`, `stream_crypto_reimpl`.
+
 ---
 
 ## Two inputs the spec withholds — and where they are now
@@ -202,6 +204,8 @@ stream crypto. It was **[C]**, the risk area, when this order was written, and h
 console since 2026-07-22 (Readiness, above). A new implementation should still lean hardest on the round-trip
 vector here before going live.
 
+*Evidence:* `field_iv_reimpl`, `kdf_reimpl`, `rp_auth_reimpl`, `stream_crypto_reimpl`, `streaminfo_reimpl`.
+
 ---
 
 ## What does NOT block a first picture
@@ -232,3 +236,5 @@ If 1–5 pass but 6 fails, the fault is almost certainly in the step-7/8 nonce o
 [C] risk when this was written, retired for this client on 2026-07-22 and still where a new implementation
 slips): compare live bytes against `stream_crypto_reimpl.py` at the exact `keystream_offset` on the
 wire.
+
+*Evidence:* `stream_crypto_reimpl`.
