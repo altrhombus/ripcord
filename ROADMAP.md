@@ -124,6 +124,8 @@ purchased signing certificate.
       candidate, unconfirmed: a single lost SRCH, which the reachability probe read as silence. Since
       2026-12-16 the dotnet client sends SRCH three times per window. Next: see whether it still happens, and
       if so bisect the scan and console-list status path.
+- [ ] **A PS4 that is not the account's primary answers the scan only while awake** (seen 2026-12-28), so it is
+      offered as a console to add only then. Find whether it answers nothing at rest or something we don't read.
 
 ---
 
@@ -265,8 +267,11 @@ purchased signing certificate.
       Drive a locked PS4 to a stream to be sure.
 - [ ] **Which loss report size do we get?** We send the 15-byte form; an older capture used 23 bytes.
 - [ ] **The presented/decoded ratio under pure network loss**, from any lossy session's trace.
-- [ ] **The stream SESSION_REQUEST's `encryptedKey`:** we send four zero bytes, the vendor sends it empty
-      (`22 00`). A one-line change in each implementation, wanting one hardware run.
+- [ ] **What a PS4 needs beyond the single resolution `[X]`.** The one that refused the ladder was never sent
+      the single entry without its own session id, the empty `encryptedKey` and the LAN probe report. One run
+      with each off would say. `ps5-remoteplay-v1-spec.md` §4.3.
+- [ ] **The MTU the launch spec declares.** The vendor declared 1454 on a network where our probe confirmed
+      1382 and we declared that. Whether the vendor's is a measurement or a ceiling is `[X]`.
 - [ ] **Check resolution against bitrate.** The console grants resolution by bitrate `[X]` (two runs), and the default
       is 20,000 kb/s. Measure what a default session actually gets.
 - [ ] **Latency polish, only if measurement says so:** D3D12-native decode, PTS-based A/V sync, an early demuxer
@@ -362,6 +367,8 @@ purchased signing certificate.
 - [ ] **An inert build for the C ports**, without the interop constants, if a port ever needs one.
 - [ ] **Split the portable orchestration out of `ports/ripcord-3ds/source/connect/main.c`** into the core.
 - [ ] **Nothing in CI builds the 3DS port.**
+- [ ] **The C core sends the literal session key to every console.** The engine sends the id the console issued,
+      in `sessionKey` and field 7 (`ps5-remoteplay-v1-spec.md` §4.3). Port it once a PS4 is known to need it.
 
 ### Decisions and checks
 
