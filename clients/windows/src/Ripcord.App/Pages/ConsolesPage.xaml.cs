@@ -107,6 +107,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
         Loaded += (_, _) => Refresh();
         Loaded += (_, _) => _ = ShowGameInputNoticeAsync();
+        Loaded += (_, _) => ShowRecoveryNotice();
         Loaded += (_, _) => System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         Unloaded += (_, _) =>
         {
@@ -137,6 +138,33 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         }
 
         GameInputBar.IsOpen = !installed;
+    }
+
+    private void ShowRecoveryNotice()
+    {
+        if (!App.RecoveryUnseen)
+        {
+            return;
+        }
+
+        App.RecoveryUnseen = false;
+        RecoveredBar.Title = Strings.Recovered_Title;
+        RecoveredBar.Message = Strings.Recovered_Message;
+        RecoveredOpenFolderButton.Content = Strings.Recovered_OpenFolder;
+        RecoveredBar.IsOpen = true;
+    }
+
+    private void OnRecoveredOpenFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(
+                new System.Diagnostics.ProcessStartInfo(App.CrashLogDirectory) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Ripcord] opening the log folder failed: {ex.Message}");
+        }
     }
 
     private void OnGameInputBarClosed(InfoBar sender, InfoBarClosedEventArgs args)

@@ -467,6 +467,17 @@
                 IsOpen="False"
                 Severity="Informational" />
 
+            <!--  The app survived an unhandled exception. Shown once, here, where the person lands.  -->
+            <InfoBar
+                x:Name="RecoveredBar"
+                IsClosable="True"
+                IsOpen="False"
+                Severity="Warning">
+                <InfoBar.ActionButton>
+                    <Button x:Name="RecoveredOpenFolderButton" Click="OnRecoveredOpenFolderClick" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
             <!--
                 A console just removed, and Undo (docs/console-flow.md, "Removing is undoable"). At the top, so
                 Up from the grid reaches Undo with a pad, and it stays while focus is on it.

@@ -49,6 +49,12 @@ public partial class App : Application
     /// <summary>Full text of the most recent unhandled exception, for the diagnostics UI to surface.</summary>
     public static string? LastCrashReport { get; private set; }
 
+    /// <summary>An unhandled exception was survived and nothing has told the person yet.</summary>
+    public static bool RecoveryUnseen { get; set; }
+
+    /// <summary>Where crash.log is written.</summary>
+    public static string CrashLogDirectory => new DefaultPlatformPaths().StateDirectory;
+
     /// <summary>What the command line asked for, parsed once at startup.</summary>
     public static LaunchIntent Launch { get; private set; } = LaunchIntent.Shell;
 
@@ -141,6 +147,7 @@ public partial class App : Application
             """;
 
         LastCrashReport = report;
+        RecoveryUnseen = true;
         System.Diagnostics.Debug.WriteLine(report);
         TryWriteCrashLog(report);
 

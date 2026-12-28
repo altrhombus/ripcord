@@ -1462,4 +1462,16 @@ think the claim above it is conditional.</comment>
     <value>Your console didn't answer. If it was just in use, wait half a minute and try again. It also needs to be signed in to PlayStation Network.</value>
     <comment>Adding a console through the account, when the console never answered. Short: it shows on a console suggestion. PlayStation Network is a product name - do not translate.</comment>
   </data>
+  <data name="Recovered_Title" xml:space="preserve">
+    <value>Ripcord hit a problem and kept going</value>
+    <comment>Title of a notice on the consoles page after the app survived an unexpected error.</comment>
+  </data>
+  <data name="Recovered_Message" xml:space="preserve">
+    <value>If anything looks wrong, close Ripcord and open it again. The details are saved in crash.log, which helps if you report it.</value>
+    <comment>Body of that notice. crash.log is a file name and stays as written.</comment>
+  </data>
+  <data name="Recovered_OpenFolder" xml:space="preserve">
+    <value>Open folder</value>
+    <comment>Button on that notice: opens the folder that holds crash.log.</comment>
+  </data>
 </root>
