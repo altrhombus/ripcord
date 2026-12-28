@@ -98,11 +98,16 @@ Notes:
 - `system-version` is an 8-digit numeric firmware version string. The firmware version is therefore
   discoverable up front, before any session is established, which serves the version-detection
   mitigation noted against the "console firmware updates silently change wire format" risk.
+- In the vendor control DLL the discovery, search and wake sockets are one family at about RVA
+  `0x1ee000`-`0x220000` (2026-09-03): `SRCH` to 9302 from source port 9303 with `00030010`/`00020020`,
+  and the `SRC3`/`SRC2` probe.
 
 No further use of the discovered `host-request-port` was observed in this capture. The client
 proceeded directly to the TCP control channel below, using the console's already-known LAN address
 and control port, most plausibly cached from a prior session, since this is a "known console". Wake
 does not use the announced port either: see the LAN wake and PS4-family sections below.
+
+*Evidence:* `cap53`, `dll-5.5`.
 
 ## The alternate control channel: plain TCP
 
@@ -209,10 +214,11 @@ protocol version `00030010` the wake rides the discovery port, so the 997-vs-987
 for this purpose.
 
 Ripcord's wake did not work until it sent from UDP source port 9303 and sent the broadcast `SRCH` first,
-both as in the capture.
+both as in the capture. A console resting a while answered its first unicast `SRCH` in about 2 s `[X]`
+(2026-09-25, one run).
 
 **The reverse (awake -> rest mode)** is not a discovery message: it is an empty `0x0050` frame on the binary
-control channel, acked `0x8050` **[V]** (`../protocol-research-log.md`, 2026-08-03).
+control channel, acked `0x8050` **[V]** (`cap52`, 2026-08-03).
 
 ## PS4 — same protocol, family-parameterised  **[W]** from our own capture (2026-08-03)
 
@@ -294,16 +300,19 @@ key[j]      = (((Ta[j] ^ companion[j]) + 0x21 + j) & 0xff) ^ nonce[j]       # Ta
 
 Same role convention as PS5 (companion-derived = AES key, nonce-derived = IV material) and the same
 field-IV/CFB machinery; only the context key differs, and it follows from the mode: `select_context_key(sel1=0)`
-→ `B_eq_0` (PS5's mode 1 → `B_eq_1`). Validated two ways against our own capture: all three sessions' on-wire
-`RP-Auth` reproduce byte-for-byte, and `RP-OSType` decrypts to the readable ASCII `Win11.0\0`. Implementation
+→ `B_eq_0` (PS5's mode 1 → `B_eq_1`). Validated three ways against our own capture: all three sessions' on-wire
+`RP-Auth` reproduce byte-for-byte, `RP-OSType` decrypts to the readable ASCII `Win11.0\0`, and
+`RP-Did`/`RP-StartBitrate` decrypt to structured/zero values. Implementation
 needs PS4's two KDF tables added to the bundled interop constants (widening the committed-constants exception →
 amend `NOTICE`) and the KDF/context selection keyed on console family.
+
+*Evidence:* `cap53`, `dll-5.5`.
 
 ### PS4 A/V stream key schedule — same as PS5, **[V]** (2026-08-03)
 
 The Takion `SESSION_REPLY` in our own PS4 capture parses as the identical PS5-v17 protobuf: `clientVersion = 17`,
 `ecdhPublicKey` = 133-byte P-521, `ecdhSignature` = 32-byte HMAC-SHA256, empty `serverVersionString` (a
-SESSION_REPLY has no `encryptedKey`; corrected 2026-09-26, research log). So the PS4 this project targets
+SESSION_REPLY has no `encryptedKey`; corrected 2026-09-26, `cap53` and `cap54` re-read). So the PS4 this project targets
 negotiates the modern P-521/v17 stream handshake, not a P-256 "older protocol" (an early high-uncertainty
 note, now corrected). Unlike the control-field KDF (dispatched by `mode`, giving PS4 its own variant), the stream
 key schedule `DeriveDirection` is a plain SP800-108 block with no console-family or mode input. Only the
@@ -314,7 +323,7 @@ a passive capture has neither ECDH private key, so the derived A/V keys can't be
 `[V]` since the validation below, which also rules out any separate engine-module re-dispatch.
 
 **Validated on PS4 hardware + statically (2026-08-03), two independent ways:**
-- **handshakeKey + ecdhSignature `[V]`.** Live Frida dumps of the client's stream-enable path gave the session
+- **handshakeKey + ecdhSignature `[V]`.** Live Frida dumps of the client's stream-enable path (`FUN_1008b4b0`) gave the session
   handshakeKey for two sessions, and each console `SESSION_REPLY` satisfies
   `ecdhSignature == HMAC-SHA256(handshakeKey, ecdhPublicKey)` byte-for-byte.
 - **`DeriveDirection` `[V]`: static proof, stronger than a dump.** The per-direction KDF is
@@ -325,10 +334,13 @@ a passive capture has neither ECDH private key, so the derived A/V keys can't be
   ECDH key-agreement routine (`dir=2` / `dir=3`), gated only by ECDH success: no dispatcher, unlike the
   control KDF. Since this function's output was live-validated against PS5 hardware (2026-07-22) and PS4 provably
   runs the identical unconditional code, `DeriveDirection` is `[V]` for every PS4 session. A heap search for the
-  raw key found nothing (it isn't resident contiguously at dump time); the static proof supersedes it.
+  raw key found nothing: two dumps of every rw- range hold no key‖IV window that verifies the capture's A/V
+  (it isn't resident contiguously at dump time); the static proof supersedes it.
 
 **Nothing open for PS4.** The 987 wake is now `[V]` (four captures show 620→WAKEUP→200), and the crypto path is
 complete, every layer `[V]`/`[W]`.
+
+*Evidence:* `cap53`, `cap54`, `cap56`, `cap57`, `dll-5.5`.
 
 ## What's still needed
 

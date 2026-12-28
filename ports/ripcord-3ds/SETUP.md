@@ -276,9 +276,10 @@ This phase was ported from the project's own reference implementation, which nee
 
 **A doc correction surfaced during this phase.** `docs/protocol/ps5-session-transport.md` (and every doc file
 that repeats it) describes the persistent binary control channel as `RPCS`-magic framing. That was superseded
-on 2026-08-03 (`docs/protocol-research-log.md`): no `RPCS` magic appears on the wire. The format is an 8-byte
+on 2026-08-03 (`cap50`): no `RPCS` magic appears on the wire. The format is an 8-byte
 header (`u32` BE payload length, `u16` BE type, `u16` BE reserved(0)) with no magic.
-`source/session/halyard_ctrl_message.c` implements it. Trust the research log over the stale doc file.
+`source/session/halyard_ctrl_message.c` implements it. The transport document has since been corrected: the
+`RPCS` frame is the v2 control plane's ("What rides inside a `0x02` chunk").
 
 **What's implemented**, with host-side tests in `tests/session_test.c` (53 cases) that need no hardware and no
 vector file:

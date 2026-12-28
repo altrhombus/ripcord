@@ -12,6 +12,11 @@ our own captures of it against our own console, hook logs of its key material, a
 control DLL. Vendor code is cited by RVA (image base `0x180000000`). Tags as in the v1 spec: **[V]** verified
 against a console, **[W]** observed on the wire, **[C]** read from our own copy of the binary, **[X]** assumed.
 
+The vendor's then-current client was read statically first (2026-07-13). Its engine module links a
+general-purpose crypto library (EC over several curves, ECDSA, RSA-PSS/OAEP, software SHA-256, X.509 parsing),
+and its AES is bitsliced: no S-box, T-table or AES-NI for a constant search to find. The SHA-256 and P-256 code
+that constant-anchoring reaches feeds the certificate and signature path, not the session key schedule.
+
 **Where Ripcord stands.** The Rust engine implements this document, opt-in and off by default, for a LAN
 session to a PS5. The dotnet client asks the engine for it when `RIPCORD_V2_HANDSHAKE` is set; the Apple
 clients do not read the switch. On our own console (2026-12-16, after a fresh PIN pairing) the engine's
@@ -34,16 +39,20 @@ Section numbers are stable; code comments cite them.
   family and pairing mode (`FUN_1801ae9a0`, selectors `FUN_180195120`/`FUN_180195240`) **[C]**. The PS5 value
   is the bundled `registAuthKey` (`NOTICE`, "Interoperability constants"). A second value exists for another
   family; which family is **[X]**, and it is not bundled.
-- **The console advertises `RP-SupportGcm` in its registration reply** when it speaks v2 **[W]**. That is the
-  signal a client keeps: Ripcord selects v2 only for a pairing made by PIN whose reply carried it, or one that
-  already holds a rolled key (§2). Pairing through the account route never selects v2.
+- **The console advertises `RP-SupportGcm` in its registration reply** when it speaks v2 **[W]**, and did so
+  in answer to the engine's own PIN `RP-Hmac` **[V]** (2026-12-16). That is the signal a client keeps: Ripcord
+  selects v2 only for a pairing made by PIN whose reply carried it, or one that already holds a rolled key
+  (§2). Pairing through the account route never selects v2.
 - **A PS4 is v1 only** **[V]**: against a PS4 the vendor client uses `/sie/ps4/rp/sess/…`, no `init2`, none of the
   v2 headers, and v1 field encryption, and all three steps succeed.
+
+*Evidence:* `rp_ps4`, `rp_token_roll_2`, `rp_wan`, `rp_wan_ps4`.
 
 ## 2. The session key and how it rolls
 
 - The key behind `/sess/init`'s `RP-Hmac` and the control KDF (`K16` below) is the pairing's stored token
-  **[C]** (session `+0x90`; readers `FUN_1801e3e40`, `FUN_1801e3700`, `FUN_1801e2bd0`).
+  **[C]** (session `+0x90`; readers `FUN_1801e3e40`, `FUN_1801e3700`, `FUN_1801e2bd0`). It is not the
+  registration reply's `RP-Key` (2026-10-15).
 - Each session the client draws a fresh 16 random bytes, sends them sealed as `init2`'s `RP-VerifyKey`, and stores
   them as the next session's key **[W]** (three consecutive vendor sessions). The first session after pairing has
   no stored token and uses `K16_reg` **[W]**. That key holds only for the pairing's first session: after a first
@@ -51,6 +60,8 @@ Section numbers are stable; code comments cite them.
 - A persisted rolled key is accepted on a later session without re-pairing **[V]** (vendor client, LAN).
 - When client and console disagree about the key, what the console does is **[X]**. Ripcord stores the new key only
   once the session is accepted; the vendor's exact commit point is **[X]**.
+
+*Evidence:* `rp_ps4`, `rp_token_roll_2`, `rp_wan`, `rp_wan_ps4`.
 
 ## 3. Choosing v1 or v2 per session
 
@@ -96,7 +107,8 @@ Section numbers are stable; code comments cite them.
 
 ## 6. SESSION_REQUEST
 
-- On the v2 path the vendor offers stream protocol versions 9, 10, 11 and 13–20 and the console acks 20 **[W]**.
+- On the v2 path the vendor offers stream protocol versions 9, 10, 11 and 13–20 and the console acks 20 **[W]**
+  (2026-11-13).
 - The request carries `clientVersion = 20`, fields 1–6 as v1 (field 4 empty, field 5 the 133-byte P-521 public
   key, field 6 the 32-byte signature), and **field 7 = the string `InvalidSessionId`** **[W]**. What field 7
   means is **[X]**. Version 20 uses P-521 **[W]**; 18 and 19 are **[X]**.
@@ -109,7 +121,10 @@ Section numbers are stable; code comments cite them.
 - `ecdhSignature = HMAC-SHA256(handshakeKey, publicKey)`, for both sides' stream public keys **[V]** (the console's
   signature reproduces exactly on a vendor session). The stream `Z` is a separate ECDH from the control plane's.
 - `handshakeKey` is 16 bytes the client chooses **[C]**: the vendor's stream-crypt setter (`FUN_18011a160`) only
-  base64-decodes a 16-byte value, and nothing in the control plane derives it.
+  base64-decodes a 16-byte value, and nothing in the control plane derives it (read with `FUN_18011b5f0` and
+  `FUN_180175a60`, 2026-10-26).
+
+*Evidence:* `rp_aeskey`.
 
 ## 8. Per-packet stream crypto
 
@@ -134,8 +149,9 @@ Section numbers are stable; code comments cite them.
   client to console `0x000d` (16 bytes: 1454 big-endian at offset 6, zeros elsewhere) and `0x0036` (periodic, a
   keepalive) **[W]**. Reading 1454 as the MTU, and what each of `0x000d`'s four slots means, is **[X]**:
   `ps5-session-transport.md` holds the slot order open. The client's dispatch for the console's incoming
-  commands (`FUN_1801e5000`) handles 0x10, 0x15, 0x16, 0x17, 0x21, 0x22, 0x24, 0x26, 0x32, 0x33, 0x34,
-  0x35, 0x41, 0x61 and 0xfe **[C]**. What most commands mean, and which of them a stream needs, is **[X]**.
+  commands (`FUN_1801e5000`, with `FUN_1801e6a10`) handles 0x10, 0x15, 0x16, 0x17, 0x21, 0x22, 0x24, 0x26,
+  0x32, 0x33, 0x34, 0x35, 0x41, 0x61 and 0xfe **[C]**. What most commands mean, and which of them a stream
+  needs, is **[X]**.
 
 ## 10. Bandwidth probe
 
@@ -167,9 +183,12 @@ The console sends `RP-DevACha`/`RP-DevAChaTag` in the `init` response. The 8.5 c
 
 ## 15. The internet path
 
-Over the internet everything rides UDP and there is no TCP 9295 **[W]**. The `/sess` exchange is the same HTTP
+Over the internet everything rides UDP and there is no TCP 9295 **[W]** (2026-10-19, the vendor client over a
+phone hotspot). The `/sess` exchange is the same HTTP
 codec carried over a reliable association on UDP 9303 (the same headers and the same GCM envelope on `ctrl`), and
 after `ctrl` that association carries RPCS. A/V, the bandwidth probe and input ride a second association to UDP
 9297. Control and stream crypto are unchanged; the A/V type byte carries `0x10`. A PS4 uses the identical
 transport carrying v1 **[W]**. The relay path is unseen **[X]**. `ps5-cloud-session-api.md` covers the
 rendezvous that sets this up.
+
+*Evidence:* `rp_ps4`, `rp_token_roll_2`, `rp_wan`, `rp_wan_ps4`.

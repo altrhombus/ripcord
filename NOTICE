@@ -128,9 +128,10 @@ No vendor source code is included in any form.
 
 This file is the one place the methods above and the two bundled values are
 described; other documents point here rather than restating them.
-docs/protocol-research-log.md records each reference the specification rests
-on, dated, with what it informed. docs/protocol/README.md sets out what the specification
-reproduces and how vendor names are handled.
+docs/protocol-research-log.md lists each capture, analysis and reference the
+specification rests on, dated; each section of the specification names the ones
+behind it. docs/protocol/README.md sets out what the specification reproduces
+and how vendor names are handled.
 
 Nothing here is legal advice, and Ripcord makes no claim about how any law
 applies to it.
