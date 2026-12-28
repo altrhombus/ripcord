@@ -59,6 +59,17 @@
         <SwapChainPanel x:Name="VideoPanel" />
 
         <!--
+            Over the video from the moment the stream starts until its first picture is drawn. The window goes
+            full screen in that gap, and the swap chain reaches the new size later than the layout does: without
+            this the panel shows its old picture at its old size with the window, white in Light, around it.
+        -->
+        <Border
+            x:Name="VideoCover"
+            Background="Black"
+            IsHitTestVisible="False"
+            Visibility="Collapsed" />
+
+        <!--
             Connecting, reconnecting, and failing. Nothing here is centred: the layout reserves the space the
             picture is about to occupy. The console's identity sits where its card's mark sat, where the
             ConnectedAnimation lands it. Status sits low and left, where rung 1 of the HUD also speaks.

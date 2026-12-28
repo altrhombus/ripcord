@@ -1159,6 +1159,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private void EnterImmersiveMode()
     {
         KeepDisplayAwake(true);
+        CoverVideoUntilFirstPicture();
 
         // A start preference, applied once per connection: Streaming resumes after every reconnect, and applying
         // it then would override the mode the player has chosen since.
@@ -1184,6 +1185,34 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             Shell.SetFullScreen(false);
             _enteredFullScreen = false;
         }
+    }
+
+    private DispatcherQueueTimer? _videoCoverTimer;
+
+    /// <summary>Shows <c>VideoCover</c> until the pipeline has a picture to draw. Nothing to do once it has one.</summary>
+    private void CoverVideoUntilFirstPicture()
+    {
+        if (_pipeline is null || _pipeline.HasDecodedFrame)
+        {
+            return;
+        }
+
+        VideoCover.Visibility = Visibility.Visible;
+        if (_videoCoverTimer is null)
+        {
+            _videoCoverTimer = DispatcherQueue.CreateTimer();
+            _videoCoverTimer.Interval = TimeSpan.FromMilliseconds(30);
+            _videoCoverTimer.Tick += (timer, _) =>
+            {
+                if (_pipeline is null || _pipeline.HasDecodedFrame)
+                {
+                    VideoCover.Visibility = Visibility.Collapsed;
+                    timer.Stop();
+                }
+            };
+        }
+
+        _videoCoverTimer.Start();
     }
 
     /// <summary>Toggle fullscreen without disturbing the session. Bound to F11.</summary>
@@ -1494,7 +1523,9 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         // Black until the first frame: the swap chain's buffers start transparent, and a transparent panel shows
         // the window under it, white in Light. Queued after the resize so it clears the buffers that will be shown.
-        if (!_viewModel.State.IsStreamLive)
+        // A live stream has not drawn yet when the window goes full screen on connect, so the pipeline is asked
+        // too. Its presented count is no answer: it rises while the decoder is still producing nothing.
+        if (!_viewModel.State.IsStreamLive || !_pipeline.HasDecodedFrame)
         {
             _pipeline.RenderClear(0, 0, 0);
         }
@@ -2394,6 +2425,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         _statsTimer?.Stop();
         _statsTimer = null;
+        _videoCoverTimer?.Stop();
+        _videoCoverTimer = null;
 
         _connectionsSubscription?.Dispose();
         if (_keyRoot is not null)

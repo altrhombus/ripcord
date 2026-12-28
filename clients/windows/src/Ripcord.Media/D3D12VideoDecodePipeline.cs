@@ -93,6 +93,12 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
     public int DecodeMode => _initialized ? _renderer.DecodeMode : 0;
 
     /// <summary>
+    /// Whether a picture has decoded, so a present draws one. The decoder's first submits produce none, and
+    /// until one does the surface shows only what <see cref="RenderClear"/> last drew.
+    /// </summary>
+    public bool HasDecodedFrame => _initialized && _renderer.HasDecodedFrame;
+
+    /// <summary>
     /// A lock-free snapshot of the pipeline's counters: cumulative frame counts, the encoded-frame backlog,
     /// and the demux-to-present latency of the most recent frame.
     /// </summary>

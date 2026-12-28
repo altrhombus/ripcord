@@ -266,6 +266,13 @@ public sealed partial class MainWindow : Window, IShellNavigator
         // No backdrop while opaque video covers the window: Mica would cost power for nothing visible.
         SystemBackdrop = null;
 
+        // Dark under the stream layer. A window that grows, as it does going full screen, shows its own
+        // background until the next frame is drawn, and in Light that is a white flash around the picture.
+        if (Content is FrameworkElement root)
+        {
+            root.RequestedTheme = ElementTheme.Dark;
+        }
+
         // Hide the chrome underneath so nothing renders behind the video.
         ChromeFrame.Visibility = Visibility.Collapsed;
         ApplyStreamChrome();
@@ -447,6 +454,10 @@ public sealed partial class MainWindow : Window, IShellNavigator
     {
         SetFullScreen(false);
         RestoreBackdrop();
+        if (Content is FrameworkElement root)
+        {
+            root.RequestedTheme = ElementTheme.Default;
+        }
 
         StreamFrame.Visibility = Visibility.Collapsed;
 
