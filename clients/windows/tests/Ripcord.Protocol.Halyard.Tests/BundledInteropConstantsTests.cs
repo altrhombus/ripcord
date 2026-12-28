@@ -1,58 +1,46 @@
-using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
-using Ripcord.Protocol.Halyard.Session;
 using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// The bundled interop constants parse into usable secrets, so a clone with no local fixture can pair and
-/// stream. These assert shape, never values. All skip when the build omitted the bundle
-/// (<c>-p:BundleInteropConstants=false</c>), a supported configuration.
+/// The interop constants bundle (<c>engine/data/halyard-v1-constants.json</c>), read from the repository tree:
+/// the engine is its only reader at build time, so these check the committed file. They assert shape, never
+/// values.
 /// </summary>
 public class BundledInteropConstantsTests
 {
-    [SkippableFact]
+    [Fact]
     public void Registration_BundleCarriesAContextKeyPerFamily()
     {
-        Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
+        using System.Text.Json.JsonDocument bundle = Bundle();
 
-        byte[]? ps5 = HalyardInteropConstants.RegistrationContextKey();
-        Assert.NotNull(ps5);
-        Assert.Equal(16, ps5!.Length);
+        string ps5 = bundle.RootElement.GetProperty("contextKey").GetString() ?? "";
+        Assert.Equal(16, Convert.FromHexString(ps5).Length);
 
-        byte[]? ps4 = HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps4);
-        Skip.If(ps4 is null, "Bundle omits the PS4 registration tables.");
-        Assert.Equal(16, ps4!.Length);
+        string ps4 = bundle.RootElement.GetProperty("contextKeys").GetProperty("selectorZero").GetString() ?? "";
+        Assert.Equal(16, Convert.FromHexString(ps4).Length);
 
         // The PS4 context key is B_eq_0 (selectorZero), distinct from PS5 registration's B_eq_1.
-        Assert.NotEqual(Convert.ToHexString(ps5), Convert.ToHexString(ps4));
+        Assert.NotEqual(ps5, ps4, StringComparer.OrdinalIgnoreCase);
     }
 
-    [SkippableFact]
+    [Fact]
     public void Registration_BundleCarriesTheV2RegistrationAuthKey()
     {
-        Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
-
         // The v2 PS5 registration-authentication key is present, 16 bytes and not all zero. Shape only: the
         // bundle is the value's one home (NOTICE, "Interoperability constants").
-        byte[]? key = HalyardInteropConstants.RegistrationAuthKey();
-        Assert.NotNull(key);
-        Assert.Equal(16, key!.Length);
+        using System.Text.Json.JsonDocument bundle = Bundle();
+        byte[] key = Convert.FromHexString(bundle.RootElement.GetProperty("registAuthKey").GetString() ?? "");
+        Assert.Equal(16, key.Length);
         Assert.NotEqual(new byte[16], key);
     }
 
-    [SkippableFact]
+    [Fact]
     public void Bundle_CarriesNoLiveVectorMaterial()
     {
-        Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
-
         // The bundle carries only the generic tables: nothing tied to a specific console or account.
-        using var stream = typeof(HalyardInteropConstants).Assembly
-            .GetManifestResourceStream("Ripcord.Protocol.Halyard.Data.halyard-v1-constants.json");
-        Assert.NotNull(stream);
-        string json = new StreamReader(stream!).ReadToEnd();
+        string json = File.ReadAllText(BundlePath());
 
         // Per-console and per-account material. Wider than the vector-file field names: it also covers
         // identifiers a regeneration could sweep in.
@@ -147,6 +135,16 @@ public class BundledInteropConstantsTests
             }
         }
     }
+
+    private static string BundlePath()
+    {
+        string path = Path.Combine(RepoRoot(), "engine", "data", "halyard-v1-constants.json");
+        Assert.True(File.Exists(path), "The interop constants bundle is not at " + path + ".");
+        return path;
+    }
+
+    private static System.Text.Json.JsonDocument Bundle()
+        => System.Text.Json.JsonDocument.Parse(File.ReadAllText(BundlePath()));
 
     /// <summary>Locates the repository root by walking up to the solution file.</summary>
     private static string RepoRoot()

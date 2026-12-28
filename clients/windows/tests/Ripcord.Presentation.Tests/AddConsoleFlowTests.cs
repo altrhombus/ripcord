@@ -1316,13 +1316,13 @@ public class AddConsoleFlowTests
     {
         var h = new Harness(account: SignedInKnowing());
         h.AccountPairing.Available = false;
-        h.AccountPairing.AvailabilityDetail = "registration constants not found (set RIPCORD_REGIST_FIXTURE)";
+        h.AccountPairing.AvailabilityDetail = "the Rust engine was built without the interop constants";
 
         await h.ToLinkViaScanAsync(Console("10.0.0.7", name: "PS5-8A2F"));
 
         Assert.True(h.Flow.State.AccountPairingOffered);
         Assert.False(h.Flow.State.CanPairWithAccount);
-        Assert.Equal("registration constants not found (set RIPCORD_REGIST_FIXTURE)", h.Flow.State.AccountPairingNote);
+        Assert.Equal("the Rust engine was built without the interop constants", h.Flow.State.AccountPairingNote);
     }
 
     [Fact]

@@ -18,7 +18,7 @@ public sealed record HalyardRegistrationRequest(
 {
     /// <summary>
     /// The account ("web"/no-PIN) route's 16-byte registration seed, recovered from the console-delivered
-    /// <c>customData1</c> via <see cref="Crypto.V1.HalyardAccountSeedDelivery"/>. When set, registration takes
+    /// <c>customData1</c> by the engine. When set, registration takes
     /// the account path (transport key = <c>seed XOR registrationTable[selector]</c>) and
     /// <see cref="Passcode"/> is ignored; empty means the PIN route.
     /// </summary>

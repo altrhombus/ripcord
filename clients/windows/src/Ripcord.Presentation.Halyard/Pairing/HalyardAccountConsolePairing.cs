@@ -25,8 +25,8 @@ namespace Ripcord.Presentation.Halyard.Pairing;
 /// <para>
 /// <see cref="HalyardAccountPairing"/> does the exchange: generate the ephemeral key material, listen on the
 /// push channel before triggering the console, recover the seed from <c>customData1</c>, register. This seam
-/// resolves the crypto from the same chain the code route uses, gathers the three cloud values the coordinator
-/// needs (a token, the push server, a socket), and turns both halves' failures into a result, not an exception.
+/// supplies the engine's seed recovery, gathers the three cloud values the coordinator needs (a token, the push
+/// server, a socket), and turns both halves' failures into a result, not an exception.
 /// </para>
 ///
 /// <para>
@@ -36,7 +36,6 @@ namespace Ripcord.Presentation.Halyard.Pairing;
 public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
 {
     private readonly HalyardAccountGateway _gateway;
-    private readonly IHalyardRegistrationConstantsResolver _constantsResolver;
     private readonly Func<IWebSocketChannel> _socketFactory;
     private readonly HalyardAccountPairingOptions _options;
     private readonly Action<HalyardPushChannel>? _observeChannel;
@@ -56,14 +55,12 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
     public HalyardAccountConsolePairing(
         HalyardAccountGateway gateway,
         Func<HalyardConsolePlatform, IReadOnlyList<IPEndPoint>, NativeAccountRegistration> engineAssociation,
-        IHalyardRegistrationConstantsResolver? constantsResolver = null,
         Func<IWebSocketChannel>? socketFactory = null,
         HalyardAccountPairingOptions? options = null,
         Action<HalyardPushChannel>? observeChannel = null)
     {
         _engineAssociation = engineAssociation ?? throw new ArgumentNullException(nameof(engineAssociation));
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
-        _constantsResolver = constantsResolver ?? new HalyardRegistrationConstantsResolver();
         _socketFactory = socketFactory ?? (() => new ClientWebSocketChannel());
         _options = options ?? new HalyardAccountPairingOptions();
         _observeChannel = observeChannel;
@@ -155,19 +152,16 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 + "shown on the console.");
         }
 
-        HalyardRegistrationConstants resolved = _constantsResolver.Resolve(family.ToHalyardPlatform());
-        if (!resolved.IsAvailable)
+        if (!NativeEngine.IsAvailable(out string? reason))
         {
-            return new AccountPairingAvailability(false, resolved.Source);
+            return new AccountPairingAvailability(false, $"Account pairing is not available: {reason}.");
         }
 
-        // The seed arrives field-encrypted under this key, so a source that yielded a cipher but no context key
-        // is refused here.
-        return resolved.ContextKey.Length == 16
-            ? new AccountPairingAvailability(true, resolved.Source)
-            : new AccountPairingAvailability(false,
-                $"The registration constants from {resolved.Source} carry no field context key, which account "
-                + "pairing needs to read the console's reply.");
+        // The seed's recovery and the registration both use the engine's own tables; there is no other source.
+        return NativeEngine.HasInteropConstants
+            ? new AccountPairingAvailability(true, "the Rust engine's bundled interop constants")
+            : new AccountPairingAvailability(
+                false, "Account pairing is not available: the Rust engine was built without the interop constants.");
     }
 
     public async Task<ConsoleRegistrationResult> PairAsync(
@@ -176,10 +170,10 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
         ArgumentNullException.ThrowIfNull(request);
 
         HalyardConsolePlatform platform = request.Family.ToHalyardPlatform();
-        HalyardRegistrationConstants resolved = _constantsResolver.Resolve(platform);
-        if (!resolved.IsAvailable || resolved.ContextKey.Length != 16)
+        AccountPairingAvailability availability = CheckAvailability(request.Family);
+        if (!availability.Available)
         {
-            return new ConsoleRegistrationResult(false, CheckAvailability(request.Family).Detail, null);
+            return new ConsoleRegistrationResult(false, availability.Detail, null);
         }
 
         // A stored session that nothing has restored is a signed-in user, so restore it here.
@@ -284,7 +278,7 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                     offered = context.ConsoleOffer.Candidates;
                     return engine.For(ConsoleEndpoint(context), context.LocalHashedId, context.ConsoleHashedId);
                 },
-                resolved.ContextKey,
+                NativeAccountSeed.Recover,
                 _options);
 
             // Built here, not by the coordinator, which only runs and stops the receive loop. Disposing the

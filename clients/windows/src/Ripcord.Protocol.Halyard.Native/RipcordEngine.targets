@@ -24,6 +24,11 @@
     <RipcordRustTarget Condition="'$(RipcordRustTarget)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and '$(RipcordNativePlatform)' == 'ARM64'">aarch64-pc-windows-msvc</RipcordRustTarget>
     <RipcordCargoTargetFlag Condition="'$(RipcordRustTarget)' != ''">--target $(RipcordRustTarget)</RipcordCargoTargetFlag>
 
+    <!-- -p:BundleInteropConstants=false builds the shipping engine without the v1 interoperability constants
+         (NOTICE). The engine is the dotnet client's only carrier of them, so nothing then pairs or streams.
+         The test-support engine always has them: its known-answer runner and scripted consoles need them. -->
+    <RipcordCargoConstantsFlag Condition="'$(BundleInteropConstants)' == 'false'">--no-default-features</RipcordCargoConstantsFlag>
+
     <RipcordEngineLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">ripcord.dll</RipcordEngineLibraryName>
     <RipcordEngineLibraryName Condition="$([MSBuild]::IsOSPlatform('OSX'))">libripcord.dylib</RipcordEngineLibraryName>
     <RipcordEngineLibraryName Condition="'$(RipcordEngineLibraryName)' == ''">libripcord.so</RipcordEngineLibraryName>
@@ -38,7 +43,7 @@
     <!-- The shipping library: no test-support exports. -->
     <RipcordEngineLibrary Condition="'$(RipcordRustTarget)' != ''">$(RipcordEngineTargetDir)$(RipcordRustTarget)\release\$(RipcordEngineLibraryName)</RipcordEngineLibrary>
     <RipcordEngineLibrary Condition="'$(RipcordRustTarget)' == ''">$(RipcordEngineTargetDir)release\$(RipcordEngineLibraryName)</RipcordEngineLibrary>
-    <RipcordCargoShippingCommand>cargo build -p ripcord-ffi --release $(RipcordCargoTargetFlag)</RipcordCargoShippingCommand>
+    <RipcordCargoShippingCommand>cargo build -p ripcord-ffi --release $(RipcordCargoConstantsFlag) $(RipcordCargoTargetFlag)</RipcordCargoShippingCommand>
 
     <!-- The test-support library, for the host running the tests. -->
     <RipcordTestEngineLibrary>$(RipcordEngineTargetDir)test-support\release\$(RipcordEngineLibraryName)</RipcordTestEngineLibrary>

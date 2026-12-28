@@ -4,9 +4,7 @@ using Ripcord.Cloud.Halyard;
 using Ripcord.Cloud.Halyard.Rendezvous;
 using Ripcord.Core.Net.WebSockets;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 using Ripcord.Protocol.Halyard.Discovery;
-using Ripcord.Protocol.Halyard.Session;
 using Xunit;
 
 namespace Ripcord.Protocol.Halyard.Tests;
@@ -18,16 +16,14 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// </summary>
 public sealed class HalyardAccountPairingTests
 {
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_RecoversTheSeedFromCustomData1_AndRegistersWithIt()
     {
-        byte[] contextKey = BundledContextKeyOrSkip();
-
-        // The "console" seals this seed with whatever data1/data2 the coordinator sends, and publishes it.
+        // The "console" publishes this seed for whatever data1/data2 the coordinator sends.
         byte[] consoleSeed = RandomNumberGenerator.GetBytes(16);
 
         var socket = new ScriptedSocket();
-        var signaling = new FakeSignaling(socket, consoleSeed, contextKey);
+        var signaling = new FakeSignaling(socket, consoleSeed);
         var registration = new CapturingRegistration();
 
         HalyardAccountTransportContext? capturedContext = null;
@@ -38,7 +34,7 @@ public sealed class HalyardAccountPairingTests
                 capturedContext = context;
                 return registration;
             },
-            contextKey);
+            FakeSeedDelivery.Recover);
         var request = new HalyardAccountPairingRequest(
             ConsoleId: "console-1", ConsoleHost: "192.168.1.50", ConsoleDuid: "duid-1",
             AccountId: "acct-1", ClientDeviceId: RandomNumberGenerator.GetBytes(16),
@@ -74,16 +70,15 @@ public sealed class HalyardAccountPairingTests
     /// A PS4: woken by its own call under the account's online ID, not by a command, and messaged by the id
     /// it joined with.
     /// </summary>
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_WakesAPs4ByItsOwnCall_AndMessagesItByTheIdItJoinedWith()
     {
-        byte[] contextKey = BundledContextKeyOrSkip();
         byte[] consoleSeed = RandomNumberGenerator.GetBytes(16);
 
         var socket = new ScriptedSocket();
-        var signaling = new FakeSignaling(socket, consoleSeed, contextKey) { Legacy = true };
+        var signaling = new FakeSignaling(socket, consoleSeed) { Legacy = true };
         var registration = new CapturingRegistration();
-        var pairing = new HalyardAccountPairing(signaling, _ => registration, contextKey);
+        var pairing = new HalyardAccountPairing(signaling, _ => registration, FakeSeedDelivery.Recover);
         var request = new HalyardAccountPairingRequest(
             ConsoleId: "192.168.1.50", ConsoleHost: "192.168.1.50", ConsoleDuid: string.Empty,
             AccountId: "acct-1", ClientDeviceId: RandomNumberGenerator.GetBytes(16),
@@ -111,13 +106,12 @@ public sealed class HalyardAccountPairingTests
     }
 
     /// <summary>The wake is addressed by the online ID; without one there is nobody to wake, and it says so.</summary>
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_RefusesToWakeAPs4_WithoutTheAccountsOnlineId()
     {
-        byte[] contextKey = BundledContextKeyOrSkip();
         var socket = new ScriptedSocket();
-        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16), contextKey) { Legacy = true };
-        var pairing = new HalyardAccountPairing(signaling, _ => new CapturingRegistration(), contextKey);
+        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16)) { Legacy = true };
+        var pairing = new HalyardAccountPairing(signaling, _ => new CapturingRegistration(), FakeSeedDelivery.Recover);
         var request = new HalyardAccountPairingRequest(
             ConsoleId: "192.168.1.50", ConsoleHost: "192.168.1.50", ConsoleDuid: string.Empty,
             AccountId: "acct-1", ClientDeviceId: RandomNumberGenerator.GetBytes(16),
@@ -135,17 +129,15 @@ public sealed class HalyardAccountPairingTests
         Assert.Null(signaling.WokenByOnlineId);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_TimesOutCleanly_WhenNoSeedIsPublished()
     {
-        byte[] contextKey = BundledContextKeyOrSkip();
-
         var socket = new ScriptedSocket();                       // never publishes customData1
         var signaling = new SilentSignaling();
         var registration = new CapturingRegistration();
 
         var pairing = new HalyardAccountPairing(signaling, _ => registration,
-            contextKey, new HalyardAccountPairingOptions { SeedTimeout = TimeSpan.FromMilliseconds(150) });
+            FakeSeedDelivery.Recover, new HalyardAccountPairingOptions { SeedTimeout = TimeSpan.FromMilliseconds(150) });
         var request = new HalyardAccountPairingRequest("c", "h", "d", "a", RandomNumberGenerator.GetBytes(16));
 
         await using var channel = new HalyardPushChannel(socket);
@@ -158,13 +150,32 @@ public sealed class HalyardAccountPairingTests
         Assert.Null(registration.LastRequest);                   // never reached registration
     }
 
-    [SkippableFact]
+    [Fact]
+    public async Task PairAsync_WhenNoPublishedSeedCanBeRead_SaysSo()
+    {
+        var socket = new ScriptedSocket();
+        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16));
+        var registration = new CapturingRegistration();
+
+        var pairing = new HalyardAccountPairing(signaling, _ => registration,
+            (_, _, _, _) => null, new HalyardAccountPairingOptions { SeedTimeout = TimeSpan.FromMilliseconds(150) });
+        var request = new HalyardAccountPairingRequest("c", "h", "d", "a", RandomNumberGenerator.GetBytes(16));
+
+        await using var channel = new HalyardPushChannel(socket);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        HalyardRegistrationResult result = await pairing.PairAsync(request, channel, Server, "token", cts.Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Contains("could be decrypted", result.FailureReason);
+        Assert.Null(registration.LastRequest);
+    }
+
+    [Fact]
     public async Task PairAsync_WhenTheConsoleNeverJoins_SaysSoRatherThanBlamingTheSeed()
     {
         // A console that never joined is reported as that, not as a seed timeout. The join is only waited
         // for when LocalHashedId is set.
-        byte[] contextKey = BundledContextKeyOrSkip();
-
         var socket = new ScriptedSocket();                       // never joins, never publishes
         var signaling = new SilentSignaling();
         var registration = new CapturingRegistration();
@@ -172,7 +183,7 @@ public sealed class HalyardAccountPairingTests
         var pairing = new HalyardAccountPairing(
             signaling,
             _ => registration,
-            contextKey,
+            FakeSeedDelivery.Recover,
             new HalyardAccountPairingOptions
             {
                 OfferTimeout = TimeSpan.FromMilliseconds(150),
@@ -193,17 +204,15 @@ public sealed class HalyardAccountPairingTests
         Assert.Null(registration.LastRequest);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_WhenTheConsoleNeverJoins_FailsWithoutWaitingForTheSeedToo()
     {
         // The rendezvous stops at the join timeout and does not go on to wait for a seed. The seed timeout
         // here is far longer than the test's own deadline.
-        byte[] contextKey = BundledContextKeyOrSkip();
-
         var pairing = new HalyardAccountPairing(
             new SilentSignaling(),
             _ => new CapturingRegistration(),
-            contextKey,
+            FakeSeedDelivery.Recover,
             new HalyardAccountPairingOptions
             {
                 OfferTimeout = TimeSpan.FromMilliseconds(150),
@@ -223,18 +232,16 @@ public sealed class HalyardAccountPairingTests
         Assert.Equal(HalyardAccountPairing.NeverJoinedReason, result.FailureReason);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_MessagesTheConsoleOnlyOnceTheSessionServiceListsIt()
     {
         // The service can lag the join the push channel reported, and an OFFER or ack sent before then gets
         // a 404 "Member not joined session.". Here the service lags the join by two reads.
-        byte[] contextKey = BundledContextKeyOrSkip();
-
         var socket = new ScriptedSocket();
-        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16), contextKey) { ListedFromRead = 3 };
+        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16)) { ListedFromRead = 3 };
         var registration = new CapturingRegistration();
         var pairing = new HalyardAccountPairing(
-            signaling, _ => registration, contextKey,
+            signaling, _ => registration, FakeSeedDelivery.Recover,
             new HalyardAccountPairingOptions { MembershipPollInterval = TimeSpan.FromMilliseconds(20) });
 
         await using var channel = new HalyardPushChannel(socket);
@@ -256,17 +263,15 @@ public sealed class HalyardAccountPairingTests
         Assert.True(events.IndexOf("result") > listed, string.Join(",", events));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_GoesOnAnyway_WhenTheSessionServiceNeverListsTheConsole()
     {
         // The wait is bounded: if no read ever shows the console, the route messages it anyway.
-        byte[] contextKey = BundledContextKeyOrSkip();
-
         var socket = new ScriptedSocket();
-        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16), contextKey) { ListedFromRead = 0 };
+        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16)) { ListedFromRead = 0 };
         var registration = new CapturingRegistration();
         var pairing = new HalyardAccountPairing(
-            signaling, _ => registration, contextKey,
+            signaling, _ => registration, FakeSeedDelivery.Recover,
             new HalyardAccountPairingOptions
             {
                 MembershipPollInterval = TimeSpan.FromMilliseconds(20),
@@ -283,14 +288,12 @@ public sealed class HalyardAccountPairingTests
         Assert.DoesNotContain("listed", signaling.Events);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_TakesTheConsolesFrames_WhenTheyNameOurSession()
     {
-        byte[] contextKey = BundledContextKeyOrSkip();
-
         var socket = new ScriptedSocket();
-        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16), contextKey) { FrameSession = "session-1" };
-        var pairing = new HalyardAccountPairing(signaling, _ => new CapturingRegistration(), contextKey);
+        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16)) { FrameSession = "session-1" };
+        var pairing = new HalyardAccountPairing(signaling, _ => new CapturingRegistration(), FakeSeedDelivery.Recover);
 
         await using var channel = new HalyardPushChannel(socket);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -300,18 +303,16 @@ public sealed class HalyardAccountPairingTests
         Assert.True(result.Succeeded, result.FailureReason);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PairAsync_IgnoresAConsoleThatJoinedAnotherSession()
     {
         // Frames for another session are not ours: this is a console that never joined, reported as such,
         // and nothing is sent to it.
-        byte[] contextKey = BundledContextKeyOrSkip();
-
         var socket = new ScriptedSocket();
-        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16), contextKey) { FrameSession = "the-wake-session" };
+        var signaling = new FakeSignaling(socket, RandomNumberGenerator.GetBytes(16)) { FrameSession = "the-wake-session" };
         var registration = new CapturingRegistration();
         var pairing = new HalyardAccountPairing(
-            signaling, _ => registration, contextKey,
+            signaling, _ => registration, FakeSeedDelivery.Recover,
             new HalyardAccountPairingOptions
             {
                 OfferTimeout = TimeSpan.FromMilliseconds(150),
@@ -366,9 +367,9 @@ public sealed class HalyardAccountPairingTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    /// <summary>Records the connect command, then plays the console's part: seal the seed with the client's
-    /// data1/data2 and publish it as customData1.</summary>
-    private sealed class FakeSignaling(ScriptedSocket socket, byte[] seed, byte[] contextKey) : IHalyardSignalingClient
+    /// <summary>Records the connect command, then plays the console's part: publish a customData1 made for
+    /// the client's data1/data2.</summary>
+    private sealed class FakeSignaling(ScriptedSocket socket, byte[] seed) : IHalyardSignalingClient
     {
         public bool CommandSent { get; private set; }
 
@@ -418,8 +419,7 @@ public sealed class HalyardAccountPairingTests
             socket.Enqueue(Tag(ConsoleJoinedFrame(ConsoleTag)));
             byte[] data1 = Convert.FromBase64String(seedData1);
             byte[] data2 = Convert.FromBase64String(seedData2);
-            string customData1 = HalyardAccountSeedDelivery.EncodeCustomData1(
-                HalyardAccountSeedDelivery.SealSeed(data1, data2, seed, contextKey));
+            string customData1 = FakeSeedDelivery.Publish(data1, data2, seed);
             socket.Enqueue(Tag(CustomData1Frame(customData1)));
 
             // Then its OFFER, which carries where to register and the id that names the console.
@@ -573,10 +573,24 @@ public sealed class HalyardAccountPairingTests
         }
     }
 
-    private static byte[] BundledContextKeyOrSkip()
+    /// <summary>
+    /// A stand-in for the seed delivery, with no cipher: the published text names the data1/data2 it was made
+    /// for, and the recovery returns the seed only when handed that same pair. The real recovery is the
+    /// engine's, tested against its vectors in the native suite.
+    /// </summary>
+    private static class FakeSeedDelivery
     {
-        byte[]? bundled = HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps5);
-        Skip.If(bundled is null, "Build omitted the interop constants (-p:BundleInteropConstants=false).");
-        return bundled!;
+        public static string Publish(byte[] data1, byte[] data2, byte[] seed)
+            => string.Join('.', Convert.ToHexString(data1), Convert.ToHexString(data2), Convert.ToHexString(seed));
+
+        public static byte[]? Recover(HalyardConsolePlatform platform, byte[] data1, byte[] data2, string customData1)
+        {
+            string[] parts = customData1.Split('.');
+            return parts.Length == 3
+                && parts[0] == Convert.ToHexString(data1)
+                && parts[1] == Convert.ToHexString(data2)
+                    ? Convert.FromHexString(parts[2])
+                    : null;
+        }
     }
 }
