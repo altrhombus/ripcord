@@ -153,7 +153,10 @@ public static class HalyardAppServices
     {
         var credentials = new PairedConsoleCredentialStore(consoles);
         // LAN sessions on the Rust engine, reading the stored pairing records.
-        LocalSessionFactory local = (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace);
+        LocalSessionFactory local = (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace)
+        {
+            ServerTypeSeen = type => ConsoleModel.Record(consoles, id, type),
+        };
 
         // Account-route sessions on the engine too; the cloud half stays here, in .NET.
         EngineAccountSessionFactory account = (id, address, drive, stun, pin, platform)

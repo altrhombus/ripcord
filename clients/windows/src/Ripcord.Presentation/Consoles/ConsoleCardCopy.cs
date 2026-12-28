@@ -87,6 +87,11 @@ public static class ConsoleCardCopy
             rows.Add(new ConsoleDetail(Strings.Console_DetailHostId, hostId));
         }
 
+        if (card.Console.Model is { Length: > 0 } model)
+        {
+            rows.Add(new ConsoleDetail(Strings.Console_DetailModel, model));
+        }
+
         if (card.Console.SystemVersion is { Length: > 0 } version)
         {
             rows.Add(new ConsoleDetail(Strings.Console_DetailSystemVersion, version));

@@ -120,6 +120,12 @@ public sealed class NativeStreamingSession : IStreamingSession
     /// <param name="credentials">Where the pairing record is.</param>
     /// <param name="loginPin">Asked for the console's login passcode; the bool says a previous one was refused.</param>
     /// <param name="trace">Given the engine's log lines (info and up) when the pairing trace is on.</param>
+    /// <summary>
+    /// Told the console's server type once its control answer gave one, on the session's own thread, whether
+    /// or not the connect then succeeds.
+    /// </summary>
+    public Action<int>? ServerTypeSeen { get; init; }
+
     public NativeStreamingSession(
         string consoleId,
         IPAddress address,
@@ -420,6 +426,10 @@ public sealed class NativeStreamingSession : IStreamingSession
             NativeMethods.ripcord_client_connect(client, &stage);
             RipcordClientResult result;
             NativeMethods.ripcord_client_result(client, &result);
+            if (result.server_type >= 0)
+            {
+                ServerTypeSeen?.Invoke(result.server_type);
+            }
 
             // "STREAM_READY or later": the console's first frame can land before connect returns.
             if (stage is RipcordClientStage.StreamReady or RipcordClientStage.Streaming)

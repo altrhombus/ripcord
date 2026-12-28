@@ -914,6 +914,10 @@ think the claim above it is conditional.</comment>
     <value>Host ID</value>
     <comment>Console details row label: the console identifier discovery reports. Not translated as an abbreviation.</comment>
   </data>
+  <data name="Console_DetailModel" xml:space="preserve">
+    <value>Model</value>
+    <comment>Console details row label: the console's model, such as PS4 Pro, shown only when known.</comment>
+  </data>
   <data name="Console_DetailSystemVersion" xml:space="preserve">
     <value>System version</value>
     <comment>Console details row label: the console firmware version.</comment>

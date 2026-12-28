@@ -324,6 +324,21 @@ public class HalyardStreamingSessionSourceTests
     }
 
     [Fact]
+    public void OnlyAPs4WhoseServerTypeSaysPro_IsGivenAModel()
+    {
+        var store = new InMemoryPairedConsoleStore();
+        store.Add(new PairedConsole("a", "PS4", "10.0.0.7", "Ps4", "blob"));
+        store.Add(new PairedConsole("b", "PS4", "10.0.0.8", "Ps4", "blob"));
+        store.Add(new PairedConsole("c", "PS5", "10.0.0.9", "Ps5", "blob"));
+
+        ConsoleModel.Record(store, "a", serverType: 1);
+        ConsoleModel.Record(store, "b", serverType: 0);
+        ConsoleModel.Record(store, "c", serverType: 1);
+
+        Assert.Equal(["PS4 Pro", null, null], store.Load().OrderBy(c => c.Id).Select(c => c.Model));
+    }
+
+    [Fact]
     public void APs4ReachedThroughTheAccount_MarksTheOtherPs4s_UntilItsRouteFails()
     {
         var store = new InMemoryPairedConsoleStore();

@@ -428,6 +428,8 @@ pub struct Outcome {
     /// v2: the console refused our token (`0x80108d6c`) and the session fell back to v1. The pairing's
     /// token is out of step with the console's; re-pairing recovers it.
     pub v2_token_desync: bool,
+    /// The console's `RP-Server-Type` from its /sess/ctrl answer, when it sent one that reads (§2.1).
+    pub server_type: Option<u8>,
     /// v2: RPCS messages read and sent on the control connection.
     pub rpcs_received: u64,
     pub rpcs_sent: u64,
