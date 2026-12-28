@@ -73,6 +73,10 @@ public sealed record PairedConsole(string Id, string Name, string Host, string P
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StreamsNoHigherThan720p { get; init; }
 
+    /// <summary>The console's model, when a session learned one more exact than its platform. Shown in its details.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; init; }
+
     /// <summary>
     /// What to show as this console's name: the nickname, else what the console calls itself, else
     /// <see cref="Name"/> (the family label in older records).

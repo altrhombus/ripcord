@@ -382,6 +382,8 @@ pub struct RipcordClientResult {
     pub v2_next_token: [u8; 16],
     /// v2: the console refused the pairing's token (0x80108d6c) and the session fell back to v1.
     pub v2_token_desync: bool,
+    /// The console's `RP-Server-Type`, -1 if it sent none that reads. On a PS4, 1 is a Pro.
+    pub server_type: i32,
 }
 
 /// The callbacks, all on the pump thread. Any may be null except `video_frame`.
@@ -872,6 +874,7 @@ pub unsafe extern "C" fn ripcord_client_result(
             has_v2_next_token: o.v2_next_token.is_some(),
             v2_next_token: o.v2_next_token.unwrap_or_default(),
             v2_token_desync: o.v2_token_desync,
+            server_type: o.server_type.map_or(-1, i32::from),
         };
         // SAFETY: non-null, checked above, and valid per the contract.
         unsafe { out.write(result) };

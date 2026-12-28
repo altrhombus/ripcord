@@ -1694,6 +1694,7 @@ impl Session {
                     if let Some(kind) = kind {
                         log(&mut self.events, LogLevel::Info, format!("the console's server type is {kind}"));
                     }
+                    self.outcome.server_type = kind;
                     // A PS4 of this type ends the session when asked for more (§4.3).
                     if kind == Some(crate::sess::fields::SERVER_TYPE_PS4) && !self.cfg.pairing.is_ps5 && self.cfg.height > 720 {
                         log(

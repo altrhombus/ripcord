@@ -36,7 +36,7 @@ use ripcord_proto::stream::header::StreamHeader;
 use ripcord_proto::stream::packet_crypto::PacketCrypto;
 
 /// Bump whenever an export's signature or a crossing struct's layout changes.
-pub const RIPCORD_API_VERSION: u32 = 9;
+pub const RIPCORD_API_VERSION: u32 = 10;
 
 /// `repr(C)`, not `repr(i32)`: cbindgen writes a fixed-width enum as an `enum` tag plus a same-named
 /// integer typedef, which Swift imports as two different types. A C enum is `int`-sized on every target
