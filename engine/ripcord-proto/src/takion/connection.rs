@@ -16,6 +16,15 @@ use super::sealer::{Sealer, Verifier};
 pub const MAX_PAYLOAD_PER_CHUNK: usize = 1000;
 /// Each chunk is resent once it is this old: 300 ms.
 pub const RETRANSMIT_INTERVAL_US: u64 = 300_000;
+/// Resends at the plain interval before it starts doubling.
+pub const RESENDS_BEFORE_BACKOFF: u32 = 5;
+/// The most doublings: 300 ms becomes 4.8 s.
+pub const MAX_BACKOFF_DOUBLINGS: u32 = 4;
+/// A chunk unacknowledged this long ends the association ([`State::Lost`]): 30 s. SACKs are cumulative, so
+/// this is 30 s in which the peer acknowledged nothing.
+pub const GIVE_UP_AFTER_US: u64 = 30_000_000;
+/// The most chunks awaiting acknowledgement. A send past it ends the association ([`State::Lost`]).
+pub const MAX_UNACKED: usize = 1024;
 /// A bound on one reassembled message against hostile growth.
 pub const MAX_MESSAGE: usize = 64 * 1024;
 
@@ -32,6 +41,8 @@ pub enum State {
     Established,
     /// The handshake ran out of attempts.
     Failed,
+    /// Established, then the peer stopped acknowledging: [`GIVE_UP_AFTER_US`] or [`MAX_UNACKED`].
+    Lost,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +64,8 @@ pub enum SendError {
     NotEstablished,
     /// A chunk larger than a DATA chunk's 16-bit length can describe; cannot happen at 1000 per chunk.
     TooLarge,
+    /// [`MAX_UNACKED`] chunks were already waiting. The association is [`State::Lost`] from here.
+    Backlogged,
 }
 
 struct Unacked {
@@ -60,7 +73,15 @@ struct Unacked {
     packet: Vec<u8>,
     first_sent_us: u64,
     last_sent_us: u64,
-    retransmitted: bool,
+    resends: u32,
+}
+
+impl Unacked {
+    /// When this chunk is next resent.
+    fn due_us(&self) -> u64 {
+        let doublings = (self.resends + 1).saturating_sub(RESENDS_BEFORE_BACKOFF).min(MAX_BACKOFF_DOUBLINGS);
+        self.last_sent_us + (RETRANSMIT_INTERVAL_US << doublings)
+    }
 }
 
 /// RFC 1982 serial comparison, so a SACK clears across a TSN wrap.
@@ -152,7 +173,9 @@ impl Connection {
     pub fn next_timeout(&self) -> Option<u64> {
         match self.state {
             State::AwaitingInitAck | State::AwaitingCookieAck => Some(self.deadline_us),
-            State::Established => self.unacked.iter().map(|u| u.last_sent_us + RETRANSMIT_INTERVAL_US).min(),
+            State::Established => {
+                self.unacked.iter().map(|u| u.due_us().min(u.first_sent_us + GIVE_UP_AFTER_US)).min()
+            }
             _ => None,
         }
     }
@@ -179,7 +202,8 @@ impl Connection {
         self.outbox.push_back(packet);
     }
 
-    /// Handshake retries, and the retransmission of every chunk at least 300 ms old.
+    /// Handshake retries, and the retransmission of every chunk that is due: 300 ms after its last send,
+    /// then doubling. A chunk older than [`GIVE_UP_AFTER_US`] ends the association instead.
     pub fn handle_timeout(&mut self, now_us: u64) {
         match self.state {
             State::AwaitingInitAck | State::AwaitingCookieAck if now_us >= self.deadline_us => {
@@ -190,17 +214,27 @@ impl Connection {
                 }
             }
             State::Established => {
+                if self.unacked.iter().any(|u| now_us.saturating_sub(u.first_sent_us) >= GIVE_UP_AFTER_US) {
+                    self.lose();
+                    return;
+                }
                 for u in self.unacked.iter_mut() {
-                    if now_us.saturating_sub(u.last_sent_us) >= RETRANSMIT_INTERVAL_US {
+                    if now_us >= u.due_us() {
                         // The stored bytes, sealed once: the keystream offset reserved for them stays theirs.
                         self.outbox.push_back(u.packet.clone());
                         u.last_sent_us = now_us;
-                        u.retransmitted = true;
+                        u.resends += 1;
                     }
                 }
             }
             _ => {}
         }
+    }
+
+    fn lose(&mut self) {
+        self.state = State::Lost;
+        self.unacked.clear();
+        self.partial.clear();
     }
 
     /// Seals everything sent from now on, SACKs included; forgetting SACKs makes the console drop the
@@ -238,6 +272,10 @@ impl Connection {
         }
         let pieces: Vec<&[u8]> =
             if payload.is_empty() { vec![&[][..]] } else { payload.chunks(MAX_PAYLOAD_PER_CHUNK).collect() };
+        if self.unacked.len() + pieces.len() > MAX_UNACKED {
+            self.lose();
+            return Err(SendError::Backlogged);
+        }
         let last = pieces.len() - 1;
         for (i, piece) in pieces.into_iter().enumerate() {
             let tsn = self.next_send_tsn;
@@ -253,7 +291,7 @@ impl Connection {
                 packet,
                 first_sent_us: now_us,
                 last_sent_us: now_us,
-                retransmitted: false,
+                resends: 0,
             });
             self.next_send_tsn = tsn.wrapping_add(1);
         }
@@ -309,7 +347,7 @@ impl Connection {
                 }
                 self.on_established(now_us, datagram, chunk)
             }
-            State::Idle | State::Failed => None,
+            State::Idle | State::Failed | State::Lost => None,
         }
     }
 
@@ -340,7 +378,7 @@ impl Connection {
             if !tsn_le(u.tsn, cumulative) {
                 return true;
             }
-            if !u.retransmitted {
+            if u.resends == 0 {
                 let sample = now_us.saturating_sub(u.first_sent_us) as f64;
                 rtt = if samples == 0 { sample } else { 0.875 * rtt + 0.125 * sample };
                 samples += 1;
@@ -601,6 +639,60 @@ mod tests {
         assert_eq!(c.poll_transmit(), Some(original));
         c.on_sack(310_000, c.next_send_tsn.wrapping_sub(1));
         assert_eq!(c.round_trip().1, 0, "Karn: a retransmitted chunk is no sample");
+    }
+
+    #[test]
+    fn resends_back_off_after_five_and_stop_doubling_at_four() {
+        let (mut c, _) = established();
+        c.send(0, 1, b"x").unwrap();
+        c.poll_transmit().unwrap();
+        let mut gaps = Vec::new();
+        let mut last = 0;
+        while let Some(at) = c.next_timeout().filter(|&t| t < 20_000_000) {
+            c.handle_timeout(at);
+            assert!(c.poll_transmit().is_some());
+            gaps.push((at - last) / 1000);
+            last = at;
+        }
+        assert_eq!(gaps[..9], [300, 300, 300, 300, 300, 600, 1200, 2400, 4800]);
+        assert!(gaps[9..].iter().all(|&g| g == 4800));
+    }
+
+    #[test]
+    fn a_chunk_unacknowledged_for_thirty_seconds_loses_the_association() {
+        let (mut c, _) = established();
+        c.send(0, 1, b"x").unwrap();
+        while let Some(at) = c.next_timeout() {
+            assert!(at <= GIVE_UP_AFTER_US);
+            assert_eq!(c.state(), State::Established);
+            c.handle_timeout(at);
+        }
+        assert_eq!(c.state(), State::Lost);
+        assert_eq!(c.unacked_count(), 0);
+        assert_eq!(c.send(GIVE_UP_AFTER_US, 1, b"y"), Err(SendError::NotEstablished));
+    }
+
+    #[test]
+    fn an_acknowledged_peer_is_never_lost() {
+        let (mut c, _) = established();
+        for second in 0..120u64 {
+            let now = second * 1_000_000;
+            c.send(now, 1, b"x").unwrap();
+            c.handle_timeout(now + 900_000);
+            c.on_sack(now + 900_000, c.next_send_tsn.wrapping_sub(1));
+        }
+        assert_eq!(c.state(), State::Established);
+    }
+
+    #[test]
+    fn a_send_past_the_unacked_bound_loses_the_association() {
+        let (mut c, _) = established();
+        for _ in 0..MAX_UNACKED {
+            c.send(0, 1, b"x").unwrap();
+        }
+        assert_eq!(c.send(0, 1, b"x"), Err(SendError::Backlogged));
+        assert_eq!(c.state(), State::Lost);
+        assert_eq!(c.unacked_count(), 0);
     }
 
     #[test]
