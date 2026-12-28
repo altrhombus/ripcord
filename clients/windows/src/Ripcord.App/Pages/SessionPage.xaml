@@ -70,6 +70,17 @@
             Visibility="Collapsed" />
 
         <!--
+            Never drawn. They hold the overlay's state colours as this page's theme resolves them: a brush
+            looked up in code takes the Windows theme, which is wrong on this always-dark page.
+        -->
+        <Canvas Visibility="Collapsed">
+            <Rectangle x:Name="HealthyBrushSource" Fill="{ThemeResource SystemFillColorSuccessBrush}" />
+            <Rectangle x:Name="CautionBrushSource" Fill="{ThemeResource SystemFillColorCautionBrush}" />
+            <Rectangle x:Name="CriticalBrushSource" Fill="{ThemeResource SystemFillColorCriticalBrush}" />
+            <Rectangle x:Name="NeutralBrushSource" Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Canvas>
+
+        <!--
             Connecting, reconnecting, and failing. Nothing here is centred: the layout reserves the space the
             picture is about to occupy. The console's identity sits where its card's mark sat, where the
             ConnectedAnimation lands it. Status sits low and left, where rung 1 of the HUD also speaks.
