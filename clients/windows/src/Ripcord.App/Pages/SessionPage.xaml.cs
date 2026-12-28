@@ -1493,7 +1493,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
 
         // Black until the first frame: the swap chain's buffers start transparent, and a transparent panel shows
         // the window under it, white in Light. Queued after the resize so it clears the buffers that will be shown.
-        if (!_viewModel.State.IsStreamLive)
+        // A live stream has not drawn yet when the window goes full screen on connect, so the count is asked too.
+        if (!_viewModel.State.IsStreamLive || _pipeline.GetStats().PresentedFrames == 0)
         {
             _pipeline.RenderClear(0, 0, 0);
         }
