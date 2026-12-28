@@ -280,8 +280,9 @@ static void run_sessionreply(char **fields, int count, int line_number)
     }
 }
 
-/* launchspec <w> <h> <fps> <bitrateKbps> <mtu> <rttMs> <hevc 0|1> <hdr 0|1> <handshakeKey16> <jsonHex> */
-static void run_launchspec(char **fields, int count, int line_number)
+/* launchspec <w> <h> <fps> <bitrateKbps> <mtu> <rttMs> <hevc 0|1> <hdr 0|1> <handshakeKey16> <jsonHex>
+ * launchspec1 is the same line for the single-resolution form. */
+static void run_launchspec(char **fields, int count, int line_number, int single_resolution)
 {
     static char json[HALYARD_LAUNCH_SPEC_MAX];
     uint8_t handshake_key[16];
@@ -303,6 +304,7 @@ static void run_launchspec(char **fields, int count, int line_number)
     params.rtt_ms       = (int)strtol(fields[6], NULL, 10);
     params.is_hevc      = (int)strtol(fields[7], NULL, 10);
     params.is_hdr       = (int)strtol(fields[8], NULL, 10);
+    params.single_resolution = single_resolution;
 
     written = halyard_launch_spec_build(&params, handshake_key, json, sizeof(json));
     if (written == 0) { fail("launchspec", line_number, "build returned 0"); return; }
@@ -882,7 +884,9 @@ int main(int argc, char **argv)
         else if (strcmp(fields[0], "sessionreply") == 0)
             run_sessionreply(fields, count, line_number);
         else if (strcmp(fields[0], "launchspec") == 0)
-            run_launchspec(fields, count, line_number);
+            run_launchspec(fields, count, line_number, 0);
+        else if (strcmp(fields[0], "launchspec1") == 0)
+            run_launchspec(fields, count, line_number, 1);
     }
 
     fclose(file);

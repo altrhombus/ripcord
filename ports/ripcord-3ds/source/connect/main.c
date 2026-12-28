@@ -870,6 +870,7 @@ static int run_stream(const halyard_pairing_record *rec)
     params.rtt_ms = g_measured_rtt_ms;
     params.is_hevc = 0;   /* MVD decodes H.264 only; HEVC must never be requested from this hardware */
     params.is_hdr = 0;
+    params.single_resolution = !rec->is_ps5;
 
     /* Log the request as well as STREAM_INFO's answer, so a declined request is distinguishable from one
      * never made. */
