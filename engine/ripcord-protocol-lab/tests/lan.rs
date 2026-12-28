@@ -122,6 +122,8 @@ fn net(discovery_port: u16, console_ports: Option<(u16, u16, u16)>) -> Net {
         broadcast: [127, 0, 0, 1].into(),
         arm_broadcast: false,
         console_ports,
+        // Long, so a loaded machine's late answer is not read as a console at rest. An answer ends the wait.
+        awake_answer_wait: Duration::from_secs(10),
     }
 }
 
