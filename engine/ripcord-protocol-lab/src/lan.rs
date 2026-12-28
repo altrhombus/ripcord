@@ -34,6 +34,8 @@ pub struct Net {
     pub arm_broadcast: bool,
     /// (control, senkusha, stream); `None` is the engine's own ports.
     pub console_ports: Option<(u16, u16, u16)>,
+    /// How long one discovery waits for the console before a wake is sent.
+    pub awake_answer_wait: Duration,
 }
 
 impl Default for Net {
@@ -44,6 +46,7 @@ impl Default for Net {
             broadcast: Ipv4Addr::BROADCAST,
             arm_broadcast: true,
             console_ports: None,
+            awake_answer_wait: Duration::from_millis(800),
         }
     }
 }
@@ -162,7 +165,7 @@ pub fn wake_if_resting(net: &Net, console: &PairedConsole, timeout: Duration) ->
     let mut sent = 0;
     let mut vendor = false;
     while started.elapsed() < timeout {
-        let answer = search(net, &[console.is_ps5], &[to], Duration::from_millis(800))?;
+        let answer = search(net, &[console.is_ps5], &[to], net.awake_answer_wait)?;
         if answer.first().is_some_and(|f| f.console.is_awake) {
             return Ok(if sent == 0 {
                 Woken::AlreadyAwake
