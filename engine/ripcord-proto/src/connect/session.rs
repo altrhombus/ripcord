@@ -2368,7 +2368,9 @@ impl Session {
         } else if self.cfg.require_session_ready {
             // A console that has not sent it silently drops every Takion INIT.
             self.log(LogLevel::Warn, "no SESSION_ID - the console is not willing to stream");
-            self.request_end(if self.login_prompt { EndReason::SigninNoSession } else { EndReason::Timeout });
+            // A console whose verdict was "no" without ever asking has nobody signed in to answer for.
+            let unanswered = self.login_prompt || self.outcome.login_verdict == Some(false);
+            self.request_end(if unanswered { EndReason::SigninNoSession } else { EndReason::Timeout });
             return;
         } else {
             self.log(LogLevel::Warn, "no SESSION_ID - opening Takion anyway, as configured [X]");
