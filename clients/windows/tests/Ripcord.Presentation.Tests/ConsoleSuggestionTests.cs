@@ -454,4 +454,25 @@ public class ConsoleSuggestionTests
 
         Assert.Equal(["host-Den"], settings.Current.DismissedSuggestionIds());
     }
+
+    [Fact]
+    public void WhyNotSuggested_NamesTheRuleThatOnThisNetworkApplied()
+    {
+        // The trace's reason has to agree with the list: null exactly when the console is suggested.
+        PairedConsole byHostId = new("x", "PlayStation 5", "", "Ps5", "") { HostId = "host-A" };
+        PairedConsole byAddress = new("y", "PlayStation 5", "10.0.0.2", "Ps5", "");
+        PairedConsole byName = new("duid-c", "PlayStation 5", "", "Ps5", "") { ReportedName = "C" };
+        PairedConsole[] paired = [byHostId, byAddress, byName];
+        DiscoveredConsole[] found = [OnTheNetwork("A", "10.0.0.1"), OnTheNetwork("B", "10.0.0.2"), OnTheNetwork("C", "10.0.0.3"), OnTheNetwork("D", "10.0.0.4"), OnTheNetwork("E", "10.0.0.5")];
+        string[] dismissed = ["host-D"];
+
+        IReadOnlyList<DiscoveredConsole> offered = ConsoleSuggestions.OnThisNetwork(paired, found, [], dismissed);
+
+        Assert.Equal(["host-E"], offered.Select(c => c.Id));
+        Assert.Contains("same id", ConsoleSuggestions.WhyNotSuggested(found[0], paired, [], dismissed));
+        Assert.Contains("address", ConsoleSuggestions.WhyNotSuggested(found[1], paired, [], dismissed));
+        Assert.Contains("name", ConsoleSuggestions.WhyNotSuggested(found[2], paired, [], dismissed));
+        Assert.Contains("Not now", ConsoleSuggestions.WhyNotSuggested(found[3], paired, [], dismissed));
+        Assert.Null(ConsoleSuggestions.WhyNotSuggested(found[4], paired, [], dismissed));
+    }
 }

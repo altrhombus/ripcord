@@ -62,6 +62,52 @@ public static class ConsoleSuggestions
     }
 
     /// <summary>
+    /// Why a console that answered is not suggested, or null when it is. For the diagnostic trace: it names
+    /// the rule, never the console.
+    /// </summary>
+    public static string? WhyNotSuggested(
+        DiscoveredConsole found,
+        IReadOnlyList<PairedConsole> paired,
+        IReadOnlyList<CloudConsole> listed,
+        IReadOnlyCollection<string> dismissed)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+
+        // Added first: it is the usual reason, and an added console can also be dismissed or on the account.
+        if (paired.FirstOrDefault(p => IsAdded(p, found)) is { } added)
+        {
+            return string.Equals(added.HostId, found.Id, StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(added.Id, found.Id, StringComparison.OrdinalIgnoreCase)
+                ? "it is added already (same id)"
+                : string.Equals(added.Host, found.IpAddress.ToString(), StringComparison.OrdinalIgnoreCase)
+                    ? "an added console has its address"
+                    : "an added console of its family has its name";
+        }
+
+        if (found.Id is not { Length: > 0 })
+        {
+            return "it reported no id";
+        }
+
+        if (!ConsoleFamily.ForPlatform(found.Platform).IsSelectable)
+        {
+            return "its family is not one Ripcord adds";
+        }
+
+        if (dismissed.Contains(found.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            return "it was dismissed with Not now";
+        }
+
+        if (listed.Any(c => string.Equals(c.Name, found.DisplayName, StringComparison.OrdinalIgnoreCase)))
+        {
+            return "a console on the account has its name, so the account's suggestion stands for it";
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Whether a stored console is this one that answered: by the id it reports, its address, or its name and
     /// family (a console added from the account's list has neither id nor address until discovery sees it).
     /// </summary>
