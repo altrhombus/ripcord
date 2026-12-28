@@ -12,15 +12,31 @@ internal sealed class AccountRouteSession : IStreamingSession
 {
     private readonly IStreamingSession _inner;
     private readonly IAsyncDisposable? _association;
+    private readonly Action<bool>? _connected;
 
-    public AccountRouteSession(IStreamingSession inner, IAsyncDisposable? association)
+    /// <param name="connected">Told whether the connect succeeded. Not told of a cancelled one.</param>
+    public AccountRouteSession(IStreamingSession inner, IAsyncDisposable? association, Action<bool>? connected = null)
     {
+        _connected = connected;
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _association = association;
     }
 
     public Task<SessionHandshakeResult> ConnectAsync(SessionConfig config, CancellationToken cancellationToken)
-        => _inner.ConnectAsync(config, cancellationToken);
+    {
+        return _connected is null ? _inner.ConnectAsync(config, cancellationToken) : Reported();
+
+        async Task<SessionHandshakeResult> Reported()
+        {
+            SessionHandshakeResult result = await _inner.ConnectAsync(config, cancellationToken).ConfigureAwait(false);
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                _connected(result.Succeeded);
+            }
+
+            return result;
+        }
+    }
 
     public IObservable<EncodedVideoFrame> VideoFrames => _inner.VideoFrames;
 

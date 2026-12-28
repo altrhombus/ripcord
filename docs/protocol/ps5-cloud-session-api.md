@@ -428,8 +428,12 @@ failure is known.
 > `PS4`, and every message's `to` names it `PS4` with the id it joined with. The OFFER/RESULT/ACCEPT exchange that
 > follows is step for step the PS5's. An account plays remotely only the PS4 activated as its primary (the
 > vendor's public setup guidance; the owner's two-PS4 check agreed, 2026-12-22, no capture), so the unnamed
-> wake has one console to reach. What a second, non-primary PS4 does with the wake on the wire is `[X]`, as is
-> whether the push channel's join names it `PS4` (no capture holds that frame).
+> wake has one console to reach, and a connect meant for a second PS4 wakes the primary instead. **Three wakes
+> in 45 s, starting 20 s after the primary PS4 was asked to rest** (Ripcord's own run, 2026-12-28, from its
+> trace, no capture): two were accepted and no console joined in 30 s, and one was refused, `404` with
+> `{"error":{"code":2108419,"message":"Failed to send wake-up packet (device not bound)"}}`. What the code
+> means, and why the same wake is accepted one time and refused the next, is `[X]`. Whether the push channel's
+> join names a PS4 `PS4` is `[X]` (no capture holds that frame).
 
 ### A console ignores a connect shortly after a session (observed 2026-12-17) `[X]`
 

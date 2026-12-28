@@ -173,7 +173,8 @@ public static class HalyardAppServices
                     })
                 : null,
             () => gateway() is not null,
-            NativeEngine.HasInteropConstants);
+            NativeEngine.HasInteropConstants,
+            ps4AccountConnect: (id, connected) => PrimaryPs4.Record(consoles, id, connected));
     }
 
     /// <summary>

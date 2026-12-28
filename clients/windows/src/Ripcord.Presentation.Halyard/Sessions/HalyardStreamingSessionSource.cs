@@ -22,6 +22,12 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     private readonly Func<string, bool> _isOnThisNetwork;
     private readonly LocalSessionFactory _localSession;
     private readonly Func<DateTimeOffset> _now;
+    private readonly Action<string, bool>? _ps4AccountConnect;
+
+    /// <summary>Why a PS4 that isn't the account's primary can't be played from elsewhere.</summary>
+    internal const string NotThePrimaryPs4 =
+        "PlayStation Network only reaches the PS4 activated as your primary PS4, and Ripcord last reached a "
+        + "different one through your account. This one can be played on its own network.";
 
     /// <param name="accountSession">
     /// Built per attempt: it holds a single-use push socket. Returns null when this build has no account tier.
@@ -37,14 +43,20 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// <param name="localSession">Builds the LAN route's sessions.</param>
     /// <param name="hasInteropConstants">Whether the engine was built with the constants a session needs.</param>
     /// <param name="now">The clock that decides whether a console was paired moments ago; the system's by default.</param>
+    /// <param name="ps4AccountConnect">
+    /// Told a PS4's id and whether its account-route connect succeeded. The account wakes one PS4, naming none,
+    /// so a success says which PS4 that is and a failure says it may no longer be this one.
+    /// </param>
     public HalyardStreamingSessionSource(
         LocalSessionFactory localSession,
         Func<IProgress<string>?, HalyardAccountConsoleSession?> accountSession,
         Func<bool> accountAvailable,
         bool hasInteropConstants,
         Func<string, bool>? isOnThisNetwork = null,
-        Func<DateTimeOffset>? now = null)
+        Func<DateTimeOffset>? now = null,
+        Action<string, bool>? ps4AccountConnect = null)
     {
+        _ps4AccountConnect = ps4AccountConnect;
         _now = now ?? (() => DateTimeOffset.UtcNow);
         _localSession = localSession ?? throw new ArgumentNullException(nameof(localSession));
         _accountSession = accountSession ?? throw new ArgumentNullException(nameof(accountSession));
@@ -85,6 +97,14 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                 StreamingRoute.Local, "This console is on your network."));
         }
 
+        if (console.AccountCannotWake)
+        {
+            return Task.FromResult(new StreamingRouteChoice(
+                StreamingRoute.Local,
+                "This console isn't on your network, and your account reaches a different PS4. Trying its "
+                + "last known address."));
+        }
+
         if (string.IsNullOrEmpty(console.CloudDeviceId) && !IsPs4(console))
         {
             // Paired by code, not through the account, so the cloud has no name for it. Local is the only route.
@@ -119,7 +139,9 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// carries a phrase <c>FailureCopy</c> already shows as it is.
     /// </summary>
     internal static string LastAddressFailure(PairedConsole console)
-        => string.IsNullOrEmpty(console.CloudDeviceId) && !IsPs4(console)
+        => console.AccountCannotWake
+            ? "Couldn't reach this console at its last known address. " + NotThePrimaryPs4
+            : string.IsNullOrEmpty(console.CloudDeviceId) && !IsPs4(console)
             ? "Couldn't reach this console at its last known address. It was paired without an account, so it "
               + "can only be reached on its own network."
             : "Couldn't reach this console at its last known address. This build cannot connect through an "
@@ -157,7 +179,9 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
             // From a network the console isn't on, its last address is a last resort: one try, said plainly.
             // A console the account route could serve is here only because the network changed after the
             // route was chosen, so its failure stays the transport's own.
-            bool accountCouldServe = (!string.IsNullOrEmpty(console.CloudDeviceId) || IsPs4(console)) && _accountAvailable();
+            bool accountCouldServe = !console.AccountCannotWake
+                && (!string.IsNullOrEmpty(console.CloudDeviceId) || IsPs4(console))
+                && _accountAvailable();
             return _isOnThisNetwork(console.Host) || accountCouldServe
                 ? session
                 : new LastAddressSession(session, LastAddressFailure(console));
@@ -193,6 +217,9 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
 
         // The association outlives the handshake and must die with the stream, so the session owns it (see
         // AccountRouteSession).
-        return new AccountRouteSession(result.Session, result.Association);
+        return new AccountRouteSession(
+            result.Session,
+            result.Association,
+            IsPs4(console) && _ps4AccountConnect is { } tell ? connected => tell(console.Id, connected) : null);
     }
 }

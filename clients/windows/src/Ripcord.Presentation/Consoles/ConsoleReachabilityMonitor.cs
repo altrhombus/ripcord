@@ -269,7 +269,7 @@ public sealed class ConsoleReachabilityMonitor
             return ConsoleReachability.Offline;
         }
 
-        if (_signedIn is not { } signedIn)
+        if (_signedIn is not { } signedIn || card.Console.AccountCannotWake)
         {
             return ConsoleReachability.HomeOnly;
         }
