@@ -2722,8 +2722,6 @@ impl Session {
         let mut fill = move |b: &mut [u8]| {
             random.fill(b);
         };
-        // §6: field 7 on the v2 path, as the vendor sends it.
-        let session_id = self.v2.is_some().then_some(negotiator::V2_SESSION_ID);
         // The request's session key is the id the console sent on the control channel (§4.3). A console
         // given another answers `encryptedKeyAccepted` false and never describes the stream.
         let session_key = self
@@ -2740,6 +2738,13 @@ impl Session {
                 },
             );
         }
+        // Field 7: the literal on the v2 path (§6), and on v1 the console's id when it issued a real one,
+        // each as the vendor sends it. Whether the vendor sends the literal there on v1 is [X].
+        let session_id = if self.v2.is_some() {
+            Some(negotiator::V2_SESSION_ID)
+        } else {
+            (session_key != negotiator::DEFAULT_SESSION_KEY).then_some(&session_key[..])
+        };
         let begun = Negotiator::begin_with(
             version,
             &handshake_key,
