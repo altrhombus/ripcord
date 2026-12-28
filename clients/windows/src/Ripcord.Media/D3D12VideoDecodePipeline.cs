@@ -522,7 +522,14 @@ public sealed class D3D12VideoDecodePipeline : IVideoDecodePipeline
                         if (decoded && _initialized)
                         {
                             _renderer.PresentLatestFrame();
-                            Interlocked.Increment(ref _presentedFrames);
+
+                            // The decoder's first submits produce no picture, and the present draws nothing
+                            // until one exists.
+                            if (_renderer.HasDecodedFrame)
+                            {
+                                Interlocked.Increment(ref _presentedFrames);
+                            }
+
                             Volatile.Write(ref _lastFrameUtcTicks, DateTime.UtcNow.Ticks);
                             if (_workerLastDecodedTicks != 0)
                             {
