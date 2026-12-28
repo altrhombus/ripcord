@@ -1107,6 +1107,12 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         {
             _controller.SuspendInputForwarding = !on;
         }
+
+        // A key held when the keys stopped being the console's would still be held when they are again.
+        if (!on)
+        {
+            _inputSource?.ReleaseAllKeys();
+        }
     }
 
     /// <summary>
@@ -2214,7 +2220,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             return;
         }
 
-        if (_inputSource is null || TypingSomewhere())
+        if (_inputSource is null || TypingSomewhere() || !KeysGoToTheConsole)
         {
             return;
         }
@@ -2222,6 +2228,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         // Handled stops a bound key from also triggering a menu mnemonic or the XAML focus engine.
         e.Handled = _inputSource.KeyDown((int)e.Key);
     }
+
+    /// <summary>
+    /// Whether a key press belongs to the console: only while the session is live and nothing covers it.
+    /// Otherwise Tab, Enter, Space and the arrows are the page's own, for its buttons and dialogs.
+    /// </summary>
+    private bool KeysGoToTheConsole
+        => _sessionScope is not null && App.Input.Scopes.IsActive(InputScopeKind.Session);
 
 
     /// <summary>
@@ -2240,7 +2253,10 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             return;
         }
 
-        e.Handled = _inputSource.KeyUp((int)e.Key);
+        // Released there either way, but only kept from the page while the keys are the console's: a button
+        // is pressed by Space on its release.
+        bool bound = _inputSource.KeyUp((int)e.Key);
+        e.Handled = bound && KeysGoToTheConsole;
     }
 
     /// <summary>Release every held key when the window is deactivated (see the subscription for why).</summary>
