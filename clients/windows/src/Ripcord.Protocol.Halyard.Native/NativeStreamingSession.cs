@@ -923,9 +923,9 @@ public sealed class NativeStreamingSession : IStreamingSession
 
     /// <summary>Why a connect that did not reach the stream failed, and whether trying again could help.</summary>
     /// <summary>Asked of a PS4 that cannot do it, the console ends the session as the stream's keys are exchanged.</summary>
-    internal const string Ps4RefusedResolution =
+    public const string Ps4RefusedResolution =
         "This PS4 ended the session when asked for a resolution above 720p. Only a PS4 Pro streams at 1080p: "
-        + "choose 720p in Settings for this console.";
+        + "choose 720p in Settings.";
 
     internal static (string Reason, SessionFailureKind Kind) Failure(RipcordClientResult r, bool ps4Above720p = false)
     {

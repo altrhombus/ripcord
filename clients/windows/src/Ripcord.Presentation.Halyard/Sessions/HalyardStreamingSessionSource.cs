@@ -23,6 +23,8 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     private readonly LocalSessionFactory _localSession;
     private readonly Func<DateTimeOffset> _now;
     private readonly Action<string, bool>? _ps4AccountConnect;
+    private readonly Func<string, bool>? _ps4LimitedTo720p;
+    private readonly Action<string>? _ps4RefusedAbove720p;
 
     /// <summary>Why a PS4 that isn't the account's primary can't be played from elsewhere.</summary>
     internal const string NotThePrimaryPs4 =
@@ -47,6 +49,8 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
     /// Told a PS4's id and whether its account-route connect succeeded. The account wakes one PS4, naming none,
     /// so a success says which PS4 that is and a failure says it may no longer be this one.
     /// </param>
+    /// <param name="ps4LimitedTo720p">Whether the PS4 with this id is known to stream no higher than 720p.</param>
+    /// <param name="ps4RefusedAbove720p">Told the id of a PS4 that ended a session asking for more.</param>
     public HalyardStreamingSessionSource(
         LocalSessionFactory localSession,
         Func<IProgress<string>?, HalyardAccountConsoleSession?> accountSession,
@@ -54,9 +58,13 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
         bool hasInteropConstants,
         Func<string, bool>? isOnThisNetwork = null,
         Func<DateTimeOffset>? now = null,
-        Action<string, bool>? ps4AccountConnect = null)
+        Action<string, bool>? ps4AccountConnect = null,
+        Func<string, bool>? ps4LimitedTo720p = null,
+        Action<string>? ps4RefusedAbove720p = null)
     {
         _ps4AccountConnect = ps4AccountConnect;
+        _ps4LimitedTo720p = ps4LimitedTo720p;
+        _ps4RefusedAbove720p = ps4RefusedAbove720p;
         _now = now ?? (() => DateTimeOffset.UtcNow);
         _localSession = localSession ?? throw new ArgumentNullException(nameof(localSession));
         _accountSession = accountSession ?? throw new ArgumentNullException(nameof(accountSession));
@@ -169,7 +177,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
                     $"'{console.Host}' is not an address this console can be reached at.");
             }
 
-            IStreamingSession Open() => _localSession(console.Id, address, loginPin);
+            IStreamingSession Open() => ForItsResolution(console, _localSession(console.Id, address, loginPin));
 
             // A console paired moments ago can refuse for a few seconds; such a connect tries once more.
             IStreamingSession session = FreshPairingSession.IsFresh(console.PairedUtc, _now())
@@ -217,9 +225,18 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
 
         // The association outlives the handshake and must die with the stream, so the session owns it (see
         // AccountRouteSession).
-        return new AccountRouteSession(
+        return ForItsResolution(console, new AccountRouteSession(
             result.Session,
             result.Association,
-            IsPs4(console) && _ps4AccountConnect is { } tell ? connected => tell(console.Id, connected) : null);
+            IsPs4(console) && _ps4AccountConnect is { } tell ? connected => tell(console.Id, connected) : null));
     }
+
+    /// <summary>A PS4's session is asked for no more than the console streams (<see cref="Ps4ResolutionSession"/>).</summary>
+    private IStreamingSession ForItsResolution(PairedConsole console, IStreamingSession session)
+        => IsPs4(console)
+            ? new Ps4ResolutionSession(
+                session,
+                () => console.StreamsNoHigherThan720p || _ps4LimitedTo720p?.Invoke(console.Id) == true,
+                () => _ps4RefusedAbove720p?.Invoke(console.Id))
+            : session;
 }
