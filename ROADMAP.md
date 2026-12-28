@@ -20,8 +20,9 @@ onto it before 1.0, so that 1.0 doesn't ship on an engine about to be left. The 
 4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. All four seams
    (discovery and the LAN wake, PIN pairing, the LAN session, the account route) passed on x64 hardware
    between 2026-12-16 and 2026-12-21, and since 2026-12-21 the Rust engine is the only engine the app can
-   run. Still owed: the ARM64 Surface run of all four, which is what the managed code waits on before it's
-   deleted ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine").
+   run. Pairing and streaming passed on ARM64 for both families on 2026-12-23 and the managed engine is
+   deleted ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine"). Still owed: the tag
+   on the last commit that had it.
 
 Then 1.0 resumes, below. Most of its hardware checks need running again on the engine.
 
@@ -61,7 +62,7 @@ Everything else in this file can wait.
 | **PS Vita** | Under way, not yet in the repository |
 
 CI is green on every job, the nightly engine run (Miri plus the fuzzers) passes daily, and the engine
-measures 0.92 µs a packet on Windows x64 against the managed engine's 14.29 µs.
+measures 0.92 µs a packet on Windows x64.
 
 Out of scope: PS Plus cloud streaming, which is a hosted instance and not your own console.
 
@@ -299,13 +300,12 @@ purchased signing certificate.
       after the 1 s window, the console refusing TCP 9295 after a rendezvous session, servicing the 9303
       association, registering on every connect, and PS4's account route.
 - [ ] **Windows onto the engine: what is left** (see "On hold" at the top). All four seams passed on x64
-      hardware and the engine is the only one the app runs. **Seam 1** (`IConsoleScanner`,
-      `IConsoleReachabilityProbe`, `IConsoleWakeCoordinator`: the SRCH probe and the LAN wake) and **seam 2**
-      (`IConsoleRegistrar`: PIN pairing, ABI 8): left for both, the run on the ARM64 Surface (steps 11 and 12
-      of their checklists), and seam 1's address-change step. **Seam 3** (the LAN route's `IStreamingSession`,
-      `NativeStreamingSession`) streamed from a PS5 and a PS4; left for it: the ARM64 machine. Left
-      out of it: v2 sessions. **Seam 4** (the account route: its pairing's association and its sessions, with
-      the cloud half still in .NET): left for it, the ARM64 run. After that, the Phase 4 exit.
+      hardware; pairing and streaming passed on ARM64 for both families. Left on ARM64: the LAN wake, the
+      account route, and seam 1's address-change step, none run there by name. Left out of seam 3: v2
+      sessions. The cloud half of the account route is still in .NET.
+- [ ] **The dotnet client embeds the whole constants bundle and reads only the field context keys from it,**
+      for the account route's seed delivery. Call the engine's `ripcord_account_seed_recover` instead, then drop
+      the embedded copy and the .NET field cipher, so the app ships the constants once.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a

@@ -109,7 +109,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check
 cargo run --release --example packet_bench -p ripcord-proto
 
-# The engine from .NET: layout check, differential against HalyardPacketCrypto, demux callbacks, bench
+# The engine from .NET: layout check, demux callbacks, a loopback session, bench
 dotnet run -c Release --project hosts/dotnet/Ripcord.Engine.Harness
 ```
 
@@ -173,7 +173,7 @@ cd engine && cargo test --workspace --release
 dotnet run -c Release --project hosts/dotnet/Ripcord.Engine.Harness
 ```
 
-The harness prints the Rust engine and the managed `HalyardPacketCrypto` side by side. One x64 run is
+The harness prints the Rust engine's figure (the managed engine it once ran beside is removed). One x64 run is
 recorded under [Measurements](#measurements); no ARM64 run is recorded.
 
 ## Where the engine follows .NET and where it follows C
@@ -212,7 +212,7 @@ A side-by-side read found 26 differences.
 
 | Topic | Rust follows | Why |
 |---|---|---|
-| Wake credential sign | C: signed 32-bit decimal | C cites a PS4 capture with a negative credential. .NET wrote it unsigned until it was fixed; the dotnet client's `ParityTests` now holds the two byte-identical |
+| Wake credential sign | C: signed 32-bit decimal | C cites a PS4 capture with a negative credential. .NET wrote it unsigned until it was fixed |
 | Wake credential input | .NET's tolerance, refusing instead of throwing | |
 | SRCH awake test | an exact `200` token with the CR stripped | .NET misses a bare `200\r`; C prefix-matches `2000` |
 | SRCH fields | .NET: host-request-port read, no truncation | Non-ASCII host names are kept as lossy UTF-8 |

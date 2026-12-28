@@ -35,7 +35,7 @@ public class CaptureProvenanceTests
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.OrdinalIgnoreCase)
     {
         // --- Takion's plaintext framing -----------------------------------------------------------------
-        // Labelled as captured in TakionTests / TakionDataChunkTests / TakionReliabilityTests, accurately.
+        // Labelled as captured in ports/libripcord/tests/takion_test.c and the engine's takion/chunks.rs, accurately.
         // Structural handshake and DATA packets: chunk headers, an ephemeral per-session association tag,
         // and protobuf bodies carrying a protocol version and a bandwidth probe. No key material, nothing
         // account- or console-derived, and the layout is documented in docs/protocol/.

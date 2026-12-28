@@ -164,7 +164,7 @@ public class PublishedTreeSweepTests
     /// on a declaration, on the literal sharing a line with it, or on the quoting form, and either quote
     /// character serves (product code includes <c>.py</c> files).
     ///
-    /// <para>The one such literal product code holds by design is <c>ClientTypeHex</c>, pinned below; any other
+    /// <para>The one such literal product code holds by design is the C core's <c>Client-Type</c>, pinned below; any other
     /// has to be argued into the allowlist. Test code keeps the narrower declaration rule
     /// (<see cref="DeclaredHexConstantInTests"/>), and the forms it misses are contract rows.</para>
     /// </summary>
@@ -527,7 +527,7 @@ public class PublishedTreeSweepTests
 
         // --- must catch in a declaration: the one exception to the prose-only scope --------------------
         { "a3f19c4e0d86a7b0430d8cdb78070b4c55a2e6f81b9d3c07a4e5f60918273645", LineContext.DeclaredConstant, true,
-          "a 32-byte constant in a string literal - exactly how ClientTypeHex is written, and it was invisible" },
+          "a 32-byte constant in a string literal - exactly how Client-Type is written, and it was invisible" },
         { "a3f19c4e0d86a7b0430d8cdb78070b4c", LineContext.DeclaredConstant, true, "16 bytes, the floor" },
         { "deadbeefcafebabe1234", LineContext.DeclaredConstant, false,
           "20 characters - under the 16-byte floor, a trade against 61 distinct crypto vectors in tests" },
@@ -537,7 +537,7 @@ public class PublishedTreeSweepTests
         // constant is wrapped. The 32-byte fixture below is synthetic, generated for this table and tied to no
         // console, account or session.
         { "a3f19c4e0d86a7b0430d8cdb78070b4c55a2e6f81b9d3c07a4e5f60918273645", LineContext.ProductCode, true,
-          "a synthetic 32-byte constant in shipping code - the ClientTypeHex shape, and this rule's whole reason" },
+          "a synthetic 32-byte constant in shipping code - the Client-Type shape, and this rule's whole reason" },
         { "a3f19c4e0d86a7b0430d8cdb78070b4c", LineContext.ProductCode, true, "16 bytes, the floor" },
         { "        \"a3f19c4e0d86a7b0430d8cdb78070b4c55a2e6f81b9d3c07a4e5f60918273645\";",
           LineContext.Prose, true, "the value wrapped onto its own line - what the 120-column rule produces" },
@@ -604,16 +604,17 @@ public class PublishedTreeSweepTests
     /// <summary>
     /// Values that are not in a file the sweep can usefully read, pinned by the SHA-256 of the value itself.
     ///
-    /// <para><c>ClientTypeHex</c> is generated from the bundle's <c>clientType</c> at build time (<c>NOTICE</c>
-    /// lists it), and the C core keeps one checked copy as a string literal with no comment, which the
-    /// prose-scoped rules cannot see. The hash is of the constant's text, so the value is not restated
-    /// here.</para>
+    /// <para><c>Client-Type</c>'s home is the bundle's <c>clientType</c> (<c>NOTICE</c> lists it), and the C core
+    /// keeps one checked copy as a string literal with no comment, which the prose-scoped rules cannot see.
+    /// The hash is of the constant's text, so the value is not restated here.</para>
     /// </summary>
     private static readonly Dictionary<string, (string Sha256, Func<string> Read)> PinnedConstants = new()
     {
-        ["HalyardRegistrationMessage.ClientTypeHex"] =
+        ["the bundle's clientType"] =
             ("426f45089cb8f0af6360e69974ba40dc249b60d8a3c98a7d6d5eac232969b010",
-             () => Ripcord.Protocol.Halyard.Common.Crypto.HalyardRegistrationMessage.ClientTypeHex),
+             () => System.Text.Json.JsonDocument
+                 .Parse(File.ReadAllText(Path.Combine(RepoRoot(), "engine", "data", "halyard-v1-constants.json")))
+                 .RootElement.GetProperty("clientType").GetString() ?? ""),
     };
 
     private static string RepoRoot()
@@ -1502,9 +1503,9 @@ public class PublishedTreeSweepTests
     /// layout under <c>ports/</c> must land on the strict side by default.
     /// </summary>
     [Theory]
-    [InlineData("clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/V1/HalyardV1SessionCrypto.cs", true)]
+    [InlineData("clients/windows/src/Ripcord.Protocol.Halyard.Common/Crypto/V1/HalyardControlFieldCrypto.cs", true)]
     [InlineData("clients/windows/tools/Ripcord.ProtocolLab/Program.cs", true)]
-    [InlineData("clients/windows/tests/Ripcord.Protocol.Halyard.Tests/LiveControlVectorTests.cs", false)]
+    [InlineData("clients/windows/tests/Ripcord.Protocol.Halyard.Tests/CaptureProvenanceTests.cs", false)]
     [InlineData("ports/ripcord-3ds/source/util/rc_random.c", true)]
     [InlineData("ports/ripcord-ps3/source/media/rc_h264_bits.c", true)]
     [InlineData("ports/ripcord-ps3/tests/h264_test.c", false)]

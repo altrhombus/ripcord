@@ -17,7 +17,7 @@ public static class HalyardConsoleCandidates
     public static HalyardSignalingCandidate? Choose(
         IReadOnlyList<HalyardSignalingCandidate> candidates, Func<IPAddress, bool>? sharesSubnet = null)
     {
-        sharesSubnet ??= HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface;
+        sharesSubnet ??= HalyardLocalNetwork.SharesSubnetWithLocalInterface;
         HalyardSignalingCandidate? firstParsed = null;
         foreach (HalyardSignalingCandidate candidate in candidates)
         {

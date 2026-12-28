@@ -1,7 +1,6 @@
 using System.Net;
 using Ripcord.Protocol.Halyard.Discovery;
 using Ripcord.Protocol.Halyard.Common.Crypto;
-using Ripcord.Protocol.Halyard.Session;
 using Ripcord.Cloud.Halyard;
 using Ripcord.Core.Accounts;
 using Ripcord.Core.Consoles;
@@ -116,9 +115,9 @@ public static class HalyardAppServices
                     // RIPCORD_TRACE_PAIRING asks.
                     ? new HalyardAccountConsolePairing(
                         forPairing,
-                        options: new HalyardAccountPairingOptions { Log = sharedTrace },
                         // The account route's association and registration on the Rust engine.
-                        engineAssociation: (platform, stun) => NativeAccountRegistration.Open(platform, stun, sharedTrace))
+                        (platform, stun) => NativeAccountRegistration.Open(platform, stun, sharedTrace),
+                        options: new HalyardAccountPairingOptions { Log = sharedTrace })
                     : new UnavailableAccountPairing()),
             // The connect sequence reports its stages here as well as to the surface.
             DiagnosticTrace = sharedTrace,
@@ -137,7 +136,7 @@ public static class HalyardAppServices
             Registrar = registrar ?? new NativeConsoleRegistrar(),
             ReachabilityProbe = reachabilityProbe ?? new NativeReachabilityProbe(),
             IsOnThisNetwork = host => IPAddress.TryParse(host, out IPAddress? address)
-                                      && HalyardDatagramRegistrationTransport.SharesSubnetWithLocalInterface(address),
+                                      && HalyardLocalNetwork.SharesSubnetWithLocalInterface(address),
             // The local wake only. A console that is not on this network is woken by the account route's own
             // connect command. A separate remote wake going first creates a session of its own, the console
             // joins that one, and the route's messages to it are refused as "Member not joined session."
@@ -153,8 +152,6 @@ public static class HalyardAppServices
         IPairedConsoleStore consoles, Func<HalyardAccountGateway?> gateway, Action<string>? trace)
     {
         var credentials = new PairedConsoleCredentialStore(consoles);
-        var factory = new HalyardSessionFactory(HalyardControlSecretsLoader.Load(out string cryptoSource), credentials);
-
         // LAN sessions on the Rust engine, reading the stored pairing records.
         LocalSessionFactory local = (id, address, pin) => new NativeStreamingSession(id, address, credentials, pin, trace);
 
@@ -163,22 +160,20 @@ public static class HalyardAppServices
             => NativeStreamingSession.ForAccount(id, address, credentials, drive, stun, pin, trace, platform);
 
         return new HalyardStreamingSessionSource(
-            factory,
+            local,
             progress => gateway() is { } live
                 ? new HalyardAccountConsoleSession(
                     live,
-                    factory,
+                    account,
                     options: new HalyardAccountPairingOptions
                     {
                         // Rendezvous progress goes to the page when one is listening, otherwise to the trace.
                         // Not both: the page writes every progress line to the trace itself (as "connect: ...").
                         Log = progress is null ? trace : progress.Report,
-                    },
-                    engineSession: account)
+                    })
                 : null,
             () => gateway() is not null,
-            cryptoSource,
-            localSession: local);
+            NativeEngine.HasInteropConstants);
     }
 
     /// <summary>

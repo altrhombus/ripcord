@@ -575,8 +575,8 @@ public sealed class HalyardAccountPairingTests
 
     private static byte[] BundledContextKeyOrSkip()
     {
-        var bundled = HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps5);
+        byte[]? bundled = HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps5);
         Skip.If(bundled is null, "Build omitted the interop constants (-p:BundleInteropConstants=false).");
-        return bundled!.Value.ContextKey;
+        return bundled!;
     }
 }

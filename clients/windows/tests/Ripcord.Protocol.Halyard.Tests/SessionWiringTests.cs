@@ -72,33 +72,4 @@ public class SessionWiringTests
         await store.SaveAsync("c", [7], CancellationToken.None);           // recovers by rewriting
         Assert.Equal(new byte[] { 7 }, await store.LoadAsync("c", CancellationToken.None));
     }
-
-    // SkippableFact, not Fact: under a plain [Fact] the SkipException from Skip.If is a failure, not a skip.
-    [SkippableFact]
-    public void ControlSecretsLoader_LoadsFixtureWhenPresent()
-    {
-        // The captures-folder fixture is gitignored; skip cleanly if a checkout lacks it.
-        HalyardControlSecretsLoader.Load(out string source);
-        Skip.If(source.Contains("not found"), $"Control fixture absent ({source}).");
-
-        var secrets = HalyardControlSecretsLoader.Load(out _);
-        Assert.NotNull(secrets);
-        // The KDF tables are fixed-size; the loader validates length, so a non-null result is well-formed.
-        Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets!.KdfTable1.Length);
-        Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets.KdfTable2.Length);
-    }
-
-    [Fact]
-    public void Factory_UsesRealCryptoWhenSecretsPresent_ElsePassthrough()
-    {
-        var creds = new HalyardPairingCredentialStore(TempPath());
-
-        var withReal = new HalyardSessionFactory(HalyardControlSecretsLoader.Load(out string source), creds);
-        Assert.Equal(!source.Contains("not found"), withReal.HasRealCrypto);
-
-        var passthrough = new HalyardSessionFactory(null, creds);
-        Assert.False(passthrough.HasRealCrypto);
-        // Create must produce a session without touching the network (crypto is chosen eagerly).
-        Assert.NotNull(passthrough.Create("c", System.Net.IPAddress.Loopback));
-    }
 }

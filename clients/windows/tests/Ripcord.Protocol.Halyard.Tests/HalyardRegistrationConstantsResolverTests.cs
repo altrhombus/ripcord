@@ -7,14 +7,14 @@ using Xunit;
 namespace Ripcord.Protocol.Halyard.Tests;
 
 /// <summary>
-/// Registration-cipher resolution: which source of the v1 interop constants wins, and what the user is told
+/// Registration-constants resolution: which source of the v1 interop constants wins, and what the user is told
 /// when one loses. The <c>source</c> strings are shown verbatim on a pairing failure, so they are contract.
 ///
 /// <para>
 /// These tests set <c>RIPCORD_REGIST_FIXTURE</c>, which is process-global, and each restores it.
 /// </para>
 /// </summary>
-public class HalyardRegistrationCipherResolverTests : IDisposable
+public class HalyardRegistrationConstantsResolverTests : IDisposable
 {
     private const string FixtureEnvVar = "RIPCORD_REGIST_FIXTURE";
 
@@ -23,7 +23,7 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
     private readonly string _emptyBaseDir;
     private readonly string? _savedEnv;
 
-    public HalyardRegistrationCipherResolverTests()
+    public HalyardRegistrationConstantsResolverTests()
     {
         _dir = Path.Combine(Path.GetTempPath(), $"ripcord-regist-{Guid.NewGuid():N}");
         _configDir = Path.Combine(_dir, "config");
@@ -50,7 +50,7 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
     }
 
     /// <summary>A resolver whose three fixture sources are all under our control.</summary>
-    private HalyardRegistrationCipherResolver NewResolver()
+    private HalyardRegistrationConstantsResolver NewResolver()
         => new(new FixedPaths(_configDir), _emptyBaseDir);
 
     private static string Hex(int length, byte seed)
@@ -73,9 +73,9 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
 
     // Whether this build bundled its interop constants. A build made with -p:BundleInteropConstants=false
     // cannot fall back, so the fallback assertions do not apply to it.
-    private static bool BundleAvailable => HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps5) is not null;
+    private static bool BundleAvailable => HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps5) is not null;
 
-    private static bool Ps4BundleAvailable => HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps4) is not null;
+    private static bool Ps4BundleAvailable => HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps4) is not null;
 
     [Fact]
     public void EnvironmentVariable_WinsOverEveryOtherSource()
@@ -94,12 +94,11 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
     {
         string installed = WritePs5OnlyFixture(Path.Combine(_configDir, "registration_crypto_vectors.json"));
 
-        HalyardRegistrationCipherResolution resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
-        IHalyardRegistrationCipher cipher = resolved.Cipher;
+        HalyardRegistrationConstants resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
         string source = resolved.Source;
 
         Assert.Equal(installed, source);
-        Assert.True(cipher.IsAvailable);
+        Assert.True(resolved.IsAvailable);
     }
 
     [Fact]
@@ -111,7 +110,7 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
         string devTree = WritePs5OnlyFixture(
             Path.Combine(_emptyBaseDir, "docs", "protocol", "captures", "registration_crypto_vectors.json"));
 
-        var resolver = new HalyardRegistrationCipherResolver(new FixedPaths(_configDir), nested);
+        var resolver = new HalyardRegistrationConstantsResolver(new FixedPaths(_configDir), nested);
         string source = resolver.Resolve(HalyardConsolePlatform.Ps5).Source;
 
         Assert.Equal(devTree, source);
@@ -122,11 +121,10 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
     {
         Skip.IfNot(BundleAvailable, "this build omits the bundled interop constants");
 
-        HalyardRegistrationCipherResolution resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
-        IHalyardRegistrationCipher cipher = resolved.Cipher;
+        HalyardRegistrationConstants resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
         string source = resolved.Source;
 
-        Assert.True(cipher.IsAvailable);
+        Assert.True(resolved.IsAvailable);
         Assert.Equal("bundled interop constants", source);
     }
 
@@ -138,11 +136,10 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
 
         string installed = WritePs5OnlyFixture(Path.Combine(_configDir, "registration_crypto_vectors.json"));
 
-        HalyardRegistrationCipherResolution resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps4);
-        IHalyardRegistrationCipher cipher = resolved.Cipher;
+        HalyardRegistrationConstants resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps4);
         string source = resolved.Source;
 
-        Assert.True(cipher.IsAvailable);
+        Assert.True(resolved.IsAvailable);
         Assert.StartsWith("bundled interop constants", source);
         Assert.Contains("fixture lacks PS4 registration constants", source);
         Assert.Contains(installed, source);   // names the fixture that lost, so the message is actionable
@@ -167,11 +164,10 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
         string path = Path.Combine(_configDir, "registration_crypto_vectors.json");
         File.WriteAllText(path, "{ not json at all");
 
-        HalyardRegistrationCipherResolution resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
-        IHalyardRegistrationCipher cipher = resolved.Cipher;
+        HalyardRegistrationConstants resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
         string source = resolved.Source;
 
-        Assert.True(cipher.IsAvailable);
+        Assert.True(resolved.IsAvailable);
         Assert.StartsWith("bundled interop constants", source);
         Assert.Contains("fixture load failed", source);
 
@@ -196,36 +192,33 @@ public class HalyardRegistrationCipherResolverTests : IDisposable
     public void ContextKey_ComesFromWhicheverSourceWon()
     {
         // Account pairing decrypts the console-delivered seed with this key, and the seed's ciphertext is
-        // produced against the key the cipher was built with, so the two resolve from the same source. Split
-        // across sources, the seed decrypts to noise.
+        // produced against the winning source's key. Taken from another source, the seed decrypts to noise.
         string installed = WritePs5OnlyFixture(Path.Combine(_configDir, "registration_crypto_vectors.json"));
 
-        HalyardRegistrationCipherResolution resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
+        HalyardRegistrationConstants resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
 
         Assert.Equal(installed, resolved.Source);
         Assert.Equal(Hex(16, 3), Convert.ToHexString(resolved.ContextKey.Span));
     }
 
     [SkippableFact]
-    public void UnavailableCipher_CarriesNoContextKey()
+    public void UnavailableConstants_CarryNoContextKey()
     {
-        // The pair fails together too: no key is handed out with an unavailable cipher.
+        // No key is handed out when nothing is available.
         Skip.If(BundleAvailable, "this build bundles the constants, so resolution cannot fail");
 
-        HalyardRegistrationCipherResolution resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
+        HalyardRegistrationConstants resolved = NewResolver().Resolve(HalyardConsolePlatform.Ps5);
 
-        Assert.False(resolved.Cipher.IsAvailable);
+        Assert.False(resolved.IsAvailable);
         Assert.True(resolved.ContextKey.IsEmpty);
     }
 
     [SkippableFact]
-    public void ValidFixture_ProducesAWorkingCipherForBothFamilies()
+    public void TheBundle_ServesBothFamilies()
     {
-        // The family -> version-selector wiring (PS4 = 0, PS5 = 1). A cipher built for the wrong family
-        // derives wrong keys and fails against the console, not here.
         Skip.IfNot(Ps4BundleAvailable, "this build omits the PS4 registration tables");
 
-        Assert.True(NewResolver().Resolve(HalyardConsolePlatform.Ps5).Cipher.IsAvailable);
-        Assert.True(NewResolver().Resolve(HalyardConsolePlatform.Ps4).Cipher.IsAvailable);
+        Assert.True(NewResolver().Resolve(HalyardConsolePlatform.Ps5).IsAvailable);
+        Assert.True(NewResolver().Resolve(HalyardConsolePlatform.Ps4).IsAvailable);
     }
 }

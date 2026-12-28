@@ -6,7 +6,7 @@ namespace Ripcord.Protocol.Halyard.Common.Discovery;
 /// The per-family LAN discovery/wake parameters. PS5 and PS4 speak the same SRCH/WAKEUP protocol on
 /// different UDP ports and with different version tokens, wire-confirmed for both (see
 /// docs/protocol/ps5-local-discovery.md, PS4-family section). The control-listener-arming probe (SRC3/SRC2)
-/// is <c>HalyardControlSearch</c>'s.
+/// is the engine's.
 /// </summary>
 /// <param name="DiscoveryPort">UDP port SRCH and WAKEUP are sent to (PS5 = 9302, PS4 = 987).</param>
 /// <param name="ProtocolVersion">The <c>device-discovery-protocol-version</c> token (PS5 = 00030010, PS4 =

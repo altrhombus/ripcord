@@ -1,7 +1,6 @@
-// The Rust engine from .NET, through its generated bindings: a layout check, a differential run against
-// the managed reference (HalyardPacketCrypto, the dotnet client's), the demuxer and a whole loopback
-// session through [UnmanagedCallersOnly] callbacks, the platform's key agreement against the vectors,
-// and the per-packet benchmark on both engines.
+// The Rust engine from .NET, through its generated bindings: a layout check, the demuxer and a whole
+// loopback session through [UnmanagedCallersOnly] callbacks, the platform's key agreement against the
+// vectors, and the per-packet benchmark.
 //
 //   dotnet run -c Release --project engine/hosts/dotnet/Ripcord.Engine.Harness [check|bench]
 //
@@ -11,7 +10,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Ripcord.Engine.Native;
-using Ripcord.Protocol.Halyard.Common.Crypto.V1;
 using Ripcord.Protocol.Halyard.Native;
 
 [assembly: DisableRuntimeMarshalling]
@@ -22,7 +20,6 @@ var failures = 0;
 if (mode is "all" or "check")
 {
     failures += Checks.Layout();
-    failures += Checks.DifferentialAgainstManaged();
     failures += Checks.DemuxThroughCallbacks();
     failures += Checks.ClientSession();
     failures += Checks.PlatformKeyAgreement();
@@ -58,75 +55,6 @@ static unsafe class Checks
         return f;
     }
 
-    /// <summary>
-    /// Every packet sealed by one engine must verify and decrypt identically in the other, across key
-    /// positions that cross rotation windows and the 32-bit edge, for both AAD rules.
-    /// </summary>
-    public static int DifferentialAgainstManaged()
-    {
-        var f = 0;
-        var rng = new Random(20260925);
-        var cases = 0;
-        for (var keySet = 0; keySet < 8; keySet++)
-        {
-            var key = new byte[16];
-            var iv = new byte[16];
-            rng.NextBytes(key);
-            rng.NextBytes(iv);
-            using var managed = new HalyardPacketCrypto(key, iv);
-            var native = New(key, iv);
-            try
-            {
-                ulong[] positions = [0, 16, 44_999, 45_000, 45_001, 719_984, 720_000, 4_294_967_295, 4_294_967_296, (ulong)rng.NextInt64()];
-                foreach (var keystreamOffset in positions)
-                {
-                    cases++;
-                    var packet = new byte[rng.Next(24, 1500)];
-                    rng.NextBytes(packet);
-
-                    // CTR: both engines produce the same keystream.
-                    var viaManaged = managed.CryptPayload(keystreamOffset, packet.AsSpan(21));
-                    var viaNative = packet.AsSpan(21).ToArray();
-                    fixed (byte* p = viaNative)
-                        NativeMethods.ripcord_packet_crypto_crypt_payload(native, keystreamOffset, p, (nuint)viaNative.Length);
-                    if (!viaManaged.AsSpan().SequenceEqual(viaNative))
-                        f += Fail($"CTR differs at keystreamOffset {keystreamOffset}");
-
-                    // A/V rule: managed seals, native verifies; native seals, managed verifies.
-                    var sealedManaged = managed.SealPacket(keystreamOffset, packet);
-                    fixed (byte* p = sealedManaged)
-                        if (NativeMethods.ripcord_packet_crypto_verify(native, keystreamOffset, p, (nuint)sealedManaged.Length, 10, false) != RipcordStatus.Ok)
-                            f += Fail($"native rejects a managed A/V seal at keystreamOffset {keystreamOffset}");
-                    var sealedNative = packet.ToArray();
-                    fixed (byte* p = sealedNative)
-                        NativeMethods.ripcord_packet_crypto_seal(native, keystreamOffset, p, (nuint)sealedNative.Length, 10, false);
-                    if (!managed.VerifyPacket(keystreamOffset, sealedNative))
-                        f += Fail($"managed rejects a native A/V seal at keystreamOffset {keystreamOffset}");
-
-                    // Control rule (tag at 5, keystream offset zeroed too): compare the tags directly.
-                    var tagManaged = managed.ComputeTag(keystreamOffset, packet, tagOffset: 5, zeroKeystreamOffset: true);
-                    var sealedControl = packet.ToArray();
-                    fixed (byte* p = sealedControl)
-                        NativeMethods.ripcord_packet_crypto_seal(native, keystreamOffset, p, (nuint)sealedControl.Length, 5, true);
-                    if (!tagManaged.AsSpan().SequenceEqual(sealedControl.AsSpan(5, 4)))
-                        f += Fail($"control tags differ at keystreamOffset {keystreamOffset}");
-
-                    // And a tampered packet fails in native.
-                    sealedManaged[^1] ^= 0x40;
-                    fixed (byte* p = sealedManaged)
-                        if (NativeMethods.ripcord_packet_crypto_verify(native, keystreamOffset, p, (nuint)sealedManaged.Length, 10, false) != RipcordStatus.Rejected)
-                            f += Fail($"native accepts a tampered packet at keystreamOffset {keystreamOffset}");
-                }
-            }
-            finally
-            {
-                NativeMethods.ripcord_packet_crypto_free(native);
-            }
-        }
-        Console.WriteLine($"differential: {cases} keystream offsets x 4 checks against HalyardPacketCrypto");
-        return f;
-    }
-
     static RipcordPacketCrypto* New(byte[] key, byte[] iv)
     {
         fixed (byte* k = key, i = iv)
@@ -149,15 +77,14 @@ static unsafe class Checks
 
     /// <summary>
     /// The demuxer hosted from .NET: <c>[UnmanagedCallersOnly]</c> statics with a GCHandle as the user pointer.
-    /// The packets are sealed by the managed engine, so this also checks the native demuxer's crypto against
-    /// the managed crypto.
+    /// The packets are sealed through the engine's packet crypto.
     /// </summary>
     public static int DemuxThroughCallbacks()
     {
         var f = 0;
         var key = Enumerable.Range(0, 16).Select(i => (byte)(i * 7)).ToArray();
         var iv = Enumerable.Range(0, 16).Select(i => (byte)(0xf0 - i)).ToArray();
-        using var managed = new HalyardPacketCrypto(key, iv);
+        RipcordPacketCrypto* sealer = New(key, iv);
         byte[] slice = [0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21];
 
         byte[] Packet(ushort frame, uint keystreamOffset)
@@ -172,8 +99,13 @@ static unsafe class Checks
             p[16] = (byte)(keystreamOffset >> 8);
             p[17] = (byte)keystreamOffset;
             slice.CopyTo(p, 23);
-            managed.CryptPayloadInPlace(keystreamOffset, p.AsSpan(21));
-            return managed.SealPacket(keystreamOffset, p);
+            fixed (byte* b = p)
+            {
+                NativeMethods.ripcord_packet_crypto_crypt_payload(sealer, keystreamOffset, b + 21, (nuint)(p.Length - 21));
+                NativeMethods.ripcord_packet_crypto_seal(sealer, keystreamOffset, b, (nuint)p.Length, 10, false);
+            }
+
+            return p;
         }
 
         var collected = new Collected();
@@ -209,14 +141,15 @@ static unsafe class Checks
             if (collected.Losses.Count != 1 || collected.Losses[0] != (2, 2))
                 f += Fail("expected a single loss report for frame 2");
             if (counters.auth_failures != 0)
-                f += Fail($"{counters.auth_failures} packets sealed by the managed engine failed native authentication");
+                f += Fail($"{counters.auth_failures} sealed packets failed authentication");
         }
         finally
         {
             NativeMethods.ripcord_stream_demux_free(demux);
+            NativeMethods.ripcord_packet_crypto_free(sealer);
             handle.Free();
         }
-        Console.WriteLine("demux: managed-sealed packets through native callbacks");
+        Console.WriteLine("demux: sealed packets through native callbacks");
         return f;
     }
 
@@ -404,7 +337,7 @@ static unsafe class ClientCheck
 }
 
 /// <summary>
-/// PacketCryptoBenchmark.swift's workload, on both engines: 256 packets sealed 64 payloads apart (so every
+/// PacketCryptoBenchmark.swift's workload: 256 packets sealed 64 payloads apart (so every
 /// packet is in its own GMAC rotation window), then verify plus CTR decrypt in a loop.
 /// </summary>
 static unsafe class Bench
@@ -417,20 +350,22 @@ static unsafe class Bench
         var iv = Enumerable.Repeat((byte)0xa5, 16).ToArray();
         var template = Enumerable.Range(0, PacketBytes).Select(i => (byte)(i * 31)).ToArray();
 
-        using var managed = new HalyardPacketCrypto(key, iv);
+        RipcordPacketCrypto* native;
+        fixed (byte* k = key, v = iv)
+            native = NativeMethods.ripcord_packet_crypto_new(k, v);
+
         var sealedPackets = new byte[Distinct][];
         var positions = new ulong[Distinct];
         ulong position = 0;
         for (var i = 0; i < Distinct; i++)
         {
-            sealedPackets[i] = managed.SealPacket(position, template);
+            sealedPackets[i] = template.ToArray();
+            fixed (byte* p = sealedPackets[i])
+                NativeMethods.ripcord_packet_crypto_seal(native, position, p, PacketBytes, 10, false);
             positions[i] = position;
             position += (ulong)(PacketBytes - HeaderLength) * 64;
         }
 
-        RipcordPacketCrypto* native;
-        fixed (byte* k = key, v = iv)
-            native = NativeMethods.ripcord_packet_crypto_new(k, v);
         var working = new byte[PacketBytes];
 
         double Time(Func<int, bool> perPacket)
@@ -456,18 +391,9 @@ static unsafe class Bench
                 return ok;
             }
         });
-        var managedUs = Time(n =>
-        {
-            var i = n % Distinct;
-            sealedPackets[i].CopyTo(working, 0);
-            var ok = managed.VerifyPacket(positions[i], working);
-            managed.CryptPayloadInPlace(positions[i], working.AsSpan(HeaderLength));
-            return ok;
-        });
         NativeMethods.ripcord_packet_crypto_free(native);
 
         Console.WriteLine($"{Packets} packets of {PacketBytes} bytes, a new rotation window every packet:");
         Console.WriteLine($"  Rust engine via P/Invoke:          {nativeUs,6:F2} us/packet");
-        Console.WriteLine($"  managed (HalyardPacketCrypto):     {managedUs,6:F2} us/packet");
     }
 }

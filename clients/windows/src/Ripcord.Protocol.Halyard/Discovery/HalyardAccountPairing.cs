@@ -1,7 +1,6 @@
 using System.Net;
 using Ripcord.Cloud.Halyard;
 using Ripcord.Cloud.Halyard.Rendezvous;
-using Ripcord.Protocol.Halyard.Common.Control;
 using Ripcord.Protocol.Halyard.Transport;
 using Ripcord.Protocol.Halyard.Common.Crypto;
 using Ripcord.Protocol.Halyard.Common.Crypto.V1;
@@ -68,23 +67,6 @@ public sealed record RendezvousOutcome(
 public sealed record HalyardMediaEndpoint(string Address, int Port, byte[] ConsoleHashedId);
 
 /// <summary>
-/// A live account-route association, ready for the session control plane, or the reason there is not one.
-/// <see cref="Channel"/> carries <c>/sess/init</c>, <c>/sess/ctrl</c> and the control frames after them. The
-/// caller owns it: disposing it ends the session.
-/// </summary>
-public sealed record HalyardAccountConnection(
-    HalyardDatagramControlChannel? Channel,
-    HalyardAccountTransportContext? Context,
-    string? FailureReason,
-    IAsyncDisposable? SessionLifetime = null,
-    Func<int, (string Address, int Port)?, CancellationToken, Task<HalyardMediaEndpoint?>>? NegotiateMedia = null)
-{
-    public bool Succeeded => Channel is not null;
-
-    public static HalyardAccountConnection Failed(string reason) => new(null, null, reason);
-}
-
-/// <summary>
 /// A rendezvous whose association the caller opened (<see cref="HalyardAccountPairing.RendezvousAsync"/>): the
 /// negotiated context, the cloud session to keep joined for the stream's life, and the A/V leg's negotiation; or
 /// the reason there is none.
@@ -111,12 +93,6 @@ public sealed class HalyardAccountPairingOptions
     /// either order.
     /// </summary>
     public TimeSpan OfferTimeout { get; init; } = TimeSpan.FromSeconds(30);
-
-    /// <summary>
-    /// How the registration transport's hello addresses the console; passed through to
-    /// <c>HalyardDatagramControlOptions.HelloAddressing</c>.
-    /// </summary>
-    public HalyardControlAddressing HelloAddressing { get; init; } = HalyardControlAddressing.PortPair;
 
     /// <summary>
     /// How often to read the session back while waiting for the session service to list the console as a member,
@@ -220,66 +196,6 @@ public sealed class HalyardAccountPairing(
     }
 
     /// <summary>
-    /// Reach an already-paired console over the account route and hand back the open association. The same
-    /// rendezvous as pairing, minus the seed: the console serves <c>/sess/init</c> and <c>/sess/ctrl</c> on the
-    /// association that would have carried <c>/sess/rgst</c>. The caller owns the association, and disposing it
-    /// ends the session.
-    /// </summary>
-    /// <param name="transportFactory">Builds the association for the console the OFFER named.</param>
-    public Task<HalyardAccountConnection> ConnectAsync(
-        HalyardAccountPairingRequest request,
-        HalyardPushChannel pushChannel,
-        HalyardPushServerInfo pushServer,
-        string accessToken,
-        Func<HalyardAccountTransportContext, HalyardDatagramRegistrationTransport> transportFactory,
-        Func<HalyardAccountTransportContext, byte[], CancellationToken, Task<string?>>? registerFirst,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(transportFactory);
-
-        HalyardDatagramRegistrationTransport? transport = null;
-        return RunAsync(
-            // The seed is required exactly when we intend to register. The console publishes a customData1 on
-            // every account-route session, connects included, and rgst, init and ctrl share one association.
-            request, pushChannel, pushServer, accessToken,
-            requireSeed: registerFirst is not null, keepSessionOpen: true,
-            openAssociation: (context, ct) =>
-            {
-                transport = transportFactory(context);
-                return transport.PrepareAsync(ct);
-            },
-            finish: async (outcome, ct) =>
-            {
-                HalyardDatagramControlChannel? channel = transport?.Channel;
-                if (channel is null)
-                {
-                    Log("no control association to connect over");
-                    return HalyardAccountConnection.Failed(
-                        "The control association was never opened, so there is nothing to connect over.");
-                }
-
-                if (registerFirst is not null)
-                {
-                    string? failure = await registerFirst(outcome.Context, outcome.Seed, ct).ConfigureAwait(false);
-                    if (failure is not null)
-                    {
-                        Log($"registration on the session's association failed: {failure}");
-                        return HalyardAccountConnection.Failed(failure);
-                    }
-
-                    Log("registered on the session's association");
-                }
-
-                Log("control association ready for the session");
-                return new HalyardAccountConnection(
-                    channel, outcome.Context, null, outcome.SessionLifetime, MediaNegotiation(request, outcome));
-            },
-            fail: HalyardAccountConnection.Failed,
-            cancellationToken);
-    }
-
-    /// <summary>
     /// The A/V leg's negotiation, for whoever runs the session: awaits the console's second OFFER and answers it
     /// for <c>localPort</c>. Awaited long after the rendezvous returns, while the session starts its stream.
     /// </summary>
@@ -329,10 +245,9 @@ public sealed class HalyardAccountPairing(
     }
 
     /// <summary>
-    /// The account route's rendezvous for a connect whose association is not the managed one: the Rust engine's.
-    /// The same sequence as <see cref="ConnectAsync"/>, but <paramref name="openAssociation"/> opens the
-    /// association itself and owns it. Returns the negotiated context, the cloud session's lifetime (the caller
-    /// owns it and must keep it for the stream's life) and the A/V leg's negotiation.
+    /// The account route's rendezvous for a connect: the same sequence as pairing, with the association opened
+    /// and owned by <paramref name="openAssociation"/>. Returns the negotiated context, the cloud session's
+    /// lifetime (the caller owns it and must keep it for the stream's life) and the A/V leg's negotiation.
     /// </summary>
     public Task<HalyardAccountRendezvous> RendezvousAsync(
         HalyardAccountPairingRequest request,
@@ -887,7 +802,7 @@ public sealed class HalyardAccountPairing(
 
                 // The same decision the transport made (HalyardConsoleCandidates.Resolve), fallback included.
                 HalyardSignalingCandidate? path = HalyardConsoleCandidates.Resolve(
-                    consoleOffer.Candidates, request.ConsoleHost, HalyardDatagramRegistrationTransport.Port)?.Named;
+                    consoleOffer.Candidates, request.ConsoleHost, HalyardLocalNetwork.Port)?.Named;
                 if (path is not null && request.LocalEndpoint is { } local)
                 {
                     await _signaling.SendAcceptAsync(

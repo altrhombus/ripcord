@@ -45,9 +45,8 @@ the engine's protocol, and `.Native` loads the engine as a library. Since 2026-1
 reference implementation: its `protocol-lab vectors` generates the known-answer vectors every implementation
 is tested against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The C core checks
 itself against those vectors, and the engine checks itself against our captures. The managed engine is
-retired ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine"): since 2026-12-21 the app cannot
-run it and nothing compares against it, and its code stays only until the tests that read our captures have
-moved to the engine.
+gone ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine"): removed on 2026-12-23, it stays in
+git history.
 
 The ports exist partly as completeness tests for the specification: it has to produce a working
 implementation for someone who wasn't there when it was written. A port contains its platform (video, audio,
@@ -84,12 +83,10 @@ What each project is responsible for:
   primitives.
 - **`Ripcord.Cloud.Halyard`** — the PSN cloud REST client (OAuth2, console list, session
   create/wake/signaling). Pure HTTPS/JSON.
-- **`Ripcord.Protocol.Halyard.Common`**: what the app still reaches is the registration crypto, the pairing
-  record (the format stored credentials are kept in), the control field crypto and KDF, and LAN discovery.
-  Its `/sess` codec, stream framing, input mapping and session crypto are the managed engine's, unreached.
-- **`Ripcord.Protocol.Halyard.Takion`**: the managed transport. Unreached, awaiting deletion.
-- **`Ripcord.Protocol.Halyard`**: the search and wake clients, console candidates and account pairing. Its
-  managed session (`HalyardStreamingSession`) is unreached.
+- **`Ripcord.Protocol.Halyard.Common`**: the pairing record (the format stored credentials are kept in), the
+  field cipher for the account route's seed delivery, and LAN discovery.
+- **`Ripcord.Protocol.Halyard`**: the search and wake clients, console candidates and the account route's
+  cloud half.
 - **`Ripcord.Protocol.Halyard.Native`** — the Rust engine in the dotnet client
   ([`engine-plan.md`](engine-plan.md), Phase 4): the generated bindings, the platform's key agreement for the
   engine (CNG), the load-time layout check, and native implementations of the seams `Ripcord.Presentation`
@@ -175,12 +172,11 @@ A Vita port exists, built against an older core, and isn't in this tree.
 
 ## The crypto seam pattern
 
-The one piece unsolved at design time (session crypto) sits behind an interface (`IHalyardSessionCrypto` in
-`Ripcord.Protocol.Halyard.Common`) with two implementations. `PassthroughHalyardSessionCrypto` (a no-op
-stub) lets the rest of the pipeline — transport, framing, demux, decode, input — be built and tested
-independently of the crypto research; `HalyardV1SessionCrypto` is the real one. Swapping stub → real is a DI
-change. When extending the protocol stack, prefer this seam-and-stub pattern over coupling new work to
-not-yet-solved crypto.
+The managed engine put the one piece unsolved at design time (session crypto) behind an interface with two
+implementations: a no-op stub, which let the rest of the pipeline (transport, framing, demux, decode, input)
+be built and tested independently of the crypto research, and the real one. Swapping stub for real was a DI
+change. That code is gone with the managed engine; the pattern stands. When extending the protocol stack,
+prefer seam-and-stub over coupling new work to not-yet-solved crypto.
 
 ## The app layer: four rules
 

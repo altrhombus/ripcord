@@ -17,10 +17,9 @@
     <InternalsVisibleTo Include="Ripcord.ProtocolLab" />
   </ItemGroup>
 
-  <!-- The v1 interoperability constants, bundled as data and read by HalyardInteropConstants as the
-       last-resort source (explicit override, config dir and dev tree all take precedence).
-       -p:BundleInteropConstants=false omits them: the resource is then absent, the provider reports
-       IsBundled=false, and the session falls back to the passthrough stub. -->
+  <!-- The v1 interoperability constants, bundled as data and read by HalyardInteropConstants.
+       -p:BundleInteropConstants=false omits them: the resource is then absent and the provider reports
+       IsBundled=false. -->
   <PropertyGroup>
     <BundleInteropConstants Condition="'$(BundleInteropConstants)' == ''">true</BundleInteropConstants>
   </PropertyGroup>
@@ -34,7 +33,6 @@
     <ProjectReference Include="..\Ripcord.Core.Net\Ripcord.Core.Net.csproj" />
     <ProjectReference Include="..\Ripcord.Cloud.Halyard\Ripcord.Cloud.Halyard.csproj" />
     <ProjectReference Include="..\Ripcord.Protocol.Halyard.Common\Ripcord.Protocol.Halyard.Common.csproj" />
-    <ProjectReference Include="..\Ripcord.Protocol.Halyard.Takion\Ripcord.Protocol.Halyard.Takion.csproj" />
   </ItemGroup>
 
 </Project>

@@ -230,7 +230,7 @@ match. Only five wire values differ, and each is a straightforward console-famil
 | `RP-Version` header on `/sess/rgst` | **`10.0`** | `1.0` |
 
 All five were already in our code as PS4 groundwork (`HalyardConsolePlatform.Ps4`,
-`HalyardRegistrationMessage.EndpointPath`/`RpVersion`, `HalyardControlSearch`); this capture is their first
+the registration endpoint path and `RP-Version`, the control search); this capture is their first
 on-wire confirmation. There are two distinct probes, exactly as on PS5: the 4-byte binary `SRC2`/`RES2`
 sent before the TCP 9295 control connect (whether the console needs it is `[X]`, see below; in the capture,
 client→`.255:9295` `SRC2`, then console→client `RES2 01 05 00`), and the HTTP-like `SRCH * HTTP/1.1`
@@ -284,7 +284,7 @@ path is fully `[V]`, mechanism and failure mode both.
 Not the PS5 control-field KDF: a full parameter sweep with it failed to reproduce the fields. The KDF
 variant differs: the dispatcher `FUN_101ede80` selects one of ~15 variants by a mode (protocol/
 version discriminator; PS5 = 1, PS4 = 0) and then by RP-KeyType (1/2/3/4/6). PS5 is (mode 1, keytype 2) →
-`FUN_1fe340` (our existing `HalyardControlKdf`); PS4 is (mode 0, keytype 2) → `FUN_1fdd80`, reversed
+`FUN_1fe340` (the engine's `kdf`, `engine/ripcord-proto/src/halyard/control.rs`); PS4 is (mode 0, keytype 2) → `FUN_1fdd80`, reversed
 statically from our own DLL:
 
 ```
@@ -308,7 +308,7 @@ negotiates the modern P-521/v17 stream handshake, not a P-256 "older protocol" (
 note, now corrected). Unlike the control-field KDF (dispatched by `mode`, giving PS4 its own variant), the stream
 key schedule `DeriveDirection` is a plain SP800-108 block with no console-family or mode input. Only the
 curve is version-dependent, and `clientVersion 17` selects P-521 through the existing `CurveForVersion`. So
-`HalyardStreamKeySchedule` already covers PS4; no PS4-specific stream algorithm exists to derive. Handshake
+the stream key schedule already covers PS4; no PS4-specific stream algorithm exists to derive. Handshake
 structure is `[W]` (parsed from the capture). From the capture alone the key-schedule identity was only `[C]`:
 a passive capture has neither ECDH private key, so the derived A/V keys can't be reproduced from it. It is
 `[V]` since the validation below, which also rules out any separate engine-module re-dispatch.
@@ -320,7 +320,7 @@ a passive capture has neither ECDH private key, so the derived A/V keys can't be
 - **`DeriveDirection` `[V]`: static proof, stronger than a dump.** The per-direction KDF is
   `FUN_1012d9e0` in the vendor control DLL (the clean v1 binary PS4 aligns with). It builds
   `info = 01 ‖ dir ‖ 00 ‖ handshakeKey ‖ 01 00`, `out = HMAC-SHA256(ECDH_secret, info)`, `key = out[0:16]`,
-  `IV = out[16:32]`, byte-identical to `HalyardStreamKeySchedule.DeriveDirection` (it even confirms the `01 00`
+  `IV = out[16:32]`, byte-identical to the engine's `derive_direction` (it even confirms the `01 00`
   length field). It has no internal version/family branch and exactly two call sites, both in the single
   ECDH key-agreement routine (`dir=2` / `dir=3`), gated only by ECDH success: no dispatcher, unlike the
   control KDF. Since this function's output was live-validated against PS5 hardware (2026-07-22) and PS4 provably

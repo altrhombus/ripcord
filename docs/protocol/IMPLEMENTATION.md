@@ -13,14 +13,12 @@ directory. Read this first, then work the spec's §7 checklist top to bottom.
 - **Protobuf:** [`stream_control.proto`](stream_control.proto) + [`bandwidth_probe.proto`](bandwidth_probe.proto):
   `protoc`-compile for the control-plane bindings.
 - **Provenance:** [`README.md`](README.md).
-- **Where it plugs in:** the `IHalyardSessionCrypto` seam (`docs/architecture.md`). Everything else in
-  Phase 1 (discovery, session orchestration, transport demux, the D3D12+WASAPI media pipeline, controller
-  input) is already built behind that seam against a passthrough stub; this work fills in the stub.
 
 **The Rust engine under `engine/` is now the reference implementation** (since 2026-11-30;
 [`../engine-plan.md`](../engine-plan.md)). The managed projects named below
-(`clients/windows/src/Ripcord.Protocol.Halyard*`) are retiring: read their type names as the record of how
-the first client was built, and read the engine for the code. The build-order steps at the end of this file,
+(`clients/windows/src/Ripcord.Protocol.Halyard*`) were the managed engine, removed on 2026-12-23 and kept in
+git history: read their type names as the record of how the first client was built, and read the engine for
+the code. The build-order steps at the end of this file,
 by engine module (all under `engine/ripcord-proto/src/`):
 
 | # | Engine module |

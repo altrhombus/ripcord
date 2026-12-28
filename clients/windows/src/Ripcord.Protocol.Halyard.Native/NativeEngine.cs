@@ -33,6 +33,9 @@ public static unsafe class NativeEngine
                 + (NativeMethods.ripcord_interop_constants_bundled() ? "" : ", built without the interop constants")
             : $"the Rust engine is unavailable: {reason}";
 
+    /// <summary>Whether the library carries the interoperability constants. Without them nothing pairs or streams.</summary>
+    public static bool HasInteropConstants => NativeMethods.ripcord_interop_constants_bundled();
+
     /// <summary>Every struct that crosses the boundary, with .NET's size for it.</summary>
     internal static (RipcordStructId Id, int Size)[] Layouts =>
     [

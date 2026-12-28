@@ -155,7 +155,6 @@ jobs:
             clients/windows/src/Ripcord.Core.Net/Ripcord.Core.Net.csproj \
             clients/windows/src/Ripcord.Cloud.Halyard/Ripcord.Cloud.Halyard.csproj \
             clients/windows/src/Ripcord.Protocol.Halyard.Common/Ripcord.Protocol.Halyard.Common.csproj \
-            clients/windows/src/Ripcord.Protocol.Halyard.Takion/Ripcord.Protocol.Halyard.Takion.csproj \
             clients/windows/src/Ripcord.Protocol.Halyard/Ripcord.Protocol.Halyard.csproj \
             clients/windows/src/Ripcord.Protocol.Halyard.Native/Ripcord.Protocol.Halyard.Native.csproj \
             clients/windows/src/Ripcord.Presentation/Ripcord.Presentation.csproj \

@@ -362,40 +362,30 @@ reduced to what the Rust path still needs. The .NET derivations are not kept as 
 **The decision.** The managed engine is no longer maintained, so it is not a fallback: a fallback nobody works
 on would run a different app (no pairing from another network, the v2 control plane frozen) and draw bug
 reports about code nobody is changing. When the Rust engine can't load, the app says so plainly. The managed
-code stays in git history, and the last commit that has it gets a tag. The ARM64 run replaces the
+code stays in git history, and the last commit that has it gets a tag. The ARM64 run replaced the
 one-release-fallback step as the gate.
 
 **What stays in .NET either way.** The PSN cloud tier (`Ripcord.Cloud.Halyard`: OAuth, the console list, the
 cloud wake, the rendezvous signaling), mDNS, and whatever the Rust path calls into below the app. The cleanup
 removes what the Rust path does not reach; it does not remove projects wholesale.
 
-**The inventory (2026-12-16, a type-reference trace, not a build).** The three managed protocol projects hold
-about 15,100 lines. Rooted in everything else, with the managed seams (`HalyardConsoleScanner`,
-`HalyardReachabilityProbe`, `HalyardConsoleWakeCoordinator`, `HalyardConsoleRegistrar`, the engine switch) and
-the managed branches' entry points cut:
+**What is left (2026-12-23, the trace rerun after the deletion).** `Ripcord.Protocol.Halyard.Takion` is gone,
+and the two remaining protocol projects hold about 2,500 lines, all reached:
 
-| Area | Still reached | Unreached |
-|---|---:|---:|
-| `Common/Control` | 1,242 | 575 |
-| `Common/Crypto` | 1,661 | 1,590 |
-| `Common/Discovery` | 595 | 0 |
-| `Common/Input` | 0 | 346 |
-| `Common/Streaming` (FEC, demux) | 0 | 990 |
-| `Takion` (with Senkusha) | 0 | 2,572 |
-| `Protocol.Halyard/Discovery` | 1,406 | 272 |
-| `Protocol.Halyard/Session` | 334 | 2,501 |
-| `Protocol.Halyard/Transport` | 686 | 369 |
-| **Total** | **5,924** | **9,215** |
+| Area | Lines |
+|---|---:|
+| `Common/Crypto` | 388 |
+| `Common/Discovery` | 532 |
+| `Protocol.Halyard/Discovery` | 1,165 |
+| `Protocol.Halyard/Session` | 307 |
+| `Protocol.Halyard/Transport` | 87 |
 
-- **Unreached:** the managed session and its factory, Takion and Senkusha, the stream demuxer and FEC, input
-  packing, the `/sess` control-message codec, the packet and stream crypto, the v1 and v2 session crypto, RPCS,
-  the session token, the PIN registration client and pairing service, and the session control channels.
-- **Still reached:** the registration crypto and the pairing record (the format stored credentials are kept
-  in), the control field crypto and KDF, the control association used by account pairing, LAN discovery and
-  the search and wake clients, `HalyardConsoleCandidates`, the datagram registration transport (for
-  `DefaultRouteAddress`), the device identity and the interop constants. This is an upper bound: two hosts,
-  `HalyardAccountConsoleSession` and `HalyardAccountConsolePairing`, hold an engine branch and a managed
-  branch in one file, and the trace counts both. Removing the managed branches will shrink it.
+- **Kept:** the pairing record (the format stored credentials are kept in), the field cipher for the account
+  route's seed delivery, LAN discovery and the search and wake clients, `HalyardConsoleCandidates`,
+  `HalyardLocalNetwork`, the device identity, and the bundle's context keys.
+- **Gone with the rest:** the .NET registration cipher and KDF (the PS4 account wrap among them), the control
+  KDF, and the dotnet client's generated copy of `Client-Type`. The engine reads `clientType` from the bundle;
+  the C core's checked copy is the only other one.
 
 **What has to happen before the managed code is deleted:**
 
@@ -407,10 +397,11 @@ the managed branches' entry points cut:
    record kind in the other eight vector files and never opens this one, so the parts of the v2 control
    plane no capture covers (the envelope sealing, RPCS framing, the HMACs) are checked only against
    themselves. Step 1 narrows that; the rest is accepted.
-3. **The ARM64 run** of the seams on the Rust engine.
+3. **The ARM64 run** of the seams on the Rust engine. Passed 2026-12-23: pairing and streaming, a PS5 and a
+   PS4, the same as x64. Its optional steps (the per-packet figure among them) were not run.
 4. **Then, on its own branch:** remove the managed branches in the app layer; delete what the trace calls
    unreached, and the tests that cover only it; drop `--engine managed` from `ProtocolLab`; tag the last
-   commit with the managed engine; rerun the trace on the result.
+   commit with the managed engine; rerun the trace on the result. Done 2026-12-23, but for the tag.
 
 **Brought forward (2026-12-21).** Part of step 4 was done ahead of steps 1 and 3, because waiting had a cost:
 the PS4 account wrap was corrected in the engine and the .NET copy of it was not, so CI's vector diff failed
@@ -421,9 +412,7 @@ and the fallback would have run a derivation known to be wrong.
   fallback. There is no opt-out before the ARM64 run: a fault found there is fixed in the engine.
 - The .NET vector generator and its CI step are removed. That settles step 2 as recorded there:
   `v2-control.kat` is checked against the one capture fixture the engine reads and otherwise against itself.
-- `ProtocolLab` runs the Rust engine by default; `--engine managed` stays for comparison runs until step 4.
-- The managed code is still in the tree, unreachable from the app, with its tests. The .NET PS4 account wrap
-  (`HalyardRegistrationKdf`) is known to be wrong and is not being fixed; it goes with the rest.
+- `ProtocolLab` ran the Rust engine by default from then, and runs nothing else since step 4.
 
 ### Phase 5 and on — iOS and iPadOS, Linux, Android
 

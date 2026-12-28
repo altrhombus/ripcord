@@ -17,7 +17,7 @@
 
   <!--
     Assembly metadata, set once here for every project. $(Product) is the project name, not the assembly
-    name, so `Ripcord.Protocol.Halyard.Takion.dll` still says it belongs to Ripcord.
+    name, so `Ripcord.Protocol.Halyard.Common.dll` still says it belongs to Ripcord.
 
     The copyright holder is `altrhombus`, matching NOTICE. That is deliberate, not a placeholder.
   -->

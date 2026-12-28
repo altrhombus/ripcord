@@ -136,8 +136,7 @@ public sealed class ConnectFlow
 
         Report(stages, Strings.Connect_CheckingCredentialsHeadline, Strings.Connect_CheckingCredentialsDetail, terminal: false, ConnectPhase.Preparing);
 
-        // Fatal: without the control secrets the session crypto is a passthrough stub and the handshake can
-        // never complete.
+        // Fatal: without the interop constants the handshake can never complete.
         StreamingAvailability streaming = _sessions.Availability;
         if (!streaming.Available)
         {

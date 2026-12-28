@@ -19,7 +19,6 @@ namespace Ripcord.Protocol.Halyard.Native;
 /// <para>
 /// The engine's reading rules (engine/README.md, "Discovery, wake and /sess"): a reply is awake on an exact
 /// <c>200</c> token with any trailing CR stripped, and a non-ASCII host name is kept as UTF-8.
-/// <c>ParityTests</c> pins both.
 /// </para>
 /// </summary>
 public sealed unsafe class NativeDiscoveryCodec : IHalyardDiscoveryCodec

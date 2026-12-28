@@ -13,7 +13,7 @@ using Ripcord.ProtocolLab;
 // (LabOutput).
 args = LabOutput.Install(args);
 
-// --engine native|managed (LabEngine), for the commands that have both. Native is the default.
+// --engine native is accepted and changes nothing: the Rust engine is the only one (LabEngine).
 if (LabEngine.Install(args) is not { } rest)
 {
     return 1;
@@ -48,7 +48,6 @@ try
         "signaling" => await LabCommands.SignalingAsync(args),
         "wanconnect" => await LabCommands.WanConnectAsync(args),
         "connect" => await LabCommands.ConnectAsync(args),
-        "mediademo" => await LabCommands.MediaDemoAsync(),
         _ => Unknown(args[0]),
     };
 }
@@ -72,7 +71,7 @@ static void PrintUsage()
 
         Commands:
           discover                       LAN SRCH discovery; lists reachable consoles
-          register <ip> <passcode> <accountId> [clientIdHex] [ps4|ps5] [v1|v2]   live PIN pairing -> pairing record (v1|v2: native only)
+          register <ip> <passcode> <accountId> [ps4|ps5] [v1|v2]   live PIN pairing -> pairing record
           accountpair <ip> <duid> [ps4|ps5]   live account (no-PIN) pairing: the console delivers the seed over the cloud
           accountconnect <ip> <duid> [ps4|ps5]   open a session over the account route (pair first)
           sessions <id>... | sessions leave <id>...   read back or leave cloud sessions (PSN has no list endpoint)
@@ -84,11 +83,9 @@ static void PrintUsage()
           cloudwake <duid>               ask PSN to wake a console, by the duid `cloud` prints
           signaling <duid> [ip] [port]   drive session-create -> command -> OFFER (stops before the push channel)
           wanconnect <duid>              full rendezvous: session -> wake -> STUN -> OFFER -> read console candidates
-          connect <ip> [ctrlPort] [strmPort]   run the direct /sess handshake (stub crypto; MAC will be rejected)
-          mediademo                      wire synthetic stream -> demux -> decode pipeline, and a controller frame -> input packet (Stage 6)
+          connect <ip>                   open a LAN session with the stored pairing
 
         Options:
         """);
-    Console.WriteLine(LabEngine.Usage);
     Console.WriteLine("  --show-identifiers              print names, addresses and ids raw (your terminal only)");
 }

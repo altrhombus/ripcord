@@ -10,9 +10,8 @@ namespace Ripcord.Protocol.Halyard.Tests;
 /// <summary>
 /// The account ("web"/no-PIN) registration seed delivery: the console delivers the 16-byte registration seed
 /// encrypted over the PSN cloud, field-encrypted with the client's ephemeral <c>data1</c>/<c>data2</c> and
-/// shipped as the double-base64 <c>customData1</c> push value. These pin the wire encoding, the seal/recover
-/// round trip, and the full account request path (<c>key' = seed XOR registrationTable[selector]</c>)
-/// against the bundled interop constants.
+/// shipped as the double-base64 <c>customData1</c> push value. These pin the wire encoding and the
+/// seal/recover round trip against the bundled interop constants.
 /// </summary>
 public sealed class HalyardAccountSeedDeliveryTests
 {
@@ -76,72 +75,10 @@ public sealed class HalyardAccountSeedDeliveryTests
         Assert.NotEqual(seed, recovered);   // a wrong key gives garbage, not the seed
     }
 
-    // ---- full account request: key' = seed XOR registrationTable[selector] ----
-
-    [SkippableFact]
-    public void AccountRequest_FieldRoundTrips_UnderSeedXorTableKey()
-    {
-        var reg = RegistrationOrSkip();
-
-        byte[] seed = RandomNumberGenerator.GetBytes(16);
-        byte[] plaintext = Encoding.ASCII.GetBytes("Client-Type: Windows\r\nNp-AccountId: AAAAAAAAAAA=\r\n");
-
-        var exchange = reg.Cipher.BuildAccountRequest(seed, plaintext);
-
-        // The request body is [context][encrypted field]; the console recovers the material from the context
-        // with the account route's wrap (same table as the PIN route, different transform), and decrypts the
-        // field with key' = seed XOR registrationTable[selector].
-        byte[] field = exchange.RequestBody.AsSpan(HalyardRegistrationCipher.ContextLength).ToArray();
-        byte[] material = reg.Cipher.RecoverAccountMaterial(exchange.RequestBody.AsSpan(0, HalyardRegistrationCipher.ContextLength));
-        byte[] decrypted = reg.Cipher.DecryptAccountField(
-            exchange.RequestBody.AsSpan(0, HalyardRegistrationCipher.ContextLength), seed, material, field);
-
-        Assert.Equal(plaintext, decrypted);
-    }
-
-    [SkippableFact]
-    public void AccountRequest_DecryptResponse_UsesTheSeedKey()
-    {
-        var reg = RegistrationOrSkip();
-
-        byte[] seed = RandomNumberGenerator.GetBytes(16);
-        var exchange = reg.Cipher.BuildAccountRequest(seed, Encoding.ASCII.GetBytes("x"));
-        byte[] context = exchange.RequestBody.AsSpan(0, HalyardRegistrationCipher.ContextLength).ToArray();
-
-        // Console seals a response field with the same key' + material; the client decrypts it via the exchange.
-        byte[] response = Encoding.ASCII.GetBytes("PS5-RegistKey: 3161326233633464\r\n");
-        byte[] sealedResponse = SealAccountResponse(reg, context, seed, exchange, response);
-
-        Assert.Equal(response, reg.Cipher.DecryptResponse(exchange, sealedResponse));
-    }
-
-    // ---- helpers ----
-
-    private static byte[] SealAccountResponse(
-        (HalyardRegistrationCipher Cipher, byte[] ContextKey, HalyardRegistrationKdf Kdf) reg,
-        byte[] context, byte[] seed, HalyardRegistrationExchange exchange, byte[] plaintext)
-    {
-        // key' = seed XOR registrationTable[selector]; material recovered from the context (same as console).
-        byte[] key = reg.Kdf.DeriveKey(context, 0);
-        for (int i = 0; i < key.Length; i++) key[i] ^= seed[i];
-        byte[] material = reg.Cipher.RecoverAccountMaterial(context);
-        return new HalyardControlFieldCrypto(key, material, reg.ContextKey)
-            .EncryptField(HalyardRegistrationCipher.FieldCounter, plaintext);
-    }
-
     private static byte[] BundledContextKeyOrSkip()
     {
-        var bundled = HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps5);
+        byte[]? bundled = HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps5);
         Skip.If(bundled is null, "Build omitted the interop constants (-p:BundleInteropConstants=false).");
-        return bundled!.Value.ContextKey;
-    }
-
-    private static (HalyardRegistrationCipher Cipher, byte[] ContextKey, HalyardRegistrationKdf Kdf) RegistrationOrSkip()
-    {
-        var bundled = HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps5);
-        Skip.If(bundled is null, "Build omitted the interop constants (-p:BundleInteropConstants=false).");
-        var b = bundled!.Value;
-        var kdf = new HalyardRegistrationKdf(b.Secrets, b.VersionSelector);
-        return (new HalyardRegistrationCipher(kdf, b.ContextKey), b.ContextKey, kdf);
+        return bundled!;
     }
 }

@@ -3,7 +3,6 @@ using Ripcord.Core.Consoles;
 using Ripcord.Core.Sessions;
 using Ripcord.Presentation.Halyard.Sessions;
 using Ripcord.Presentation.Sessions;
-using Ripcord.Protocol.Halyard.Session;
 using Xunit;
 
 namespace Ripcord.Protocol.Halyard.Tests;
@@ -18,10 +17,10 @@ public class HalyardStreamingSessionSourceTests
 
     private static HalyardStreamingSessionSource Build(bool onThisNetwork, bool hasAccount)
         => new(
-            new HalyardSessionFactory(null, new NullCredentialStore()),
+            (_, _, _) => throw new InvalidOperationException("These tests never open a session."),
             _ => throw new InvalidOperationException("These tests never open a session."),
             accountAvailable: () => hasAccount,
-            cryptoSource: "test",
+            hasInteropConstants: true,
             isOnThisNetwork: _ => onThisNetwork);
 
     [Fact]
@@ -99,11 +98,15 @@ public class HalyardStreamingSessionSourceTests
     public void WithoutTheControlConstants_StreamingReportsUnavailableWithTheDetail()
     {
         // The page renders this verbatim instead of connecting, so it names what is missing.
-        StreamingAvailability availability = Build(onThisNetwork: true, hasAccount: false).Availability;
+        var source = new HalyardStreamingSessionSource(
+            (_, _, _) => throw new InvalidOperationException("This test never opens a session."),
+            _ => null,
+            accountAvailable: () => false,
+            hasInteropConstants: false);
 
-        Assert.False(availability.Available);
-        Assert.Contains("control-plane constants", availability.Detail);
-        Assert.Contains("test", availability.Detail);
+        Assert.False(source.Availability.Available);
+        Assert.Contains("control-plane constants", source.Availability.Detail);
+        Assert.Contains("BundleInteropConstants=false", source.Availability.Detail);
     }
 
     // ---- a console paired moments ago ----
@@ -130,17 +133,16 @@ public class HalyardStreamingSessionSourceTests
     {
         var opened = new List<ScriptedSession>();
         var source = new HalyardStreamingSessionSource(
-            new HalyardSessionFactory(null, new NullCredentialStore()),
-            _ => null,
-            accountAvailable: () => hasAccount,
-            cryptoSource: "test",
-            isOnThisNetwork: _ => onThisNetwork,
-            localSession: (_, _, _) =>
+            (_, _, _) =>
             {
                 var session = new ScriptedSession(answers[Math.Min(opened.Count, answers.Length - 1)]);
                 opened.Add(session);
                 return session;
             },
+            _ => null,
+            accountAvailable: () => hasAccount,
+            hasInteropConstants: true,
+            isOnThisNetwork: _ => onThisNetwork,
             now: () => Now);
         return (source, opened);
     }

@@ -14,119 +14,20 @@ namespace Ripcord.Protocol.Halyard.Tests;
 public class BundledInteropConstantsTests
 {
     [SkippableFact]
-    public void Control_BundleParsesIntoUsableSecrets()
+    public void Registration_BundleCarriesAContextKeyPerFamily()
     {
         Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
 
-        var secrets = HalyardInteropConstants.Control();
-        Assert.NotNull(secrets);
+        byte[]? ps5 = HalyardInteropConstants.RegistrationContextKey();
+        Assert.NotNull(ps5);
+        Assert.Equal(16, ps5!.Length);
 
-        // Both KDF tables are the full 32 x 16-byte entry set.
-        Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets!.KdfTable1.Length);
-        Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets.KdfTable2.Length);
-
-        // The PS4 (mode-0) pair ships too, at the same shape.
-        Assert.True(secrets.HasPs4Tables, "Bundle is missing the PS4 control-KDF tables.");
-        Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets.Ps4KdfTable1.Length);
-        Assert.Equal(HalyardControlSecrets.KdfTableLength, secrets.Ps4KdfTable2.Length);
-
-        // Every table entry is addressable.
-        for (int i = 0; i < HalyardControlSecrets.KdfTableEntryCount; i++)
-        {
-            Assert.Equal(HalyardControlSecrets.KdfTableEntrySize, secrets.KdfTable1Entry(i).Length);
-            Assert.Equal(HalyardControlSecrets.KdfTableEntrySize, secrets.KdfTable2Entry(i).Length);
-            Assert.Equal(HalyardControlSecrets.KdfTableEntrySize, secrets.Ps4KdfTable1Entry(i).Length);
-            Assert.Equal(HalyardControlSecrets.KdfTableEntrySize, secrets.Ps4KdfTable2Entry(i).Length);
-        }
-
-        // All four context keys present and 16 bytes, for both selector paths.
-        foreach (int codec in new[] { 0, 1 })
-        {
-            foreach (int version in new[] { 0, 1 })
-            {
-                Assert.Equal(16, secrets.ContextKeys.Select(codec, version).Length);
-            }
-        }
-    }
-
-    [SkippableFact]
-    public void Control_BundleDrivesTheRealKdf()
-    {
-        Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
-
-        // Fixed, meaningless inputs must give full-length outputs that differ from each other and from the
-        // inputs. No value is pinned.
-        var kdf = new HalyardControlKdf(HalyardInteropConstants.Control()!);
-        byte[] nonce = new byte[16];
-        byte[] companion = new byte[16];
-        for (int i = 0; i < 16; i++) { nonce[i] = (byte)(i + 1); companion[i] = (byte)(0x40 + i); }
-
-        (byte[] key, byte[] material) = kdf.Derive(nonce, companion);
-
-        Assert.Equal(16, key.Length);
-        Assert.Equal(16, material.Length);
-        Assert.NotEqual(key, material);
-        Assert.NotEqual(companion, key);   // a table of zeros would fail this
-        Assert.NotEqual(nonce, material);
-    }
-
-    [SkippableFact]
-    public void Control_BundlePs4KdfReproducesKnownVector()
-    {
-        Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
-
-        // Regression pin for the committed PS4 (mode-0) tables: fixed synthetic inputs, not captured material,
-        // must derive this exact key and material. The vector came from our analysis of FUN_1fdd80.
-        var kdf = new HalyardControlKdf(HalyardInteropConstants.Control()!);
-        byte[] nonce = new byte[16];
-        byte[] companion = new byte[16];
-        for (int i = 0; i < 16; i++) { nonce[i] = (byte)(i + 1); companion[i] = (byte)(0x40 + i); }
-
-        (byte[] key, byte[] material) = kdf.Derive(nonce, companion, versionSelector: 0);
-
-        Assert.Equal("fdd31916093feda417f6db1f4b0d8f00", Convert.ToHexString(key).ToLowerInvariant());
-        Assert.Equal("e879b99b1199286eb22514b8b4703ae1", Convert.ToHexString(material).ToLowerInvariant());
-    }
-
-    [SkippableFact]
-    public void Registration_BundleRoundTripsAPairingRequest()
-    {
-        Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
-
-        var bundled = HalyardInteropConstants.Registration();
-        Assert.NotNull(bundled);
-
-        var (secrets, contextKey, versionSelector) = bundled!.Value;
-        Assert.Equal(HalyardRegistrationSecrets.TableLength, secrets.Table.Length);
-        Assert.Equal(16, contextKey.Length);
-        Assert.True(secrets.SelectorOffset > 0);
-        Assert.Equal(1, versionSelector); // PS5
-
-        // The send path needs the wrap table; without it BuildRequest throws.
-        Assert.False(secrets.MaterialWrapTable.IsEmpty, "Bundle is missing the material wrap table.");
-
-        RoundTrip(new HalyardRegistrationCipher(new HalyardRegistrationKdf(secrets, versionSelector), contextKey));
-    }
-
-    [SkippableFact]
-    public void Registration_BundleRoundTripsAPs4PairingRequest()
-    {
-        Skip.IfNot(HalyardInteropConstants.IsBundled, "Build omitted the interop constants bundle.");
-
-        var bundled = HalyardInteropConstants.Registration(HalyardConsolePlatform.Ps4);
-        Skip.If(bundled is null, "Bundle omits the PS4 registration tables.");
-
-        var (secrets, contextKey, versionSelector) = bundled!.Value;
-        Assert.Equal(0, versionSelector); // PS4
-        Assert.True(secrets.HasPs4Tables, "PS4 tables should be present when the PS4 bundle resolves.");
-        Assert.Equal(16, contextKey.Length);
+        byte[]? ps4 = HalyardInteropConstants.RegistrationContextKey(HalyardConsolePlatform.Ps4);
+        Skip.If(ps4 is null, "Bundle omits the PS4 registration tables.");
+        Assert.Equal(16, ps4!.Length);
 
         // The PS4 context key is B_eq_0 (selectorZero), distinct from PS5 registration's B_eq_1.
-        var ps5 = HalyardInteropConstants.Registration()!.Value;
-        Assert.NotEqual(Convert.ToHexString(ps5.ContextKey), Convert.ToHexString(contextKey));
-
-        // The same round trip through the PS4 tables and bias (versionSelector 0).
-        RoundTrip(new HalyardRegistrationCipher(new HalyardRegistrationKdf(secrets, versionSelector), contextKey));
+        Assert.NotEqual(Convert.ToHexString(ps5), Convert.ToHexString(ps4));
     }
 
     [SkippableFact]
@@ -140,22 +41,6 @@ public class BundledInteropConstantsTests
         Assert.NotNull(key);
         Assert.Equal(16, key!.Length);
         Assert.NotEqual(new byte[16], key);
-    }
-
-    // Builds a request, then recovers the field from the transmitted context as the console would.
-    private static void RoundTrip(HalyardRegistrationCipher cipher)
-    {
-        const string passcode = "12345678";
-        byte[] plaintext = System.Text.Encoding.ASCII.GetBytes("Client-Type: test\r\n");
-
-        var exchange = cipher.BuildRequest(passcode, plaintext);
-        var context = exchange.RequestBody.AsSpan(0, HalyardRegistrationCipher.ContextLength).ToArray();
-        var field = exchange.RequestBody.AsSpan(HalyardRegistrationCipher.ContextLength).ToArray();
-
-        byte[] material = cipher.RecoverMaterial(context);
-        byte[] recovered = cipher.DecryptWith(context, HalyardRegistrationKdf.ParsePasscode(passcode), material, field);
-
-        Assert.Equal(plaintext, recovered);
     }
 
     [SkippableFact]
@@ -188,9 +73,9 @@ public class BundledInteropConstantsTests
     }
 
     /// <summary>
-    /// <c>Client-Type</c>'s one home is the bundle's <c>clientType</c>. The dotnet client generates
-    /// <see cref="HalyardRegistrationMessage.ClientTypeHex"/> from it at build time, and the C core keeps one
-    /// literal in <c>ports/libripcord/session/halyard_regist_message.h</c>, which this test holds to the bundle.
+    /// <c>Client-Type</c>'s one home is the bundle's <c>clientType</c>. The engine reads it at build time, the
+    /// dotnet client carries no copy, and the C core keeps one literal in
+    /// <c>ports/libripcord/session/halyard_regist_message.h</c>, which this test holds to the bundle.
     /// A wrong value corrupts the first 16 bytes of the encrypted registration field, and the console answers
     /// 403 / 80108b09. Values are compared with each other, never asserted.
     /// </summary>
@@ -204,10 +89,7 @@ public class BundledInteropConstantsTests
             "The bundle has no clientType. It is Client-Type's one home; registration cannot be built without it.");
         string home = clientType.GetString() ?? "";
 
-        Assert.True(string.Equals(home, HalyardRegistrationMessage.ClientTypeHex, StringComparison.OrdinalIgnoreCase),
-            "HalyardRegistrationMessage.ClientTypeHex differs from the bundle's clientType. It is generated from the "
-            + "bundle at build time (RipcordGenerateClientType in Ripcord.Protocol.Halyard.Common.csproj); a stale "
-            + "obj folder is the likely cause.");
+        Assert.Matches("^[0-9a-fA-F]{64}$", home);
 
         string header = Path.Combine(RepoRoot(), "ports", "libripcord", "session", "halyard_regist_message.h");
         Skip.IfNot(Directory.Exists(Path.Combine(RepoRoot(), "ports", "libripcord")), "No ports/libripcord/ tree in this checkout.");
@@ -225,7 +107,7 @@ public class BundledInteropConstantsTests
 
     /// <summary>
     /// No other committed file holds <c>Client-Type</c>: only the bundle and the C core's checked copy. The
-    /// Rust engine reads the bundle's key, and the dotnet client's literal is generated into <c>obj/</c>.
+    /// Rust engine reads the bundle's key, and the dotnet client carries none.
     /// </summary>
     [SkippableFact]
     public void ClientType_HasNoHomeOutsideTheBundle()
@@ -235,7 +117,10 @@ public class BundledInteropConstantsTests
         Skip.IfNot(File.Exists(buildScript), "No engine/ tree in this checkout.");
         Assert.Contains("\"clientType\"", File.ReadAllText(buildScript), StringComparison.Ordinal);
 
-        string value = HalyardRegistrationMessage.ClientTypeHex;
+        using var bundle = System.Text.Json.JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(root, "engine", "data", "halyard-v1-constants.json")));
+        string value = bundle.RootElement.GetProperty("clientType").GetString() ?? "";
+        Assert.Matches("^[0-9a-fA-F]{64}$", value);
         string[] allowed =
         [
             Path.Combine("engine", "data", "halyard-v1-constants.json"),
