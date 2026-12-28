@@ -27,6 +27,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     private AccountIdentity? _identity;
     private bool _isBusy;
     private string? _error;
+    private string? _errorDetail;
     private IReadOnlyList<CloudConsole> _cloudConsoles = [];
     private bool _consolesLoaded;
 
@@ -91,7 +92,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
             if (generation == _generation)
             {
                 // A failed restore reports as signed out, with the reason.
-                Settle(null, string.Format(Strings.Account_RestoreFailed, ex.Message));
+                Settle(null, Strings.Account_RestoreFailed, ex.Message);
             }
         }
     }
@@ -132,6 +133,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         {
             _isBusy = true;
             _error = null;
+            _errorDetail = null;
         });
 
         try
@@ -151,7 +153,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         {
             if (generation == _generation)
             {
-                Settle(null, string.Format(Strings.Account_SignInIncomplete, ex.Message));
+                Settle(null, Strings.Account_SignInIncomplete, ex.Message);
             }
         }
     }
@@ -187,13 +189,19 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
                 _cloudConsoles = consoles;
                 _consolesLoaded = true;
                 _error = null;
+                _errorDetail = null;
             });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (generation == _generation)
             {
-                Mutate(() => _error = string.Format(Strings.Account_LoadConsolesFailed, ex.Message));
+                string detail = ex.Message;
+                Mutate(() =>
+                {
+                    _error = Strings.Account_LoadConsolesFailed;
+                    _errorDetail = detail;
+                });
             }
         }
     }
@@ -234,6 +242,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
         {
             _isBusy = true;
             _error = null;
+            _errorDetail = null;
         });
         return generation;
     }
@@ -242,7 +251,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     /// Lands on a final identity. Clears the console list when the account changes, so one account's consoles
     /// are never shown to the next.
     /// </summary>
-    private void Settle(AccountIdentity? identity, string? error)
+    private void Settle(AccountIdentity? identity, string? error, string? detail = null)
     {
         bool changed = !Equals(_identity?.AccountId, identity?.AccountId);
 
@@ -251,6 +260,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
             _identity = identity;
             _isBusy = false;
             _error = error;
+            _errorDetail = detail;
 
             if (changed)
             {
@@ -306,6 +316,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
             CanSignOut: _identity is not null && !_isBusy,
             IsBusy: _isBusy,
             Error: _error,
+            ErrorDetail: _errorDetail,
             AccountName: _identity?.DisplayName ?? string.Empty,
             AccountId: _identity?.AccountId ?? string.Empty,
             Consoles: _cloudConsoles,

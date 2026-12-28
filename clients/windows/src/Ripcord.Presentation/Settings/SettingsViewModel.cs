@@ -29,6 +29,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
     private IReadOnlyList<VideoAdapterOption>? _adapters;
 
     private string? _loadError;
+    private bool _saveFailed;
     private string? _adapterError;
 
     /// <summary>The resolutions offered: the only place an index is paired with a geometry.</summary>
@@ -107,6 +108,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         Mutate(() =>
         {
             _loadError = null;
+            _saveFailed = false;
 
             try
             {
@@ -273,7 +275,8 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         catch (Exception ex)
         {
             // A failed save is shown, never swallowed: the control already shows the choice as applied.
-            _loadError = string.Format(Strings.Settings_SaveFailed, ex.Message);
+            _loadError = Strings.Settings_SaveFailed;
+            _saveFailed = true;
         }
     });
 
@@ -399,7 +402,8 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
                     : string.Format(Strings.Settings_CredentialsUnprotected, _consoles.ProtectionDescription),
             CredentialTone: _consoles.CredentialsEncrypted ? StatusTone.Positive : StatusTone.Caution,
 
-            LoadError: _loadError);
+            LoadError: _loadError,
+            SaveFailed: _saveFailed);
     }
 
     /// <summary>

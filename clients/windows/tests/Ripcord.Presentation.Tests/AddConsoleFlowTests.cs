@@ -1349,7 +1349,8 @@ public class AddConsoleFlowTests
         h.Flow.SetLinkInput("12345678", string.Empty);
 
         Assert.False(h.Flow.State.CanPairWithAccount);
-        Assert.Contains("constants store on fire", h.Flow.State.AccountPairingNote);
+        Assert.DoesNotContain("constants store on fire", h.Flow.State.AccountPairingNote);
+        Assert.Contains("Pair with a code", h.Flow.State.AccountPairingNote);
 
         Assert.True(h.Flow.State.CanPair);
         await h.Flow.PairAsync();
@@ -1580,7 +1581,8 @@ public class AddConsoleFlowTests
         await h.Flow.PairAsync();
 
         Assert.Equal(AddConsoleStep.Link, h.Flow.State.Step);
-        Assert.Contains("fixture lacks PS4", h.Flow.State.LinkError);
+        Assert.DoesNotContain("fixture lacks PS4", h.Flow.State.LinkError);
+        Assert.Contains("fixture lacks PS4", h.Flow.State.LinkErrorDetail);
         Assert.Equal(0, h.Registrar.RegisterCalls);
     }
 

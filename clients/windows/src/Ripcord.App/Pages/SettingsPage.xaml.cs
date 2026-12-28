@@ -230,7 +230,8 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         // With no credential there is nothing to press.
         AccountCard.IsEnabled = s.Step != AccountStep.Unavailable;
 
-        AccountError.Message = s.Error ?? string.Empty;
+        AccountError.Title = s.Error ?? string.Empty;
+        AccountError.Message = s.ErrorDetail ?? string.Empty;
         AccountError.IsOpen = s.Error is not null;
 
         RenderCloudConsoles(s);
@@ -400,7 +401,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         if (s.LoadError is { } error)
         {
             CredentialProtectionBar.Severity = InfoBarSeverity.Error;
-            CredentialProtectionBar.Title = Strings.Settings_SomeNotLoaded;
+            CredentialProtectionBar.Title = s.SaveFailed ? Strings.Settings_NotSaved : Strings.Settings_SomeNotLoaded;
             CredentialProtectionBar.Message = error;
             CredentialProtectionBar.IsOpen = true;
             return;

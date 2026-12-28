@@ -267,7 +267,7 @@
     <comment>Resolution picker option. 'fps' = frames per second.</comment>
   </data>
   <data name="Settings_SaveFailed" xml:space="preserve">
-    <value>Couldn't save settings: {0}</value>
+    <value>Couldn't save that change, so it won't be kept after you close Ripcord.</value>
     <comment>Shown on the settings page when saving fails. {0} is the system error message.</comment>
   </data>
   <data name="Settings_UpscaleSharp" xml:space="preserve">
@@ -295,7 +295,7 @@
     <comment>Timeout message during account-route pairing.</comment>
   </data>
   <data name="Pairing_AccountUnavailable" xml:space="preserve">
-    <value>Account pairing is unavailable: {0}</value>
+    <value>Ripcord can't pair through your account right now. Pair with a code instead.</value>
     <comment>Why the account route cannot be used. {0} is a technical detail.</comment>
   </data>
   <data name="Pairing_ActionWithAccount" xml:space="preserve">
@@ -319,7 +319,7 @@
     <comment>Timeout message during pairing.</comment>
   </data>
   <data name="Pairing_CryptoUnavailable" xml:space="preserve">
-    <value>Registration crypto unavailable: {0}</value>
+    <value>This build of Ripcord can't pair this kind of console.</value>
     <comment>Error during pairing. {0} is a technical detail.</comment>
   </data>
   <data name="Pairing_DoneSubtext" xml:space="preserve">
@@ -331,7 +331,7 @@
     <comment>Error during pairing. {0} is the system error message.</comment>
   </data>
   <data name="Pairing_Failed" xml:space="preserve">
-    <value>Pairing failed.</value>
+    <value>Pairing didn't finish. Try again.</value>
     <comment>Fallback message when pairing fails with no more specific reason.</comment>
   </data>
   <data name="Pairing_NetworkProblem" xml:space="preserve">
@@ -414,7 +414,7 @@ name.</comment>
     <comment>Shown under the spinner while searching the network for a console.</comment>
   </data>
   <data name="Pairing_SearchFailed" xml:space="preserve">
-    <value>Couldn't search the network: {0}</value>
+    <value>Ripcord couldn't search this network. Check this PC is connected, or enter the console's address.</value>
     <comment>Shown when the network scan itself fails. {0} is the system error message.</comment>
   </data>
   <data name="Pairing_SignInToAutofill" xml:space="preserve">
@@ -434,7 +434,7 @@ name.</comment>
     <comment>Body of the account panel while signing in.</comment>
   </data>
   <data name="Account_LoadConsolesFailed" xml:space="preserve">
-    <value>Couldn't load your consoles: {0}</value>
+    <value>Couldn't get your consoles from PlayStation Network. Check your internet connection and try again.</value>
     <comment>Shown when the account's console list cannot be fetched. {0} is the system error message.</comment>
   </data>
   <data name="Account_NotSignedIn" xml:space="preserve">
@@ -442,11 +442,11 @@ name.</comment>
     <comment>Heading on the account panel before signing in.</comment>
   </data>
   <data name="Account_RestoreFailed" xml:space="preserve">
-    <value>Couldn't restore your session: {0}</value>
+    <value>Ripcord couldn't sign you back in. Sign in again to reach consoles away from home.</value>
     <comment>Shown when a stored sign-in cannot be resumed. {0} is the system error message.</comment>
   </data>
   <data name="Account_SignInIncomplete" xml:space="preserve">
-    <value>Sign-in didn't complete: {0}</value>
+    <value>Sign-in didn't finish. Try again.</value>
     <comment>Shown when interactive sign-in fails. {0} is the system error message.</comment>
   </data>
   <data name="Account_SignInPitch" xml:space="preserve">
@@ -745,7 +745,7 @@ Windows Firewall can block the answer too: if this network is set to Public, all
     <comment>Connect sequence: detail line under the video preparation headline.</comment>
   </data>
   <data name="Connect_VideoFailedHeadline" xml:space="preserve">
-    <value>Video setup failed</value>
+    <value>Couldn't start video</value>
     <comment>Connect sequence: the graphics device or decoder could not be created. The detail is the error message.</comment>
   </data>
   <data name="Connect_CheckingCredentialsHeadline" xml:space="preserve">
@@ -757,7 +757,7 @@ Windows Firewall can block the answer too: if this network is set to Public, all
     <comment>Connect sequence: detail line under the credentials headline.</comment>
   </data>
   <data name="Connect_NoConstantsHeadline" xml:space="preserve">
-    <value>Missing control constants</value>
+    <value>This build can't stream</value>
     <comment>Connect sequence: this build cannot speak the protocol, so a stream is impossible. Fatal.</comment>
   </data>
   <data name="Connect_WakeTakesAWhile" xml:space="preserve">
@@ -1473,5 +1473,21 @@ think the claim above it is conditional.</comment>
   <data name="Recovered_OpenFolder" xml:space="preserve">
     <value>Open folder</value>
     <comment>Button on that notice: opens the folder that holds crash.log.</comment>
+  </data>
+  <data name="Connect_NoConstantsDetail" xml:space="preserve">
+    <value>It was built without the data streaming needs.</value>
+    <comment>Body under the headline when this build cannot stream.</comment>
+  </data>
+  <data name="Connect_VideoFailedDetail" xml:space="preserve">
+    <value>Update the graphics driver, or choose another GPU or H.264 in Settings.</value>
+    <comment>Body under the headline when video could not be set up on this PC.</comment>
+  </data>
+  <data name="Settings_NotSaved" xml:space="preserve">
+    <value>A change couldn't be saved</value>
+    <comment>Title of the settings page's error bar when a save failed.</comment>
+  </data>
+  <data name="Console_ChangeNotSaved" xml:space="preserve">
+    <value>Ripcord couldn't save the change. Nothing was altered.</value>
+    <comment>Body of the dialog when renaming, linking or removing a console failed. The raw reason follows on its own line.</comment>
   </data>
 </root>

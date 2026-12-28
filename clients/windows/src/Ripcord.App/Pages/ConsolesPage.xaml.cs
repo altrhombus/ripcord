@@ -1054,7 +1054,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         }
         catch (Exception ex)
         {
-            await ShowErrorAsync(ConsoleCardCopy.RenameFailed, ex.Message);
+            await ShowErrorAsync(ConsoleCardCopy.RenameFailed, PlainWithReason(ex));
         }
     }
 
@@ -1072,7 +1072,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         }
         catch (Exception ex)
         {
-            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ex.Message);
+            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, PlainWithReason(ex));
             return;
         }
 
@@ -1142,7 +1142,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         }
         catch (Exception ex)
         {
-            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, ex.Message);
+            await ShowErrorAsync(ConsoleCardCopy.LinkFailed, PlainWithReason(ex));
         }
     }
 
@@ -1209,7 +1209,7 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
         }
         catch (Exception ex)
         {
-            _ = ShowErrorAsync(ConsoleCardCopy.RemoveFailed, ex.Message);
+            _ = ShowErrorAsync(ConsoleCardCopy.RemoveFailed, PlainWithReason(ex));
             return;
         }
 
@@ -1274,6 +1274,9 @@ public sealed partial class ConsolesPage : Page, IInitialFocusTarget
 
         return false;
     }
+
+    /// <summary>The plain sentence, then the raw reason on its own line for a bug report.</summary>
+    private static string PlainWithReason(Exception ex) => $"{Strings.Console_ChangeNotSaved}\n\n{ex.Message}";
 
     private async Task ShowErrorAsync(string title, string message)
     {

@@ -153,7 +153,7 @@ public class ConnectFlowTests
     }
 
     [Fact]
-    public async Task VideoFailure_IsTerminalAndShowsTheExceptionMessage()
+    public async Task VideoFailure_IsTerminalAndKeepsTheExceptionMessageAsTheTechnicalLine()
     {
         var video = new StubVideo(new InvalidOperationException("No compatible decoder on this adapter."));
         var wake = new StubWake();
@@ -163,7 +163,8 @@ public class ConnectFlowTests
 
         Assert.Null(plan);
         Assert.True(stages.Last!.Terminal);
-        Assert.Equal("No compatible decoder on this adapter.", stages.Last.Detail);
+        Assert.Equal("No compatible decoder on this adapter.", stages.Last.Technical);
+        Assert.DoesNotContain("decoder", stages.Last.Detail);
 
         // Nothing past video runs.
         Assert.Equal(0, wake.Calls);
@@ -180,7 +181,7 @@ public class ConnectFlowTests
 
         Assert.Null(plan);
         Assert.True(stages.Last!.Terminal);
-        Assert.Equal("interop constants unavailable", stages.Last.Detail);
+        Assert.Equal("interop constants unavailable", stages.Last.Technical);
 
         // Without the constants the handshake can never complete, so the console is not woken.
         Assert.Equal(0, wake.Calls);

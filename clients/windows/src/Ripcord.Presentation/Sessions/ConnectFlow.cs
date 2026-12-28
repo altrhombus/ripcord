@@ -123,7 +123,9 @@ public sealed class ConnectFlow
         catch (Exception ex)
         {
             // The exception message is the diagnosis; see IVideoPipelinePreparer.
-            Report(stages, Strings.Connect_VideoFailedHeadline, ex.Message, terminal: true, ConnectPhase.Preparing);
+            stages.Report(new ConnectStage(
+                Strings.Connect_VideoFailedHeadline, Strings.Connect_VideoFailedDetail, Terminal: true,
+                ConnectPhase.Preparing, ex.Message));
             return null;
         }
 
@@ -140,7 +142,9 @@ public sealed class ConnectFlow
         StreamingAvailability streaming = _sessions.Availability;
         if (!streaming.Available)
         {
-            Report(stages, Strings.Connect_NoConstantsHeadline, streaming.Detail, terminal: true, ConnectPhase.Preparing);
+            stages.Report(new ConnectStage(
+                Strings.Connect_NoConstantsHeadline, Strings.Connect_NoConstantsDetail, Terminal: true,
+                ConnectPhase.Preparing, streaming.Detail));
             return null;
         }
 

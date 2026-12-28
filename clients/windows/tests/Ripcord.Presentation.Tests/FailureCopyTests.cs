@@ -65,7 +65,7 @@ public class FailureCopyTests
 
     [Theory]
     [InlineData("Sign-in failed: the console rejected the passcode 5 times.")]
-    [InlineData("This console was paired without an account, so the account service has no name for it.")]
+    [InlineData("This console isn't linked to your account, so it can't be reached from other networks.")]
     [InlineData("The console accepted 6 connections and dropped each one immediately. It may be going into rest mode. Wake it and try again.")]
     public void Connect_AnAlreadyPlainReason_IsShownAsItIs(string raw)
     {

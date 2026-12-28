@@ -81,4 +81,7 @@ public sealed record SettingsViewState(
     /// <summary>
     /// Set when something failed to load or save. Shown in place of the credential banner.
     /// </summary>
-    string? LoadError);
+    string? LoadError,
+
+    /// <summary>The error is a failed save, not a failed load.</summary>
+    bool SaveFailed = false);

@@ -461,7 +461,12 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         RegistrarAvailability availability = _registrar.CheckAvailability(_family);
         if (!availability.Available)
         {
-            Mutate(() => _linkError = string.Format(Strings.Pairing_CryptoUnavailable, availability.Detail));
+            string detail = availability.Detail;
+            Mutate(() =>
+            {
+                _linkError = Strings.Pairing_CryptoUnavailable;
+                _linkErrorDetail = detail;
+            });
             return;
         }
 
@@ -695,7 +700,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         }
         catch (Exception ex)
         {
-            return new AccountPairingAvailability(false, string.Format(Strings.Pairing_AccountUnavailable, ex.Message));
+            return new AccountPairingAvailability(false, Strings.Pairing_AccountUnavailable);
         }
     }
 
@@ -793,7 +798,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
             {
                 if (faultedScanIsCurrent)
                 {
-                    _findSubheading = string.Format(Strings.Pairing_SearchFailed, ex.Message);
+                    _findSubheading = Strings.Pairing_SearchFailed;
                 }
             });
         }

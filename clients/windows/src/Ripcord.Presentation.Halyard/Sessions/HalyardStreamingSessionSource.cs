@@ -203,8 +203,8 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
         if (string.IsNullOrEmpty(console.CloudDeviceId) && !IsPs4(console))
         {
             throw new InvalidOperationException(
-                "This console was paired without an account, so the account service has no name for it. "
-                + "Re-pair it while signed in to reach it from other networks.");
+                "This console isn't linked to your account, so it can't be reached from other networks. "
+                + "Choose Link to your account from the console's menu.");
         }
 
         HalyardAccountSessionResult result = await account

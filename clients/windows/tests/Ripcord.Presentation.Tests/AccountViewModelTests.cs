@@ -176,7 +176,8 @@ public class AccountViewModelTests
         await vm.CompleteSignInAsync(new Uri("https://example.invalid/redirect?code=x"));
 
         Assert.Equal(AccountStep.SignedOut, vm.State.Step);
-        Assert.Contains("bad code", vm.State.Error);
+        Assert.Contains("bad code", vm.State.ErrorDetail);
+        Assert.DoesNotContain("bad code", vm.State.Error);
         Assert.False(vm.State.IsBusy);
     }
 
@@ -251,7 +252,8 @@ public class AccountViewModelTests
         await vm.LoadConsolesAsync();
 
         Assert.Single(vm.State.Consoles);
-        Assert.Contains("cloud down", vm.State.Error);
+        Assert.Contains("cloud down", vm.State.ErrorDetail);
+        Assert.DoesNotContain("cloud down", vm.State.Error);
     }
 
     [Fact]
