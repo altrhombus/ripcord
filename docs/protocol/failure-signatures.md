@@ -66,6 +66,8 @@ specific parameter, `80108b03` to `80108b08` collapse to one error, and `80108b1
 | A PS5 answers sign-in with verdict `0x01` and never sends `SESSION_ID`. A PS4 does not answer `/sess/ctrl`, then refuses with `80108b10`. | The console is at its sign-in screen, with nobody signed in **[X]**. | Sign in on the console. | [`ps5-session-transport.md`](ps5-session-transport.md), "the counter model" |
 | A v2 `/sess/init` is refused with `80108b26`. | The pairing's first session ran v1. The first-session key holds only for a pairing's first session **[X]**. | Pair again and run the v2 control plane on the first session. | [`ps5-v2-control-plane.md`](ps5-v2-control-plane.md) §2 |
 | For about 30 s after a session ends, `/sess/init` is refused with `403` and `80108b10`. | Not resolved. What the code means is **[X]**. | Retry until the console accepts. | [`../protocol-research-log.md`](../protocol-research-log.md), 2026-10-02 |
+| A PS4 answers `/sess/ctrl`, the sign-in and the MTU probe, then never sends `STREAM_INFO`. The next `/sess/init` is refused with `80108b10`. | Not resolved. Seen on one of two PS4s with the same system version, asked for the same stream. | None yet. | `engine/ripcord-proto/src/connect/session.rs`, `StreamInfoWait` |
+| A LAN connect about 13 s after an account pairing finds the control port not accepting for 20 s. The next try connects. | Not resolved. | The session controller's second try. | `engine/ripcord-proto/src/connect/session.rs`, the control connect |
 
 ## Cloud sign-in and signaling
 
