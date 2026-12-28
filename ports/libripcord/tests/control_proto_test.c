@@ -120,9 +120,13 @@ static int parse_hex_required(const char *field, uint8_t *out, size_t capacity)
     return parse_hex(field, out, capacity);
 }
 
-/* sessionreq <clientVersion> <sessionKeyHex> <launchSpecHex> <encryptedKeyHex> <pubHex|-> <sigHex|-> <encodedHex> */
-static void run_sessionreq(char **fields, int count, int line_number)
+/* sessionreq <clientVersion> <sessionKeyHex> <launchSpecHex> <encryptedKeyHex> <pubHex|-> <sigHex|-> <encodedHex>
+ * sessionreq7 puts <sessionIdHex>, the request's field 7, before the encoding. */
+static void run_sessionreq(char **fields, int count, int line_number, int with_id)
 {
+    static uint8_t session_id[MAX_BLOB];
+    int session_id_len = 0;
+    const char *encoded_hex;
     static uint8_t session_key[MAX_BLOB];
     static uint8_t launch_spec[MAX_BLOB];
     static uint8_t encrypted_key[MAX_BLOB];
@@ -135,7 +139,12 @@ static void run_sessionreq(char **fields, int count, int line_number)
     size_t written;
     uint32_t type = 0xffffffffu;
 
-    if (count < 8) { fail("sessionreq", line_number, "too few fields"); return; }
+    if (count < (with_id ? 9 : 8)) { fail("sessionreq", line_number, "too few fields"); return; }
+    encoded_hex = fields[with_id ? 8 : 7];
+    if (with_id) {
+        session_id_len = parse_hex(fields[7], session_id, sizeof(session_id));
+        if (session_id_len < 0) { fail("sessionreq", line_number, "bad session id hex"); return; }
+    }
 
     /* A zero-length sessionKey is a real case in the vectors, and arrives as the dash sentinel. */
     session_key_len = parse_hex_required(fields[2], session_key, sizeof(session_key));
@@ -170,10 +179,14 @@ static void run_sessionreq(char **fields, int count, int line_number)
         request.ecdh_signature = signature;
         request.ecdh_signature_length = (size_t)signature_len;
     }
+    if (with_id) {
+        request.session_id = session_id;
+        request.session_id_length = (size_t)session_id_len;
+    }
 
     written = takion_control_build_session_request(&request, encoded, sizeof(encoded));
     if (written == 0) { fail("sessionreq", line_number, "build returned 0"); return; }
-    check_hex_equal("sessionreq", line_number, "encoded", encoded, written, fields[7]);
+    check_hex_equal("sessionreq", line_number, "encoded", encoded, written, encoded_hex);
 
     /* The envelope we just built must be dispatchable by our own receiver half. */
     if (!takion_control_peek_type(encoded, written, &type)) {
@@ -890,7 +903,9 @@ int main(int argc, char **argv)
             continue;
 
         if (strcmp(fields[0], "sessionreq") == 0)
-            run_sessionreq(fields, count, line_number);
+            run_sessionreq(fields, count, line_number, 0);
+        else if (strcmp(fields[0], "sessionreq7") == 0)
+            run_sessionreq(fields, count, line_number, 1);
         else if (strcmp(fields[0], "sessionreply") == 0)
             run_sessionreply(fields, count, line_number);
         else if (strcmp(fields[0], "launchspec") == 0)

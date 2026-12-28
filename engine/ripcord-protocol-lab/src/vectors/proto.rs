@@ -89,8 +89,31 @@ fn session_requests(k: &mut Kat, s: &mut DerivedBytes) -> usize {
             hex(&request.build())
         ));
     }
+    // `sessionreq7` carries field 7 before the encoding: a console's own id as the key, repeated there.
+    k.line("# sessionreq7 <clientVersion> <sessionKeyHex> <launchSpecHex> <encryptedKeyHex> <pubHex|-> <sigHex|-> <sessionIdHex> <encodedHex>");
+    let id = base64::encode(&s.next(54));
+    let launch_spec = base64::encode(&s.next(220));
+    let signed = signed_key(s, 133);
+    let request = SessionRequest {
+        client_version: 9,
+        session_key: id.as_bytes(),
+        launch_spec: launch_spec.as_bytes(),
+        encrypted_key: &[],
+        ecdh_public_key: Some(&signed.0),
+        ecdh_signature: Some(&signed.1),
+        session_id: Some(id.as_bytes()),
+    };
+    k.line(format!(
+        "sessionreq7 9 {} {} - {} {} {} {}",
+        hex(id.as_bytes()),
+        hex(launch_spec.as_bytes()),
+        hex(&signed.0),
+        hex(&signed.1),
+        hex(id.as_bytes()),
+        hex(&request.build())
+    ));
     k.blank();
-    cases.len()
+    cases.len() + 1
 }
 
 fn session_replies(k: &mut Kat, s: &mut DerivedBytes) -> usize {

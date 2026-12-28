@@ -157,6 +157,63 @@ static void arm_control_listener(const char *host, int is_ps5)
         rc_log("control listener armed (got %s)\n", is_ps5 ? "RES3" : "RES2");
 }
 
+/*
+ * The id in a SESSION_ID payload: a length byte, then that many printable characters. It is self-evident,
+ * so when the expected counter does not yield one the nearby counters are tried [X].
+ */
+static void read_session_id(halyard_control_session *s, const uint8_t *payload, size_t payload_length,
+                            uint64_t expected)
+{
+    uint8_t plain[1 + HALYARD_CONTROL_SESSION_ID_MAX];
+    int attempt;
+
+    s->session_id_length = 0;
+    if (payload == NULL || payload_length < 2u || payload_length > sizeof(plain))
+        return;
+
+    for (attempt = -1; attempt < 16; attempt++) {
+        uint64_t counter = attempt < 0 ? expected : (uint64_t)attempt;
+        size_t i;
+
+        halyard_control_field_decrypt(&s->ctrl, counter, payload, plain, payload_length);
+        if ((size_t)plain[0] != payload_length - 1u)
+            continue;
+        for (i = 1; i < payload_length; i++) {
+            if (plain[i] < 0x21u || plain[i] > 0x7eu)
+                break;
+        }
+        if (i == payload_length) {
+            memcpy(s->session_id, plain + 1, payload_length - 1u);
+            s->session_id_length = payload_length - 1u;
+            break;
+        }
+    }
+    memset(plain, 0, sizeof(plain));
+}
+
+/* RP-Server-Type: 16 bytes under the field cipher at the console's counter 0, the first the type and the
+ * rest zero. Anything else is not read. */
+static void read_server_type(halyard_control_session *s, const halyard_sess_response *resp)
+{
+    char b64[64];
+    uint8_t sealed[16];
+    uint8_t plain[16];
+    size_t i;
+
+    s->server_type_read = 0;
+    if (!halyard_sess_response_header((const char *)s->buffer, resp, "RP-Server-Type", b64, sizeof(b64)))
+        return;
+    if (rc_base64_decode(b64, strlen(b64), sealed, sizeof(sealed)) != sizeof(sealed))
+        return;
+    halyard_control_field_decrypt(&s->ctrl, 0u, sealed, plain, sizeof(plain));
+    for (i = 1; i < sizeof(plain); i++) {
+        if (plain[i] != 0u)
+            return;
+    }
+    s->server_type = plain[0];
+    s->server_type_read = 1;
+}
+
 /* /sess/init: presents RP-Registkey in plaintext, returns the console's RP-Nonce. 1 on success. */
 static int run_sess_init(halyard_control_session *s, const halyard_pairing_record *rec,
                          const halyard_control_open_options *o, uint8_t out_nonce[HALYARD_KEY_LENGTH])
@@ -320,6 +377,7 @@ static int run_sess_ctrl(halyard_control_session *s, const halyard_pairing_recor
         s->sock = -1;
         return 0;
     }
+    read_server_type(s, &resp);
 
     /* Whatever follows the response head is the first bytes of the binary channel. */
     buffer_consume(s, n);
@@ -567,6 +625,7 @@ int halyard_control_session_service(halyard_control_session *session, halyard_co
         out_event->kind = HALYARD_CONTROL_EVENT_MESSAGE;
     } else if (type == HALYARD_CTRL_TYPE_SESSION_ID) {
         session->session_ready = 1;
+        read_session_id(session, payload, payload_length, out_event->counter);
         out_event->kind = HALYARD_CONTROL_EVENT_SESSION_READY;
     } else {
         out_event->kind = HALYARD_CONTROL_EVENT_MESSAGE;
@@ -618,4 +677,6 @@ void halyard_control_session_close(halyard_control_session *session)
     memset(&session->ctrl, 0, sizeof(session->ctrl));
     session->buffered = 0;
     session->session_ready = 0;
+    session->session_id_length = 0;
+    session->server_type_read = 0;
 }

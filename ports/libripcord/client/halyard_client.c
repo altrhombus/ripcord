@@ -862,6 +862,13 @@ static int connect_keys(halyard_client *c)
     memset(&params, 0, sizeof(params));
     params.width = c->config.width;
     params.height = c->config.height;
+    /* A PS4 of this type ends the session when asked for more (spec sec4.3). */
+    if (!c->record.is_ps5 && c->control.server_type_read && c->control.server_type == HALYARD_SERVER_TYPE_PS4
+        && params.height > 720) {
+        client_log(c, HALYARD_CLIENT_LOG_INFO, "client: asking for 1280x720, which is the most this PS4 streams");
+        params.width = 1280;
+        params.height = 720;
+    }
     params.fps = c->config.fps;
     params.bitrate_kbps = c->config.bitrate_kbps;
     params.mtu = CLIENT_DECLARED_MTU;
@@ -887,9 +894,11 @@ static int connect_keys(halyard_client *c)
         goto done;
     }
 
-    request_length = takion_session_negotiator_begin(&c->negotiator, version, c->handshake_key,
-                                                     c->launch_spec_b64, b64_length, client_rng, NULL,
-                                                     c->request, sizeof(c->request));
+    /* The request's session key is the id the console sent on the control channel (spec sec4.3). */
+    request_length = takion_session_negotiator_begin_with(&c->negotiator, version, c->handshake_key,
+                                                          c->launch_spec_b64, b64_length,
+                                                          c->control.session_id, c->control.session_id_length,
+                                                          client_rng, NULL, c->request, sizeof(c->request));
     if (request_length == 0u) {
         client_log(c, HALYARD_CLIENT_LOG_ERROR, "client: SESSION_REQUEST could not be built (no ECDH backend?)");
         end_request(c, HALYARD_CLIENT_END_CHANNEL_ERROR);
