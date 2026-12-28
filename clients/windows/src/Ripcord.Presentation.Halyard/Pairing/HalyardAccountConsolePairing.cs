@@ -234,10 +234,34 @@ public sealed class HalyardAccountConsolePairing : IAccountConsolePairing
                 ? await StunReflexiveAddress.ResolveServersAsync(cancellationToken).ConfigureAwait(false)
                 : [];
 
+            // Opening blocks while STUN answers, and cannot be interrupted. On a thread of its own, a Stop is
+            // heard at once, and what the abandoned open makes is freed when it returns.
+            Func<HalyardConsolePlatform, IReadOnlyList<IPEndPoint>, NativeAccountRegistration>? open = _engineAssociation;
+            Task<NativeAccountRegistration>? opening = open is null
+                ? null
+                : Task.Run(() => open(platform, stunServers), CancellationToken.None);
+
             NativeAccountRegistration? engine;
             try
             {
-                engine = _engineAssociation?.Invoke(platform, stunServers);
+                engine = opening is null ? null : await opening.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (opening is { IsCompleted: false })
+            {
+                _ = opening.ContinueWith(
+                    static async t =>
+                    {
+                        if (t.IsCompletedSuccessfully)
+                        {
+                            await t.Result.DisposeAsync().ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            _ = t.Exception;
+                        }
+                    },
+                    TaskScheduler.Default);
+                throw;
             }
             catch (InvalidOperationException ex)
             {
