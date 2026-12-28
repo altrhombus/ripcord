@@ -37,6 +37,19 @@ size_t takion_session_negotiator_begin(takion_session_negotiator *ctx,
                                        rc_rng_fn rng, void *rng_ctx,
                                        uint8_t *out_request, size_t out_request_size)
 {
+    return takion_session_negotiator_begin_with(ctx, protocol_version, handshake_key, launch_spec,
+                                                launch_spec_length, NULL, 0, rng, rng_ctx,
+                                                out_request, out_request_size);
+}
+
+size_t takion_session_negotiator_begin_with(takion_session_negotiator *ctx,
+                                            uint32_t protocol_version,
+                                            const uint8_t handshake_key[16],
+                                            const char *launch_spec, size_t launch_spec_length,
+                                            const uint8_t *session_id, size_t session_id_length,
+                                            rc_rng_fn rng, void *rng_ctx,
+                                            uint8_t *out_request, size_t out_request_size)
+{
     takion_session_request request;
     uint8_t signature[RC_SHA256_DIGEST_SIZE];
 
@@ -70,6 +83,15 @@ size_t takion_session_negotiator_begin(takion_session_negotiator *ctx,
     request.ecdh_public_key_length = ctx->local_pair.public_key_length;
     request.ecdh_signature = signature;
     request.ecdh_signature_length = sizeof(signature);
+    /* Field 7 only for an id the console issued. Whether the vendor sends the literal there is [X]. */
+    if (session_id != NULL && session_id_length != 0u
+        && !(session_id_length == strlen(TAKION_SESSION_KEY)
+             && memcmp(session_id, TAKION_SESSION_KEY, session_id_length) == 0)) {
+        request.session_key = (const char *)session_id;
+        request.session_key_length = session_id_length;
+        request.session_id = session_id;
+        request.session_id_length = session_id_length;
+    }
 
     return takion_control_build_session_request(&request, out_request, out_request_size);
 }

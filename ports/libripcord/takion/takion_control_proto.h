@@ -68,6 +68,9 @@ typedef struct {
     size_t ecdh_public_key_length;
     const uint8_t *ecdh_signature;
     size_t ecdh_signature_length;
+    /* Field 7: optional, NULL omits it. */
+    const uint8_t *session_id;
+    size_t session_id_length;
 } takion_session_request;
 
 /*

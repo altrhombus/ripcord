@@ -33,6 +33,7 @@
 #define F_REQ_ENCRYPTED_KEY  4u
 #define F_REQ_ECDH_PUBKEY    5u
 #define F_REQ_ECDH_SIGNATURE 6u
+#define F_REQ_SESSION_ID     7u
 
 #define F_RPL_SERVER_VERSION    1u
 #define F_RPL_TOKEN             2u
@@ -196,6 +197,9 @@ static size_t session_request_payload_size(const takion_session_request *req)
     if (req->ecdh_signature != NULL) {
         size += len_field_size(F_REQ_ECDH_SIGNATURE, req->ecdh_signature_length);
     }
+    if (req->session_id != NULL) {
+        size += len_field_size(F_REQ_SESSION_ID, req->session_id_length);
+    }
     return size;
 }
 
@@ -228,6 +232,9 @@ static size_t write_session_request_payload(const takion_session_request *req, u
     if (req->ecdh_signature != NULL) {
         n += write_len_field(F_REQ_ECDH_SIGNATURE, req->ecdh_signature,
                              req->ecdh_signature_length, buf + n);
+    }
+    if (req->session_id != NULL) {
+        n += write_len_field(F_REQ_SESSION_ID, req->session_id, req->session_id_length, buf + n);
     }
     return n;
 }

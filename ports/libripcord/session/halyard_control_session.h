@@ -100,6 +100,12 @@ typedef enum {
     HALYARD_CONTROL_EVENT_ERROR         /* socket or protocol error; the session is unusable */
 } halyard_control_event_kind;
 
+/* The longest session id kept. A PS4's is 74 characters. */
+#define HALYARD_CONTROL_SESSION_ID_MAX 128
+
+/* RP-Server-Type of a PS4 that is not a Pro [W]; a Pro answered 1 and a PS5 2. */
+#define HALYARD_SERVER_TYPE_PS4 0
+
 typedef struct {
     halyard_control_event_kind kind;
     unsigned type;                 /* the frame's message type, for MESSAGE/SESSION_READY */
@@ -155,6 +161,15 @@ typedef struct {
     /* The transport `sock` belongs to (halyard_control_pipe). Set by open; NULL reads as TCP. Kept
      * last so the fields above keep their offsets. */
     const halyard_control_pipe *pipe;
+
+    /* The id SESSION_ID carried, 0 long when none was read: the stream request's session key. */
+    uint8_t session_id[HALYARD_CONTROL_SESSION_ID_MAX];
+    size_t session_id_length;
+
+    /* RP-Server-Type from the /sess/ctrl answer (spec sec2.1). `server_type` means nothing until
+     * `server_type_read` is set: the header may be absent or not read. */
+    int server_type_read;
+    int server_type;
 } halyard_control_session;
 
 /*

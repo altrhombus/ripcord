@@ -337,9 +337,11 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
 
         // ---- control-proto.kat ----
         // "-" in a required field is present-but-empty; in an optional one it is absent.
-        "sessionreq" => {
+        "sessionreq" | "sessionreq7" => {
             let (session_key, launch_spec, encrypted_key) = (hex(f(2)?)?, hex(f(3)?)?, hex(f(4)?)?);
             let (public_key, signature) = (hex(f(5)?)?, hex(f(6)?)?);
+            let with_id = line.kind == "sessionreq7";
+            let session_id = if with_id { hex(f(7)?)? } else { Vec::new() };
             let request = takion_control::SessionRequest {
                 client_version: number(f(1)?)?,
                 session_key: &session_key,
@@ -347,10 +349,10 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
                 encrypted_key: &encrypted_key,
                 ecdh_public_key: (f(5)? != "-").then_some(&public_key[..]),
                 ecdh_signature: (f(6)? != "-").then_some(&signature[..]),
-                session_id: None,
+                session_id: with_id.then_some(&session_id[..]),
             };
             let encoded = request.build();
-            check(report, line, "encoded", &encoded, f(7)?);
+            check(report, line, "encoded", &encoded, f(if with_id { 8 } else { 7 })?);
             let peeked = takion_control::peek_type(&encoded).map_or("none".into(), |t| t.to_string());
             check_text(report, line, "peeked type", &peeked, &takion_control::SESSION_REQUEST.to_string());
         }

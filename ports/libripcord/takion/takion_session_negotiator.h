@@ -112,6 +112,19 @@ size_t takion_session_negotiator_begin(takion_session_negotiator *ctx,
                                        uint8_t *out_request, size_t out_request_size);
 
 /*
+ * takion_session_negotiator_begin with the id the console sent on the control channel (spec sec4.3): it is
+ * the request's session key, and is repeated in field 7. A NULL or empty id, or one equal to
+ * TAKION_SESSION_KEY, builds what takion_session_negotiator_begin builds.
+ */
+size_t takion_session_negotiator_begin_with(takion_session_negotiator *ctx,
+                                            uint32_t protocol_version,
+                                            const uint8_t handshake_key[16],
+                                            const char *launch_spec, size_t launch_spec_length,
+                                            const uint8_t *session_id, size_t session_id_length,
+                                            rc_rng_fn rng, void *rng_ctx,
+                                            uint8_t *out_request, size_t out_request_size);
+
+/*
  * Why accept_reply refused, recorded in last_reject_reason.
  *
  * SIGNATURE means the console signed under a different handshakeKey than the one we embedded, which
