@@ -18,6 +18,9 @@ pub struct Params {
     pub hevc: bool,
     /// "HDR" is an inference, never observed.
     pub hdr: bool,
+    /// Offer the requested resolution alone, scored 10, as the vendor does to a PS4 [W]. A PS4 offered the
+    /// ladder can accept the session and never describe the stream.
+    pub single_resolution: bool,
 }
 
 const STANDARD_LADDER: [(i32, i32); 4] = [(640, 360), (960, 540), (1280, 720), (1920, 1080)];
@@ -56,7 +59,11 @@ pub fn build(p: &Params, handshake_key: &[u8; 16]) -> String {
             r#""isSigned":false,"sampleRate":48000,"sampleSize":2,"channels":2,"maxFrameDataSize":1920,"#,
             r#""samplesPerFrame":480,"bitrate":64,"isRawPcm":false,"fecMode":2}}]}}}}"#
         ),
-        ladder = resolutions(p.width, p.height, p.fps),
+        ladder = if p.single_resolution {
+            resolution(p.width, p.height, p.fps, 10)
+        } else {
+            resolutions(p.width, p.height, p.fps)
+        },
         bitrate = p.bitrate_kbps,
         mtu = p.mtu,
         rtt = p.rtt_ms,
@@ -77,5 +84,23 @@ mod tests {
         assert!(l.starts_with(r#"{"resolution":{"width":640,"height":360},"maxFps":60,"score":1}"#));
         assert!(l.ends_with(r#"{"resolution":{"width":1280,"height":720},"maxFps":60,"score":3}"#));
         assert_eq!(resolutions(640, 360, 30).matches("resolution").count(), 1);
+    }
+
+    #[test]
+    fn a_ps4_is_offered_the_requested_resolution_alone() {
+        let p = Params {
+            width: 1280,
+            height: 720,
+            fps: 30,
+            bitrate_kbps: 10000,
+            mtu: 1454,
+            rtt_ms: 5,
+            hevc: false,
+            hdr: false,
+            single_resolution: true,
+        };
+        assert!(build(&p, &[0; 16]).contains(
+            r#""streamResolutions":[{"resolution":{"width":1280,"height":720},"maxFps":30,"score":10}],"#
+        ));
     }
 }

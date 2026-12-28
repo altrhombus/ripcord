@@ -7,10 +7,8 @@
 
 #include <string.h>
 
-/* Four zero bytes for the unused required `encryptedKey` field, which the console accepts on hardware. The
- * vendor sends it present and empty (`22 00`): the four bytes are ours, and whether to match the vendor is
- * open in ROADMAP. */
-static const uint8_t kUnusedEncryptedKey[4] = { 0, 0, 0, 0 };
+/* The unused required `encryptedKey` field: present and empty (`22 00`), as the vendor sends it. */
+static const uint8_t kUnusedEncryptedKey[1] = { 0 };
 
 unsigned takion_session_curve_for_version(uint32_t protocol_version)
 {
@@ -67,7 +65,7 @@ size_t takion_session_negotiator_begin(takion_session_negotiator *ctx,
     request.launch_spec_json = launch_spec;
     request.launch_spec_json_length = launch_spec_length;
     request.encrypted_key = kUnusedEncryptedKey;
-    request.encrypted_key_length = sizeof(kUnusedEncryptedKey);
+    request.encrypted_key_length = 0;
     request.ecdh_public_key = ctx->local_pair.public_key;
     request.ecdh_public_key_length = ctx->local_pair.public_key_length;
     request.ecdh_signature = signature;

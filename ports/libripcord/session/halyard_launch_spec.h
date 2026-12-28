@@ -35,6 +35,9 @@ typedef struct {
     int rtt_ms;         /* network.rtt - 0 when senkusha produced no sample */
     int is_hevc;        /* 0 = "avc" (the only option on the 3DS, which decodes H.264 only) */
     int is_hdr;         /* 0 = "SDR". "HDR" is an inference, never observed */
+    /* Offer the requested resolution alone, scored 10, as the vendor does to a PS4 [W]. Set it for a PS4:
+     * one offered the ladder can accept the session and never describe the stream. */
+    int single_resolution;
 } halyard_launch_spec_params;
 
 /*

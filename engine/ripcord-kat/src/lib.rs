@@ -375,7 +375,7 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
             check_text(report, line, "no truncation accepted", &format!("{truncated:?}"), "None");
         }
 
-        "launchspec" => {
+        "launchspec" | "launchspec1" => {
             let params = launch_spec::Params {
                 width: number(f(1)?)?,
                 height: number(f(2)?)?,
@@ -385,6 +385,7 @@ fn run_line(report: &mut Report, line: &Line<'_>, ecdh: &dyn Ecdh) -> Result<(),
                 rtt_ms: number(f(6)?)?,
                 hevc: number::<u8>(f(7)?)? != 0,
                 hdr: number::<u8>(f(8)?)? != 0,
+                single_resolution: line.kind == "launchspec1",
             };
             check(report, line, "json", launch_spec::build(&params, &hex16(f(9)?)?).as_bytes(), f(10)?);
         }

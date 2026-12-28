@@ -870,6 +870,7 @@ static int connect_keys(halyard_client *c)
     params.is_hevc = c->config.allow_hevc;
     /* HDR is an HEVC profile, and "HDR" in the launch spec is itself an inference, never observed [X]. */
     params.is_hdr = c->config.hdr && c->config.allow_hevc;
+    params.single_resolution = !c->record.is_ps5;
 
     spec_length = halyard_launch_spec_build(&params, c->handshake_key, c->launch_spec, sizeof(c->launch_spec));
     if (spec_length == 0u) {
@@ -1598,10 +1599,11 @@ static void put_be32(uint8_t *out, uint32_t value)
 }
 
 /*
- * Sends PROBE_REPORT, then waits for STREAM_READY. PROBE_REPORT is required on this route (without it the
- * console never sends STREAM_READY and answers SESSION_REQUEST with no key). Its slots are [bitrate,
- * declared MTU, 0, rtt] and **[X]** which slot means what: the console was indifferent to all values
- * tried. The rtt is senkusha's PROTOCOL_VERSION round trip, the figure the launch spec declares too.
+ * Sends PROBE_REPORT and, on the rendezvous route, waits for STREAM_READY. PROBE_REPORT is required on
+ * that route (without it the console never sends STREAM_READY and answers SESSION_REQUEST with no key);
+ * on the LAN it is sent because the vendor sends it. Its slots are [bitrate, declared MTU, 0, rtt] and
+ * **[X]** which slot means what: the console was indifferent to all values tried. The rtt is senkusha's
+ * PROTOCOL_VERSION round trip, the figure the launch spec declares too.
  */
 static int connect_stream_ready(halyard_client *c)
 {
@@ -1618,6 +1620,8 @@ static int connect_stream_ready(halyard_client *c)
     } else {
         client_log(c, HALYARD_CLIENT_LOG_WARN, "client: the probe report could not be sent");
     }
+    if (!c->is_rendezvous)
+        return c->end_pending == HALYARD_CLIENT_END_NONE;
 
     (void)wait_flag(c, &c->stream_ready, CLIENT_STREAM_READY_WINDOW_MS);
     if (c->end_pending != HALYARD_CLIENT_END_NONE)
@@ -1780,7 +1784,7 @@ halyard_client_stage halyard_client_connect(halyard_client *client)
         && connect_control(c) && connect_signin(c)
         && (!c->is_rendezvous || connect_media(c))
         && connect_senkusha(c)
-        && (!c->is_rendezvous || connect_stream_ready(c))
+        && connect_stream_ready(c)
         && connect_takion(c)
         && connect_keys(c) && connect_stream_info(c)) {
         begin_streaming(c);

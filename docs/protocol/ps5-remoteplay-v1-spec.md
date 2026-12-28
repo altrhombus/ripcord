@@ -380,6 +380,14 @@ leg straight to :9297 and expects Takion there immediately; on `3` it instead of
 through the cloud, which the client must answer and prelude first. Declaring `1` while taking the rendezvous
 route makes the console wait for a leg that will never open on those terms.
 
+**The console's `RP-Server-Type`, in its `/sess/ctrl` answer, names its kind `[W]` (2026-12-28).** It is 16
+bytes under the field cipher at the console's counter 0: one byte, then fifteen zeros. A PS4 that is not a Pro
+answered `0`, a PS4 Pro `1` and a PS5 `2`, one console of each. The `0` console ends a session whose launch
+spec asks for more than 1280x720 (§4.3) and the `1` console streams 1920x1080; that `0` covers every PS4 that
+is not a Pro is `[X]`.
+
+*Evidence:* the 2026-12-28 hardware run of the engine against the authors' three consoles.
+
 ---
 
 ## 3. Streaming transport (Takion over UDP)  **[V]/[C]**
@@ -584,6 +592,29 @@ client's template, and Ripcord sends that string.
 > the wire keystream (`streaminfo_reimpl.py`). So the template is our client's genuine structure, not a
 > third-party guess. `sessionKey` in the enclosing SESSION_REQUEST is the literal `"InvalidSessionId"` and
 > `encryptedKey` is unused (§4.2, wire-parsed).
+>
+> **What the vendor client sends a PS4 on the LAN `[W]` (2026-12-28),** from our own captures of it and of
+> Ripcord opening sessions to the same PS4, the vendor's launch spec decrypted with a key its client set up:
+>
+> - **`streamResolutions` holds the requested resolution alone, scored 10**
+>   (`[{"resolution":{"width":1280,"height":720},"maxFps":30,"score":10}]`), not the ladder a PS5 is sent. A
+>   PS4 offered the ladder answered `encryptedKeyAccepted` false and sent no `STREAM_INFO`, though its screen
+>   showed the connection; another PS4, a different model on the same system version, streamed either way.
+>   The rest of the spec is the template above, with `bwLoss` written `0.001000` and one trailing space.
+> - **`sessionKey` is the id the console sent in `SESSION_ID`, and field 7 repeats it.** Both PS4s sent a
+>   74-character id of digits and capitals (a 75-byte payload, one length byte first), where a PS5 sends the
+>   literal. That the vendor's 74 characters are that id is `[X]`: its control channel was not decrypted. One
+>   of the two streams when sent the literal instead.
+> - **`encryptedKey` is `22 00`** here too.
+> - **`0x000d`, the probe report, goes out before the stream opens,** as on the rendezvous route, and the
+>   console answers `0x0010`. One of the two streams without it.
+>
+> The PS4 that refused the ladder went on refusing it with the id, the empty key and the probe report all
+> matching, and streamed once the list was the single entry. Whether it needs those three as well is `[X]`:
+> it was never sent the single entry without them. What `encryptedKeyAccepted` reports is `[X]`: it was
+> false with a correct handshake key (the reply's signature verified).
+>
+> *Evidence:* `cap132_slim_vendor_then_ours.pcapng`, `cap133_slim_vendor_keys.pcapng`.
 
 ---
 
