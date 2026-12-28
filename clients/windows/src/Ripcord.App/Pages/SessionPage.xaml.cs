@@ -845,7 +845,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>Paint a value with its severity, or leave it in the default foreground when it is fine.</summary>
-    private static void ApplySeverity(TextBlock value, MetricSeverity severity)
+    private void ApplySeverity(TextBlock value, MetricSeverity severity)
     {
         value.ClearValue(TextBlock.ForegroundProperty);
 
@@ -937,36 +937,31 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     /// </summary>
     private void RenderHealthDot(Shape dot, StreamHealthLevel level)
     {
-        string brushKey = level switch
+        Shape source = level switch
         {
-            StreamHealthLevel.Healthy => "SystemFillColorSuccessBrush",
-            StreamHealthLevel.Warning => "SystemFillColorCautionBrush",
-            StreamHealthLevel.Critical => "SystemFillColorCriticalBrush",
-            _ => "TextFillColorSecondaryBrush",
+            StreamHealthLevel.Healthy => HealthyBrushSource,
+            StreamHealthLevel.Warning => CautionBrushSource,
+            StreamHealthLevel.Critical => CriticalBrushSource,
+            _ => NeutralBrushSource,
         };
 
-        if (Application.Current.Resources.TryGetValue(brushKey, out object? brush) && brush is Brush themed)
+        if (source.Fill is { } themed)
         {
             dot.Fill = themed;
         }
     }
 
-    /// <summary>
-    /// A plotted metric's stroke: neutral while the reading is inside its threshold. Null when the key is missing,
-    /// so the caller keeps the previous stroke.
-    /// </summary>
-    private static Brush? SeverityBrush(MetricSeverity severity)
+    /// <summary>A plotted metric's stroke: neutral while the reading is inside its threshold.</summary>
+    private Brush? SeverityBrush(MetricSeverity severity)
     {
-        string key = severity switch
+        Shape source = severity switch
         {
-            MetricSeverity.Warning => "SystemFillColorCautionBrush",
-            MetricSeverity.Critical => "SystemFillColorCriticalBrush",
-            _ => "TextFillColorSecondaryBrush",
+            MetricSeverity.Warning => CautionBrushSource,
+            MetricSeverity.Critical => CriticalBrushSource,
+            _ => NeutralBrushSource,
         };
 
-        return Application.Current.Resources.TryGetValue(key, out object? brush) && brush is Brush themed
-            ? themed
-            : null;
+        return source.Fill;
     }
 
     /// <summary>Put the console's mark and name where the connect animation lands the card's mark.</summary>
@@ -2381,7 +2376,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     }
 
     /// <summary>Draw one series into its own canvas, scaled independently: the metrics share no unit.</summary>
-    private static void PlotSpark(
+    private void PlotSpark(
         Polyline line, Canvas host, MetricHistory history, MetricPlot plot, MetricSeverity severity)
     {
         // The stroke's colour is the reading's severity, not the metric's identity.
