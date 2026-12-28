@@ -79,9 +79,9 @@ public static class SessionDiagnosticsReport
             SessionDiagnosticsState d = state.Diagnostics;
 
             report.AppendLine("[session]");
-            report.AppendLine($"lifecycle          {host.Lifecycle} — {host.LifecycleDetail}");
+            report.AppendLine($"lifecycle          {host.Lifecycle}: {host.LifecycleDetail}");
             report.AppendLine($"reconnect attempt  {host.ReconnectAttempt}");
-            report.AppendLine($"health             {d.Health} — {d.HealthTip}");
+            report.AppendLine($"health             {d.Health}: {d.HealthTip}");
             report.AppendLine($"decoded            {s.DecodedWidth}x{s.DecodedHeight}");
             report.AppendLine($"decoder            {s.Decoder}");
             report.AppendLine($"decoder diagnostic {s.DecoderDiagnostic}");

@@ -95,7 +95,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
         {
             return Task.FromResult(new StreamingRouteChoice(
                 StreamingRoute.Account,
-                "Pairing with this console through your account as it connects — this is its first connect."));
+                "Pairing with this console through your account as it connects: this is its first connect."));
         }
 
         // Reachability is asked of the interface table, not of the console: nothing is sent before a connect.
@@ -118,7 +118,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
             // Paired by code, not through the account, so the cloud has no name for it. Local is the only route.
             return Task.FromResult(new StreamingRouteChoice(
                 StreamingRoute.Local,
-                "This console isn't on your network, and it was paired without an account — so there's no "
+                "This console isn't on your network, and it was paired without an account, so there's no "
                 + "way to reach it from here. Trying its last known address."));
         }
 
@@ -131,7 +131,7 @@ public sealed class HalyardStreamingSessionSource : IStreamingSessionSource
         }
 
         return Task.FromResult(new StreamingRouteChoice(
-            StreamingRoute.Account, "Connecting through your account — this console isn't on your network."));
+            StreamingRoute.Account, "Connecting through your account: this console isn't on your network."));
     }
 
     /// <summary>

@@ -916,7 +916,7 @@ public sealed class HalyardAccountPairing(
     internal const string NeverJoinedReason =
         "The console never joined the session, so it never got as far as publishing a registration seed. It has "
         + "to be awake or able to be woken over the internet from rest mode, reachable by the account service, and "
-        + "signed in to PlayStation Network — a console that is signed out still answers on your network and "
+        + "signed in to PlayStation Network: a console that is signed out still answers on your network and "
         + "still looks available here.";
 
     /// <summary>

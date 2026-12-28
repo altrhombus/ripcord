@@ -363,7 +363,7 @@ public sealed class SessionController : IAsyncDisposable
                         Transition(
                             SessionLifecycle.Failed,
                             $"The console accepted {_options.MaxReconnectAttempts} connections and dropped each "
-                            + "one immediately. It may be going into rest mode — wake it and try again.");
+                            + "one immediately. It may be going into rest mode. Wake it and try again.");
                         return;
                     }
 
@@ -961,7 +961,7 @@ public sealed class SessionController : IAsyncDisposable
             {
                 if (Lifecycle != SessionLifecycle.Degraded)
                 {
-                    Transition(SessionLifecycle.Degraded, "Video has stopped — trying to recover…");
+                    Transition(SessionLifecycle.Degraded, "Video has stopped. Trying to recover…");
                 }
             }
             else if (Lifecycle == SessionLifecycle.Degraded)

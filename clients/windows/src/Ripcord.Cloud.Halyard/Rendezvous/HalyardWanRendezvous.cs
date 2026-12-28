@@ -249,7 +249,7 @@ public sealed class HalyardWanRendezvous(
 
             if (ours is null)
             {
-                Log($"readback {when}: OUR SESSION IS NOT PRESENT among {sessions.Count} account session(s) — create did not stick");
+                Log($"readback {when}: OUR SESSION IS NOT PRESENT among {sessions.Count} account session(s): create did not stick");
                 return;
             }
 

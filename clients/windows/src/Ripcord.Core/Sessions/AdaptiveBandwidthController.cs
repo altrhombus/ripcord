@@ -164,7 +164,7 @@ public sealed class AdaptiveBandwidthController : IBandwidthController
         }
         else if (!nowCapped && wasCapped)
         {
-            LastReason = $"device limit lifted — back to {Current}";
+            LastReason = $"device limit lifted, back to {Current}";
         }
     }
 

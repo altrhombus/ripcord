@@ -780,7 +780,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         // healthy.
         if (s.DecodedWidth == 0 && s.DecodedFrames > 0)
         {
-            return "decoder reported no frame size — see the video row below";
+            return "decoder reported no frame size (see the video row below)";
         }
 
         string why = string.Empty;
@@ -788,7 +788,7 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         if (s.DecodedHeight > 0 && s.DecodedHeight < _settings.Height)
         {
             string chose = $"console chose {s.DecodedWidth}×{s.DecodedHeight} to fit the "
-                           + $"{_settings.BitrateKbps / 1000.0:F0} Mbps cap — raise it for more";
+                           + $"{_settings.BitrateKbps / 1000.0:F0} Mbps cap (raise it for more)";
             why = string.IsNullOrWhiteSpace(why) ? chose : $"{why}\n{chose}";
         }
 

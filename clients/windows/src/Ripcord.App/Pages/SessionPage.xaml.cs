@@ -322,7 +322,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
                 ? _settings.InputBindings.KeyboardEnabled
                     ? $"engines: {App.Input.SourceName} + keyboard"
                     : $"engines: {App.Input.SourceName} + keyboard (on: no controller at connect)"
-                : $"engines: {App.Input.SourceName} (keyboard off with a controller — enable it in Settings)";
+                : $"engines: {App.Input.SourceName} (keyboard off with a controller; enable it in Settings)";
 
             if (App.Input.Connections is { } connections)
             {
@@ -395,7 +395,7 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         // A diagnostics row, not a gate: ConnectFlow itself refuses to connect without the constants.
         if (_services.Sessions.Availability is { Available: false } unavailable)
         {
-            D3D12StatusText.Text = $"Control constants NOT loaded — {unavailable.Detail}";
+            D3D12StatusText.Text = $"Control constants NOT loaded: {unavailable.Detail}";
         }
 
         // This page supplies the part that needs a GPU (IVideoPipelinePreparer, below). The probe runs the native

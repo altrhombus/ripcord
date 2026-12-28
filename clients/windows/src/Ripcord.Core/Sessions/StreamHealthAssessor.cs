@@ -43,7 +43,7 @@ public readonly record struct StreamHealthVerdict(
     string Remedy = "")
 {
     /// <summary>The rung-1 line: the verdict and, when there is one, what to try.</summary>
-    public string Notice => Remedy.Length == 0 ? Headline : $"{Headline} — {Remedy}";
+    public string Notice => Remedy.Length == 0 ? Headline : $"{Headline}: {Remedy}";
 }
 
 /// <summary>
@@ -93,7 +93,7 @@ public static class StreamHealthAssessor
         {
             return new StreamHealthVerdict(StreamHealthLevel.Critical,
                 "The stream has stopped",
-                "Video stopped arriving from the console. Check your network connection — if the console went to "
+                "Video stopped arriving from the console. Check your network connection. If the console went to "
                 + "sleep or another player took over the session, you'll need to reconnect.",
                 "try reconnecting");
         }
@@ -138,7 +138,7 @@ public static class StreamHealthAssessor
         {
             return new StreamHealthVerdict(StreamHealthLevel.Warning,
                 "Video is decoding on the CPU (software)",
-                "Update your graphics drivers to enable hardware decoding — software decode uses far more CPU and battery.",
+                "Update your graphics drivers to enable hardware decoding: software decode uses far more CPU and battery.",
                 "updating your graphics drivers will help");
         }
 
@@ -184,7 +184,7 @@ public static class StreamHealthAssessor
                 s.RoundTripTimeMs >= RttBadMs ? StreamHealthLevel.Warning : StreamHealthLevel.Info,
                 $"Network delay is high ({s.RoundTripTimeMs:F0} ms)",
                 "The picture is clean but controls will feel delayed. A wired connection, or moving closer to the "
-                + "router, is the only thing that helps — this is round-trip time, not a device limitation.",
+                + "router, is the only thing that helps: this is round-trip time, not a device limitation.",
                 "a wired connection will help");
         }
 
