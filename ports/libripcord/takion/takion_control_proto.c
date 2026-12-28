@@ -322,8 +322,10 @@ int takion_control_parse_protocol_version_ack(const uint8_t *data, size_t length
             uint64_t inner_len = 0u;
             size_t inner_end;
 
+            /* Compared against what is left: added to the offset, a length near 2^64 wraps past this
+             * check and sends the offset backwards. */
             if (!varint_read(data, length, &offset, &inner_len)
-                || offset + (size_t)inner_len > length)
+                || inner_len > (uint64_t)(length - offset))
                 return 0;
             inner_end = offset + (size_t)inner_len;
 

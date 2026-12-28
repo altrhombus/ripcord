@@ -840,6 +840,16 @@ static void run_protocol_version_negotiation(void)
         pv_check(!takion_control_parse_protocol_version_ack(kShort, sizeof(kShort), &bad),
               "a truncated ack is refused");
     }
+
+    /* A length that wraps the offset is refused, not followed back to the start. */
+    {
+        static const uint8_t kWraps[] = { 0x82, 0x02, 0xf4, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
+                                          0x3b };
+        uint32_t bad = 3u;
+
+        pv_check(!takion_control_parse_protocol_version_ack(kWraps, sizeof(kWraps), &bad),
+              "an ack whose length wraps is refused");
+    }
 }
 
 int main(int argc, char **argv)
