@@ -42,6 +42,7 @@ public static partial class FailureCopy
     // Failures already written for a person, shown as they are. Checked before ConnectRules.
     private static readonly string[] AlreadyPlain =
     [
+        "This PC has no network connection",
         "login passcode", "rejected the passcode", "accepted the passcode",
         "paired without an account", SignInMarker,
         "is not an address this console can be reached at", "dropped each one immediately",

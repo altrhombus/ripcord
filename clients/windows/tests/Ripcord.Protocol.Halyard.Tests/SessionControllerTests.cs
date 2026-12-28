@@ -775,6 +775,44 @@ public class SessionControllerTests
         Assert.True(sessions[^1].RestedAtDispose, "the person's stop rests the console, as the setting says");
     }
 
+    [Fact]
+    public async Task WithNoNetwork_AReconnectIsCountedWithoutBeingMade()
+    {
+        var time = new VirtualTime();
+        var sessions = new List<FakeSession>();
+        bool network = true;
+
+        await using var controller = new SessionController(
+            _ =>
+            {
+                var s = new FakeSession();
+                sessions.Add(s);
+                return Task.FromResult<IStreamingSession>(s);
+            },
+            new FakePipeline(),
+            options: new SessionControllerOptions
+            {
+                StallTimeout = TimeSpan.FromSeconds(2),
+                ReconnectAfterStall = TimeSpan.FromSeconds(6),
+                WatchdogInterval = TimeSpan.FromMilliseconds(1),
+                MaxReconnectAttempts = 3,
+                InitialBackoff = TimeSpan.Zero,
+                HasNetwork = () => network,
+            },
+            clock: time.Now,
+            delay: time.Delay);
+
+        await controller.StartAsync(Config);
+        await WaitFor(() => sessions.Count >= 1 && controller.Lifecycle == SessionLifecycle.Streaming, "should connect");
+
+        network = false;
+        time.Advance(TimeSpan.FromSeconds(7));
+        await WaitFor(() => controller.Lifecycle == SessionLifecycle.Failed, "should give up");
+
+        Assert.Single(sessions);
+        Assert.Contains(SessionController.NoNetwork, controller.CurrentStatus.Detail);
+    }
+
     /// <summary>
     /// A choice made after connecting reaches the session a stop disposes, even when that session is a
     /// replacement seeded from the connect-time config.
