@@ -43,6 +43,7 @@ public static partial class FailureCopy
     private static readonly string[] AlreadyPlain =
     [
         "login passcode", "rejected the passcode", "accepted the passcode",
+        "didn't start a session after sign-in",
         "paired without an account", SignInMarker,
         "is not an address this console can be reached at", "dropped each one immediately",
         "This build cannot connect through an account",

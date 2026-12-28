@@ -930,8 +930,9 @@ public sealed class NativeStreamingSession : IStreamingSession
             RipcordClientEnd.SigninCancelled => ("Sign-in cancelled: no login passcode entered.", SessionFailureKind.Permanent),
             RipcordClientEnd.SigninRejected => ("The console refused the login passcode.", SessionFailureKind.Permanent),
             RipcordClientEnd.SigninNoSession => (
-                "The console didn't start a session after sign-in. Check that a user is signed in on the console.",
-                SessionFailureKind.Retryable),
+                "The console didn't start a session after sign-in. Check that you're signed in to PlayStation "
+                + "Network on the console: signing in on another console of the same kind signs this one out.",
+                SessionFailureKind.Permanent),
             RipcordClientEnd.Refused => (
                 "The console refused the connection. If it was paired moments ago, try again in a few seconds; "
                 + "otherwise, pair it again.",
