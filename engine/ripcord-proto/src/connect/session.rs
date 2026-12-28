@@ -243,7 +243,7 @@ enum Control {
     None,
     Tcp {
         buf: Vec<u8>,
-        session: Option<ControlSession>,
+        session: Option<Box<ControlSession>>,
     },
     Dgram(Box<ControlPlane>),
     /// v2: RPCS on the connection that carried /sess/ctrl.
@@ -253,7 +253,7 @@ enum Control {
 impl Control {
     fn session(&mut self) -> Option<&mut ControlSession> {
         match self {
-            Control::Tcp { session, .. } => session.as_mut(),
+            Control::Tcp { session, .. } => session.as_deref_mut(),
             Control::Dgram(plane) => plane.session(),
             Control::None | Control::Rpcs(_) => None,
         }
@@ -1687,7 +1687,7 @@ impl Session {
                     }
                     let leftover = buf[reply.consumed..].to_vec();
                     let Some(field) = field else { return true };
-                    *session = Some(ControlSession::new(field, self.cfg.pairing.is_ps5, &leftover));
+                    *session = Some(Box::new(ControlSession::new(field, self.cfg.pairing.is_ps5, &leftover)));
                     buf.clear();
                     self.reach(Stage::ControlOpen);
                     self.start_signin(now);
