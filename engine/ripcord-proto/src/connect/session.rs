@@ -243,7 +243,7 @@ enum Control {
     None,
     Tcp {
         buf: Vec<u8>,
-        session: Option<ControlSession>,
+        session: Option<Box<ControlSession>>,
     },
     Dgram(Box<ControlPlane>),
     /// v2: RPCS on the connection that carried /sess/ctrl.
@@ -253,7 +253,7 @@ enum Control {
 impl Control {
     fn session(&mut self) -> Option<&mut ControlSession> {
         match self {
-            Control::Tcp { session, .. } => session.as_mut(),
+            Control::Tcp { session, .. } => session.as_deref_mut(),
             Control::Dgram(plane) => plane.session(),
             Control::None | Control::Rpcs(_) => None,
         }
@@ -1696,7 +1696,10 @@ impl Session {
                     }
                     self.outcome.server_type = kind;
                     // A PS4 of this type ends the session when asked for more (§4.3).
-                    if kind == Some(crate::sess::fields::SERVER_TYPE_PS4) && !self.cfg.pairing.is_ps5 && self.cfg.height > 720 {
+                    if kind == Some(crate::sess::fields::SERVER_TYPE_PS4)
+                        && !self.cfg.pairing.is_ps5
+                        && self.cfg.height > 720
+                    {
                         log(
                             &mut self.events,
                             LogLevel::Info,
@@ -1705,7 +1708,7 @@ impl Session {
                         self.cfg.width = 1280;
                         self.cfg.height = 720;
                     }
-                    *session = Some(ControlSession::new(field, self.cfg.pairing.is_ps5, &leftover));
+                    *session = Some(Box::new(ControlSession::new(field, self.cfg.pairing.is_ps5, &leftover)));
                     buf.clear();
                     self.reach(Stage::ControlOpen);
                     self.start_signin(now);
