@@ -60,6 +60,13 @@ public sealed record PairedConsole(string Id, string Name, string Host, string P
     public string? CloudDeviceId { get; init; }
 
     /// <summary>
+    /// The account reaches a different console of this family and only ever one, so this one is played on its
+    /// own network. Set and cleared by what the account route's connects show.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AccountCannotWake { get; init; }
+
+    /// <summary>
     /// What to show as this console's name: the nickname, else what the console calls itself, else
     /// <see cref="Name"/> (the family label in older records).
     /// </summary>

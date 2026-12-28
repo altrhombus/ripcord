@@ -255,6 +255,39 @@ public class HalyardStreamingSessionSourceTests
     }
 
     [Fact]
+    public async Task APs4TheAccountCannotWake_GoesToItsLastAddressAndSaysWhy()
+    {
+        (HalyardStreamingSessionSource source, _) = Scripted(
+            onThisNetwork: false,
+            hasAccount: true,
+            new SessionHandshakeResult(false, "The connection to the console failed while starting.", SessionFailureKind.Retryable));
+        PairedConsole ps4 = Console("10.0.0.7", null) with { Platform = "Ps4", AccountCannotWake = true };
+
+        StreamingRouteChoice choice = await source.ChooseRouteAsync(ps4, CancellationToken.None);
+        IStreamingSession session = await source.OpenAsync(ps4, choice.Route, null, null, CancellationToken.None);
+        SessionHandshakeResult result = await session.ConnectAsync(Config, CancellationToken.None);
+
+        Assert.Equal(StreamingRoute.Local, choice.Route);
+        Assert.Contains("activated as your primary PS4", result.FailureReason);
+        Assert.Empty(Ripcord.Presentation.FailureCopy.ForConnect(result.FailureReason).Technical);
+    }
+
+    [Fact]
+    public void APs4ReachedThroughTheAccount_MarksTheOtherPs4s_UntilItsRouteFails()
+    {
+        var store = new InMemoryPairedConsoleStore();
+        store.Add(new PairedConsole("a", "PS4", "10.0.0.7", "Ps4", "blob"));
+        store.Add(new PairedConsole("b", "PS4", "10.0.0.8", "Ps4", "blob"));
+        store.Add(new PairedConsole("c", "PS5", "10.0.0.9", "Ps5", "blob"));
+
+        PrimaryPs4.Record(store, "a", connected: true);
+        Assert.Equal(["b"], store.Load().Where(c => c.AccountCannotWake).Select(c => c.Id));
+
+        PrimaryPs4.Record(store, "a", connected: false);
+        Assert.DoesNotContain(store.Load(), c => c.AccountCannotWake);
+    }
+
+    [Fact]
     public async Task TheLastAddressFromElsewhere_StillStreamsWhenItCan()
     {
         // A VPN, or a route to the console's network: one try.

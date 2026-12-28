@@ -45,7 +45,7 @@ public static partial class FailureCopy
         "login passcode", "rejected the passcode", "accepted the passcode",
         "paired without an account", SignInMarker,
         "is not an address this console can be reached at", "dropped each one immediately",
-        "This build cannot connect through an account",
+        "This build cannot connect through an account", "the PS4 activated as your primary PS4",
     ];
 
     private static readonly (string Marker, Func<string> Message)[] ConnectRules =

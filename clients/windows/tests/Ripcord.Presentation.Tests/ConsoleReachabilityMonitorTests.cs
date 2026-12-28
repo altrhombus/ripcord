@@ -446,6 +446,22 @@ public class ConsoleReachabilityMonitorTests
     }
 
     [Fact]
+    public async Task AwayFromItsNetwork_APs4TheAccountCannotWake_IsHomeOnly()
+    {
+        var card = new ConsoleCardViewModel(
+            Console("10.0.0.5", "Ps4") with { AccountCannotWake = true }, new ImmediateUiDispatcher());
+        var monitor = new ConsoleReachabilityMonitor(
+            new FakeProbe().Answers("10.0.0.5", (bool?)null),
+            accountConsoles: _ => Listed(),
+            isOnThisNetwork: _ => false,
+            signedIn: () => true);
+
+        await monitor.RefreshAsync([card], restRequestedId: null, CancellationToken.None);
+
+        Assert.Equal(ConsoleReachability.HomeOnly, card.Reachability);
+    }
+
+    [Fact]
     public async Task AwayFromItsNetwork_AConsoleNothingReaches_IsHomeOnly()
     {
         // Not "Offline": this PC isn't on the console's network, so its silence says nothing about its power.
