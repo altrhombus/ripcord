@@ -261,7 +261,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         _accountPicture!.DisplayName = s.Heading;
         _accountName!.Text = s.Heading;
         _accountDetail!.Text = s.Detail;
-        AccountCard.Description = null;
+        AccountCard.ClearValue(SettingsCard.DescriptionProperty);
 
         if (s.Avatar != _shownAvatar)
         {
@@ -271,7 +271,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
                 : new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(s.Avatar) { DecodePixelWidth = 80 };
         }
 
-        AccountCard.HeaderIcon = null;
+        AccountCard.ClearValue(SettingsCard.HeaderIconProperty);
         AccountCard.Header = _accountIdentity;
     }
 

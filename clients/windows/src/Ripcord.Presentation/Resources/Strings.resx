@@ -1172,7 +1172,7 @@ think the claim above it is conditional.</comment>
   </data>
   <data name="Setup_GameInputMissing" xml:space="preserve">
     <value>Ripcord's GameInput files are missing, so an Xbox controller won't work. Download Ripcord again to restore them. PlayStation controllers work without them.</value>
-    <comment>First-run setup: the controller step, when GameInput is not installed. Xbox, Microsoft, GameInput, GameInputRedist.msi, Ripcord and PlayStation are product or file names - do not translate.</comment>
+    <comment>First-run setup: the controller step, when GameInput's files are missing. Xbox, Microsoft, GameInput, Ripcord and PlayStation are product names - do not translate.</comment>
   </data>
   <data name="Failure_PairingCodeRejected" xml:space="preserve">
     <value>The console didn't accept that code. Codes last only a few minutes: show a new one on the console and try again.</value>
