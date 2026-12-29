@@ -1490,4 +1490,12 @@ think the claim above it is conditional.</comment>
     <value>Ripcord couldn't save the change. Nothing was altered.</value>
     <comment>Body of the dialog when renaming, linking or removing a console failed. The raw reason follows on its own line.</comment>
   </data>
+  <data name="About_InstallGameInput" xml:space="preserve">
+    <value>Install GameInput</value>
+    <comment>Button on the About page: runs the GameInput installer shipped beside the app. GameInput is a product name.</comment>
+  </data>
+  <data name="About_GetHevc" xml:space="preserve">
+    <value>Get HEVC Video Extensions</value>
+    <comment>Button on the About page: opens a Microsoft Store search. HEVC Video Extensions is a product name.</comment>
+  </data>
 </root>
