@@ -78,9 +78,8 @@ What each project is responsible for:
   `IControllerSource`, credential store abstractions), plus local persistence for settings and the paired-
   console list (`Consoles/`, `Settings/`). No PS knowledge — `PairedConsole` is a plain credential holder, and
   turning one into a Halyard pairing record is an extension method on the Halyard side.
-- **`Ripcord.Core.Net`** — transport primitives: TCP/UDP channels, mDNS, and thin wrappers over
-  `System.Security.Cryptography` (AES-GCM, ECDH, HKDF). No PS knowledge, no key *schedule* — just
-  primitives.
+- **`Ripcord.Core.Net`** — transport primitives: the UDP channel, the WebSocket channel, STUN and the local-route
+  lookup. No PS knowledge and no cryptography.
 - **`Ripcord.Cloud.Halyard`** — the PSN cloud REST client (OAuth2, console list, session
   create/wake/signaling). Pure HTTPS/JSON.
 - **`Ripcord.Protocol.Halyard.Common`**: the pairing record (the format stored credentials are kept in)

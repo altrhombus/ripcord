@@ -61,6 +61,10 @@ the internet. What follows is the dated record of how it was built, kept because
 part of this document; read it as history, not a to-do list. [`../../ROADMAP.md`](../../ROADMAP.md) is the
 source of truth for what is left.
 
+**The C# types this record names no longer exist.** The managed engine was deleted on 2026-12-23 and is in
+git history; the Rust engine in [`engine/`](../../engine/README.md) is the implementation, and "the real
+implementation" below means what it was on the entry's date.
+
 ### 2026-07-21 — primitives and key schedules
 
 The crypto primitives and key schedules came first, in the build order below: every transform had a green

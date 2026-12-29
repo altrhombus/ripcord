@@ -43,7 +43,7 @@ is designed to present the same contract, so a host cannot tell which engine it 
 | Session lifecycle: reconnect, watchdog, stats, bitrate policy | .NET (`Ripcord.Client`) | Swift (`SessionController`) | the shell's language | Kotlin |
 | What each state means to a person | .NET (`Ripcord.Presentation`) | Swift | the shell's language | Kotlin |
 | Cloud tier: OAuth, console list, cloud wake, signaling | .NET (`Ripcord.Cloud.Halyard`) | Swift (`RipcordKit/Cloud`) | open, see below | open, see below |
-| mDNS | .NET (`Ripcord.Core.Net`) | Bonjour | Avahi | `NsdManager` |
+| mDNS | none: the SRCH probe alone | Bonjour | Avahi | `NsdManager` |
 | Video, audio, input | D3D12 + MFT, WASAPI, GameInput + HID | VideoToolbox, Core Audio, GameController | open (VA-API or Vulkan Video, PipeWire, SDL or hidraw) | MediaCodec, AAudio, `InputDevice` |
 | Credentials | DPAPI | Keychain | Secret Service | Keystore |
 | UI | WinUI 3 | SwiftUI/AppKit/UIKit | open (Qt or GTK) | Jetpack Compose |
@@ -366,7 +366,7 @@ code stays in git history, and the last commit that has it gets a tag. The ARM64
 one-release-fallback step as the gate.
 
 **What stays in .NET either way.** The PSN cloud tier (`Ripcord.Cloud.Halyard`: OAuth, the console list, the
-cloud wake, the rendezvous signaling), mDNS, and whatever the Rust path calls into below the app. The cleanup
+cloud wake, the rendezvous signaling), and whatever the Rust path calls into below the app. The cleanup
 removes what the Rust path does not reach; it does not remove projects wholesale.
 
 **What is left (2026-12-23, the trace rerun after the deletion).** `Ripcord.Protocol.Halyard.Takion` is gone,
