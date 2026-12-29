@@ -44,7 +44,7 @@ reasons below say otherwise.
 | `ripcord-protocol-lab/` | The harness, binary `protocol-lab`, on Windows, macOS and Linux. `vectors [--out <dir>]` writes the nine `.kat` files (LF) from this engine's derivations, and is their only writer (the C core reads eight; `v2-control.kat` is the engine's); the LAN commands drive a console over `ripcord-net` ([below](#the-labs-lan-commands)) | forbidden |
 | `ripcord-net/` | The I/O driver: runs `connect::Session` on `std::net` sockets (plus `socket2` for the receive buffer), on the caller's thread, with the C client's threading contract | forbidden |
 | `ripcord-diff/` | Differential tests: builds the C core from `ports/libripcord/` with the `cc` crate and runs it beside the Rust engine on generated inputs | in its wrappers only: test tooling, never linked into a host |
-| `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings, a differential run against the managed engine, and the benchmark on both | — |
+| `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings (a layout check, the demuxer and a loopback session through callbacks, the platform's key agreement against the vectors) and the per-packet benchmark | — |
 | `deny.toml` | The dependency policy `cargo deny check` enforces | — |
 
 **Test features.** `ripcord-ffi`'s `test-support` feature adds `ripcord_kat_run` (a vector file through any

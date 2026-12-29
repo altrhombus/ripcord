@@ -217,7 +217,7 @@ PlayStation.
 
 | Where | What |
 |---|---|
-| `clients/windows/src/Ripcord.Core`, `Ripcord.Core.Net` | Platform-neutral contracts, and transport and crypto primitives |
+| `clients/windows/src/Ripcord.Core`, `Ripcord.Core.Net` | Platform-neutral contracts, and transport primitives |
 | `clients/windows/src/Ripcord.Cloud.Halyard` | The PSN cloud client: OAuth2, the console list, wake and the internet rendezvous |
 | `clients/windows/src/Ripcord.Protocol.Halyard*` | The protocol: message codec, crypto, the Takion transport, and the session |
 | `clients/windows/src/Ripcord.Media*`, `Ripcord.Input*` | D3D12 video and WASAPI audio; controllers, merged into one stream |
