@@ -73,12 +73,14 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
     private SettingsDestination _destination;
 
     /// <summary>
-    /// The sign-in button when the caller asked for the account section, otherwise null (tree order). Focus
-    /// must be answered here: the shell seeds focus after Loaded and overwrites anything focused during load.
-    /// Returned even when the button is collapsed; the shell then falls through to tree order.
+    /// The sign-in button when the caller asked for the account section, otherwise the first setting: the
+    /// account card is first in the tree, and focus resting on Sign in would make an optional account read as
+    /// the page's first step. Focus must be answered here: the shell seeds focus after Loaded and overwrites
+    /// anything focused during load. Returned even when the button is collapsed; the shell then falls through
+    /// to tree order.
     /// </summary>
     public Control? InitialFocus
-        => _destination == SettingsDestination.Account ? SignInButton : null;
+        => _destination == SettingsDestination.Account ? SignInButton : ResolutionCombo;
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
