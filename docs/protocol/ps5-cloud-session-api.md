@@ -9,16 +9,11 @@
 > seed" below and `ps5-remoteplay-v1-spec.md` §2.0. Cloud *play* (streaming from a datacentre rather than
 > your own console) would be a different protocol; we have no data on it and nothing here describes it.
 
-Status: draft, from three TLS-intercepted capture sessions (see provenance log), taken through a local
-TLS-terminating debugging proxy on the author's own machine and account, which makes the cloud HTTPS
-request/response bodies readable. Every prior capture saw the PSN cloud tier only as opaque TLS (see
-`ps5-network-architecture.md` tier 1). The third session was a full cold sign-in from a signed-out state
-(passkey via QR code, consent choice, console-list, connect), which adds the initial-auth, cloud-discovery,
-and candidate-signaling pieces below. This document records the API shape (endpoints, methods,
-request/response structure, ordering), not any values.
+Status: draft. This document records the API shape (endpoints, methods, request/response structure,
+ordering), not any values.
 
 Source: own captures of the author's own PSN account traffic from the author's own machine, via a
-locally-trusted debugging proxy. Captures and this document written 2026-07-12/07-13. The sources are set
+locally-trusted TLS-terminating debugging proxy, first written 2026-07-12/07-13. The sources are set
 out in [`NOTICE`](../../NOTICE); each source is recorded in `docs/protocol-research-log.md`.
 
 **Redaction note.** This document is the most sensitive in the set and the rules are strict. The raw
@@ -135,19 +130,16 @@ with the sign-in's bearer token answers `{"avatarUrl": "<https address>"}`. The 
 
 *Evidence:* `cap124`, `run-2026-12-28b`.
 
-**Correction to earlier docs**: the host containing `.km.` is not a "key-management" service issuing the
-console registration key, as prior specs (written before this tier was decryptable) inferred from its name
-pattern and timing. That guess is withdrawn. Decrypted, it is an account-info endpoint (`users/me/info`)
-returning identity/region/age data. No registration key is present in its response, and none is fetched
-from the cloud at all on a reconnect (the registration key is held client-side after first pairing; see
-`ps5-remoteplay-v1-spec.md` §2.0). The registration key *originates* at first-time pairing, in the console's
-`/sess/rgst` response (registkey + companion), not in any cloud response; on the account route the cloud
-delivers only the encrypted seed that decrypts that response (see "The no-PIN registration seed" below).
+**The host containing `.km.` is not a key-management service.** It is an account-info endpoint
+(`users/me/info`) returning identity/region/age data. No registration key is in its response, and none is
+fetched from the cloud: the key originates at first-time pairing, in the console's `/sess/rgst` response
+(registkey + companion), and is held client-side afterwards (`ps5-remoteplay-v1-spec.md` §2.0). On the
+account route the cloud delivers only the encrypted seed that decrypts that response (see "The no-PIN
+registration seed" below).
 
 ## Console list — cloud discovery of the account's consoles
 
-This is how the app populates "the list of PS5s on your account" (the third capture selected a
-console from this list). It is a cloud-discovery mechanism, distinct from LAN mDNS/SRCH
+The list of PS5s on the account. It is a cloud-discovery mechanism, distinct from LAN mDNS/SRCH
 (`ps5-local-discovery.md`):
 
 ```
@@ -161,7 +153,7 @@ GET https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/clien
 ```
 
 **Asked for PS5s only, even for a PS4 (checked 2026-12-17).** Across our captures the vendor client asks this
-list with `platform=PS5` and nothing else (70 requests), and that includes its session with a PS4: it
+list with `platform=PS5` and nothing else, and that includes its session with a PS4: it
 asked for PS5s, then woke the PS4 through the PS4-only `remoteConsole/wakeUp?platform=PS4`. So the client does
 not learn of a PS4 from this list; it knows it from its own pairing. Whether `platform=PS4` would answer is `[X]`
 and unasked: no capture sends it.
@@ -172,21 +164,14 @@ Per-console fields worth noting:
 - `duid` — the console's device unique id, used to target it in the connect command and signaling
   below. **Not** reproduced (it's a stable hardware identifier).
 - `wakeupEnabledPowerModes` — which standby modes allow remote wake-up (e.g.
-  `["networkStandby","mainOnStandby"]`, or `[]` if remote wake is disabled). Directly tells the app
-  whether it can wake a sleeping console. In the capture, one of the account's two consoles had wake
-  enabled and the other had it disabled.
+  `["networkStandby","mainOnStandby"]`, or `[]` if remote wake is disabled).
 - `enabledFeatures` — includes `"remotePlay"` when the console is set up for it.
 
 **What this response does *not* carry:** there is no presence, online or signed-in field. Both flags above
 are *configuration* (what the console is set up to permit), and neither says whether it has a live session
 with the account service right now. A console signed out of PSN appears here exactly as a healthy one does,
 and the connect command is then accepted and never delivered; see the wake section below. So this endpoint
-answers "which consoles may I remote-play, and may I wake them", and not "can I reach them". Treating it as
-the latter costs an unbounded wait and a misleading error.
-
-`platform=PS5` filters to PS5s. The client does not ask this list for a PS4 at all (see the note above;
-whether `platform=PS4` would answer is `[X]`). This endpoint is the right basis for Ripcord's console
-picker when signed in.
+answers "which consoles may I remote-play, and may I wake them", and not "can I reach them".
 
 ## Client self-update check
 
@@ -195,9 +180,8 @@ GET https://remoteplay.dl.playstation.net/remoteplay/module/win/rp-version-win.j
 → { checksum, uri (installer .exe), version }
 ```
 
-A plain version manifest the client compares against its own build to offer updates. The observed
-client build was in the 9.x range. Also seen: repeated `HEAD /remoteplay/redirect` requests
-(connectivity/liveness checks) sprinkled throughout.
+A plain version manifest the vendor client compares against its own build to offer updates. Also seen:
+repeated `HEAD /remoteplay/redirect` requests throughout. Ripcord does not fetch the manifest.
 
 ## Push channel address
 
@@ -210,11 +194,9 @@ GET https://mobile-pushcl.np.communication.playstation.net/np/serveraddr?version
 ```
 
 Returns the specific push-front-end hostname the client should connect to, plus keepalive timing
-(client pings ~every 10 s; ~30-40 s timeouts). The client then opens a persistent push connection
-to that host (the `pushNotification:webSocket.desktop.connect` scope, i.e. a WebSocket). This push
-channel is the plausible out-of-band path by which the console is notified of an incoming
-remote-play session (see next section) - the console isn't contacted directly by the client at this
-stage.
+(client pings ~every 10 s; ~30-40 s timeouts). The client then opens a persistent WebSocket to that host
+on `/np/pushNotification` (the `pushNotification:webSocket.desktop.connect` scope). It carries the session's
+events to the client, the console's signaling included (see "What's still needed").
 
 ## The remote-play session manager (the core of "connect")
 
@@ -263,13 +245,9 @@ A session the client never left does not block a new one: PSN expires it (2026-0
 
 ## The "put console to sleep on disconnect" choice is NOT a cloud call
 
-The first capture ended by choosing "put the console into rest mode" at disconnect. There is no
-corresponding cloud API call: the only disconnect-related request is the bare `DELETE .../members/me`
-above, which carries no "sleep"/"rest" flag anywhere. This corroborates the hypothesis from
-`ps5-wan-relay.md` (which reached the same conclusion from the encrypted side): the rest-mode instruction
-is delivered to the console over the direct control channel (the `RPCS` teardown), not through PSN's cloud,
-or is inferred by the console when its last remote-play member leaves. Either way, an implementation should
-not expect a cloud endpoint for it.
+A disconnect that puts the console into rest mode makes no cloud call for it: the only disconnect-related
+request is the bare `DELETE .../members/me` above. The instruction is a frame on the direct control channel
+(`ps5-local-discovery.md`, "LAN wake").
 
 ## Waking / triggering the console — `cloudAssistedNavigation/.../commands`
 
@@ -300,48 +278,39 @@ carries the fields that seed the *direct* session:
 - Every cloud REST call carries **`User-Agent: RpNetHttpUtilImpl`** `[C]`.
 - `supportCmd` (`"120000"`) and `protocolVer` (`"1.0"`) — in the v2 command only. They are the same
   values the v2 path sends as `RP-SupportCmd` and `RP-Version` in the direct console handshake
-  (`ps5-v2-control-plane.md`). Not `"130000"`, as this bullet first had it: the code that builds the command
-  (`HalyardCloudClient.SendRemotePlayCommandV2Async`) sends `"120000"`, and `"130000"` appears only in the
-  PS4 wake body (`HalyardEndpoints.LegacyWakeSupportCmd`, `[X]`).
+  (`ps5-v2-control-plane.md`). `"130000"` appears only in the PS4 wake body (below, `[X]`).
 - `data1`, `data2` and, in the v2 command, `data3` — base64 values, 16 bytes each. High-entropy; these read
   as nonces/seed material handed to the console. Values not reproduced (real crypto material); noted
   structurally.
 
-  > **Not the direct-session seed.** An earlier reading took these as the material that seeds the
-  > `RP-Pubkey`/`RP-Nonce`/ECDH exchange. That is wrong: the *direct/LAN* key agreement uses none of this.
-  > `v1` derives its control key from `RP-Registkey` + the console's `RP-Nonce`, and a session establishes
-  > against an offline console. `data1`/`data2` are the account/no-PIN registration seed-delivery
-  > key/material, solved `[C]` 2026-08-31 (§ "The no-PIN registration seed" below): the client generates two
-  > ephemeral 16-byte values and sends them here as `data1` (the field-cipher key) and `data2` (the
-  > field-cipher material); the console encrypts the registration seed with them and returns it as
-  > `customData1`. (`data3` is not in this command; the v2 section below gives its reading there.)
+  > **Not the direct-session seed.** The direct/LAN key agreement uses none of this. `data1`/`data2` are
+  > the account/no-PIN registration seed-delivery key/material `[C]` (2026-08-31, "The no-PIN registration
+  > seed" below). (`data3` is not in this command; the v2 section below gives its reading there.)
 
 *Evidence:* `cap96`.
 
 ### The no-PIN registration seed — `data1`/`data2` + `customData1` `[C]`
 
 The account ("web") registration route delivers its transport seed through the cloud, encrypted with the
-field cipher (`HalyardControlFieldCrypto`; in the engine, `ControlField` in
-`engine/ripcord-proto/src/halyard/control.rs`). Verified end-to-end against the vendor client's own
-`session+0x10` (2026-08-31; live values in the captures-folder note, not reproduced here):
+field cipher (`ControlField` in `engine/ripcord-proto/src/halyard/control.rs`). Verified end-to-end against
+the vendor client's own `session+0x10` (2026-08-31):
 
 1. The client generates two ephemeral 16-byte values and sends them in the `commands` call as `data1`
    (the field-cipher key) and `data2` (the field-cipher material). These are per-connect and
    client-chosen: high-entropy, distinct every time.
 2. The console generates the 16-byte registration seed, field-encrypts it with
-   `HalyardControlFieldCrypto(key = data1, material = data2, counter = 0)` — i.e.
-   `IV = HMAC-SHA256(contextKey, data2 ‖ be64(0))[:16]`, AES-128-CFB — and returns the ciphertext as
+   `key = data1, material = data2, counter = 0`, i.e.
+   `IV = HMAC-SHA256(contextKey, data2 ‖ be64(0))[:16]`, AES-128-CFB, and returns the ciphertext as
    `customData1` (a double-base64 value: base64 of a base64 string) on the `rps:customData1:updated`
    push channel. `contextKey` is the bundle's PS5 `contextKey`, the same 16 bytes as its
    `contextKeys.selectorOne` (the engine's `build.rs` asserts the two are equal), so this document uses the
    one name.
-3. The client base64-decodes `customData1` twice → the ciphertext, decrypts it with the same
-   `HalyardControlFieldCrypto(data1, data2, 0)` → the registration seed.
-3b. **Live-confirmed from a console 2026-09-03 `[V]`.** Ripcord's own client completed steps 1–3 against real
-   hardware: the console joined the session ~0.75 s after the command, published `customData1`, and our
-   decrypt reproduced a usable seed. Two details: the ciphertext is 17 bytes for the 16-byte seed in every
-   captured and live value (take the first 16), and the client must leave its session when done (the
-   vendor's final push frame is a `members:deleted` for itself).
+3. The client base64-decodes `customData1` twice → the ciphertext, decrypts it with the same key, material
+   and counter → the registration seed (`account_seed::recover_custom_data1` in
+   `engine/ripcord-proto/src/halyard/account_seed.rs`).
+3b. **Live-confirmed from a console 2026-09-03 `[V]`.** Two details: the ciphertext is 17 bytes for the
+   16-byte seed in every captured and live value (take the first 16), and the client must leave its session
+   when done (the vendor's final push frame is a `members:deleted` for itself).
 
 4. That seed is the no-PIN analog of the PIN route's client nonce: `key' = seed XOR
    registrationTable[ requestContext[0x18d] & 0x1f ]` is the transport key that decrypts the `/sess/rgst`
@@ -352,10 +321,7 @@ material at `conn+0xe38` and `conn+0xe28` (`cap105`, `cap107`, 2026-08-31). The 
 three registration entries by ordinal: the PIN entry takes the PIN, the account entry only the OAuth access
 token, the LAN entry nothing (2026-08-24).
 
-Every primitive is one we already own (`HalyardControlFieldCrypto` + the bundled `contextKey`); the seed is
-received, not derived, so it appears in no plaintext channel and matches no local KDF. This supersedes the
-earlier "`data1/2/3` open `[X]`" and "`customData1` open `[X]`" readings: they are the ephemeral
-key/material and the encrypted seed.
+The seed is received, not derived, so it appears in no plaintext channel and matches no local KDF.
 
 ### The v2 `remotePlay` command and `customData1` — delivers the registration SEED (not the stream key) `[C]`
 
@@ -376,8 +342,7 @@ decompilation:
    ciphertext), readable from `GET remotePlaySessions` as well as the push channel.
 3. The client recovers the 16-byte seed with the v1 field cipher (byte-exact confirmed, three sessions):
    `seed = AES-128-CFB-decrypt(key = data1, IV = HMAC-SHA256(contextKey, data2 ‖ be64(0))[:16], ct[:16])`
-   — i.e. exactly `HalyardAccountSeedDelivery.RecoverSeed(data1, data2, customData1, contextKey)` (in the
-   engine, `account_seed::recover_custom_data1` in `engine/ripcord-proto/src/halyard/account_seed.rs`).
+   (the same recovery as in the section above).
    The vendor's own decrypt (`FUN_1f5a70`, OpenSSL CFB128) produces the same bytes. The seed feeds registration/auth
    (`RP-Auth`), as in v1.
 
@@ -385,7 +350,7 @@ decompilation:
 > vendor's launchSpec builder (`FUN_9ee50`) settled it: `X` is 16 client-random bytes (a no-input RNG
 > callback, falling back to OpenSSL's random generator) base64-encoded into the launchSpec `handshakeKey`
 > field and sent to the console, the unchanged v1 handshakeKey mechanism. It is not derived from
-> `customData1`, the seed, or `data1/2/3`: a search of ~7,700 seed→X KDF candidates all missed. The console
+> `customData1`, the seed, or `data1/2/3`. The console
 > holds `X` only because it received it in the launchSpec (and then signs its stream pubkey with it).
 > `customData1 → seed` and `launchSpec.handshakeKey = random X` are two independent things.
 
@@ -393,43 +358,16 @@ This command is what makes a *sleeping* console wake and connect (subject to
 `wakeupEnabledPowerModes` from the console-list call) `[V]` — but it is not reliable, and one cause of
 failure is known.
 
-> **Confirmed.** The command waking a console in standby is observed: the RE log records it waking the same
-> console repeatedly across one day's runs, and account pairing completing end to end against that console
-> (2026-09-04). An earlier revision of this section marked the sleeping half `[X]` after four consecutive
-> failures from the app. That was wrong: the failures have the cause below, which looks exactly like a wake
-> that does not work.
+> **One cause, observed: a console signed out of the account service never receives the command `[V]`**
+> (2026-09-24). Nothing a client can see says so: the console answers LAN `SRCH`, the console list still
+> reports `enabledFeatures: [remotePlay]` and its `wakeupEnabledPowerModes`, and every `commands` POST is
+> accepted with a `commandId`. It never wakes and never joins until someone signs in on it. The command is
+> delivered to a console's own PSN session; the cloud's 202 means the command was queued, not that anything
+> will read it. Reachable on the LAN and unreachable through the account points here.
 >
-> **One cause, observed: a console signed out of the account service never receives the command `[V]`.**
-> Five runs of it (2026-09-24), against a console that had been signed out after the account's PSN security
-> options were changed. The trigger is incidental (whatever signs a console out lands here), and it is not
-> something a client can see. Throughout, the console looked available:
->
-> - it answered LAN `SRCH` under its own name, so discovery listed it normally;
-> - the console list still reported `enabledFeatures: [remotePlay]` and
->   `wakeupEnabledPowerModes: [networkStandby, mainOnStandby]`;
-> - every `commands` POST was accepted with a `commandId` in ~150 ms.
->
-> It never woke and never joined. Signing in on the console fixed it immediately: from rest mode, with
-> no restart, first attempt. The command is delivered to a console's own PSN session, and a console that has
-> none receives nothing; the cloud's 202 means the command was queued, not that anything will read it.
->
-> **Recorded as one cause and not ranked among them**, because one incident is not a base rate. It is worth
-> naming first to a *user* because it is undetectable from the client: the console-list fields are
-> `name`, `language`, `wakeupEnabledPowerModes`, `enabledFeatures`, `updatedDateTime`, `duid`, `platform`,
-> with no presence or online flag anywhere.
->
-> The cheap discriminator: **reachable on the LAN, unreachable through
-> the account** points at the console's PSN session rather than at anything the client sent. That is also
-> a candidate explanation for the RE log's "cloud wake is unreliable on this console" entry (2026-09-04) —
-> `canWake=True`, command accepted, six discovery polls finding it still asleep, settings unchanged — where
-> sign-in state was not checked. Candidate, not conclusion.
->
-> **A historical cause, since fixed: the half-open-session trap.** While the account route was still being
-> built, an attempt that failed *after* the console had joined left the console holding a Remote Play
-> session nobody was in, and it then refused every later cloud session with this same symptom until it was
-> restarted — leaving `members/me` does not evict the console, and deleting the session is refused (405).
-> Sessions now complete and clear that state themselves, so this is recorded for the shape of the symptom
-> rather than as something to check. It was wrongly blamed for the sign-out runs above.
+> **A console left holding a session nobody is in** refuses every later cloud session with the same symptom
+> until it is restarted: leaving `members/me` does not evict the console, and deleting the session is
+> refused (405).
 >
 > **Not the PS4 wake endpoint.** `POST {userProfileBase}/userProfile/v1/users/{onlineId}/remoteConsole/
 > wakeUp?platform=PS4` exists and is a separate, dedicated wake call, reached after a
@@ -503,10 +441,7 @@ The `payload` `body` JSON carries an `action` and, for the offer, a `connRequest
 
 Key points:
 - The client advertises **both** a `LOCAL` candidate (its LAN address) and a `STATIC` candidate (its
-  reflexive/relay address, on the same port) — this is the source of the "always offers LAN + WAN"
-  behavior observed from the packet side (`ps5-network-architecture.md`). The reflexive/relay
-  address is exactly the WAN peer seen in the STUN/relay tier, so the STUN tier's job is to *gather*
-  this candidate and the `sessionMessage` channel's job is to *exchange* it.
+  public address, on the same port).
 - `natType` (what its values mean is `[X]`), `skey` (a session key field: 16 zero bytes in the client's
   OFFER and not filled in later, Ripcord's ACCEPT carries zeros too; the console's own OFFER carries a
   populated one), `localHashedId` round out the connection request. The console's `skey` is the same across
@@ -514,12 +449,11 @@ Key points:
   (`cap71`, `cap72`, `cap73`, `cap76`, 2026-08-20); it is not the companion (`RP-Key`) or a simple transform
   of it.
 - The exchange is a short state machine, the same from each side: `OFFER (reqId 1)` → the peer's
-  `RESULT (1)` → `ACCEPT (reqId 2)` → the peer's `RESULT (2)`, then the direct UDP/TCP session takes over.
+  `RESULT (1)` → `ACCEPT (reqId 2)` → the peer's `RESULT (2)`, then the direct session takes over.
   The client's OFFER was observed retried while the console wakes/joins. A second connection in the same
-  session repeats the pair with the client's reqIds 3 and 4 (`AccountRendezvous.swift`, `negotiateMedia`). Not
-  `OFFER (1)` → `ACCEPT (2)` → `RESULT (3)`, as this bullet first read the HTTP side alone: a `RESULT`
-  carries the reqId of the message it acknowledges. There is no `ANSWER`: the console's candidates arrive in
-  its own `OFFER`, over the push/WebSocket side (decoded 2026-08-07; see "What's still needed").
+  session repeats the pair with the client's reqIds 3 and 4 (`AccountRendezvous.swift`, `negotiateMedia`). A
+  `RESULT` carries the reqId of the message it acknowledges. There is no `ANSWER`: the console's candidates
+  arrive in its own `OFFER`, over the push/WebSocket side (see "What's still needed").
 
   **Client-side detail, re-read 2026-08-07** (every HTTP request in the exchange is client→server):
   - In the requests this re-read covered, the client sends `OFFER` and `RESULT` only. The client does also
@@ -534,10 +468,6 @@ Key points:
     candidates. `defaultRouteMacAddr` is sent as an empty string rather than omitted.
   - An `ACCEPT`'s candidate is the selected pair, with the roles reversed from an `OFFER`'s: the sender puts
     the peer's endpoint in `addr`/`port` and its own in `mappedAddr`/`mappedPort`.
-
-Combined with the STUN/DTLS tier (candidate *gathering*) and the direct session
-(`ps5-session-transport.md`), this completes how client and console find each other and agree on a path,
-in a readable HTTPS channel rather than the encrypted UDP signaling.
 
 ## Full observed ordering (one connect cycle)
 
@@ -559,51 +489,24 @@ in a readable HTTPS channel rather than the encrypted UDP signaling.
 10. *(direct-console UDP/TCP session happens here — see the other specs; not visible to a TLS proxy)*
 11. `DELETE remotePlaySessions/<id>/members/me` (disconnect).
 
-Steps 1-4 also run when the app merely starts up and shows account info (confirmed by the
-NAT-status-only capture in an earlier session); steps 5-11 are specific to listing and connecting to
-a console.
+Steps 1-4 also run when the app merely starts up and shows account info; steps 5-11 are specific to
+listing and connecting to a console.
 
 ## What this changes for the plan
 
-- **Sign-in and connect is substantially an HTTPS client**, and it is now specified nearly
-  end to end: OAuth2 (authorization-code first run, then refresh-token), the
-  `cloudAssistedNavigation/.../clients` console list, the `remotePlaySessions` create/delete
-  lifecycle, the `cloudAssistedNavigation/.../commands` wake/trigger, and the
-  `sessionMessage` OFFER/ACCEPT/RESULT candidate exchange. Together these are enough to drive a
-  connection from a cold, signed-out start against real hardware.
-- **Sign-in can lean on standard WebAuthn/passkey** by driving Sony's account web flow (the QR code
-  is cross-device FIDO2); we don't reimplement Sony's auth, we drive its endpoints and catch the
-  code at the `remoteplay/redirect` redirect_uri. There is **no OAuth client credential of our own to
-  register** (PSN offers no third-party registration), so the app's is bundled; see
-  [`NOTICE`](../../NOTICE), "Application OAuth credential".
-- **Cloud discovery exists** (`clients?platform=PS5`) alongside LAN mDNS/SRCH, and it uniquely
-  reports remote-wake capability per console (`wakeupEnabledPowerModes`). Ripcord's console picker
-  should use it when signed in and fall back to / combine with LAN discovery.
-- **The candidate exchange is readable** (the `sessionMessage` channel), which means we can
-  implement the rendezvous without decoding the encrypted UDP signaling.
-- The **`commands` seed material (`data1/2/3`) and the `sessionMessage` `skey`** are not a lead toward
-  the direct-session key agreement, as this bullet first read them: that agreement uses none of this, and
-  `data1`/`data2` deliver the no-PIN registration seed (see "The no-PIN registration seed" above). What
-  `skey` is remains `[X]`.
-- The **`.km.` = key-management assumption is wrong** and is corrected across the other docs; the
-  registration key has no cloud origin. It arrives in the `/sess/rgst` response at first-time pairing, and
-  on the account route the cloud carries only the encrypted seed for it.
+- Sign-in drives Sony's account web flow (the QR code is cross-device FIDO2) and catches the code at the
+  `remoteplay/redirect` redirect_uri. There is no OAuth client credential of our own to register, so the
+  app's is bundled; see [`NOTICE`](../../NOTICE), "Application OAuth credential".
+- The `commands` seed material and the `sessionMessage` `skey` play no part in the direct-session key
+  agreement. `data1`/`data2` deliver the no-PIN registration seed; what `skey` is remains `[X]`.
 
 ## What's still needed
 
-- ~~Decode the **push WebSocket** messages~~ — **Decoded 2026-08-07 from our own captures (one PS5, one
-  PS4). [C]** This was the last opaque piece of the connect flow.
-
-  > **How it was captured.** The push connection bypasses the system HTTP proxy (a direct raw-TLS WSS to the
-  > `<n>-pushcl.np.communication.playstation.net` front-end), and the client does not honour
-  > `SSLKEYLOGFILE` (Schannel). What worked: Proxifier forced the vendor client's sockets through mitmproxy
-  > at the Winsock layer, with mitmproxy decoding the WebSocket. `auth.np.ac.playstation.net` is
-  > certificate-pinned (it rejected the MITM cert with `unknown ca` while every other host accepted it),
-  > which broke the push auth and closed the WS with app code `4101`; excluding just that host with mitmproxy
-  > `--ignore-hosts` let the push channel authenticate and stream. The push WS endpoint is
-  > `GET /np/pushNotification` (Upgrade → `101`), distinct from the `/np/serveraddr` lookup. The pin is the
-  > client's post-handshake certificate check (`FUN_101b6eca`); forcing it to accept lets the proxy read that
-  > host too (2026-08-31).
+- **The push WebSocket [C]** (decoded 2026-08-07 from our own captures, one PS5 and one PS4). The endpoint is
+  `GET /np/pushNotification` (Upgrade → `101`) on the `<n>-pushcl.np.communication.playstation.net`
+  front-end, distinct from the `/np/serveraddr` lookup. The vendor client's connection bypasses the system
+  HTTP proxy. `auth.np.ac.playstation.net` is certificate-pinned (the client's post-handshake certificate
+  check, `FUN_101b6eca`), and a push channel whose auth fails closes with app code `4101`.
 
   **Frame structure [C].** Push frames are session-manager event notifications: `{version, method: 3001,
   dataType: "psn:sessionManager:sys:rps:<event>", to: {...}, body: {data: {...}}}`. Most are presence/
@@ -625,13 +528,11 @@ a console.
   Parsed by `HalyardSignalingMessage.TryParse` (`Ripcord.Cloud.Halyard`), validated against the captured
   frames by `LiveSignalingVectorTests`.
 
-- ~~A **STUN client** is still needed~~ — **Built 2026-08-07** (`Ripcord.Core.Net.Stun`,
-  `StunMessage` + `StunClient`), validated against the RFC 5769 canonical vector and a loopback fake server
-  (`StunMessageTests` / `StunClientTests`). It gathers this host's reflexive endpoint on a caller-supplied
-  socket, because the NAT binding is only valid for the port the media transport will later send from. It
-  is wired into the signaling OFFER: `HalyardWanRendezvous` gathers on the media socket through
-  `IReflexiveGatherer` and offers the result as the `STATIC` candidate ahead of `LOCAL`, and the Apple
-  clients do the same in `WanRendezvous.swift`.
+- **STUN.** Ripcord gathers its reflexive endpoint from ordinary public STUN servers (RFC 5389;
+  `engine/ripcord-proto/src/net/stun.rs`), on the socket that will carry the leg, because a NAT binding is
+  only valid for the port it was made from. Its OFFER carries, in order, the reflexive endpoint as `STUN`,
+  the reflexive address with the local port as `STATIC` when the NAT changed the port, and `LOCAL`
+  (`ours` in `engine/ripcord-proto/src/net/candidates.rs`).
 
   > **The vendor's own STUN is authenticated, and we do not use it. [C]** The STUN exchange in our own
   > capture (on 3478/3479) is *classic* STUN (RFC 3489, no magic cookie, all-zero transaction id) and carries a `USERNAME` +
@@ -639,9 +540,7 @@ a console.
   > legacy `0x8020` XOR-MAPPED-ADDRESS plus `SOURCE`/`CHANGED-ADDRESS`. So the vendor's STUN endpoints are part
   > of its authenticated relay tier, needing a credential we have not derived. **Ripcord does not need them for
   > reflexive gathering**: a NAT binding's public address is a property of the NAT, not the observer, so any
-  > public STUN server answers — `StunClient` targets ordinary public servers and skips the integrity attrs.
-  > Using the vendor *relay* (as opposed to a direct/holepunched path) would be a separate effort that this
-  > does not attempt.
+  > public STUN server answers.
 
 - **Send-side gap [X].** `HalyardCloudClient.SendOfferAsync` sends `skey` as 16 zero bytes, and sends
   `localHashedId` only when the caller supplies one (a fresh random 20 bytes per connection,
@@ -649,22 +548,8 @@ a console.
   non-zero `skey` from the client is untested by varying it. What the vendor's `localHashedId` is a digest
   **over** remains underived (20 bytes, SHA-1-shaped); do not send a plausible-looking derived value.
 
-- **`customData1` — SOLVED `[C]`: the console-delivered, encrypted no-PIN registration seed.** Each console
-  pushes a `...rps:customData1:updated` carrying a **double-base64** value. During a *first-time no-PIN pair*
-  it is the registration seed, field-encrypted by the console with the client's `data1`/`data2`:
-  `seed = HalyardControlFieldCrypto.Decrypt(key = data1, material = data2, counter = 0, ct = base64⁻²(customData1))`,
-  then `key' = seed XOR registrationTable[selector]` decrypts `/sess/rgst`. See "The no-PIN registration
-  seed" above and `ps5-remoteplay-v1-spec.md` §2.0. (The 2026-08-20 note read it as session-scoped
-  reconnect noise: right about *reconnects*, wrong about the *first-pair* meaning.)
-- ~~A **first-time pairing** capture *through the proxy*, to show whether a registration key is issued by a
-  cloud call.~~ **Closed** by "The no-PIN registration seed" above: no cloud call issues the key. The
-  `commands` `data1`/`data2` are the key/material under which the console returns the encrypted seed
-  (`customData1`), and the key itself arrives in the `/sess/rgst` response that seed decrypts.
-- ~~Work out how the `commands` seed material and `sessionMessage` `skey` relate to the direct
-  handshake's `RP-Pubkey`/`RP-Nonce`/ECDH (`ps5-v2-control-plane.md`) - the path to actually
-  decrypting a session.~~ **Superseded** — decrypting a session did not require this; see the note at
-  `data1/2/3` above. `data1`/`data2` are since solved (the no-PIN registration seed) and the v2 section
-  gives `data3`'s reading; what `skey` *is* remains open **[X]**, but it is not on the critical path for
-  anything.
+- **`customData1` `[C]`.** Each console pushes a `...rps:customData1:updated` carrying a **double-base64**
+  value. During a first-time no-PIN pair it is the registration seed; see "The no-PIN registration seed"
+  above and `ps5-remoteplay-v1-spec.md` §2.0.
 
 *Evidence:* `cap64`, `cap66`, `cap67`.

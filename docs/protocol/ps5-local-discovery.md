@@ -1,13 +1,10 @@
 # PS5 Remote Play — local discovery (UDP 9302 SRCH) and the TCP control-channel path
 
-Status: draft, from one capture session (see provenance log): a connection to a previously-known
-console made entirely on the LAN **with the console's own internet access blocked** (the client
-device itself still had internet). This isolates what a connection looks like when nothing on the
-console side can reach PSN cloud services, and reveals a full discovery protocol and an alternate,
-TCP-based control-channel path not seen in any earlier capture.
+LAN discovery and wake, the arm probe, the plain-TCP control channel a LAN session uses, and what differs
+on a PS4. The first capture behind it was a connection to a known console with the console's own internet
+access blocked, so nothing on the console side could reach PSN.
 
-Source: own packet capture of network traffic on the author's own LAN. Capture and this document
-written 2026-07-10. The sources are set out in [`NOTICE`](../../NOTICE); each source is recorded in
+The sources are set out in [`NOTICE`](../../NOTICE); each source is recorded in
 `docs/protocol-research-log.md`.
 
 **Redaction note**: the console's discovery response contains a hardware identifier (structurally
@@ -15,24 +12,9 @@ a MAC address) and a user-assigned device nickname - neither is reproduced here,
 names/formats. No IP addresses are reproduced - see the general redaction policy in
 `ps5-network-architecture.md`.
 
-## Why this capture looks different
-
-Every earlier capture involved a client that either already had the console in its PSN-cloud
-"known console" list (populated via account sign-in, itself requiring the console to have been
-cloud-reachable at some point) or discovered it via mDNS. With the console's internet access
-blocked for this session, neither cloud-derived path was available for this connection attempt,
-and the client fell back to local mechanisms: a UDP broadcast discovery protocol and, unlike every
-prior capture, a plain TCP control channel instead of the RUDP-wrapped UDP control channel
-documented in `ps5-session-transport.md`.
-
-The client kept normal internet access throughout (TLS SNI to PSN cloud hosts appears elsewhere in
-the capture, none of it reaching the console). Only the console was cut off.
-
 ## UDP 9302 — `SRCH` discovery broadcast
 
-A single request/response pair was observed on UDP port 9302, matching the port public
-router-configuration documentation already cited in the research log names as part of the
-discovery/handshake range.
+One request/response pair on UDP port 9302.
 
 **Request** (client → LAN broadcast address):
 
@@ -77,45 +59,31 @@ Notes:
   ```
 
   Three fields, and no address among them, so a console is keyed by its MAC and its address is
-  rediscovered, not remembered. That is how the vendor survives a DHCP lease change: it has nothing to go
-  stale. It also agrees with the note above: `host-id` is 12 hex digits structurally consistent with a MAC,
-  so the value we key on is the value the vendor calls `Mac`, arrived at independently.
+  rediscovered, not remembered.
 
   **`[C]` on the field names, `[X]` on the interpretation.** The strings are certain; that they are a
   persisted record is inferred from their `key: value` shape, from being distinct from the wire header
   (`RP-Registkey: %s`, different capitalisation and prefix), and from the field set being exactly what a
-  client would need to keep. Not corroborated against real stored data: the vendor client is not
-  installed on the machine this was done on, so its actual store was never located or read.
+  client would need to keep. Not corroborated against real stored data.
 
-  Ripcord differs deliberately: it keeps the last address as a *cache* and rediscovers by `host-id` only
-  when a probe at that address fails. Faster in the common case, identical in outcome, at the cost of the
-  stored address being briefly wrong where the vendor's simply does not exist.
-- `host-request-port: 997` differs from the port 987 cited in the public router-configuration
-  documentation referenced in the research log for "remote wakeup." Resolved by our own PS4 capture
-  (2026-08-03): the difference is PS4 versus PS5. 987 is a PS4's discovery/wake port; a PS5 discovers
-  and wakes on 9302; and the advertised `host-request-port:997` is not where wake goes on either (see
-  the LAN wake and PS4-family sections below). This capture did not exercise the announced port.
-- `system-version` is an 8-digit numeric firmware version string. The firmware version is therefore
-  discoverable up front, before any session is established, which serves the version-detection
-  mitigation noted against the "console firmware updates silently change wire format" risk.
+  Ripcord keeps the last address as a cache and rediscovers by `host-id` only when a probe at that address
+  fails.
+- `host-request-port: 997` is not where wake goes: a PS5 discovers and wakes on 9302 and a PS4 on 987
+  (the LAN wake and PS4-family sections below). No capture shows the announced port in use.
+- `system-version` is an 8-digit numeric firmware version string, readable before any session is
+  established.
 - In the vendor control DLL the discovery, search and wake sockets are one family at about RVA
   `0x1ee000`-`0x220000` (2026-09-03): `SRCH` to 9302 from source port 9303 with `00030010`/`00020020`,
   and the `SRC3`/`SRC2` probe.
-
-No further use of the discovered `host-request-port` was observed in this capture. The client
-proceeded directly to the TCP control channel below, using the console's already-known LAN address
-and control port, most plausibly cached from a prior session, since this is a "known console". Wake
-does not use the announced port either: see the LAN wake and PS4-family sections below.
 
 *Evidence:* `cap53`, `dll-5.5`.
 
 ## The alternate control channel: plain TCP
 
-Where every earlier capture's session-establishment exchange (`ps5-v2-control-plane.md`) rode
-on RUDP-wrapped UDP port 9303, this capture's equivalent exchange happened over a plain TCP
-connection to port 9295 (the low end of the same 9295-9297 port pool documented in
-`ps5-session-transport.md`; see that document's note on port selection being pool-based, not
-fixed).
+A directly-reachable LAN console runs the session-establishment exchange (`ps5-v2-control-plane.md`) over
+a plain TCP connection to port 9295, the low end of the 9295-9297 port pool documented in
+`ps5-session-transport.md`. Over the internet the same exchange rides UDP 9303
+(`ps5-v2-control-plane.md` §15).
 
 Observed behavior:
 - Two TCP connections were opened to port 9295, both immediately following the SRCH exchange.
@@ -127,54 +95,27 @@ Observed behavior:
   big-endian length + payload), carried directly by the TCP byte stream instead of wrapped in
   the RUDP framing. So the `RPCS` frame format is transport-agnostic. (That frame is the v2
   control plane's; a v1 session's frames carry no magic, see `ps5-session-transport.md`.)
-- **`POST /sie/ps5/rp/sess/rgst` was never sent.** The client went straight from SRCH discovery to
-  `/sess/init`, presenting a registration key that was still accepted. The string `rgst` appears
-  nowhere in the capture.
+- **`POST /sie/ps5/rp/sess/rgst` was not sent.** Registration is one-time (`ps5-remoteplay-v1-spec.md`
+  §2.0): the client went straight from SRCH discovery to `/sess/init` with the key it already held. When it
+  is sent, the PIN route's goes to TCP 9295 and the account route's over the UDP 9303 association
+  (`ps5-session-transport.md`, "The account-route control transport").
 - The registration key presented was the same value observed in every other capture of this
-  console+account pair (LAN reconnect, WAN, and the online-first-pairing capture). It is a stable,
-  transport-independent, account+console-scoped identifier, not something re-issued per transport
-  or per network path.
+  console+account pair (LAN reconnect, WAN, and the online-first-pairing capture): it is not re-issued
+  per transport or per network path.
 - The request/response headers (`RP-Registkey`, `RP-Pubkey`, `RP-Hmac`, `RP-Nonce`, `RP-DevACha`,
   `RP-DevAChaTag`, `RP-Data`, `RP-Tag`) are otherwise identical in name and apparent structure to
   the UDP/9303 exchange. Only the transport differs, not the application-layer protocol.
-- `User-Agent` on this capture's requests was `remoteplay OSX` (see the platform-varies note
-  already in `ps5-v2-control-plane.md`).
+- `User-Agent` on this capture's requests was `remoteplay OSX`.
 
-**Read as**: the console (or the client, or both, adaptively) chooses between two equivalent
-control-channel transports: RUDP-over-UDP/9303 for cloud/relay-mediated connections, and plain
-TCP on a pool port for connections to a directly-reachable LAN console. Both carry the identical
-`RPCS` binary frame protocol once established.
-
-**Update (2026-07-12): the TCP path is not offline-specific.** A later home-LAN capture (console
-fully online, normal cloud sign-in completed) also used plain TCP on a pool port (9295) for
-control, with the UDP stream on 9296/9297. So the TCP control channel is the normal path for a
-directly-reachable LAN console, regardless of the console's own internet state, not a fallback for
-offline consoles. The RUDP/UDP-9303 path was seen on the cloud-relay WAN case. Current best
-reading: LAN-direct → TCP control; relay/WAN → RUDP-over-UDP control. The `/sess/rgst`-skip
-question below is therefore better framed as "does the LAN-direct/TCP path skip `rgst`": still not
-fully isolated, but no longer plausibly explained by the console being offline, since the
-online-console LAN case behaved the same way.
+The TCP path does not depend on the console's own internet state: a later home-LAN capture with the
+console fully online (2026-07-12) also used plain TCP on 9295 for control, with the UDP stream on 9296/9297.
 
 ## The stream
 
-The high-volume A/V+input stream in this capture ran on UDP port 9296 (not 9297: pool selection
-again, not a fixed port), and its packet structure (channel byte, size classes: ~1459/1466 B
+On the LAN the A/V and input stream runs on UDP port 9296, and the bandwidth probe on 9297
+(`ps5-v2-control-plane.md` §11). Its packet structure (channel byte, size classes: ~1459/1466 B
 video fragments, 310 B audio, 70/71 B control) is identical to the 9297 stream documented in
-`ps5-av-stream.md`. No differences were found beyond the port number itself.
-
-## What this changes for the plan
-
-- **A LAN-only implementation must support two control-channel transports**, not just the
-  RUDP/UDP-9303 one documented first: a plain-TCP alternative on a pool port, which now looks like
-  the primary path for a directly-reachable LAN console (seen in both the offline-console case
-  and a fully-online home-LAN case, see the update above). Prioritize TCP control for Phase 1's LAN
-  target accordingly.
-- **`/sess/rgst` is not always required.** A client presenting a valid, previously-obtained
-  registration key can sometimes skip straight to `/sess/init`. The online-pairing capture did
-  carry `/sess/rgst`, which suggests its presence correlates with the transport/path chosen (or
-  with whether the key needs cloud re-validation), not with "first connection ever."
-- **UDP 9302 SRCH discovery is now fully specified** and ready to implement for Phase 1's LAN
-  discovery.
+`ps5-av-stream.md`.
 
 ## LAN wake (rest mode -> awake)  **[V]** from our own capture (2026-08-03)
 
@@ -235,9 +176,7 @@ match. Only five wire values differ, and each is a straightforward console-famil
 | `/sess/*` URL family segment | **`/sie/ps4/rp/sess/…`** | `/sie/ps5/rp/sess/…` |
 | `RP-Version` header on `/sess/rgst` | **`10.0`** | `1.0` |
 
-All five were already in our code as PS4 groundwork (`HalyardConsolePlatform.Ps4`,
-the registration endpoint path and `RP-Version`, the control search); this capture is their first
-on-wire confirmation. There are two distinct probes, exactly as on PS5: the 4-byte binary `SRC2`/`RES2`
+There are two distinct probes, exactly as on PS5: the 4-byte binary `SRC2`/`RES2`
 sent before the TCP 9295 control connect (whether the console needs it is `[X]`, see below; in the capture,
 client→`.255:9295` `SRC2`, then console→client `RES2 01 05 00`), and the HTTP-like `SRCH * HTTP/1.1`
 discovery/wake broadcast on 987. Do not conflate them.
@@ -275,19 +214,15 @@ Everything else is byte-for-byte the same shape: the `SRCH` (CRLF-terminated) an
 line formats, the full WAKEUP field set (`client-type:vr` / `auth-type:R` / `model:w` / `app-type:r` /
 `user-credential` / `device-discovery-protocol-version`), and the
 `user-credential = int(ascii(hex_decode(RP-Registkey)), 16)` derivation. The PS4's credential is negative,
-which pins the field as a signed 32-bit decimal (a detail the positive PS5 sample left ambiguous). The
-`/sie/ps4/…` path had been noted in `ps5-remoteplay-v1-spec.md` §2.0 only as DLL-present; this is its first
-on-wire confirmation.
+which pins the field as a signed 32-bit decimal (a detail the positive PS5 sample left ambiguous).
 
-**That 987 wakes a PS4 is settled `[V]` (four further captures, 2026-08-03).** The first capture's wake drew
-zero replies because that console still had network-wake disabled; once re-enabled, all four show the console
-answering `SRCH` with `620 Server Standby` (resting), then, after a `WAKEUP` to `:987`, `200 Ok`
-(awake) ~20 s later, followed by a stream. The `WAKEUP` is the only stimulus in between, so the PS4 LAN wake
-path is fully `[V]`, mechanism and failure mode both.
+**987 wakes a PS4 `[V]` (four captures, 2026-08-03).** Each shows the console answering `SRCH` with
+`620 Server Standby` (resting), then, after a `WAKEUP` to `:987`, `200 Ok` (awake) ~20 s later, followed by a
+stream. A console with network-wake disabled drew zero replies.
 
 ### PS4 session control-field crypto — derived and validated **[V]** (2026-08-03)
 
-Not the PS5 control-field KDF: a full parameter sweep with it failed to reproduce the fields. The KDF
+Not the PS5 control-field KDF. The KDF
 variant differs: the dispatcher `FUN_101ede80` selects one of ~15 variants by a mode (protocol/
 version discriminator; PS5 = 1, PS4 = 0) and then by RP-KeyType (1/2/3/4/6). PS5 is (mode 1, keytype 2) →
 `FUN_1fe340` (the engine's `kdf`, `engine/ripcord-proto/src/halyard/control.rs`); PS4 is (mode 0, keytype 2) → `FUN_1fdd80`, reversed
@@ -299,12 +234,12 @@ key[j]      = (((Ta[j] ^ companion[j]) + 0x21 + j) & 0xff) ^ nonce[j]       # Ta
 ```
 
 Same role convention as PS5 (companion-derived = AES key, nonce-derived = IV material) and the same
-field-IV/CFB machinery; only the context key differs, and it follows from the mode: `select_context_key(sel1=0)`
-→ `B_eq_0` (PS5's mode 1 → `B_eq_1`). Validated three ways against our own capture: all three sessions' on-wire
+field-IV/CFB machinery; only the context key differs, and it follows from the mode: the engine's `context_key`
+with version selector 0 → `B_eq_0` (PS5's mode 1 → `B_eq_1`). Validated three ways against our own capture: all three sessions' on-wire
 `RP-Auth` reproduce byte-for-byte, `RP-OSType` decrypts to the readable ASCII `Win11.0\0`, and
-`RP-Did`/`RP-StartBitrate` decrypt to structured/zero values. Implementation
-needs PS4's two KDF tables added to the bundled interop constants (widening the committed-constants exception →
-amend `NOTICE`) and the KDF/context selection keyed on console family.
+`RP-Did`/`RP-StartBitrate` decrypt to structured/zero values. The PS4's two KDF
+tables are bundled (`ps4KdfTable1`, `ps4KdfTable2`; `NOTICE`), and the engine's `kdf` and `context_key` select
+by console family.
 
 *Evidence:* `cap53`, `dll-5.5`.
 
@@ -313,11 +248,10 @@ amend `NOTICE`) and the KDF/context selection keyed on console family.
 The Takion `SESSION_REPLY` in our own PS4 capture parses as the identical PS5-v17 protobuf: `clientVersion = 17`,
 `ecdhPublicKey` = 133-byte P-521, `ecdhSignature` = 32-byte HMAC-SHA256, empty `serverVersionString` (a
 SESSION_REPLY has no `encryptedKey`; corrected 2026-09-26, `cap53` and `cap54` re-read). So the PS4 this project targets
-negotiates the modern P-521/v17 stream handshake, not a P-256 "older protocol" (an early high-uncertainty
-note, now corrected). Unlike the control-field KDF (dispatched by `mode`, giving PS4 its own variant), the stream
-key schedule `DeriveDirection` is a plain SP800-108 block with no console-family or mode input. Only the
-curve is version-dependent, and `clientVersion 17` selects P-521 through the existing `CurveForVersion`. So
-the stream key schedule already covers PS4; no PS4-specific stream algorithm exists to derive. Handshake
+negotiates the P-521/v17 stream handshake, not P-256. Unlike the control-field KDF (dispatched by `mode`, giving PS4 its own variant), the stream
+key schedule (the engine's `derive_direction`) is a plain SP800-108 block with no console-family or mode input. Only the
+curve is version-dependent, and `clientVersion 17` selects P-521 (`curve_for_version`,
+`engine/ripcord-proto/src/takion/negotiator.rs`). No PS4-specific stream algorithm exists. Handshake
 structure is `[W]` (parsed from the capture). From the capture alone the key-schedule identity was only `[C]`:
 a passive capture has neither ECDH private key, so the derived A/V keys can't be reproduced from it. It is
 `[V]` since the validation below, which also rules out any separate engine-module re-dispatch.
@@ -326,27 +260,13 @@ a passive capture has neither ECDH private key, so the derived A/V keys can't be
 - **handshakeKey + ecdhSignature `[V]`.** Live Frida dumps of the client's stream-enable path (`FUN_1008b4b0`) gave the session
   handshakeKey for two sessions, and each console `SESSION_REPLY` satisfies
   `ecdhSignature == HMAC-SHA256(handshakeKey, ecdhPublicKey)` byte-for-byte.
-- **`DeriveDirection` `[V]`: static proof, stronger than a dump.** The per-direction KDF is
+- **`derive_direction` `[V]`, by static proof.** The per-direction KDF is
   `FUN_1012d9e0` in the vendor control DLL (the clean v1 binary PS4 aligns with). It builds
   `info = 01 ‖ dir ‖ 00 ‖ handshakeKey ‖ 01 00`, `out = HMAC-SHA256(ECDH_secret, info)`, `key = out[0:16]`,
   `IV = out[16:32]`, byte-identical to the engine's `derive_direction` (it even confirms the `01 00`
   length field). It has no internal version/family branch and exactly two call sites, both in the single
   ECDH key-agreement routine (`dir=2` / `dir=3`), gated only by ECDH success: no dispatcher, unlike the
   control KDF. Since this function's output was live-validated against PS5 hardware (2026-07-22) and PS4 provably
-  runs the identical unconditional code, `DeriveDirection` is `[V]` for every PS4 session. A heap search for the
-  raw key found nothing: two dumps of every rw- range hold no key‖IV window that verifies the capture's A/V
-  (it isn't resident contiguously at dump time); the static proof supersedes it.
-
-**Nothing open for PS4.** The 987 wake is now `[V]` (four captures show 620→WAKEUP→200), and the crypto path is
-complete, every layer `[V]`/`[W]`.
+  runs the identical unconditional code, `derive_direction` is `[V]` for every PS4 session.
 
 *Evidence:* `cap53`, `cap54`, `cap56`, `cap57`, `dll-5.5`.
-
-## What's still needed
-
-- ~~Resolve the `host-request-port` 997-vs-987 discrepancy~~ / ~~determine what runs on the advertised
-  `host-request-port`~~ — **resolved.** Wake does not use the advertised port at all: a PS5 wakes on 9302,
-  a PS4 on 987. The 987-vs-997 split was a PS4-vs-PS5 difference. See the LAN wake and PS4-family sections
-  above.
-- A capture of local discovery + `/sess/rgst` actually occurring over the TCP path, to see whether
-  `/sess/rgst` uses the same TCP transport or falls back to something else when it does occur.

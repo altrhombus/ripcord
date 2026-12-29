@@ -1,8 +1,5 @@
 # Known gaps for tools/evidence-lint/check.py. Fix one, delete its line.
-uncited: IMPLEMENTATION.md # v1 Remote Play — implementation handoff
-uncited: IMPLEMENTATION.md # Readiness — read before you start
 not in research log: streaminfo_reimpl (IMPLEMENTATION.md # Build order)
-uncited: IMPLEMENTATION.md # What does NOT block a first picture
 uncited: failure-signatures.md # Failure signatures
 uncited: failure-signatures.md # Discovery and wake
 uncited: failure-signatures.md # Session control

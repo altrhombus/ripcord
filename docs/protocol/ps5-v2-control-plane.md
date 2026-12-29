@@ -12,20 +12,14 @@ our own captures of it against our own console, hook logs of its key material, a
 control DLL. Vendor code is cited by RVA (image base `0x180000000`). Tags as in the v1 spec: **[V]** verified
 against a console, **[W]** observed on the wire, **[C]** read from our own copy of the binary, **[X]** assumed.
 
-The vendor's then-current client was read statically first (2026-07-13). Its engine module links a
-general-purpose crypto library (EC over several curves, ECDSA, RSA-PSS/OAEP, software SHA-256, X.509 parsing),
-and its AES is bitsliced: no S-box, T-table or AES-NI for a constant search to find. The SHA-256 and P-256 code
-that constant-anchoring reaches feeds the certificate and signature path, not the session key schedule.
-
 **Where Ripcord stands.** The Rust engine implements this document, opt-in and off by default, for a LAN
 session to a PS5. The dotnet client asks the engine for it when `RIPCORD_V2_HANDSHAKE` is set; the Apple
 clients do not read the switch. On our own console (2026-12-16, after a fresh PIN pairing) the engine's
 registration, `/sess/init`, `/sess/init2` and `/sess/ctrl` were accepted and the stream association reached the
 console's session reply **[V]**; no RPCS session id arrived within 5 s. The console's stream-key signature then
-failed to verify, so **v2 has not streamed from Ripcord's own client**. The retired managed attempt
-(2026-10-22) stopped at the same signature, having run RPCS both ways and the bandwidth probe. The engine
-offers the stream protocol versions the vendor offers and sends the field the vendor sends (§6); no run has
-recorded what the console acks for that offer.
+failed to verify, so **v2 has not streamed from Ripcord**. The engine offers the stream protocol versions the
+vendor offers and sends the field the vendor sends (§6); no run has recorded what the console acks for that
+offer.
 
 Section numbers are stable; code comments cite them.
 
@@ -112,7 +106,7 @@ Section numbers are stable; code comments cite them.
 - The request carries `clientVersion = 20`, fields 1–6 as v1 (field 4 empty, field 5 the 133-byte P-521 public
   key, field 6 the 32-byte signature), and **field 7 = the string `InvalidSessionId`** **[W]**. What field 7
   means is **[X]**. Version 20 uses P-521 **[W]**; 18 and 19 are **[X]**.
-- Ripcord's v2 path sends the same offer and field 7. Not yet run on hardware.
+- Ripcord's v2 path sends the same offer and field 7. What the console acks for it is not recorded.
 
 ## 7. Stream key agreement
 

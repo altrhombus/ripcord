@@ -34,8 +34,8 @@ Does not work, or is not done:
 
 ## Installing
 
-The `ps3-v1.1` package is built, and is published once it has run on a console. Until then, build the
-`.pkg` from this directory (see Building). Copy `ripcord-ps3.pkg` to `/dev_hdd0/packages/` over FTP (webMAN
+No package is published yet: `ps3-v1.1` is waiting on a run against a console. Build the `.pkg` from this
+directory (see Building). Copy `ripcord-ps3.pkg` to `/dev_hdd0/packages/` over FTP (webMAN
 MOD's FTP server is enough), then install it from the XMB package manager. It installs to
 `/dev_hdd0/game/RIPC00003/`.
 
@@ -78,6 +78,7 @@ Then, from the repository root:
 | Scaling and colour | `source/video/`, `source/spu/`, `spu/` | By default the decoder outputs RGB into RSX memory and the RSX scales it. The other path converts YUV to RGB and scales on the SPEs |
 | Audio | `source/media/` | libopus on the PPE, played through PSL1GHT's audio port. No audio thread |
 | Shell and pairing | `source/ui/`, `source/connect/` | Home and settings screens, pairing, the record file |
+| The rest | `source/app/`, `source/discovery/`, `source/input/`, `source/net/`, `source/coretest/` | The entry point, LAN discovery, the pad, the network bring-up, and the on-console core test |
 
 Decode, audio and present are not part of the platform seam. Each port installs them as callbacks.
 
@@ -122,8 +123,7 @@ reasoning is here so that file stays short enough to read in full.
   distribution and is included as a courtesy when a licence file is available, which at present it is not.
 - **The FTL asks for two things, and a binary triggers both.** Section 2 asks for a credit. Section 1
   separately requires, of binary redistribution, a disclaimer that the software is based in part on the work of
-  the FreeType Team, "in the distribution documentation". Until 2026-09-18 only the credit was emitted, and it
-  carried no year. Both lines now ship inside every package, because the distribution documentation for someone
+  the FreeType Team, "in the distribution documentation". Both lines ship inside every package, because the distribution documentation for someone
   who downloads a `.pkg` is what is inside the `.pkg`.
 - **Why the `.self` is not published.** A `.self` is a bare executable with no container: it links every
   component statically and carries no notice text, so publishing one means publishing the notices beside it and

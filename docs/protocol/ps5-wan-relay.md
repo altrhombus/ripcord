@@ -1,94 +1,50 @@
 # PS5 Remote Play — WAN/relay session behavior
 
-Status: draft, from one capture session (see provenance log): a connection attempted from a
-different network entirely (a cellular-hotspot-style client network, distinct from the console's
-home LAN) to a console that was already awake. Multiple connection attempts failed before one
-succeeded; once connected, a documented sequence of ~30 distinct controller inputs was performed,
-ending with closing the client app and choosing to put the console to sleep.
+Status: draft, from one capture session: a connection from a network distinct from the console's home LAN
+to a console that was already awake, followed by ~30 documented controller inputs and a disconnect that put
+the console to sleep.
 
-Source: own packet capture of network traffic on a network distinct from the console's LAN.
-Capture and this document written 2026-07-10. The sources are set out in [`NOTICE`](../../NOTICE); each source is recorded in
-`docs/protocol-research-log.md`.
+Source: own packet capture, 2026-07-10. The sources are set out in [`NOTICE`](../../NOTICE); each source is
+recorded in `docs/protocol-research-log.md`.
 
-**Redaction note**: this capture necessarily involves real public IP addresses (both the client's
-and the relay's) - none are reproduced here, only their roles. The registration key, public keys,
-HMACs, nonces, and any other cryptographic material are never reproduced verbatim, consistent with
-every other document in this set.
+**Redaction note**: this capture involves real public IP addresses (both the client's and the peer's). None
+are reproduced here, only their roles, and no cryptographic material is reproduced.
 
-Out of scope per the plan (LAN-only for Phase 1) - this document exists to record what was
-learned, not to propose implementing WAN support now.
+**The relay reading is `[X]`.** This document calls the session's WAN peer a relay. The capture shows one WAN
+address serving the direct session's ports and framing; that it was a PSN relay and not the console's own
+public address was assumed. A relay path is otherwise unseen (`ps5-v2-control-plane.md` §15, and the
+2026-09-05 update below), and Ripcord implements none.
 
 ## The relay carries real media, transparently
 
-The full session's UDP traffic, 134 MB across ~131,000 packets, went to a single WAN address:
-the same address seen acting as a signaling/rendezvous peer in earlier LAN captures (see the "WAN
-dual-path" findings in `ps5-network-architecture.md`). This settles a question that document left
-open: for a WAN connection, this address is a full media relay, not just a signaling/rendezvous
-point.
+The whole session's UDP traffic went to a single WAN address, the one `ps5-network-architecture.md` saw as a
+WAN peer in LAN captures.
 
-The traffic to this relay uses the exact same ports as a direct LAN session (9303
-for control, 9297 for the A/V+input stream) and the exact same `RPCS` binary control-frame format
-and multiplexed stream framing documented in `ps5-session-transport.md` and `ps5-av-stream.md`.
-Nothing about the client's own protocol implementation differs; only the destination IP changes,
-from the console's LAN address to the relay's WAN address. The relay is a transparent UDP
-forwarder at the IP level, not a different transport or a re-encoding hop. A client implementation
-that speaks the direct-LAN protocol correctly could, in principle, speak the WAN-relayed protocol
-by only changing the destination address.
+The traffic uses the same ports as a direct LAN session (9303 for control, 9297 for the A/V+input stream)
+and the same `RPCS` control-frame format and multiplexed stream framing documented in
+`ps5-session-transport.md` and `ps5-av-stream.md`. Only the destination IP differs from a direct session.
 
-One addressing detail: in the `/sess/init` and `/sess/ctrl` HTTP-over-RUDP requests (see
-`ps5-v2-control-plane.md`), the `Host:` header this session carried the relay's address,
-not the console's, consistent with the client never needing or having the console's real address
-at all for a relay-mediated session.
+In the `/sess/init` and `/sess/ctrl` requests (see `ps5-v2-control-plane.md`), the `Host:` header carried
+this WAN address, not a LAN address.
 
-The registration key presented was the identical value seen in every other capture of this
-console+account pair: it is scoped to the account+console relationship,
-not to network path or transport.
+The registration key presented was the same value as in every other capture of this console+account pair:
+it is scoped to the account+console relationship, not to network path or transport.
 
 ## Multiple connection attempts before success
 
-The successful relay-addressed session begins cleanly at a single point in the capture and runs
-uninterrupted afterward. No retries are visible within the relay/control-channel traffic itself.
-The reported failed attempts therefore happened earlier, at the cloud/signaling stage, before ever
-reaching the relay.
+The session begins at a single point in the capture and runs uninterrupted; no retries are visible in its
+own traffic. The cloud host cluster (config, auth, account info, presence, push) was hit twice, and only the
+second was followed by session traffic. Read as: the earlier attempts failed at the cloud/signaling stage,
+which encrypted traffic alone cannot prove.
 
-Evidence for this: the TLS SNI sequence (cloud PSN hosts: remote-play config, auth, account info,
-community/presence, push; see `ps5-network-architecture.md` for what each role means) shows this
-same cluster of hosts hit together twice during the capture, well before the successful
-connection: once roughly a quarter of the way through the capture, and once immediately preceding
-the successful relay connection. Only the second cluster was followed by relay traffic. Read as (not
-directly provable from encrypted traffic alone): the first full cluster corresponds to a failed
-connection attempt that got as far as cloud auth/session setup but never established a working
-relay path; the second succeeded. This is consistent with, though doesn't precisely count, "failed
-a couple of times, succeeded on the last."
-
-No local SRCH-style discovery (see `ps5-local-discovery.md`) ever reached the console in this
-capture, since the console isn't on the client's local network. But the
-client did still send a small number of local SRCH-style probes addressed to a specific device on
-its own local network (not a broadcast, and not the console) during the same time windows as the
-cloud auth clusters above. Read as: the client always races a local-discovery attempt alongside the
-cloud/WAN path regardless of whether local discovery has any realistic chance of finding the
-target, consistent with the general "try every path in parallel" pattern already observed in the
-WAN dual-path finding.
+During both cloud clusters the client also sent a few SRCH-style probes (`ps5-local-discovery.md`) to a
+specific device on its own network (not a broadcast, and not the console).
 
 ## A correction: the RUDP "connection ID" is not per-session
 
-`ps5-session-transport.md` previously described a 4-byte value (`24 4F 24 4F` in the original
-capture) appearing after the RUDP bootstrap phase as "almost certainly a randomly generated
-per-session connection ID, comparable in purpose to a QUIC connection ID."
-
-This capture disproves that. The identical 4-byte value was found at the identical header
-offset in this WAN session: a completely independent session, different client device, different
-network, established at a different time. The same value was then cross-checked directly against
-two more independently-captured sessions (the original LAN capture and the online-first-pairing
-capture) and found present in all of them. A randomly generated per-session value would not
-plausibly repeat across four independent sessions.
-
-**Corrected reading**: this 4-byte value is a fixed protocol/session-type magic constant, not a
-connection identifier. The field immediately
-before it is a 1-byte value that, in every packet checked, exactly equals the UDP payload length
-(payload length = wire length minus the 42-byte Ethernet/IPv4/UDP prefix), i.e. an explicit 1-byte
-length field, not an unexplained flag byte. Revised header shape for the "main sub-phase" (see
-`ps5-session-transport.md` for the full context):
+The 4-byte value `24 4F 24 4F` after the bootstrap phase is not a per-session connection ID: the identical
+value sits at the identical offset in four independently established sessions. The header as this capture
+read it:
 
 | Offset | Size | Field |
 |---|---|---|
@@ -98,129 +54,60 @@ length field, not an unexplained flag byte. Revised header shape for the "main s
 | 6 | 4 bytes | Varies per packet - sequence/ack-like field, still not fully decoded |
 | 10+ | rest | HTTP request/response, or `RPCS` frame, or a short ACK-only frame |
 
-What identifies a session/peer at the RUDP layer, if not this field, is an open
-question, flagged below.
+**Superseded.** This table is the capture-only reading; `ps5-session-transport.md`, "Phase 2 — the chunk
+layer", has the layout, in which these four bytes are a pair of 16-bit port words and not a magic.
 
 ## Up-direction channels scale up significantly on WAN
 
-The multiplexed stream's up-direction (client → relay) channel mix, compared against
-`ps5-av-stream.md`'s LAN-derived channel map, is far richer here:
+The multiplexed stream's up-direction channel mix, against `ps5-av-stream.md`'s LAN-derived channel map:
 
-- The controller-input channel (`0x0e`) ran at a constant ~3.7 packets/second for the entire
-  ~200-second active session, regardless of whether the documented button-press sequence was being
-  performed or the session was idle. Same fixed 66-byte payload size in every packet, matching
-  the LAN captures exactly. Its second header byte is not an 11-value rotating sub-flag (the
-  reading in an earlier draft of this document) but a very slowly incrementing counter:
-  it went from `0x00` at session start to `0x0a` roughly 180 seconds later, i.e. about one
-  increment every 16-18 seconds. See the correction in `ps5-controller-input-packet.md`. This
-  reads as a coarse, session-relative counter (minutes-elapsed or a long keepalive interval), not a
-  per-packet rotating tag, and was never observed to wrap back to `0x00`.
-- A feedback/report channel (`0x00`, sub-flags `0x2d`) ran at a much higher, also-constant rate,
-  roughly 9.5 packets/second, and was the single largest up-direction class by raw packet count.
-- A new high-volume channel family (`0x06`, spanning multiple sub-flag values `0x00`-
-  `0x0a`) ran at a combined ~54 packets/second, by far the largest up-direction channel family
-  observed in any capture so far, LAN or WAN. Not seen at meaningful volume in any LAN capture (the
-  original LAN spec noted channel `0x06` only as "rare control, few packets"). Whether its own
-  sub-flag byte behaves like the slow counter above or differently was not checked in this pass;
-  flagged below.
+- The controller-input channel (`0x0e`) ran at a constant ~3.7 packets/second for the whole ~200-second
+  session, pressed or idle, with the same fixed 66-byte payload as on the LAN. Its second header byte is a
+  slowly incrementing counter (`0x00` at session start, `0x0a` about 180 seconds later), not a rotating
+  sub-flag; see `ps5-controller-input-packet.md`.
+- A feedback/report channel (`0x00`, sub-flags `0x2d`) ran at a constant ~9.5 packets/second.
+- A channel family (`0x06`, sub-flag values `0x00`-`0x0a`) ran at a combined ~54 packets/second, the largest
+  up-direction family in any capture. The LAN captures showed `0x06` only as rare control.
 
-**Read as**: the client sends substantially more network-quality/congestion telemetry when
-connected over a real WAN path with real RTT and loss characteristics than it does on a
-near-zero-latency LAN, which the LAN-only captures could not have shown. This is directly relevant to
-Phase 4 (adaptive bitrate): the `0x06` channel family is the leading candidate for where the bulk of
-that telemetry lives, and is worth prioritizing over the smaller `0x00`/`0x2d` feedback channel
-already flagged in `ps5-av-stream.md`.
+Read as: the client sends more network-quality telemetry over a real WAN path, most of it on `0x06` `[X]`.
 
 ## Button-press correlation: a negative result
 
-This capture included a documented, deliberate sequence of roughly 30 distinct controller actions
-(D-pad, face buttons, all shoulder/trigger buttons, both analog sticks in all four directions,
-system buttons, mic toggle, touchpad press) performed in sequence after connecting: the
-kind of annotated data the earlier controller-input spec said was needed to confirm button-to-byte
-correlation.
-
-**Result: no correlation is recoverable from traffic analysis alone.** The input channel's packet
-rate, packet size, and inter-packet timing are all constant regardless of whether any of these ~30
-actions was actively occurring. There is no burst, no size change, and no discernible pattern
-distinguishing "user is pressing buttons" from "user is idle" anywhere in the plaintext framing.
-This rules out the specific follow-up the earlier document asked for (rate/timing correlation) and
-narrows down what would work:
-
-- The protocol reads as a fixed-rate full-state stream (send current complete controller state
-  on a timer, regardless of whether anything changed), not an event-driven "send a packet when a
-  button changes" design. This matches how several other real-time-input protocols are built
-  (deliberately redundant against packet loss, since a dropped packet is just superseded by the
-  next tick and needs no retransmission), but it does mean the controller-input byte
-  layout could only be confirmed by decrypting with the session keys. No amount of
-  additional traffic-pattern capturing will substitute for that. Done since, from `v1` traffic and
-  our own session keys: `ps5-remoteplay-v1-spec.md` §6.3.
-- For scoping future work: don't spend more capture
-  sessions chasing timing/size correlation on this channel; the effort belongs on the key-recovery/
-  decryption side instead. (An earlier draft said that depended on resolving the ECDH exchange in
-  `ps5-v2-control-plane.md`; it did not, see the bullet above.)
+The input channel's packet rate, size and timing are constant whether or not any of the ~30 documented
+actions was occurring. The input protocol is a fixed-rate full-state stream, not an event-driven one, so
+traffic analysis cannot recover the button-to-byte mapping. Decryption did: `ps5-remoteplay-v1-spec.md` §6.3.
 
 ## Session end: no separate "sleep" command found on the wire
 
-The session ended with the client app being closed and the user choosing an option to put the
-console to sleep. No distinct HTTPS/cloud API call was observed near the end of the capture that
-obviously corresponds to a "sleep" command, and no clearly distinct `RPCS` control-frame type stood
-out from the ordinary teardown sequence.
+Observed at the end of the session, in order:
 
-What was observed, in order:
-1. A large burst of full-MTU video fragments (matching the keyframe-sized packets described in
-   `ps5-av-stream.md`) right at the point the controller-input channel stops sending, consistent
-   with the console rendering a system-level confirmation dialog (a full-screen UI change forces a
-   keyframe) instead of continuing normal gameplay video.
-2. The input channel (`0x0e`) stops entirely at that same point, consistent with the Remote Play
-   app itself no longer being the focused/active application once its own "close app" UI takes
-   over.
-3. A short run of small control-channel (`RPCS`) frames follows, differently sized than the
-   preceding steady-state keepalive pattern, then all relay traffic stops.
+1. A burst of full-MTU video fragments (keyframe-sized, `ps5-av-stream.md`) at the point the input channel
+   stops.
+2. The input channel (`0x0e`) stops entirely.
+3. A short run of small `RPCS` frames, sized differently from the steady keepalive, then all traffic stops.
 
-**Read as**: "put the console to sleep" is not a separate protocol action visible at this layer.
-It most plausibly happens either (a) as part of the ordinary session-teardown `RPCS` exchange, with
-the "sleep vs. just disconnect" choice encoded somewhere in the (encrypted) teardown payload and
-not as a distinguishable frame type, or (b) as a follow-up cloud API call.
-
-**Update (2026-07-12): option (b) is ruled out.** A later capture taken through a TLS-terminating
-proxy (see `ps5-cloud-session-api.md`) recorded a disconnect that explicitly chose "put the console
-into rest mode", with the cloud side fully decrypted. The only disconnect-related cloud call was a
-bare `DELETE .../remotePlaySessions/<id>/members/me` with no body and no query parameters.
-There is no cloud "sleep"/"rest" request. So the rest-mode instruction is delivered over the direct
-control channel (option (a), the `RPCS` teardown) or is inferred by the console when its last
-remote-play member leaves. Still outside Phase 1's scope to chase to the byte level.
+The rest-mode instruction is a frame on the binary control channel (below). There is no cloud call for it
+(`ps5-cloud-session-api.md`).
 
 ## Update (2026-09-05) — how the relay address would reach a client
 
-This document predates the cloud signalling being decoded, which is why it does not say how the client
-learned the relay's address. That is **`[X]`**.
+How a client would learn a relay's address is **`[X]`**.
 
-What is known since: a rendezvous session's candidates come from the console's `OFFER`, and across twelve
-signalling captures the only candidate types that ever appear are `LOCAL`, `STATIC` and `STUN`: no relay
-type. That and this document reconcile if a relay is handed over as the console's ordinary
-candidate, which this document's own central finding supports: the relay is a transparent forwarder at the
-IP level, and "only the destination IP changes". If that is right, a client that connects to whatever the
-`OFFER` names would use a relay without knowing it, and Ripcord may already do so.
+A rendezvous session's candidates come from the console's `OFFER`, and the only candidate types our
+signalling captures hold are `LOCAL`, `STATIC` and `STUN`: no relay type. A relay reconciles with that only
+if it is handed over as the console's ordinary candidate; a client that connects to whatever the `OFFER`
+names would then use it without knowing.
 
-**Untested either way.** Our own off-network session (2026-09-05) was direct, not relayed: our STUN
-reflexive address measured on the console's LAN was the same address the console advertises as its `STATIC`
-candidate, i.e. the home network's public IP, so the client hole-punched straight to it. The vendor
-client's own WAN session (`cap73`, 2026-08-20) reached the console at a public address on UDP 9303 and
-9297. Nothing has yet exercised a path where a direct one was impossible.
+**Untested either way.** Our own off-network session (2026-09-05) was direct: the console's `STATIC`
+candidate was its home network's public address, and the client hole-punched straight to it. The vendor
+client's own WAN session (`cap73`, 2026-08-20) reached the console at a public address on UDP 9303 and 9297.
+Nothing has exercised a path where a direct one was impossible.
 
 ## What's still needed
 
-- Determine what actually identifies a session at the RUDP layer, now that the previously-assumed
-  "connection ID" field is known to be a fixed constant rather than per-session (see correction
-  above) - likely candidates are the still-undecoded sequence/ack-like field, or the session is
-  identified purely by the UDP 5-tuple with no application-layer session token at this layer at
-  all.
-- Decode the `0x06` channel family's payload structure (still encrypted, but its sub-flag/framing
-  pattern could be characterized further, including whether its sub-flag byte behaves like the
-  input channel's slow counter or differently) given how central it appears to be to WAN quality
-  telemetry.
-- ~~The rest-mode instruction at the byte level.~~ **Done** (2026-08-03): it is an empty `0x0050` frame on
-  the binary control channel, acked `0x8050` **[V]**, and not the Takion `DISCONNECT`
-  (`ps5-local-discovery.md`, "LAN wake").
+- Characterize the `0x06` channel family's framing, including whether its sub-flag byte behaves like the
+  input channel's slow counter.
+- The rest-mode instruction is an empty `0x0050` frame on the binary control channel, acked `0x8050` **[V]**,
+  and not the Takion `DISCONNECT` (`ps5-local-discovery.md`, "LAN wake").
 
 *Evidence:* `cap52`.

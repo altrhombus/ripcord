@@ -41,12 +41,11 @@ would be, and neither project has a project reference that could supply one.
 
 Solid arrows are assembly references on the managed side, Swift and Cargo dependencies on the Apple side, and
 ordinary compilation on the ports side. The dotted line is porting, not linking: the C core is ported from
-the engine's protocol, and `.Native` loads the engine as a library. Since 2026-11-30 the Rust engine is the
-reference implementation: its `protocol-lab vectors` generates the known-answer vectors every implementation
-is tested against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The C core checks
-itself against those vectors, and the engine checks itself against our captures. The managed engine is
-gone ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine"): removed on 2026-12-23, it stays in
-git history.
+the engine's protocol, and `.Native` loads the engine as a library. The Rust engine is the reference
+implementation: its `protocol-lab vectors` generates the known-answer vectors every implementation is tested
+against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The C core checks itself
+against those vectors, and the engine checks itself against our captures. There is no managed engine; it is
+in git history ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine").
 
 The ports exist partly as completeness tests for the specification: it has to produce a working
 implementation for someone who wasn't there when it was written. A port contains its platform (video, audio,
@@ -61,11 +60,11 @@ Each top-level folder holds one language's work, so where a file lives says what
 
 | Folder | Language | Holds |
 |---|---|---|
-| `engine/` | Rust | The protocol engine, and since 2026-11-30 the reference implementation ([`engine-plan.md`](engine-plan.md)) |
+| `engine/` | Rust | The protocol engine, and the reference implementation ([`engine-plan.md`](engine-plan.md)) |
 | `clients/windows/` | C# and C++/WinRT | The dotnet client: `src/` (its projects), `tests/`, and `tools/` (ProtocolLab, HidCapture) |
 | `clients/apple/` | Swift | One Xcode project for the Mac, iPhone, iPad and Apple TV clients |
 | `ports/` | C | `libripcord`, the console ports' protocol core, and the ports built on it |
-| `tools/` | Python | Repository tooling: the leak guard, the notices generator, the evidence manifest |
+| `tools/` | Python | Repository tooling: the leak guard, the evidence lint and manifest, the notices generator |
 
 `Ripcord.slnx` and `Directory.Build.props` stay at the root: they are the Windows build's entry points, and
 `$(RipcordRepoRoot)` and the tests' repository-root lookup both key off them.
@@ -82,10 +81,10 @@ What each project is responsible for:
   lookup. No PS knowledge and no cryptography.
 - **`Ripcord.Cloud.Halyard`** — the PSN cloud REST client (OAuth2, console list, session
   create/wake/signaling). Pure HTTPS/JSON.
-- **`Ripcord.Protocol.Halyard.Common`**: the pairing record (the format stored credentials are kept in)
-  and LAN discovery.
-- **`Ripcord.Protocol.Halyard`**: the search and wake clients, console candidates and the account route's
-  cloud half.
+- **`Ripcord.Protocol.Halyard.Common`**: the pairing record (the format stored credentials are kept in),
+  and the search and wake clients.
+- **`Ripcord.Protocol.Halyard`**: the LAN discovery service, console candidates, device identity, the
+  pairing credential store and the account route's cloud half.
 - **`Ripcord.Protocol.Halyard.Native`** — the Rust engine in the dotnet client
   ([`engine-plan.md`](engine-plan.md), Phase 4): the generated bindings, the platform's key agreement for the
   engine (CNG), the load-time layout check, and native implementations of the seams `Ripcord.Presentation`
@@ -95,7 +94,8 @@ What each project is responsible for:
 - **`Ripcord.Media` / `Ripcord.Media.Audio` / `Ripcord.Media.Interop`** — D3D12 video decode/present
   pipeline and WASAPI audio; `.Interop` is the native C++/WinRT half.
 - **`Ripcord.Input` / `Ripcord.Input.Common` / `Ripcord.Input.Interop`** — controller sources
-  (DualSense HID, GameInput via native interop, keyboard), merged into one composite input stream.
+  (DualSense HID, GameInput via native interop, keyboard), merged into one composite input stream. GameInput's
+  runtime ships beside the app.
 - **`Ripcord.Client`** — headless `SessionController`, the app-facing session lifecycle owner (connect,
   reconnect/watchdog, stats) independent of any UI.
 - **`Ripcord.Presentation`** — the portable app layer: view-models, flow state machines, and everything that
@@ -119,16 +119,15 @@ What each project is responsible for:
 
 ## The Rust engine and the Apple clients
 
-[`engine-plan.md`](engine-plan.md), settled 2026-09-25, gives the first-class clients one protocol engine in
-Rust. The Mac moved onto it on 2026-09-26. Since 2026-12-21 it is the only engine the dotnet client runs,
-behind the interfaces `Ripcord.Presentation` defines.
+The first-class clients share one protocol engine, in Rust ([`engine-plan.md`](engine-plan.md)). The dotnet
+client runs it behind the interfaces `Ripcord.Presentation` defines.
 
 - **`engine/`** is a Cargo workspace: `ripcord-proto` (sans-IO, `#![forbid(unsafe_code)]`), `ripcord-net` (the
   `std::net` driver that runs the connect sequence on the caller's thread), `ripcord-ffi` (the C ABI and the only
   crate that uses `unsafe`; its `build.rs` generates `ripcord.h` and `NativeMethods.g.cs`, never committed),
-  `ripcord-kat` (the known-answer runner), `ripcord-diff` (differential tests against the C core) and
-  `hosts/dotnet/` (the .NET harness). [`engine/README.md`](../engine/README.md) has the build and the measured
-  figures.
+  `ripcord-kat` (the known-answer runner), `ripcord-protocol-lab` (the harness, and the vectors' writer),
+  `ripcord-diff` (differential tests against the C core) and `hosts/dotnet/` (the .NET harness).
+  [`engine/README.md`](../engine/README.md) has the build.
 - **`clients/apple`** is one Xcode project for every Apple client. `RipcordKit` is the Swift layer over the
   engine's C ABI (no C type reaches its callers), plus the cloud tier and pairing stores. `RipcordApp/` is the
   Mac app, `RipcordWidgets/` its widgets, `RipcordAppLogic/` its window-free logic (compiled into the app and
@@ -140,14 +139,10 @@ behind the interfaces `Ripcord.Presentation` defines.
 `ports/` holds from-scratch C clients for consoles the .NET stack cannot run on. They share a protocol
 core, `ports/libripcord/`, with each other, and nothing with `clients/` at link time.
 
-`libripcord` was the macOS client's core too until 2026-09-26, when the Mac moved to the Rust engine. It stays
-as the console ports' core, taking fixes and port-driven work.
-
 - **`libripcord`** — the protocol in portable C99: `crypto/`, `halyard/` (the control KDF and the field
   ciphers), `session/`, `discovery/`, `takion/`, `stream/` (A/V framing and Cauchy Reed-Solomon FEC over
   GF(2^8)), `input/`, `net/`, `util/`, plus `tests/` — a host-side known-answer suite that needs no
-  console, no GPU and no hardware. It was not designed as a library: it is what was left when the 3DS port
-  was audited for a second target and 71 of its 88 source files referenced no operating system.
+  console, no GPU and no hardware.
 - **`ports/libripcord/platform/rc_platform.h`** — the seam, and the only header in the core that names an OS:
   a monotonic millisecond clock, a sleep, a high-resolution tick, a CSPRNG. Sockets are not in it; they
   are called as plain BSD names, which needed no seam even on Vita.
@@ -171,11 +166,9 @@ A Vita port exists, built against an older core, and isn't in this tree.
 
 ## The crypto seam pattern
 
-The managed engine put the one piece unsolved at design time (session crypto) behind an interface with two
-implementations: a no-op stub, which let the rest of the pipeline (transport, framing, demux, decode, input)
-be built and tested independently of the crypto research, and the real one. Swapping stub for real was a DI
-change. That code is gone with the managed engine; the pattern stands. When extending the protocol stack,
-prefer seam-and-stub over coupling new work to not-yet-solved crypto.
+Put a piece that is unsolved at design time behind an interface with two implementations: a no-op stub,
+which lets the rest of the pipeline be built and tested without it, and the real one, swapped in by DI. When
+extending the protocol stack, prefer seam-and-stub over coupling new work to not-yet-solved crypto.
 
 ## The app layer: four rules
 
@@ -193,7 +186,7 @@ for each lives in the file that implements it; what follows is what you have to 
    point; view-models never marshal at their call sites. Every field is therefore read and written on the
    dispatcher thread alone. `Mutate` runs inline when already on that thread and **posts otherwise** — so
    anything a posted closure reads is read *later*. Decide freshness questions synchronously and capture the
-   answer; a guard evaluated inside a posted closure is a bug, and has been twice.
+   answer; a guard evaluated inside a posted closure is a bug.
    *The one lock in the layer is at its boundary, not inside it:* `ScanSink` in `RipcordAppServices`
    accumulates `IObserver` callbacks that arrive off the dispatcher thread, so the "one thread only" premise
    does not hold for it and a lock is the correct answer. That exception is named here so the rule stays
@@ -201,7 +194,7 @@ for each lives in the file that implements it; what follows is what you have to 
    *Outside the layer,* where the UI thread meets a device or session thread (`SimpleObservable`,
    `CompositeControllerSource`, `MergedInputSource`, `Subject`), the guard is `SpinGate`, never `lock`. A
    contended `lock` on the WinUI UI thread waits in `CoWaitForMultipleHandles`, which pumps messages, and XAML
-   re-entered that way fails fast with a stowed `E_UNEXPECTED`. That was the 2026-09-30 start-up crash.
+   re-entered that way fails fast with a stowed `E_UNEXPECTED`.
 3. **A device gets a seam; data does not.** Anything touching a GPU, a driver, a presenter or a native handle
    is reached through an interface implemented in the front end (`IVideoPipelineStats`,
    `IVideoCapabilitiesProbe`, `IConsoleReachabilityProbe`, `IConsoleScanner`, `IConsoleRegistrar`,
@@ -224,8 +217,8 @@ for each lives in the file that implements it; what follows is what you have to 
 
 `Halyard` replaces Sony's product name and is our invention. `Takion` and `Senkusha` are **Sony's own
 internal codenames**, recovered from strings in our own copy of the vendor binary — not names we coined. They
-are retained deliberately as protocol terminology: they are load-bearing in namespaces, ~10 class names, and
-assembly names, and renaming them buys little once their provenance is stated. **This is a stated exception
+are retained deliberately as protocol terminology: the engine's and the C core's modules carry them, and
+renaming them buys little once their provenance is stated. **This is a stated exception
 to the "never the vendor's own symbol/string names" rule** in [`docs/protocol/README.md`](protocol/README.md)
 — the rule still governs everything else. Do not extend the exception without recording it here.
 

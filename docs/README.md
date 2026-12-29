@@ -18,7 +18,7 @@ topic, so several cover the same subject from different angles.
 | What does the Mac app look like, and what decides that? | [`clients/apple/DESIGN.md`](../clients/apple/DESIGN.md) |
 | How do I build, test and release the Mac app? | [`clients/apple/README.md`](../clients/apple/README.md) |
 | Which protocol engine does each client run, and how does the project get to one? | [`engine-plan.md`](engine-plan.md) |
-| How do I build and test the Rust engine, and where does it differ from .NET and C? | [`engine/README.md`](../engine/README.md) |
+| How do I build and test the Rust engine, what does it decide, and what is its C ABI? | [`engine/README.md`](../engine/README.md) |
 | What did the engine's measurement runs show? | [`engine/BRINGUP.md`](../engine/BRINGUP.md) |
 | **What is left to do?** | [`ROADMAP.md`](../ROADMAP.md) |
 | **What are the sources behind each part of the spec?** | [`protocol-research-log.md`](protocol-research-log.md) |
@@ -68,8 +68,7 @@ may be shared with `clients/`; these answer "what is it, and how do I build it".
 
 `docs/protocol/captures/`, the "captures folder", is gitignored and never published. It holds raw packet
 captures, the working lab notebook with unredacted values, vendor↔ours name mappings, and
-provenance-audit findings. Documents in the published tree cite it by filename so the trail is followable
-by anyone who has their own captures, but its contents do not ship.
+provenance-audit findings. Specs name its files only on their `*Evidence:*` lines, through the index.
 
 **Don't cite commit hashes in these documents.** A hash that no longer resolves looks checkable and isn't.
 Cite a date and a document section instead, and let `git log` find the change. The repository was recreated
@@ -79,6 +78,7 @@ on 2026-11-17 with rewritten history, so hashes and pull request numbers from be
 
 ```
 dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj
 dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
 ```
 
@@ -140,22 +140,3 @@ know, and it runs only where the captures folder exists, which is the owner's ma
   `docs/protocol/captures/leak-allow.tsv`, beside the denylist and just as uncommitted, and takes effect at
   once. `LEAK_GUARD_SHOW=1` makes a refusal name the value on your own terminal, for a line long enough
   that the kind alone does not say which.
-
-## Layout
-
-```
-docs/
-  README.md                    this file
-  architecture.md              how the code is arranged
-  protocol-research-log.md     provenance: the index of evidence the specs cite
-  protocol/                    the wire-protocol specification
-    README.md                  spec index and provenance
-    IMPLEMENTATION.md          build order and definition of done
-    ps5-*.md                   the specification proper
-    dualsense-hid-report.md    controller HID report formats
-    *.proto                    schemas, compiled into the build
-    captures/                  CAPTURES FOLDER — gitignored, never published
-```
-
-Port documentation is not under `docs/`. It lives beside each port in `ports/*/`; see
-[The console ports](#the-console-ports) for why.

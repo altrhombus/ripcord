@@ -2,10 +2,8 @@
 
 Status: draft, from one capture session (see provenance log). Covers the multiplexed streaming
 flow on the console's UDP port 9297. The framing layer (channel, sequence, fragment/frame
-indexing) was recovered in the clear. The media and input payloads are encrypted, and from this
-capture only their sizes and positions are documented; the cipher is specified since (see the note
-below) and both front ends decode the stream. Field meanings marked "tentative" need a second
-capture (ideally with annotated inputs and known content) to confirm.
+indexing) was read in the clear. The media and input payloads are encrypted, and only their sizes and
+positions are documented here. Field meanings marked "tentative" are unconfirmed.
 
 **Which document governs.** `ps5-remoteplay-v1-spec.md` §6.1 is the bit-exact A/V packet header, read
 from our own binary, and its §5 is the packet crypto. Where the tentative framing tables below
@@ -14,9 +12,8 @@ file still adds: the observed channel mix, volumes and rates, the measured eleme
 parameters, and the open items on the up-direction feedback channel.
 
 Source: our own packet capture, on our own LAN, of traffic between a real PS5 and a connected client,
-at IP/port level plus the plaintext framing bytes. Same session as the transport/establishment specs.
-Capture and this document written 2026-07-10. The sources are set out in [`NOTICE`](../../NOTICE);
-each source is recorded in `docs/protocol-research-log.md`.
+at IP/port level plus the plaintext framing bytes, 2026-07-10. Same session as the
+transport/establishment specs.
 
 **Redaction note**: no captured payload bytes, tags, or sequence values are reproduced verbatim.
 Field offsets, sizes, encodings, and observed structural behavior (e.g. "this field stays
@@ -72,9 +69,8 @@ Byte 0 values seen, by direction:
 | `0x05`, `0x01`, `0x03`, `0x08` | Per-channel ACK/feedback (tentative) | few each | Small; likely per-channel acknowledgement |
 
 The feedback channel (up, `0x00` with non-zero sub-flags) is where the client reports reception
-quality back to the console, so it is the one an adaptive bitrate controller needs. It carries small
-periodic reports and occasional large ones (candidate NACK/retransmit-request lists). Worth targeting
-in a follow-up capture with deliberately induced packet loss.
+quality back to the console. It carries small periodic reports and occasional large ones (candidate
+NACK/retransmit-request lists).
 
 ## Video channel (`0x02`) — fragment/frame structure
 
@@ -98,18 +94,17 @@ the wire (≈1409 payload after 42-byte L2/L3/L4 headers, i.e. sized to a ~1400 
 ends with a shorter tail fragment.
 
 **Stream-init packet**: the first video packet of the session was a distinct all-zero/`0xff`-
-patterned packet (not frame data) sent just before frame fragments began. Read as a codec/stream
-configuration packet (parameter sets, e.g. SPS/PPS-equivalent) that a decoder needs before the
-first frame. A receiver must handle this class separately from ordinary fragments. Tentative.
+patterned packet (not frame data) sent just before frame fragments began. Not the parameter sets, the
+first reading here: those arrive in `STREAM_INFO` (below). What it is stays open. A receiver must handle
+this class separately from ordinary fragments. Tentative.
 
 Frame cadence: the audio-tail/short-fragment and frame-index rates are consistent with ~60 frames
 per second, but frame rate should be confirmed against a decode, not inferred from packet timing.
 
 ### The elementary stream itself **[W]**
 
-Measured by parsing the parameter sets out of two decrypted Annex-B dumps written by the 3DS port's
-`dumpvideo=1` path (1,214 and 941 pictures). Both agree exactly, and a single SPS and a single PPS
-serve the whole session in each. "Single" means one distinct pair: it arrives out of band in
+Measured from the parameter sets of two decrypted Annex-B dumps of our own sessions (1,214 and 941
+pictures). Both agree exactly, and a single SPS and a single PPS serve the whole session in each. "Single" means one distinct pair: it arrives out of band in
 `STREAM_INFO` and the demuxer prepends it to keyframes, so a dump can hold repeated copies of it.
 
 | Field | Value | Consequence for a decoder |
@@ -132,17 +127,13 @@ serve the whole session in each. "Single" means one distinct pair: it arrives ou
 | Coded size | 640×368 | Macroblock-aligned; 640×360 displayed, per `ports/ripcord-3ds/HARDWARE-PROBES.md` |
 
 Slices per picture: min 1, max 22, mean 2.0–2.3. The maximum is the IDR picture (one keyframe of
-21–22 slices), while ordinary P-pictures carry one or two. This is consistent with the one-slice-per-MTU
-behaviour recorded in `ports/ripcord-3ds/source/mvdreplay/main.c`, and that file's independent count (941
-pictures, 20 SPS, a 21-NAL first keyframe) reproduces exactly.
+21–22 slices), while ordinary P-pictures carry one or two, consistent with one slice per MTU.
 
 Both dumps are 640×368, so the slice count at higher resolutions is not measured `[X]`. One slice per
 MTU implies it scales with macroblock count (720p is roughly four times the macroblocks), but that is an
-inference, and it matters to anyone parallelising entropy decode across cores. Measurable from a 720p
-dump.
+inference.
 
 IDRs are infrequent: one IDR picture in 1,214, and 89 IDR slices across 941 pictures in the other dump.
-That matches the separately recorded observation of two keyframes in 25 seconds.
 
 This 640×368 H.264 stream declares BT.601 (2026-10-02).
 
@@ -175,8 +166,7 @@ Read from the parameter sets and SEI of our own decrypted dumps (ITU-T H.265).
 Fixed-structure packets, ~310 bytes on the wire, ~87/s, one encrypted audio unit each (1:1
 sequence increments; audio is not fragmented the way video is). The common header (channel, seq)
 is followed by a couple of small index fields and a constant marker, then the encrypted audio
-payload. Codec not identifiable from the ciphertext (PS Remote Play audio is understood publicly to
-be Opus, but this capture cannot confirm that; verify at decode time).
+payload. The codec is Opus; `ps5-remoteplay-v1-spec.md` §6 has the packet's contents.
 
 ## Control / feedback channels (`0x00`)
 
@@ -184,20 +174,13 @@ be Opus, but this capture cannot confirm that; verify at decode time).
   no-op keepalive on the stream, plus a few larger control packets.
 - **Up `0x00` + sub-flags**: the client's reception feedback, described in the channel map above.
 
-These are the reliability/congestion-control plumbing of the stream. Fully decoding the receiver-
-report format is a priority for Phase 4 (adaptive bitrate), less so for a first video-only
-receiver.
+These are the reliability/congestion-control plumbing of the stream.
 
 ## What's still needed
 
-- ~~Confirm channel semantics and the video reassembly fields against an actual decode (decrypt →
-  feed a decoder → verify frame boundaries reconstruct correctly).~~ **Done.** Both front ends decode
-  this stream end to end, and the elementary-stream parameters are measured, not inferred: see
-  [The elementary stream itself](#the-elementary-stream-itself-w). The framing table above remains
-  structural inference from plaintext framing, and the fields marked tentative there are still
-  tentative.
-- Measure slices per picture at 720p. The 640×368 dumps give a mean of 2.0–2.3, and whether that scales
-  with macroblock count decides how far entropy decode can be parallelised on a multi-core port **[X]**.
-- Decode the up-direction feedback/report format (channel `0x00` + sub-flags), needed for
-  adaptive bitrate; capture with induced loss to force NACK/report variety.
+- The framing tables above remain structural inference from plaintext framing, and the fields marked
+  tentative there are still tentative.
+- Measure slices per picture at 720p. The 640×368 dumps give a mean of 2.0–2.3; whether that scales with
+  macroblock count is **[X]**.
+- Decode the up-direction feedback/report format (channel `0x00` + sub-flags).
 - Nail down the offset-2 counter and offset-3 tag semantics (shared with the input packet header).
