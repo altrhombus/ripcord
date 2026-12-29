@@ -100,13 +100,6 @@ public sealed partial class AboutPage : Page
         {
             SetStatus(ControllersStatus, ControllersStatusIcon, ControllersStatusText, RowTone.Caution, Strings.About_GameInputMissing);
             ControllersNoteText.Visibility = Visibility.Visible;
-
-            // Offered only when the installer shipped beside the app.
-            if (File.Exists(Path.Combine(AppContext.BaseDirectory, GameInputInstaller)))
-            {
-                InstallGameInputButton.Content = Strings.About_InstallGameInput;
-                InstallGameInputButton.Visibility = Visibility.Visible;
-            }
             Record("Xbox controllers", "GameInput not installed");
         }
     }
@@ -295,11 +288,6 @@ public sealed partial class AboutPage : Page
 
     private void OnGetHevcClick(object sender, RoutedEventArgs e)
         => Open("ms-windows-store://search/?query=HEVC%20Video%20Extensions");
-
-    private void OnInstallGameInputClick(object sender, RoutedEventArgs e)
-        => Open(Path.Combine(AppContext.BaseDirectory, GameInputInstaller));
-
-    private const string GameInputInstaller = "GameInputRedist.msi";
 
     private static void Open(string target)
     {

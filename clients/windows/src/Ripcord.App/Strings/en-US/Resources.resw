@@ -49,7 +49,7 @@
     <comment>Static text on the About page.</comment>
   </data>
   <data name="AboutPage_ControllersNotInstalledNote.Text" xml:space="preserve">
-    <value>Install it once, then restart Ripcord. A DualSense works without it.</value>
+    <value>Run GameInputRedist.msi from the Ripcord folder once, then restart Ripcord. A DualSense works without it.</value>
     <comment>Shown on the About page when Microsoft's GameInput runtime is missing. GameInputRedist.msi is a file name - do not translate.</comment>
   </data>
   <data name="AboutPage_HevcStatusChecking.Text" xml:space="preserve">

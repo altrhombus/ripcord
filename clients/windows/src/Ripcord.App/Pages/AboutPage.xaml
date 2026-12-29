@@ -416,11 +416,6 @@
                                 TextWrapping="Wrap"
                                 Visibility="Collapsed"
                                 x:Uid="AboutPage_ControllersNotInstalledNote" />
-                            <Button
-                                x:Name="InstallGameInputButton"
-                                Margin="0,4,0,0"
-                                Click="OnInstallGameInputClick"
-                                Visibility="Collapsed" />
                         </StackPanel>
 
                         <Border
