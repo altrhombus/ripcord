@@ -36,7 +36,7 @@
     <value>Checking…</value>
     <comment>Static text on the About page.</comment>
   </data>
-  <data name="AboutPage_DecodePillChecking.Text" xml:space="preserve">
+  <data name="AboutPage_DecodeStatusChecking.Text" xml:space="preserve">
     <value>Checking…</value>
     <comment>Static text on the About page.</comment>
   </data>
@@ -44,7 +44,7 @@
     <value>Xbox controllers</value>
     <comment>Static text on the About page: the row saying whether Xbox controllers can work on this PC.</comment>
   </data>
-  <data name="AboutPage_ControllersPillChecking.Text" xml:space="preserve">
+  <data name="AboutPage_ControllersStatusChecking.Text" xml:space="preserve">
     <value>Checking…</value>
     <comment>Static text on the About page.</comment>
   </data>
@@ -52,7 +52,7 @@
     <value>Run GameInputRedist.msi from the Ripcord folder once, then restart Ripcord. A DualSense works without it.</value>
     <comment>Shown on the About page when Microsoft's GameInput runtime is missing. GameInputRedist.msi is a file name - do not translate.</comment>
   </data>
-  <data name="AboutPage_HevcPillChecking.Text" xml:space="preserve">
+  <data name="AboutPage_HevcStatusChecking.Text" xml:space="preserve">
     <value>Checking…</value>
     <comment>Static text on the About page.</comment>
   </data>
@@ -101,7 +101,7 @@
     <comment>Name on the About page.</comment>
   </data>
   <data name="AboutPage_RemotePlayWindowsDirect.Text" xml:space="preserve">
-    <value>Play your PlayStation on Windows 11, at home or over the internet, decoded on the GPU.</value>
+    <value>Play your PlayStation on Windows 11, at home or over the internet.</value>
     <comment>Static text on the About page. Windows is a product or standard name - do not translate.</comment>
   </data>
   <data name="AboutPage_ReportIssueGithub.AutomationProperties.Name" xml:space="preserve">

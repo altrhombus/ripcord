@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -92,12 +93,12 @@ public sealed partial class AboutPage : Page
 
         if (available)
         {
-            SetPill(ControllersPill, ControllersPillIcon, ControllersPillText, PillTone.Success, Strings.About_Ready);
+            SetStatus(ControllersStatus, ControllersStatusIcon, ControllersStatusText, RowTone.Success, Strings.About_Ready);
             Record("Xbox controllers", "GameInput installed");
         }
         else
         {
-            SetPill(ControllersPill, ControllersPillIcon, ControllersPillText, PillTone.Caution, Strings.About_GameInputMissing);
+            SetStatus(ControllersStatus, ControllersStatusIcon, ControllersStatusText, RowTone.Caution, Strings.About_GameInputMissing);
             ControllersNoteText.Visibility = Visibility.Visible;
             Record("Xbox controllers", "GameInput not installed");
         }
@@ -114,10 +115,10 @@ public sealed partial class AboutPage : Page
         if (probe.Failure is { } failure)
         {
             // A failed probe is itself a diagnostic: report it, not "not available".
-            SetPill(DecodePill, DecodePillIcon, DecodePillText, PillTone.Caution, Strings.About_CouldntCheck);
+            SetStatus(DecodeStatus, DecodeStatusIcon, DecodeStatusText, RowTone.Caution, Strings.About_CouldntCheck);
             DecodeNoteText.Text = failure;
             DecodeNoteText.Visibility = Visibility.Visible;
-            SetPill(HevcPill, HevcPillIcon, HevcPillText, PillTone.Caution, Strings.About_CouldntCheck);
+            SetStatus(HevcStatus, HevcStatusIcon, HevcStatusText, RowTone.Caution, Strings.About_CouldntCheck);
             Record("Video decoding", $"could not be checked: {failure}");
             Record("HEVC", "could not be checked");
             return;
@@ -125,12 +126,12 @@ public sealed partial class AboutPage : Page
 
         if (probe.HardwareDecode)
         {
-            SetPill(DecodePill, DecodePillIcon, DecodePillText, PillTone.Success, Strings.About_HardwareAccelerated);
+            SetStatus(DecodeStatus, DecodeStatusIcon, DecodeStatusText, RowTone.Success, Strings.About_HardwareAccelerated);
             Record("Video decoding", "hardware accelerated");
         }
         else
         {
-            SetPill(DecodePill, DecodePillIcon, DecodePillText, PillTone.Caution, Strings.About_SoftwareFallback);
+            SetStatus(DecodeStatus, DecodeStatusIcon, DecodeStatusText, RowTone.Caution, Strings.About_SoftwareFallback);
             DecodeNoteText.Text = Strings.About_SoftwareFallbackNote;
             DecodeNoteText.Visibility = Visibility.Visible;
             Record("Video decoding", "no hardware support reported");
@@ -138,13 +139,15 @@ public sealed partial class AboutPage : Page
 
         if (probe.Hevc)
         {
-            SetPill(HevcPill, HevcPillIcon, HevcPillText, PillTone.Success, Strings.About_Available);
+            SetStatus(HevcStatus, HevcStatusIcon, HevcStatusText, RowTone.Success, Strings.About_Available);
             Record("HEVC", "available");
         }
         else
         {
-            // Not a fault: HEVC is optional and H.264 is the default, so the pill is neutral.
-            SetPill(HevcPill, HevcPillIcon, HevcPillText, PillTone.Neutral, Strings.About_NotInstalled);
+            // Not a fault: HEVC is optional and H.264 is the default, so the row is neutral.
+            SetStatus(HevcStatus, HevcStatusIcon, HevcStatusText, RowTone.Neutral, Strings.About_NotInstalled);
+            GetHevcButton.Content = Strings.About_GetHevc;
+            GetHevcButton.Visibility = Visibility.Visible;
             Record("HEVC", "not installed");
         }
     }
@@ -254,7 +257,7 @@ public sealed partial class AboutPage : Page
         return $"{name} · build {build}";
     }
 
-    private enum PillTone
+    private enum RowTone
     {
         Neutral,
         Success,
@@ -262,31 +265,40 @@ public sealed partial class AboutPage : Page
     }
 
     /// <summary>
-    /// Colours a status pill from the system fill palette. The brushes are resolved in code, so a theme change
-    /// while the page is open leaves them stale until the next navigation.
+    /// Sets a status row: an icon in the tone's colour and a plain sentence. The brush is resolved in code, so
+    /// a theme change while the page is open leaves it stale until the next navigation.
     /// </summary>
-    private static void SetPill(Border pill, FontIcon icon, TextBlock label, PillTone tone, string text)
+    private static void SetStatus(Border row, FontIcon icon, TextBlock label, RowTone tone, string text)
     {
-        (string background, string foreground, string glyph) = tone switch
+        (string foreground, string glyph) = tone switch
         {
-            PillTone.Success => ("SystemFillColorSuccessBackgroundBrush", "SystemFillColorSuccessBrush", CheckGlyph),
-            PillTone.Caution => ("SystemFillColorCautionBackgroundBrush", "SystemFillColorCautionBrush", WarningGlyph),
-            _ => ("ControlFillColorDefaultBrush", "TextFillColorSecondaryBrush", AbsentGlyph),
+            RowTone.Success => ("SystemFillColorSuccessBrush", CheckGlyph),
+            RowTone.Caution => ("SystemFillColorCautionBrush", WarningGlyph),
+            _ => ("TextFillColorSecondaryBrush", AbsentGlyph),
         };
-
-        if (LookupBrush(background) is { } backgroundBrush)
-        {
-            pill.Background = backgroundBrush;
-        }
 
         if (LookupBrush(foreground) is { } foregroundBrush)
         {
             icon.Foreground = foregroundBrush;
-            label.Foreground = foregroundBrush;
         }
 
         icon.Glyph = glyph;
         label.Text = text;
+    }
+
+    private void OnGetHevcClick(object sender, RoutedEventArgs e)
+        => Open("ms-windows-store://search/?query=HEVC%20Video%20Extensions");
+
+    private static void Open(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Ripcord] opening {target} failed: {ex.Message}");
+        }
     }
 
     /// <summary>A theme brush by key, or null if the platform does not define it.</summary>

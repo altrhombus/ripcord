@@ -1498,4 +1498,8 @@ think the claim above it is conditional.</comment>
     <value>Share button</value>
     <comment>Screen-reader name of that button.</comment>
   </data>
+  <data name="About_GetHevc" xml:space="preserve">
+    <value>Get HEVC Video Extensions</value>
+    <comment>Button on the About page: opens a Microsoft Store search. HEVC Video Extensions is a product name.</comment>
+  </data>
 </root>

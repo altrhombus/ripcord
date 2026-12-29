@@ -165,18 +165,19 @@
                                     Margin="0,6,0,0"
                                     Orientation="Horizontal"
                                     Spacing="8">
-                                    <Border Style="{StaticResource RipcordChipStyle}">
-                                        <TextBlock
-                                            x:Name="VersionText"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            x:Uid="AboutPage_Version" />
-                                    </Border>
-                                    <Border Style="{StaticResource RipcordChipStyle}">
-                                        <TextBlock
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            x:Uid="AboutPage_Apache" />
-                                    </Border>
+                                    <TextBlock
+                                        x:Name="VersionText"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        x:Uid="AboutPage_Version" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="·" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        x:Uid="AboutPage_Apache" />
                                 </StackPanel>
 
                                 <StackPanel
@@ -321,21 +322,18 @@
                             Margin="0,9,16,9"
                             VerticalAlignment="Center"
                             Spacing="4">
-                            <!--  Pills, not sentences: a pass/fail fact, readable at a glance.  -->
                             <Border
-                                x:Name="DecodePill"
-                                HorizontalAlignment="Left"
-                                CornerRadius="{StaticResource RipcordPillCornerRadius}"
-                                Padding="10,2">
+                                x:Name="DecodeStatus"
+                                HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon
-                                        x:Name="DecodePillIcon"
+                                        x:Name="DecodeStatusIcon"
                                         FontSize="{ThemeResource RipcordIconSizeCaption}"
                                         Glyph="&#xE72C;" />
                                     <TextBlock
-                                        x:Name="DecodePillText"
-                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                        x:Uid="AboutPage_DecodePillChecking" />
+                                        x:Name="DecodeStatusText"
+                                        Style="{StaticResource BodyTextBlockStyle}"
+                                        x:Uid="AboutPage_DecodeStatusChecking" />
                                 </StackPanel>
                             </Border>
                             <TextBlock
@@ -355,26 +353,31 @@
                             Grid.Row="8"
                             Style="{StaticResource RipcordDetailLabelStyle}"
                             x:Uid="AboutPage_Hevc" />
-                        <Border
-                            x:Name="HevcPill"
+                        <StackPanel
                             Grid.Row="8"
                             Grid.Column="1"
                             Margin="0,9,16,9"
-                            HorizontalAlignment="Left"
                             VerticalAlignment="Center"
-                            CornerRadius="{StaticResource RipcordPillCornerRadius}"
-                            Padding="10,2">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon
-                                    x:Name="HevcPillIcon"
-                                    FontSize="{ThemeResource RipcordIconSizeCaption}"
-                                    Glyph="&#xE72C;" />
-                                <TextBlock
-                                    x:Name="HevcPillText"
-                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                    x:Uid="AboutPage_HevcPillChecking" />
-                            </StackPanel>
-                        </Border>
+                            Spacing="8">
+                            <Border
+                                x:Name="HevcStatus"
+                                HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon
+                                        x:Name="HevcStatusIcon"
+                                        FontSize="{ThemeResource RipcordIconSizeCaption}"
+                                        Glyph="&#xE72C;" />
+                                    <TextBlock
+                                        x:Name="HevcStatusText"
+                                        Style="{StaticResource BodyTextBlockStyle}"
+                                        x:Uid="AboutPage_HevcStatusChecking" />
+                                </StackPanel>
+                            </Border>
+                            <Button
+                                x:Name="GetHevcButton"
+                                Click="OnGetHevcClick"
+                                Visibility="Collapsed" />
+                        </StackPanel>
 
                         <Border
                             Grid.Row="9"
@@ -393,19 +396,17 @@
                             Spacing="4">
                             <!--  Xbox pads go through GameInput, and without its runtime they are never seen. A DualSense doesn't need it.  -->
                             <Border
-                                x:Name="ControllersPill"
-                                HorizontalAlignment="Left"
-                                CornerRadius="{StaticResource RipcordPillCornerRadius}"
-                                Padding="10,2">
+                                x:Name="ControllersStatus"
+                                HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon
-                                        x:Name="ControllersPillIcon"
+                                        x:Name="ControllersStatusIcon"
                                         FontSize="{ThemeResource RipcordIconSizeCaption}"
                                         Glyph="&#xE72C;" />
                                     <TextBlock
-                                        x:Name="ControllersPillText"
-                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                        x:Uid="AboutPage_ControllersPillChecking" />
+                                        x:Name="ControllersStatusText"
+                                        Style="{StaticResource BodyTextBlockStyle}"
+                                        x:Uid="AboutPage_ControllersStatusChecking" />
                                 </StackPanel>
                             </Border>
                             <TextBlock
