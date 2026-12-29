@@ -700,6 +700,7 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         }
         catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[Ripcord] account pairing availability failed: {ex.Message}");
             return new AccountPairingAvailability(false, Strings.Pairing_AccountUnavailable);
         }
     }
@@ -792,6 +793,8 @@ public sealed class AddConsoleFlow : ObservableState<AddConsoleFlowState>, IAsyn
         }
         catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[Ripcord] the console scan failed: {ex.Message}");
+
             // Decided now, not inside the posted closure.
             bool faultedScanIsCurrent = ReferenceEquals(_scanCts, cts);
             Mutate(() =>
