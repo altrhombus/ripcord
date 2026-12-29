@@ -35,6 +35,44 @@
                 <TextBlock x:Uid="SettingsPage_Settings" Style="{StaticResource RipcordPageTitleStyle}" />
 
 
+                <!--
+                    ============ Account ============
+
+                    First, where Windows Settings puts yours. Signing in is optional, and the signed-out card's
+                    own text says so. Another service's account is another card in this section.
+                -->
+                <StackPanel Spacing="4">
+                    <TextBlock x:Uid="SettingsPage_Account" Style="{StaticResource RipcordSectionHeaderStyle}" />
+
+                    <tk:SettingsCard x:Uid="SettingsPage_PlaystationNetwork" x:Name="AccountCard">
+                        <tk:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE77B;" />
+                        </tk:SettingsCard.HeaderIcon>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ProgressRing x:Name="AccountBusy" Width="20" Height="20" IsActive="False" />
+                            <Button x:Uid="SettingsPage_SignIn" x:Name="SignInButton" />
+                            <Button x:Uid="SettingsPage_SignOut" x:Name="SignOutButton" Visibility="Collapsed" />
+                        </StackPanel>
+                    </tk:SettingsCard>
+
+                    <!--  Each shown only when there is something to say: this bar for an error, the expander below for the account's console list.  -->
+                    <InfoBar
+                        x:Name="AccountError"
+                        IsOpen="False"
+                        IsClosable="False"
+                        Severity="Warning" />
+
+                    <tk:SettingsExpander
+                        x:Name="CloudConsolesExpander"
+                        Visibility="Collapsed"
+                        x:Uid="SettingsPage_ConsolesAccount">
+                        <tk:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE7F4;" />
+                        </tk:SettingsExpander.HeaderIcon>
+                    </tk:SettingsExpander>
+                </StackPanel>
+
                 <!--  ============ Picture ============  -->
                 <StackPanel Spacing="4">
                     <TextBlock x:Uid="SettingsPage_Picture" Style="{StaticResource RipcordSectionHeaderStyle}" />
@@ -226,44 +264,6 @@
                             MinWidth="180"
                             x:Uid="SettingsPage_ShowConnectionDiagnostics" />
                     </tk:SettingsCard>
-                </StackPanel>
-
-                <!--
-                    ============ Account ============
-
-                    Not first: LAN play against a paired console needs no account, and a page that opens on a
-                    sign-in prompt makes an optional account read as a prerequisite.
-                -->
-                <StackPanel Spacing="4">
-                    <TextBlock x:Uid="SettingsPage_Account" Style="{StaticResource RipcordSectionHeaderStyle}" />
-
-                    <tk:SettingsCard x:Uid="SettingsPage_PlaystationNetwork" x:Name="AccountCard">
-                        <tk:SettingsCard.HeaderIcon>
-                            <FontIcon Glyph="&#xE77B;" />
-                        </tk:SettingsCard.HeaderIcon>
-
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <ProgressRing x:Name="AccountBusy" Width="20" Height="20" IsActive="False" />
-                            <Button x:Uid="SettingsPage_SignIn" x:Name="SignInButton" />
-                            <Button x:Uid="SettingsPage_SignOut" x:Name="SignOutButton" Visibility="Collapsed" />
-                        </StackPanel>
-                    </tk:SettingsCard>
-
-                    <!--  Each shown only when there is something to say: this bar for an error, the expander below for the account's console list.  -->
-                    <InfoBar
-                        x:Name="AccountError"
-                        IsOpen="False"
-                        IsClosable="False"
-                        Severity="Warning" />
-
-                    <tk:SettingsExpander
-                        x:Name="CloudConsolesExpander"
-                        Visibility="Collapsed"
-                        x:Uid="SettingsPage_ConsolesAccount">
-                        <tk:SettingsExpander.HeaderIcon>
-                            <FontIcon Glyph="&#xE7F4;" />
-                        </tk:SettingsExpander.HeaderIcon>
-                    </tk:SettingsExpander>
                 </StackPanel>
 
                 <!--  ============ Advanced ============  -->

@@ -450,7 +450,7 @@ name.</comment>
     <comment>Shown when interactive sign-in fails. {0} is the system error message.</comment>
   </data>
   <data name="Account_SignInPitch" xml:space="preserve">
-    <value>Sign in to pair without typing your account ID, and to see consoles that aren't on this network.</value>
+    <value>Optional. Sign in to play away from home and to pair a console without a code.</value>
     <comment>Body of the account panel before signing in - why signing in is worth it.</comment>
   </data>
   <data name="Account_SignInUnavailableBody" xml:space="preserve">
