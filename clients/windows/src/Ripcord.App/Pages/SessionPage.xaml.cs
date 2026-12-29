@@ -1058,8 +1058,27 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         }
     }
 
+    /// <summary>Whether the session scope is on top: nothing in the app covers the stream.</summary>
+    private bool _scopeForwards;
+
+    /// <summary>Whether the app's window is the active one.</summary>
+    private bool _windowActive = true;
+
     private void SetForwarding(bool on)
     {
+        _scopeForwards = on;
+        ApplyForwarding();
+    }
+
+    /// <summary>
+    /// Input goes to the console only while the stream is uncovered and the window is active. A pad is read
+    /// whether or not the window has focus, so without the second condition it would steer the console from
+    /// behind another application.
+    /// </summary>
+    private void ApplyForwarding()
+    {
+        bool on = _scopeForwards && _windowActive;
+
         if (_controller is not null)
         {
             _controller.SuspendInputForwarding = !on;
@@ -2216,13 +2235,17 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         e.Handled = bound && KeysGoToTheConsole;
     }
 
-    /// <summary>Release every held key when the window is deactivated (see the subscription for why).</summary>
+    /// <summary>
+    /// Stop input reaching the console while the window is inactive, and release every held key and virtual
+    /// button (see the subscription for why).
+    /// </summary>
     private void OnWindowActivated(object sender, WindowActivatedEventArgs e)
     {
-        if (e.WindowActivationState == WindowActivationState.Deactivated)
-        {
-            _inputSource?.ReleaseAllKeys();
+        _windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+        ApplyForwarding();
 
+        if (!_windowActive)
+        {
             // As for the keys: a virtual button held when focus left would stay asserted.
             _virtualButtonsHeld = ControllerButtons.None;
             _inputSource?.ReleaseVirtualButtons();
