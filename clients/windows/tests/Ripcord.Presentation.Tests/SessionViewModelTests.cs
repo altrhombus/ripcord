@@ -383,23 +383,6 @@ public class SessionViewModelTests
         Assert.Contains("raise it for more", vm.State.Diagnostics.Reason);
     }
 
-    // ---- capability pills ----------------------------------------------------------------------
-
-    [Fact]
-    public void Pills_HdrOutput_IsTheOnlyThingThatLightsTheHdrPill()
-    {
-        // A PQ stream does not light the pill. Only HDR output does.
-        (SessionViewModel vm, FakePipeline pipeline, _) = Build();
-        pipeline.Snapshot = new VideoPipelineSnapshot(
-            DecodedFrames: 60, PresentedFrames: 60, QueueDepth: 0, PipelineLatencyMs: 8, DecodeMode: 2,
-            Decoder: "HEVC (PQ transfer)", IsHdrOutput: false, IsTenBit: true);
-
-        vm.Sample(Live());
-
-        Assert.DoesNotContain(vm.State.Diagnostics.CapabilityPills, p => p.Label == "HDR");
-        Assert.Contains(vm.State.Diagnostics.CapabilityPills, p => p.Label == "10-bit");
-    }
-
     // ---- the tone-map's peak row -----------------------------------------------------------------
 
     [Fact]
@@ -427,26 +410,6 @@ public class SessionViewModelTests
         vm.Sample(Live());
 
         Assert.Equal(string.Empty, vm.State.Diagnostics.ToneMapPeak);
-    }
-
-    [Fact]
-    public void Pills_AreTheSameInstanceWhileTheSetIsUnchanged()
-    {
-        // A fresh list every tick would fail record equality and report a state change every tick.
-        (SessionViewModel vm, FakePipeline pipeline, TestClock clock) = Build();
-        var snapshot = new VideoPipelineSnapshot(
-            DecodedFrames: 60, PresentedFrames: 60, QueueDepth: 0, PipelineLatencyMs: 8, DecodeMode: 2,
-            Decoder: "HEVC", IsHdrOutput: true);
-
-        pipeline.Snapshot = snapshot;
-        vm.Sample(Live());
-        IReadOnlyList<CapabilityPill> first = vm.State.Diagnostics.CapabilityPills;
-
-        clock.Advance(TimeSpan.FromMilliseconds(500));
-        pipeline.Snapshot = snapshot with { DecodedFrames = 90, PresentedFrames = 90 };
-        vm.Sample(Live());
-
-        Assert.Same(first, vm.State.Diagnostics.CapabilityPills);
     }
 
     // ---- adaptive quality ----------------------------------------------------------------------

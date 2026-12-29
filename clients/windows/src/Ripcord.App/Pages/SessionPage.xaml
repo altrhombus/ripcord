@@ -304,12 +304,12 @@
                         TextWrapping="Wrap"
                         VerticalAlignment="Center" />
                     <!--
-                        The route deeper, named for the input the player is holding. A pad gets no pill:
+                        The route deeper, named for the input the player is holding. A pad gets none:
                         nothing in the stream layer takes gamepad input.
                     -->
                     <Border
-                        x:Name="AlertKeyPill"
-                        Style="{StaticResource RipcordPillStyle}"
+                        x:Name="AlertKeyCap"
+                        Style="{StaticResource RipcordKeyCapStyle}"
                         VerticalAlignment="Center">
                         <TextBlock
                             x:Uid="SessionPage_AlertMoreKey"
@@ -317,8 +317,8 @@
                     </Border>
 
                     <Border
-                        x:Name="AlertTapPill"
-                        Style="{StaticResource RipcordPillStyle}"
+                        x:Name="AlertTapCap"
+                        Style="{StaticResource RipcordKeyCapStyle}"
                         VerticalAlignment="Center"
                         Visibility="Collapsed">
                         <TextBlock
@@ -419,15 +419,6 @@
                             <TextBlock x:Uid="SessionPage_SummaryLoss" Style="{StaticResource RipcordSubtleCaptionStyle}" />
                         </StackPanel>
                     </StackPanel>
-
-                    <!--  What the picture is getting. Only what is in use, never the absence of something.  -->
-                    <ItemsControl x:Name="SummaryPills" Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
 
                     <!--  Going deeper is a visible control, which a pad or a touchscreen can reach.  -->
                     <Button
@@ -734,19 +725,6 @@
                                     TextAlignment="Right" />
                             </StackPanel>
                         </Grid>
-
-                        <!--  Capability pills: what is in use, and worth knowing.  -->
-                        <ItemsControl x:Name="CapabilityPills">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <!--
-                                        A plain horizontal StackPanel, because it sizes each pill to its content.
-                                        VariableSizedWrapGrid lays out uniform cells and ellipsises the labels.
-                                    -->
-                                    <StackPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
                 </StackPanel>
 
                 <StackPanel x:Name="DiagGroupTarget" Grid.Row="1" Spacing="14">

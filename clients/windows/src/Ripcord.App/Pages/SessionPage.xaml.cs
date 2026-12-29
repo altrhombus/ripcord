@@ -97,12 +97,6 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
     private readonly D3D12VideoPipelineStats _pipelineStats = new();
     private readonly SessionViewModel _viewModel;
 
-    // What Render last applied, so the capability pills are rebuilt only when the set changes.
-    private string _renderedPillSignature = string.Empty;
-
-    private string _renderedSummaryPillSignature = string.Empty;
-
-
     private StreamWriter? _trace;
 
     private string? _tracePath;
@@ -796,8 +790,8 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
             RenderHealthDot(AlertDot, s.Diagnostics.HealthLevel);
 
             // Named for the input in the player's hands. A pad gets neither pill: it has no route out of rung 1.
-            AlertKeyPill.Visibility = Vis(s.AlertHint == AlertHint.Key);
-            AlertTapPill.Visibility = Vis(s.AlertHint == AlertHint.Tap);
+            AlertKeyCap.Visibility = Vis(s.AlertHint == AlertHint.Key);
+            AlertTapCap.Visibility = Vis(s.AlertHint == AlertHint.Tap);
         }
 
         // The rung in the state is the one source of truth for how much of the HUD is up. The decoded size is
@@ -840,8 +834,6 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         // Resolution and bitrate have no threshold; only frames and loss can be wrong by themselves.
         ApplySeverity(SummaryFpsText, d.FramesSeverity);
         ApplySeverity(SummaryLossText, d.LossSeverity);
-
-        RenderPills(SummaryPills, d, ref _renderedSummaryPillSignature);
     }
 
     /// <summary>Paint a value with its severity, or leave it in the default foreground when it is fine.</summary>
@@ -867,7 +859,6 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         HeroResolutionText.Text = d.HeroResolution;
         HeroFpsText.Text = d.HeroFps;
         HeroBitrateText.Text = d.HeroBitrate;
-        RenderCapabilityPills(d);
         DecoderText.Text = d.Decoder;
 
         RequestedText.Text = d.Requested;
@@ -893,42 +884,6 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         HealthText.Text = d.Health;
         HealthTipText.Text = d.HealthTip;
         RenderHealthDot(HealthDot, d.HealthLevel);
-    }
-
-    /// <summary>Rebuild the full panel's pill row when the set has changed.</summary>
-    private void RenderCapabilityPills(SessionDiagnosticsState d)
-        => RenderPills(CapabilityPills, d, ref _renderedPillSignature);
-
-    /// <summary>
-    /// Rebuild a pill row, only when the set has changed. The cached signature belongs to the target: two rungs
-    /// show the same pills, and a shared cache would let one convince the other it was up to date.
-    /// </summary>
-    private static void RenderPills(ItemsControl target, SessionDiagnosticsState d, ref string cachedSignature)
-    {
-        if (d.CapabilityPillSignature == cachedSignature)
-        {
-            return;
-        }
-
-        cachedSignature = d.CapabilityPillSignature;
-        target.Items.Clear();
-
-        foreach (CapabilityPill pill in d.CapabilityPills)
-        {
-            target.Items.Add(new Border
-            {
-                // Application.Current.Resources, not this page's: the pill styles are app-level.
-                Style = (Style)Application.Current.Resources[
-                    pill.Accent ? "RipcordAccentPillStyle" : "RipcordPillStyle"],
-                Margin = new Thickness(0, 0, 6, 0),
-                Child = new TextBlock
-                {
-                    Text = pill.Label,
-                    Style = (Style)Application.Current.Resources[
-                        pill.Accent ? "RipcordAccentPillTextStyle" : "RipcordPillTextStyle"],
-                },
-            });
-        }
     }
 
     /// <summary>
