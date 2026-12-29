@@ -171,6 +171,7 @@ clause of "not described" marks a name the specs cite that was never described i
 | `run-2026-12-16a` | 2026-12-16 | dotnet client, Rust engine | the engine's PIN registration against a PS5 and a PS4 |
 | `run-2026-12-16b` | 2026-12-16 | not recorded | arm probes sent to a PS5 and a PS4 from several source ports, then TCP connects without a probe |
 | `run-2026-12-28` | 2026-12-28 | dotnet client, Rust engine | LAN sessions with a PS5, a PS4 Pro and a PS4 that is not a Pro, each console's server type logged |
+| `run-2026-12-28b` | 2026-12-28 | ProtocolLab | `profile`: the account's profile asked for its avatar alone, and the image fetched |
 
 ## Public references
 

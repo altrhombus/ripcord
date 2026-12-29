@@ -59,6 +59,7 @@ public static class AccountSignIn
         }
 
         await account.LoadConsolesAsync();
+        await account.LoadAvatarAsync();
 
         return AccountSignInResult.Succeeded;
     }

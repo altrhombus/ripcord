@@ -156,6 +156,25 @@ public class AccountViewModelTests
     }
 
     [Fact]
+    public async Task LoadAvatar_PublishesTheAddress_AndAFailureSaysNothing()
+    {
+        var session = new FakeAccountSession { Avatar = new Uri("https://example.invalid/a.png") };
+        AccountViewModel vm = Build(session);
+        await vm.CompleteSignInAsync(new Uri("https://example.invalid/redirect?code=x"));
+
+        await vm.LoadAvatarAsync();
+        Assert.Equal(session.Avatar, vm.State.Avatar);
+
+        var failing = new FakeAccountSession { AvatarThrows = new InvalidOperationException("profile down") };
+        AccountViewModel other = Build(failing);
+        await other.CompleteSignInAsync(new Uri("https://example.invalid/redirect?code=x"));
+
+        await other.LoadAvatarAsync();
+        Assert.Null(other.State.Avatar);
+        Assert.Null(other.State.Error);
+    }
+
+    [Fact]
     public void BeginSignIn_LeavesNothingBusy_SoAClosedSignInPageNeedsNoAnswer()
     {
         AccountViewModel vm = Build(new FakeAccountSession());

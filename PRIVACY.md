@@ -11,7 +11,8 @@ This page covers the dotnet client on Windows.
   it.
 - **PlayStation Network**, only if you sign in. Sign-in, the console list on your account, waking a console
   remotely and connecting over the internet all go to Sony's servers, under Sony's own privacy policy. The
-  sign-in page is Sony's, shown inside Ripcord.
+  sign-in page is Sony's, shown inside Ripcord. Signed in, Ripcord also asks Sony for your profile picture
+  and downloads it from Sony's image servers, to show it in Settings.
 - **Public STUN servers**, only when you play over the internet: Google's and Cloudflare's. Before an internet
   session, Ripcord asks two of them what your public address looks like from outside your router, comparing
   the answers to learn how your router maps ports, so the console knows where to reach you. Each request

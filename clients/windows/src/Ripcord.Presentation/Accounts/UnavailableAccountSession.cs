@@ -33,6 +33,8 @@ public sealed class UnavailableAccountSession : IAccountSession
     public Task<IReadOnlyList<CloudConsole>> ListConsolesAsync(CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyList<CloudConsole>>([]);
 
+    public Task<Uri?> GetAvatarAsync(CancellationToken cancellationToken) => Task.FromResult<Uri?>(null);
+
     public Task WakeAsync(string cloudDeviceId, CancellationToken cancellationToken)
         => throw new InvalidOperationException(
             "This build cannot sign in, so it cannot wake a console through the account service.");

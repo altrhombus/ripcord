@@ -175,6 +175,55 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
     }
 
     /// <summary>
+    /// The signed-in account's profile, asked for its avatar alone, as the service's raw JSON
+    /// (docs/protocol/ps5-cloud-session-api.md, "Account/identity and profile lookups").
+    /// </summary>
+    public async Task<string> GetUserProfileJsonAsync(string onlineId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(onlineId);
+
+        string profileBase = await UserProfileBaseAsync(cancellationToken).ConfigureAwait(false);
+        string url = $"{profileBase.TrimEnd('/')}/v1/users/{Uri.EscapeDataString(onlineId)}/profile"
+            + "?fields=avatarUrl&avatarUrlScheme=secure";
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        using HttpResponseMessage response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Where the account's avatar image is, or null when the profile names none we will fetch: the address
+    /// must be https on a PlayStation host, since the caller downloads it.
+    /// </summary>
+    public async Task<Uri?> GetAvatarUrlAsync(string onlineId, CancellationToken cancellationToken)
+    {
+        string json = await GetUserProfileJsonAsync(onlineId, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("avatarUrl", out JsonElement url)
+                && url.ValueKind == JsonValueKind.String
+                && Uri.TryCreate(url.GetString(), UriKind.Absolute, out Uri? parsed)
+                && IsAvatarHost(parsed))
+            {
+                return parsed;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    /// <summary>Https, on a host under <c>playstation.net</c> or <c>playstation.com</c>.</summary>
+    public static bool IsAvatarHost(Uri address)
+        => address.Scheme == Uri.UriSchemeHttps
+            && (address.Host.EndsWith(".playstation.net", StringComparison.OrdinalIgnoreCase)
+                || address.Host.EndsWith(".playstation.com", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
     /// The profile service's base URL, from the <c>asm</c> lookup (the captured client asks before every wake).
     /// </summary>
     private async Task<string> UserProfileBaseAsync(CancellationToken cancellationToken)

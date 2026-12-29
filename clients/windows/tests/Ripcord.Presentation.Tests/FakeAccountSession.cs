@@ -98,6 +98,15 @@ internal sealed class FakeAccountSession : IAccountSession
 
     public List<string> WakeRequests { get; } = [];
 
+    /// <summary>What <see cref="GetAvatarAsync"/> answers.</summary>
+    public Uri? Avatar { get; set; }
+
+    /// <summary>When set, <see cref="GetAvatarAsync"/> throws it.</summary>
+    public Exception? AvatarThrows { get; set; }
+
+    public Task<Uri?> GetAvatarAsync(CancellationToken cancellationToken)
+        => AvatarThrows is { } ex ? Task.FromException<Uri?>(ex) : Task.FromResult(Avatar);
+
     public Task WakeAsync(string cloudDeviceId, CancellationToken cancellationToken)
     {
         WakeRequests.Add(cloudDeviceId);

@@ -55,6 +55,17 @@ public sealed class HalyardAccountSession(HalyardAccountGateway gateway) : IAcco
             Platform: c.Platform))];
     }
 
+    public async Task<Uri?> GetAvatarAsync(CancellationToken cancellationToken)
+    {
+        if (!await _gateway.EnsureSignedInAsync(cancellationToken).ConfigureAwait(false)
+            || _gateway.Account is not { OnlineId.Length: > 0 } account)
+        {
+            return null;
+        }
+
+        return await _gateway.Cloud.GetAvatarUrlAsync(account.OnlineId, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task WakeAsync(string cloudDeviceId, CancellationToken cancellationToken)
     {
         // Same restore: without it a cloud wake on a fresh launch throws "not signed in" at a signed-in user.

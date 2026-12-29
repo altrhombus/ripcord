@@ -526,6 +526,74 @@ internal static class LabCommands
         return 0;
     }
 
+    /// <summary>
+    /// Asks the profile service for the stored account's avatar and prints shapes only: key names and types,
+    /// the avatar URL's host, and the image's status, type and size. No value from the account is printed.
+    /// </summary>
+    public static async Task<int> ProfileAsync()
+    {
+        var gateway = BuildGateway();
+        HalyardAccount? account = await gateway.RestoreAsync(CancellationToken.None);
+        if (account is null)
+        {
+            Console.Error.WriteLine("not signed in. Run `signin` first.");
+            return 1;
+        }
+
+        string json;
+        try
+        {
+            json = await gateway.Cloud.GetUserProfileJsonAsync(account.OnlineId, CancellationToken.None);
+        }
+        catch (HalyardCloudException ex)
+        {
+            Console.Error.WriteLine($"profile FAILED: {ex.Message.Replace(account.OnlineId, "<online-id>")}");
+            return 1;
+        }
+
+        Console.WriteLine($"profile answered, {json.Length} chars");
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        string? avatar = null;
+        void Walk(System.Text.Json.JsonElement e, string path)
+        {
+            switch (e.ValueKind)
+            {
+                case System.Text.Json.JsonValueKind.Object:
+                    foreach (var p in e.EnumerateObject()) Walk(p.Value, $"{path}.{p.Name}");
+                    break;
+                case System.Text.Json.JsonValueKind.Array:
+                    Console.WriteLine($"  {path}: array[{e.GetArrayLength()}]");
+                    if (e.GetArrayLength() > 0) Walk(e[0], path + "[0]");
+                    break;
+                default:
+                    Console.WriteLine($"  {path}: {e.ValueKind}");
+                    if (e.ValueKind == System.Text.Json.JsonValueKind.String
+                        && path.Contains("avatar", StringComparison.OrdinalIgnoreCase)
+                        && Uri.TryCreate(e.GetString(), UriKind.Absolute, out Uri? u))
+                    {
+                        avatar ??= u.ToString();
+                        Console.WriteLine($"    -> {u.Scheme}://{u.Host}/<{u.AbsolutePath.Length} chars>");
+                    }
+
+                    break;
+            }
+        }
+
+        Walk(doc.RootElement, "$");
+        if (avatar is null)
+        {
+            Console.WriteLine("no avatar URL in the answer");
+            return 0;
+        }
+
+        // No Authorization header: the image host is not the account service.
+        using var http = new HttpClient();
+        using HttpResponseMessage image = await http.GetAsync(avatar);
+        byte[] bytes = await image.Content.ReadAsByteArrayAsync();
+        Console.WriteLine($"image: {(int)image.StatusCode} {image.Content.Headers.ContentType} {bytes.Length} bytes");
+        return 0;
+    }
+
     public static async Task<int> CloudAsync()
     {
         var gateway = BuildGateway();

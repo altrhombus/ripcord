@@ -139,6 +139,7 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
             if (_account.State.Step == AccountStep.SignedIn)
             {
                 await _account.LoadConsolesAsync();
+                await _account.LoadAvatarAsync();
             }
         }
         catch (Exception ex)
@@ -213,14 +214,74 @@ public sealed partial class SettingsPage : Page, IInitialFocusTarget
         }
     }
 
+    private IconElement? _accountGlyph;
+    private StackPanel? _accountIdentity;
+    private PersonPicture? _accountPicture;
+    private TextBlock? _accountName;
+    private TextBlock? _accountDetail;
+    private Uri? _shownAvatar;
+
+    /// <summary>
+    /// Signed in, the card leads with the account's picture and name; the picture falls back to initials until
+    /// it has loaded, and when there is none. Otherwise the card keeps its glyph and a plain heading.
+    /// </summary>
+    private void RenderAccountHeader(AccountViewState s)
+    {
+        _accountGlyph ??= AccountCard.HeaderIcon;
+
+        if (s.Step != AccountStep.SignedIn)
+        {
+            AccountCard.HeaderIcon = _accountGlyph;
+            AccountCard.Header = s.Heading;
+            AccountCard.Description = s.Detail;
+            return;
+        }
+
+        if (_accountIdentity is null)
+        {
+            _accountPicture = new PersonPicture { Width = 40, Height = 40 };
+            _accountName = new TextBlock();
+            _accountDetail = new TextBlock
+            {
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                TextWrapping = TextWrapping.Wrap,
+            };
+
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(_accountName);
+            text.Children.Add(_accountDetail);
+
+            _accountIdentity = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+            _accountIdentity.Children.Add(_accountPicture);
+            _accountIdentity.Children.Add(text);
+        }
+
+        // The detail sits beside the picture with the name: the card's own description would start under it.
+        _accountPicture!.DisplayName = s.Heading;
+        _accountName!.Text = s.Heading;
+        _accountDetail!.Text = s.Detail;
+        AccountCard.Description = null;
+
+        if (s.Avatar != _shownAvatar)
+        {
+            _shownAvatar = s.Avatar;
+            _accountPicture.ProfilePicture = s.Avatar is null
+                ? null
+                : new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(s.Avatar) { DecodePixelWidth = 80 };
+        }
+
+        AccountCard.HeaderIcon = null;
+        AccountCard.Header = _accountIdentity;
+    }
+
     /// <summary>
     /// Projects the account state. Separate from <see cref="Render"/> so a sign-in does not reset every combo
     /// box mid-edit.
     /// </summary>
     private void RenderAccount(AccountViewState s)
     {
-        AccountCard.Header = s.Heading;
-        AccountCard.Description = s.Detail;
+        RenderAccountHeader(s);
 
         // Its header is set here rather than from a uid, so its accessible name has to be too.
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AccountCard, s.Heading);
