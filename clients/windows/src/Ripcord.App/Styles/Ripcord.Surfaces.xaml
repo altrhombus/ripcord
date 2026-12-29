@@ -49,6 +49,16 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
+    <!--  A key cap: the outline of a key, around the name of a key or a gesture.  -->
+    <Style x:Key="RipcordKeyCapStyle" TargetType="Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+        <Setter Property="Padding" Value="6,1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
     <!--  A state pill: tighter padding and a dimmer fill than a chip.  -->
     <Style x:Key="RipcordPillStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />

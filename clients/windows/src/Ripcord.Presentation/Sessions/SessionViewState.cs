@@ -29,11 +29,6 @@ public enum AlertHint
     Tap,
 }
 
-/// <summary>One capability worth advertising about the picture currently on screen.</summary>
-/// <param name="Accent">
-/// Whether it is the headline capability, not a supporting one. Emphasis, not colour: the front end picks the brush.
-/// </param>
-public readonly record struct CapabilityPill(string Label, bool Accent);
 
 /// <summary>
 /// Everything the streaming surface shows, as one value. The overlay fields change a handful of times per
@@ -158,13 +153,6 @@ public sealed record SessionDiagnosticsState(
     string HeroResolution,
     string HeroFps,
     string HeroBitrate,
-    IReadOnlyList<CapabilityPill> CapabilityPills,
-
-    /// <summary>
-    /// A stable identity for the pill set, so a front end that builds elements for each pill can skip the
-    /// rebuild when nothing has changed.
-    /// </summary>
-    string CapabilityPillSignature,
 
     string Decoder,
 
@@ -229,8 +217,6 @@ public sealed record SessionDiagnosticsState(
         HeroResolution: "—",
         HeroFps: "0",
         HeroBitrate: "—",
-        CapabilityPills: [],
-        CapabilityPillSignature: string.Empty,
         Decoder: "—",
         Requested: string.Empty,
         Adaptive: string.Empty,

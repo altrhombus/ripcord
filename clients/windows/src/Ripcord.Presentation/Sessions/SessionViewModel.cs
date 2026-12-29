@@ -86,11 +86,6 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     private long _prevAudioFrames;
     private long _prevSampleTicks;
 
-    // An unchanged pill set must keep the same list instance: record equality is reference equality for a
-    // list, so a fresh list each tick would make every state "changed".
-    private IReadOnlyList<CapabilityPill> _pills = [];
-    private string _pillSignature = string.Empty;
-
     // Every currently-attached pad, keyed by id. Several can be attached at once.
     private readonly Dictionary<string, string> _controllers = [];
 
@@ -610,7 +605,6 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
     {
         SessionStatistics stats = telemetry.Statistics;
 
-        UpdatePills(s);
 
         // "pending" and "unknown" are different faults: with frames decoded but no size, the screen is black
         // while every counter looks healthy.
@@ -658,8 +652,6 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
             HeroResolution: resolution.StartsWith("resolution", StringComparison.Ordinal) ? "—" : resolution,
             HeroFps: $"{presentFps:F0}",
             HeroBitrate: stats.BitrateKbps > 0 ? $"{stats.BitrateKbps / 1000.0:F1}" : "—",
-            CapabilityPills: _pills,
-            CapabilityPillSignature: _pillSignature,
             Decoder: decoder,
 
             Requested: $"{_settings.Width}×{_settings.Height} @ {_settings.TargetFps}",
@@ -731,44 +723,6 @@ public sealed class SessionViewModel : ObservableState<SessionViewState>
         >= StreamHealthAssessor.LossWarnRatio => MetricSeverity.Warning,
         _ => MetricSeverity.Normal,
     };
-
-    /// <summary>
-    /// Which capabilities the picture currently has. The HDR pill comes from the output flag, never from the
-    /// decoder description, which says "PQ" even while the picture is tone-mapped to SDR.
-    /// </summary>
-    private void UpdatePills(VideoPipelineSnapshot s)
-    {
-        var pills = new List<CapabilityPill>(3);
-
-        if (s.IsHdrOutput)
-        {
-            pills.Add(new CapabilityPill("HDR", Accent: true));
-        }
-        else if (s.IsTenBit)
-        {
-            // 10-bit without HDR still gets a pill.
-            pills.Add(new CapabilityPill("10-bit", Accent: false));
-        }
-
-        if ((s.Decoder ?? string.Empty).Contains("HEVC", StringComparison.OrdinalIgnoreCase))
-        {
-            pills.Add(new CapabilityPill("HEVC", Accent: false));
-        }
-
-        if (s.DecodeMode == 2)
-        {
-            pills.Add(new CapabilityPill("Zero-copy", Accent: false));
-        }
-
-        string signature = string.Join("|", pills.Select(p => p.Label + (p.Accent ? "*" : string.Empty)));
-        if (signature == _pillSignature)
-        {
-            return; // keep the existing instance; see the field's note
-        }
-
-        _pillSignature = signature;
-        _pills = pills;
-    }
 
     /// <summary>
     /// Why the picture is not what was asked for: the console choosing a lower rung to fit the bitrate budget, or
