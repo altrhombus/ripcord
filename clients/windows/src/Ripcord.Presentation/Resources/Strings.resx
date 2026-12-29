@@ -1490,4 +1490,12 @@ think the claim above it is conditional.</comment>
     <value>Ripcord couldn't save the change. Nothing was altered.</value>
     <comment>Body of the dialog when renaming, linking or removing a console failed. The raw reason follows on its own line.</comment>
   </data>
+  <data name="Session_ShareButton" xml:space="preserve">
+    <value>Share</value>
+    <comment>The on-screen bar's button for a PS4's SHARE button. A button's name: keep it as the controller prints it.</comment>
+  </data>
+  <data name="Session_ShareButtonName" xml:space="preserve">
+    <value>Share button</value>
+    <comment>Screen-reader name of that button.</comment>
+  </data>
 </root>
