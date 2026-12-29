@@ -974,6 +974,13 @@ public sealed partial class SessionPage : Page, IVideoPipelinePreparer, IInitial
         }
 
         ConsoleFamily family = ConsoleFamily.ForPlatformName(_console.Platform);
+
+        // The on-screen bar names the console's own button: a PS4 has Share where a PS5 has Create.
+        if (family == ConsoleFamily.Ps4)
+        {
+            CreateButton.Content = Strings.Session_ShareButton;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CreateButton, Strings.Session_ShareButtonName);
+        }
         ConnectMark.Accent = AccentResources.Brush(family.Accent);
         ConnectConsoleName.Text = _console.DisplayName;
         ConnectIdentity.Visibility = Visibility.Visible;
