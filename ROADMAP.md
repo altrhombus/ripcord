@@ -64,7 +64,8 @@ Everything else in this file can wait.
 CI is green on every job, the nightly engine run (Miri plus the fuzzers) passes daily, and the engine
 measures 0.92 µs a packet on Windows x64.
 
-Out of scope: PS Plus cloud streaming, which is a hosted instance and not your own console.
+Out of scope: PS Plus cloud streaming, and Xbox Cloud Gaming (xCloud), each a hosted instance and not your
+own console.
 
 ---
 
@@ -435,6 +436,31 @@ From the UX audit of 2026-12-28.
       - [ ] whether the loader honours `sceUserMainThreadStackSize`;
       - [ ] whether `sceKernelGetRandomNumber` short-fills past 64 bytes (P-521 keys are 66);
       - [ ] whether `bind()` to port 0 is accepted `[X]`.
+
+---
+
+## The Xbox backend (Lanyard)
+
+Research stage. Scope, which sources may and may not be used, the open-question agenda and the derivation plan
+are in [`docs/protocol/xbox-remoteplay-landscape.md`](docs/protocol/xbox-remoteplay-landscape.md); the backend
+is already reserved as `ConsolePlatform.Lanyard`. The target is consumer Xbox Remote Play (the user's own
+console); Xbox Cloud Gaming (xCloud) is out of scope, as PS Plus cloud streaming is. Nothing is captured or
+confirmed yet, so every item is `[X]`.
+
+Microsoft publishes part of the substrate as Open Specifications (`MS-RDPEUDP` and siblings), usable as public
+references. Third-party reimplementations (OpenXbox, Greenlight, xbox-xcloud-player) are off-limits, as any
+other project's code is, and the laundered-provenance risk is sharper here because that work is in model
+training data.
+
+In order:
+
+- [ ] **Phase 0:** capture of our own console and the vendor app on our own network, and our own copy of the
+      client for analysis. Leak guard and redaction placeholders apply from the first capture.
+- [ ] **Phase 1:** discovery and wake, from LAN captures.
+- [ ] **Phase 2:** pairing and authorization, and the seam for it.
+- [ ] **Phase 3:** transport and the control channel. Cross-check against a Microsoft Open Specification only
+      if a capture shows one applies.
+- [ ] **Phase 4:** crypto, media and input, the stream itself.
 
 ---
 

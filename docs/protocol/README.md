@@ -1,8 +1,10 @@
-# `docs/protocol/` — PS5 Remote Play protocol specification (independent implementation)
+# `docs/protocol/` — Remote Play protocol specifications (independent implementation)
 
-This directory holds Ripcord's independent specification of the PS5 Remote Play wire protocol, written
-to build an interoperable client for hardware the user owns. It is engineering documentation, not a
-copy of any vendor product.
+This directory holds Ripcord's independent specifications of the Remote Play wire protocols it targets, written
+to build interoperable clients for hardware the user owns. Two consoles, treated equally: **PlayStation**
+(backend Halyard, the `ps5-*` files) and **Xbox** (backend Lanyard, the `xbox-*` files). The PlayStation spec is
+the more complete so far, by history, not by priority. It is engineering documentation, not a copy of any vendor
+product.
 
 ## What's here
 
@@ -30,6 +32,12 @@ copy of any vendor product.
 - [`ps5-cloud-session-api.md`](ps5-cloud-session-api.md), [`ps5-network-architecture.md`](ps5-network-architecture.md),
   [`ps5-wan-relay.md`](ps5-wan-relay.md) — the PSN cloud/account tier and WAN path. Partly current
   (the cloud API shape is accurate), partly superseded speculation, flagged in place.
+- [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md), [`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md)
+  — **the Xbox backend (Lanyard).** The landscape doc is orientation: scope, which sources may and may not be used,
+  the open-question agenda, and the derivation plan. The transport doc is the first findings from our own LAN
+  captures: the two-plane architecture, the cloud-mediated wake, the WebRTC REST signaling (SDP/ICE) and the
+  SRTP media. It is `[W]` (observed) and `[X]` (inferred) only; nothing Xbox is `[V]` yet. The `ps5-*` files above are the PlayStation
+  backend (Halyard).
 
 ## The control-plane schemes, and what "v1" means
 
