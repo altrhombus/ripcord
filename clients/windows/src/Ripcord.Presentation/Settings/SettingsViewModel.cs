@@ -275,6 +275,7 @@ public sealed class SettingsViewModel : ObservableState<SettingsViewState>
         catch (Exception ex)
         {
             // A failed save is shown, never swallowed: the control already shows the choice as applied.
+            System.Diagnostics.Debug.WriteLine($"[Ripcord] saving settings failed: {ex.Message}");
             _loadError = Strings.Settings_SaveFailed;
             _saveFailed = true;
         }
