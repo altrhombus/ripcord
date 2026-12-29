@@ -74,10 +74,10 @@
       <EnableMicrosoftCodeAnalysis>true</EnableMicrosoftCodeAnalysis>
       <!--
         The Windows 11 SDK ships its own older um\GameInput.h, which can shadow the package's. The
-        package's native\include\GameInput.h is the v3 header (v3 lives at the include root). Pin it so
-        <GameInput.h> always resolves to GameInput::v3.
+        package keeps each API version's header in its own folder, and the include root holds the newest.
+        Pin native\include\v3 so <GameInput.h> always resolves to GameInput::v3, the API this project uses.
       -->
-      <AdditionalIncludeDirectories>$(NuGetPackageRoot)microsoft.gameinput\$(RipcordGameInputVersion)\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(NuGetPackageRoot)microsoft.gameinput\$(RipcordGameInputVersion)\native\include\v3;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>

@@ -119,9 +119,8 @@ There's no download yet, so this describes the release zip that 1.0 will ship, a
   and highlights; asking for HDR keeps it, and Ripcord converts it for an SDR screen. HEVC needs Microsoft's
   HEVC Video Extensions: many PCs have them already, and they're in the Microsoft Store otherwise. Without
   them, Ripcord connects with H.264 and says so.
-- **Xbox controllers need Microsoft's GameInput.** If one does nothing, run `GameInputRedist.msi` from the
-  Ripcord folder once (it asks for administrator rights), then restart Ripcord. **About**, beside Settings, says
-  whether it's installed, and so does the first-run setup. A DualSense doesn't need it.
+- **Xbox controllers work through Microsoft's GameInput**, which ships in Ripcord's folder: there is nothing
+  to install. **About**, beside Settings, says whether it loaded. A DualSense doesn't need it.
 - **English only.** The strings are ready for translation, but no other language ships yet.
 - **Windows Firewall may ask about Ripcord** the first time it looks for your console. Allow it, at least on
   private networks. If the search finds nothing, check Windows Security > Firewall & network protection > Allow

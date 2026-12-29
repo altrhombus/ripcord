@@ -32,11 +32,11 @@
   </PropertyGroup>
 
   <!--
-    The GameInput package version, in one place: Ripcord.Input.Interop references the package, and Ripcord.App
-    ships the GameInputRedist.msi inside it, so the two must agree.
+    The GameInput package version, in one place: Ripcord.Input.Interop links the package's library, and
+    Ripcord.App ships the runtime inside it beside the executable, so the two must agree.
   -->
   <PropertyGroup>
-    <RipcordGameInputVersion>3.4.218</RipcordGameInputVersion>
+    <RipcordGameInputVersion>4.1.327</RipcordGameInputVersion>
   </PropertyGroup>
 
   <!--

@@ -49,8 +49,8 @@
     <comment>Static text on the About page.</comment>
   </data>
   <data name="AboutPage_ControllersNotInstalledNote.Text" xml:space="preserve">
-    <value>Run GameInputRedist.msi from the Ripcord folder once, then restart Ripcord. A DualSense works without it.</value>
-    <comment>Shown on the About page when Microsoft's GameInput runtime is missing. GameInputRedist.msi is a file name - do not translate.</comment>
+    <value>Download Ripcord again to restore its GameInput files. A DualSense works without them.</value>
+    <comment>Shown on the About page when Microsoft's GameInput runtime is missing. GameInput is a product name - do not translate.</comment>
   </data>
   <data name="AboutPage_HevcStatusChecking.Text" xml:space="preserve">
     <value>Checking…</value>
@@ -799,8 +799,8 @@ lasts the rest of the session, because F3 restores the rung it was left on.</com
     <comment>The title of a notice on the consoles page. Xbox and GameInput are product names - do not translate.</comment>
   </data>
   <data name="ConsolesPage_GameInputBar.Message" xml:space="preserve">
-    <value>Microsoft's GameInput isn't installed, so an Xbox controller won't work. Run GameInputRedist.msi from Ripcord's folder, then start Ripcord again. PlayStation controllers work without it.</value>
-    <comment>A notice on the consoles page. Microsoft, GameInput, GameInputRedist.msi, Xbox, Ripcord and PlayStation are product or file names - do not translate.</comment>
+    <value>Ripcord's GameInput files are missing, so an Xbox controller won't work. Download Ripcord again to restore them. PlayStation controllers work without them.</value>
+    <comment>A notice on the consoles page. Microsoft, GameInput, Xbox, Ripcord and PlayStation are product or file names - do not translate.</comment>
   </data>
   <data name="SettingsPage_VideoCodecChoice.AutomationProperties.Name" xml:space="preserve">
     <value>Video codec</value>

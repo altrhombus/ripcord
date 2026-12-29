@@ -102,7 +102,7 @@ jobs:
           dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=${{ matrix.platform }} -p:RipcordNativePlatform=${{ matrix.platform }} -p:Version=$version -p:InformationalVersion=$tag -nodeReuse:false
           $pub = Get-ChildItem clients/windows/src/Ripcord.App/bin/${{ matrix.platform }}/Release -Recurse -Directory -Filter publish | Select-Object -First 1
           if (-not $pub) { throw "no publish folder" }
-          foreach ($f in 'Ripcord.exe','ripcord_engine.dll','LICENSE','NOTICE','THIRD-PARTY-NOTICES.txt','PRIVACY.md','GameInputRedist.msi','coreclr.dll','Microsoft.WindowsAppRuntime.dll') {
+          foreach ($f in 'Ripcord.exe','ripcord_engine.dll','LICENSE','NOTICE','THIRD-PARTY-NOTICES.txt','PRIVACY.md','GameInputRedist.dll','GameInputRawInputProxy.exe','coreclr.dll','Microsoft.WindowsAppRuntime.dll') {
             if (-not (Test-Path (Join-Path $pub.FullName $f))) { throw "the publish is missing $f" }
           }
           # A self-contained app's resource index must carry WinUI's own resources, or it crashes at start-up
@@ -591,9 +591,8 @@ jobs:
           or a fresh Windows 11 install, Windows blocks unsigned apps outright, with no way to run them anyway;
           Ripcord won't start there until it is signed. Signing is planned.
 
-          **Xbox controllers** need Microsoft's GameInput runtime. If one does nothing, run `GameInputRedist.msi`
-          from the same folder once, then restart Ripcord. A DualSense works without it. Settings > About says
-          which you have.
+          **Xbox controllers** work through Microsoft's GameInput, which ships in the same folder. Nothing to
+          install.
 
           **Upgrading.** Your saved settings, paired consoles and sign-in are kept: a new default applies only to
           a fresh install, and what you chose before stays until you change it.

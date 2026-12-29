@@ -410,13 +410,13 @@ public class SetupFlowTests
     }
 
     [Fact]
-    public async Task Controller_GameInputMissing_SaysHowToInstallIt_AndNothingUntilAsked()
+    public async Task Controller_GameInputMissing_SaysHowToRestoreIt_AndNothingUntilAsked()
     {
         (SetupFlow flow, _, _) = await StartAsync();
         Assert.Equal(string.Empty, flow.State.GameInputNote);   // unknown says nothing
 
         flow.SetGameInputInstalled(false);
-        Assert.Contains("GameInputRedist.msi", flow.State.GameInputNote, StringComparison.Ordinal);
+        Assert.Contains("Download Ripcord again", flow.State.GameInputNote, StringComparison.Ordinal);
 
         flow.SetGameInputInstalled(true);
         Assert.Equal(string.Empty, flow.State.GameInputNote);

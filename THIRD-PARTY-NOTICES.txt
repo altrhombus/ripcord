@@ -13,8 +13,7 @@ carries its own notices: https://github.com/dotnet/runtime/blob/main/THIRD-PARTY
 - CommunityToolkit.WinUI.Helpers 8.2.251219: MIT (Microsoft.Toolkit / (c) .NET Foundation and Contributors.  All rights reserved.)
 - CommunityToolkit.WinUI.Triggers 8.2.251219: MIT (Microsoft.Toolkit / (c) .NET Foundation and Contributors.  All rights reserved.)
 - Concentus 2.2.2: see licence text below (Logan Stromberg / © Xiph.Org Foundation, Skype Limited, CSIRO, Microsoft Corp.)
-- Google.Protobuf 3.28.3: BSD-3-Clause (Google Inc. / Copyright 2015, Google Inc.)
-- Microsoft.GameInput 3.4.218: see licence text below (Microsoft / © Microsoft Corporation. All rights reserved.)
+- Microsoft.GameInput 4.1.327: see licence text below (Microsoft / © Microsoft Corporation. All rights reserved.)
 - Microsoft.Web.WebView2 1.0.3719.77: see licence text below (Microsoft / © Microsoft Corporation. All rights reserved.)
 - Microsoft.Windows.AI.MachineLearning 2.1.74: see licence text below (Microsoft / © Microsoft Corporation. All rights reserved.)
 - Microsoft.Windows.CsWinRT 2.2.0: see licence text below (Microsoft / © Microsoft Corporation. All rights reserved.)
@@ -174,31 +173,7 @@ at https://gitlab.xiph.org/xiph/opus/-/tags/v1.5.2, and all binaries are being
 redistributed to you under the same terms of the general Opus license dictated above.
 
 ====================================================================================================
-Google.Protobuf 3.28.3
-====================================================================================================
-
-Copyright 2015, Google Inc.
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
-following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this list of conditions and the
-   following disclaimer.
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
-   following disclaimer in the documentation and/or other materials provided with the distribution.
-3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
-   products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
-INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
-WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
-USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-====================================================================================================
-Microsoft.GameInput 3.4.218
+Microsoft.GameInput 4.1.327
 ====================================================================================================
 
 MICROSOFT SOFTWARE LICENSE TERMS
