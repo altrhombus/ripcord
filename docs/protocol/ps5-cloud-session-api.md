@@ -128,6 +128,13 @@ Run once per sign-in, in this order, before any console connection:
 | User profile | `GET <profileBaseUrl>/userProfile/v1/users/<onlineId>/profile?fields=avatarUrl,personalDetail,plus&...` | Avatar, PS-Plus status, display details. |
 | Avatar image | `GET image.api.playstation.com/profile/images/...` | The avatar PNG. |
 
+**Ripcord's own profile call** (2026-12-28) [W]: `GET <profileBaseUrl>/v1/users/<onlineId>/profile?fields=avatarUrl&avatarUrlScheme=secure`
+with the sign-in's bearer token answers `{"avatarUrl": "<https address>"}`. The address was on
+`static-resource.np.community.playstation.net`, not the host in the row above, and the image is fetched with no
+`Authorization` header (`200`, `image/png`). `avatarUrlScheme=secure` is the vendor client's own parameter.
+
+*Evidence:* `cap124`, `run-2026-12-28b`.
+
 **Correction to earlier docs**: the host containing `.km.` is not a "key-management" service issuing the
 console registration key, as prior specs (written before this tier was decryptable) inferred from its name
 pattern and timing. That guess is withdrawn. Decrypted, it is an account-info endpoint (`users/me/info`)

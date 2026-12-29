@@ -44,6 +44,7 @@ try
         "authurl" => LabCommands.PrintAuthUrl(),
         "signin" => await LabCommands.SignInAsync(),
         "cloud" => await LabCommands.CloudAsync(),
+        "profile" => await LabCommands.ProfileAsync(),
         "cloudwake" => await LabCommands.CloudWakeAsync(args),
         "signaling" => await LabCommands.SignalingAsync(args),
         "wanconnect" => await LabCommands.WanConnectAsync(args),
@@ -80,6 +81,7 @@ static void PrintUsage()
           authurl                        print the OAuth authorize URL (needs client env vars)
           signin                         full first-run sign-in: prints the URL, takes the redirect on stdin
           cloud                          list the account's consoles (uses the stored session, or RIPCORD_REFRESH_TOKEN)
+          profile                        ask the account's profile for its avatar; prints the answer's shape only
           cloudwake <duid>               ask PSN to wake a console, by the duid `cloud` prints
           signaling <duid> [ip] [port]   drive session-create -> command -> OFFER (stops before the push channel)
           wanconnect <duid>              full rendezvous: session -> wake -> STUN -> OFFER -> read console candidates

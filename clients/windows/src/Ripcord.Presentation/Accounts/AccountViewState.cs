@@ -34,7 +34,10 @@ public sealed record AccountViewState(
     bool ConsolesLoaded,
 
     // The raw reason behind Error, for a bug report. Shown small beneath it.
-    string? ErrorDetail = null)
+    string? ErrorDetail = null,
+
+    // Where the account's picture is, for the front end to download. Null until known, and when there is none.
+    Uri? Avatar = null)
 {
     /// <summary>
     /// True when the account id is known, so pairing need not ask for it. Also true for a cached identity

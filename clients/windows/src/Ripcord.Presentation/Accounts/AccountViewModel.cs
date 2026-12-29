@@ -28,6 +28,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     private bool _isBusy;
     private string? _error;
     private string? _errorDetail;
+    private Uri? _avatar;
     private IReadOnlyList<CloudConsole> _cloudConsoles = [];
     private bool _consolesLoaded;
 
@@ -159,6 +160,31 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
     }
 
     /// <summary>
+    /// Finds the account's picture. Optional: a failure leaves the picture absent and says nothing.
+    /// </summary>
+    public async Task LoadAvatarAsync(CancellationToken cancellationToken = default)
+    {
+        if (_identity is null || _avatar is not null)
+        {
+            return;
+        }
+
+        int generation = _generation;
+
+        try
+        {
+            Uri? avatar = await _session.GetAvatarAsync(cancellationToken).ConfigureAwait(false);
+            if (generation == _generation && avatar is not null)
+            {
+                Mutate(() => _avatar = avatar);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>
     /// Loads the account's consoles. A failure keeps whatever was already loaded and reports the reason.
     /// </summary>
     public async Task LoadConsolesAsync(CancellationToken cancellationToken = default)
@@ -266,6 +292,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
             {
                 _cloudConsoles = [];
                 _consolesLoaded = false;
+                _avatar = null;
             }
         });
 
@@ -317,6 +344,7 @@ public sealed class AccountViewModel : ObservableState<AccountViewState>
             IsBusy: _isBusy,
             Error: _error,
             ErrorDetail: _errorDetail,
+            Avatar: _avatar,
             AccountName: _identity?.DisplayName ?? string.Empty,
             AccountId: _identity?.AccountId ?? string.Empty,
             Consoles: _cloudConsoles,

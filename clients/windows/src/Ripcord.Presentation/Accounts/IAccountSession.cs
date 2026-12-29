@@ -72,6 +72,12 @@ public interface IAccountSession
     Task<IReadOnlyList<CloudConsole>> ListConsolesAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Where the signed-in account's picture is, or null when it has none or nobody is signed in. The front
+    /// end downloads it. May throw; the picture is optional and its absence is not shown as an error.
+    /// </summary>
+    Task<Uri?> GetAvatarAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Asks the account service to wake the console with this id, the only wake that works off the console's
     /// network. Completing means the request was accepted, not that the console is awake; probe it to find out.
     /// </summary>
