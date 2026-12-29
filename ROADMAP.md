@@ -115,6 +115,21 @@ purchased signing certificate.
       clean Windows every launch, good for "does it start with nothing installed", though it won't pass pads
       or the GPU through.
 
+### The couch, and the failure path
+
+From the UX audit of 2026-12-28.
+
+- [ ] **A pad-only player has no app controls in a stream.** Full screen, diagnostics and the on-screen PS
+      button need a keyboard or mouse, and an Xbox pad cannot send the PS button at all. One answer: the exit
+      hold opens a small pad-driven menu.
+- [ ] **"Pair it again" needs a button, and a failed connect needs focus on its recovery action.** The
+      refused-connect and incomplete-pairing messages tell the player to remove the console and pair it
+      again, with nothing to press; reword them when the button exists. After a failure the first press is
+      wasted, because focus is not on Try again.
+- [ ] **Each stream writes a trace file, and Settings does not say so.** The last 20 are kept on this PC. Give
+      it a Settings row: what it is, where it is, off, and clear.
+- [ ] **The exit hint names the PS5's Create button whatever pad is held.** A DualShock 4 has Share.
+
 ### Discovery and the console list
 
 - [ ] **The console list shows a reachable console as away or offline** (seen 2026-10-22). A previously paired
@@ -137,6 +152,24 @@ purchased signing certificate.
       page (light, dark, high contrast); eyeballing the stream in high contrast, and transparency-off; Narrator
       over the card grid; two open judgements (the connect screen's 112 px reserved gap, and whether the
       diagnostics strip should rise to a letterboxed picture's edge).
+- [ ] **The rest of the 2026-12-28 UX audit**, largest first:
+      - Flows: the consoles list never re-probes, and an offline card's action slot reads "Can't reach it";
+        code pairing asks for a numeric account id with no way to find one signed out, and cannot be
+        cancelled; settings errors sit in the collapsed Advanced section; Sign out and Reset to defaults act at
+        once; a missing WebView2 gives no way forward; a
+        desktop shortcut breaks on rename and a failed `--play` is silent; the GameInput notice has no button.
+      - Keyboard and pad: sign-in cannot be finished with a pad; forms don't submit on Enter; key rebinding has no Esc cancel; the soft
+        keyboard is append-only with no echo; shortcuts are not named in tooltips and there is no Alt+Enter;
+        Undo lasts 12 s with no Ctrl+Z.
+      - Look: with transparency off the backdrop is removed, not left to fall back; the touch bar, exit hint
+        and leave-progress have no fade; the pointer never hides over the stream; the sign-in dialog is larger
+        than a `ContentDialog` allows; dialogs over the stream follow the Windows theme; key-binding rows have
+        no gap; two page headings sit 2 px left of their content; the add-console results show an address and
+        a raw system number.
+      - Wording: about sixty more strings in the pattern of the ones already reworded, and messages still
+        hard-coded in `Ripcord.Presentation.Halyard`.
+      - Ideas: the connect animation in reverse on leaving; the console's name in a windowed stream's title
+        bar; a compact always-on-top view; Xbox glyphs in the hint bar.
 - [ ] **Leftovers from the showcase review** (2026-10-09): the failure screen wasn't looked at; at 225% text
       "Can't reach it" breaks onto two lines on the hero, and in the smallest window Settings opens with its
       title half scrolled away; the discovery row's system version (audit 6).
