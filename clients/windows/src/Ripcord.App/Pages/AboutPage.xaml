@@ -165,18 +165,19 @@
                                     Margin="0,6,0,0"
                                     Orientation="Horizontal"
                                     Spacing="8">
-                                    <Border Style="{StaticResource RipcordChipStyle}">
-                                        <TextBlock
-                                            x:Name="VersionText"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            x:Uid="AboutPage_Version" />
-                                    </Border>
-                                    <Border Style="{StaticResource RipcordChipStyle}">
-                                        <TextBlock
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                            Style="{StaticResource CaptionTextBlockStyle}"
-                                            x:Uid="AboutPage_Apache" />
-                                    </Border>
+                                    <TextBlock
+                                        x:Name="VersionText"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        x:Uid="AboutPage_Version" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="·" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        x:Uid="AboutPage_Apache" />
                                 </StackPanel>
 
                                 <StackPanel
