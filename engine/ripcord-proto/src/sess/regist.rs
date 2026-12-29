@@ -49,9 +49,9 @@ pub enum RegistAuth<'a> {
     /// v2 PIN: `RP-SupportCmd: 120000` and the real `RP-Hmac`, what makes a console pair the client as
     /// v2-capable and answer `RP-SupportGcm` (docs/protocol/ps5-v2-control-plane.md §1).
     V2Pin(&'a [u8; 32]),
-    /// The PS4 account (no-PIN) route: `RP-SupportCmd: 130000` and an all-zeros `RP-Hmac`, as the vendor's
-    /// account-route request carries them. Their presence, not their value, is what a console keys its
-    /// decrypt path on; omitting them draws `403 / 80108b09`. [X] against a console.
+    /// The account (no-PIN) route, both families: `RP-SupportCmd: 130000` and an all-zeros `RP-Hmac`, as the
+    /// vendor's request to a PS4 carries them [W]. That a console refuses the request without them, and a
+    /// PS5's answer to the zero `RP-Hmac`, are [X] (docs/protocol/ps5-remoteplay-v1-spec.md §2.0.1).
     Account,
 }
 

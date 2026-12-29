@@ -35,16 +35,21 @@ clause of "not described" marks a name the specs cite that was never described i
 | `session5-wireshark` | 2026-07-12 | capture | packet side of the same two connect cycles, taken with `session5-fiddler` |
 | `session6-new-sign-in-with-remoteplay` | 2026-07-13 | decrypted capture | TLS-terminating proxy: cold sign-in from signed out, console list, connect to a PS5 |
 | `session11-full-handshake.pcap` | 2026-07-17 | capture | current vendor client's control handshake with a PS5; two more handshakes from the same day are unnamed |
+| `streaminfo_reimpl` | 2026-07-19 | script | our reference reimplementation of the launch spec cipher |
 | `rudp_control_setup` | 2026-07-21 | capture | vendor client against a PS5: version negotiation, bandwidth probe and disconnect on the transport |
 | `cap3` | 2026-07-22 | capture | folder `20260722-1`: vendor client connection attempt to a PS5 that carried control traffic only |
+| `cap4` | 2026-07-22 | capture | folder `20260722-1`: vendor client registering with a console through the account, no code |
 | `hkstruct.bin` | 2026-07-22 | memory dump | folder `20260722-1`: the handshake key dumped from the vendor client during the `cap3` attempt |
 | `recvcrypt.bin` | 2026-07-22 | memory dump | folder `20260722-1`: the vendor client's receive-direction stream cipher object from the `cap3` attempt |
 | `secret66.bin` | 2026-07-22 | memory dump | folder `20260722-1`: the stream key agreement's shared secret dumped from the vendor client |
 | `sendcrypt.bin` | 2026-07-22 | memory dump | folder `20260722-1`: the vendor client's send-direction stream cipher object from the `cap3` attempt |
 | `streaminfo_config_decrypted.json` | 2026-07-22 | decrypted capture | our decrypted copy of the launch spec the vendor client sent |
+| `cap5` | 2026-07-23 | capture | folder `20260722-1`: vendor client pairing a PS5 by PIN |
+| `cap12` | 2026-07-23 | capture | folder `20260722-1`: vendor client pairing a PS5 by PIN, taken with a hook log |
 | `cap19` | 2026-07-23 | hook log | vendor client pairing a PS5 by PIN, its registration field cipher hooked |
 | `pin-regist/hook_regist_fieldcrypt.js` | 2026-07-23 | script | the hook on the vendor client's registration field cipher used for `cap19` |
 | `pin-regist/ps4_pairing.txt` | 2026-07-23 | hook log | a PS4 pairing record read out of the vendor client by a hook |
+| `rgst_keyexchange_reimpl` | 2026-07-23 | script | our reference reimplementation of the PIN registration key exchange |
 | `cap48` | 2026-07-29 | capture | vendor client streaming from a PS5 on the LAN with scripted input, ended by rest mode, stream keys dumped |
 | `decrypt_feedback.py` | 2026-07-29 | script | decrypts the input packets of a keyed capture |
 | `pin-regist/feedback_decrypted.txt` | 2026-07-29 | decrypted capture | the input packets of `cap48`, decrypted with that session's dumped stream keys |
@@ -119,7 +124,7 @@ clause of "not described" marks a name the specs cite that was never described i
 | `frida_cq_streamkeys.js` | 2026-10-02 | script | hook that dumps the vendor client's stream keys; the key-dump half of `pin-regist/hook_feedback_state.js` |
 | `hevc_vui_range.py` | 2026-10-02 | script | reads the parameter sets, and later the SEI messages, of a decrypted HEVC dump |
 | `stream-quality/01` | 2026-10-02 | capture | vendor client in a VM streaming from a PS5 on the LAN, loss added partway, stream keys dumped |
-| `001`-`004`, `009` | 2026-10-15 | capture | sessions of the 8.5 vendor client with a PS5, session keys from our hook logs |
+| `001`, `002`, `003`, `004`, `009` | 2026-10-15 | capture | sessions of the 8.5 vendor client with a PS5, session keys from our hook logs |
 | `010` | 2026-10-15 | capture | three consecutive sessions of the 8.5 vendor client with a PS5 |
 | `rp_input_labels` | 2026-10-19 | capture | 8.5 vendor client streaming from a PS5 while named buttons are pressed in a known order, keys hooked |
 | `rp_input_v2` | 2026-10-19 | capture | 8.5 vendor client streaming from a PS5 while buttons are pressed in a known order, keys hooked |
@@ -129,6 +134,7 @@ clause of "not described" marks a name the specs cite that was never described i
 | `rp_token_roll_2` | 2026-10-19 | capture | 8.5 vendor client connecting to a PS5 in a later session, without pairing again |
 | `rp_wan` | 2026-10-19 | capture | 8.5 vendor client connecting to a PS5 over a phone hotspot |
 | `rp_wan_ps4` | 2026-10-19 | capture | 8.5 vendor client connecting to a PS4 over a phone hotspot |
+| `rp_cdd` | 2026-10-21 | hook log | one account session of the 8.5 vendor client with a PS5, its cloud calls, random-number outputs and cipher calls hooked |
 | `rp_v2handshake` | 2026-10-22 | hardware run | the dotnet client's own attempt on the v2 control plane against a PIN-paired PS5, captured |
 | `rp_v2stream*` | 2026-10-22 | hardware run | stream captures from the same dotnet client attempts as `rp_v2handshake` |
 | `rp_aeskey` | 2026-10-26 | hook log | one session of the 8.5 vendor client with its stream key agreement hooked |
@@ -136,18 +142,13 @@ clause of "not described" marks a name the specs cite that was never described i
 | `rp_sethk8` | 2026-11-13 | capture | vendor client session with a PS5 on the LAN over the v2 control plane |
 | `rp_sethk9` | 2026-11-13 | capture | vendor client session with a PS5 on the LAN over the v2 control plane |
 | `cap22` | 2026-11-16 | capture | vendor client session with a PS5, its control fields decrypted later |
+| `arm_probe_survey.py` | 2026-12-16 | script | surveys every capture in the folder for arm probes, their replies and the control connect that follows |
 | `cap112` | 2026-12-21 | capture | vendor client adding a PS4 through the account, no code |
 | `cap124` | 2026-12-21 | capture | vendor client pairing a PS4 through the account, with the push channel recorded |
 | `cap130` | 2026-12-21 | hardware run | the engine's PS4 account pairing attempt that the console refused |
 | `cap131` | 2026-12-21 | hardware run | the engine pairing a PS4 through the account and streaming |
 | `cap132` | 2026-12-28 | capture | vendor client, then the engine, each opening a LAN session to a PS4 |
 | `cap133` | 2026-12-28 | capture, dynamic analysis | vendor client opening a LAN session to a PS4, with the cipher keys it set up logged (`FUN_1801d04c0`) |
-| `cap12` | | | not described |
-| `cap4` | | | not described |
-| `cap5` | | | not described |
-| `rgst_keyexchange_reimpl` | | | not described |
-| `rp_cdd` | | | not described |
-| `streaminfo_reimpl` | | | not described |
 
 ## Hardware runs of our own clients
 
@@ -170,6 +171,7 @@ clause of "not described" marks a name the specs cite that was never described i
 | `run-2026-10-05` | 2026-10-05 | dotnet client | PS5 sessions with video dumped, console HDR set to "On When Supported" |
 | `run-2026-12-16a` | 2026-12-16 | dotnet client, Rust engine | the engine's PIN registration against a PS5 and a PS4 |
 | `run-2026-12-16b` | 2026-12-16 | not recorded | arm probes sent to a PS5 and a PS4 from several source ports, then TCP connects without a probe |
+| `run-2026-12-16c` | 2026-12-16 | dotnet client, Rust engine | a v2 control plane session attempt with a PS5 on the LAN, after a fresh PIN pairing |
 | `run-2026-12-28` | 2026-12-28 | dotnet client, Rust engine | LAN sessions with a PS5, a PS4 Pro and a PS4 that is not a Pro, each console's server type logged |
 | `run-2026-12-28b` | 2026-12-28 | ProtocolLab | `profile`: the account's profile asked for its avatar alone, and the image fetched |
 

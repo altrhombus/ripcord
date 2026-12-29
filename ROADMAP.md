@@ -286,7 +286,6 @@ From the UX audit of 2026-12-28.
       kept for this.
 - [ ] **The PS4's 16-byte MTU frame after the passcode.** We never send it and both families stream anyway.
       Drive a locked PS4 to a stream to be sure.
-- [ ] **Which loss report size do we get?** We send the 15-byte form; an older capture used 23 bytes.
 - [ ] **The presented/decoded ratio under pure network loss**, from any lossy session's trace.
 - [ ] **What a PS4 needs beyond the single resolution `[X]`.** The one that refused the ladder was never sent
       the single entry without its own session id, the empty `encryptedKey` and the LAN probe report. One run
@@ -301,7 +300,8 @@ From the UX audit of 2026-12-28.
       rotation window, and the A/V loop's allocation churn.
 - [ ] **`AdaptiveBandwidthController` blames the network for loss we caused ourselves** (a full A/V queue).
 - [ ] **WAN relay.** Rendezvous, push, STUN and cloud wake are done. A relayed session is unseen `[X]`: whether
-      one exists, and how its address would be delivered (`ps5-network-architecture.md`).
+      one exists, and how its address would be delivered; and what the vendor client's ICE/DTLS flow carries
+      (`ps5-network-architecture.md`).
 
 ### Controllers
 
@@ -341,8 +341,9 @@ From the UX audit of 2026-12-28.
 - [ ] **The vendor's version offer omits 7, 8 and 12,** which its static table holds (v1 spec §8). Why is `[X]`.
 - [ ] **Does a console refuse an account-route `/sess/rgst` without `RP-SupportCmd` and `RP-Hmac`,** and does a
       PS5 accept the all-zero `RP-Hmac`? Both `[X]` (v1 spec §2.0.1).
-- [ ] **Was the session with the 23-byte loss report on the v2 control plane?** The engine picks the form by
-      scheme; that the scheme decides it is `[I]` (v1 spec §3).
+- [ ] **The engine drops a 9303 chunk of type `0x26`** as unknown, neither delivering nor acking it. One
+      capture has a console sending one as data (`ps5-session-transport.md`, chunk types); its two extra header
+      bytes are `[X]`.
 - [ ] **What accelerometer value should a pad with no motion sensor send?** The engine sends `0x7fff` in all
       six fields; our capture supports that for the gyro only (v1 spec §6.3).
 - [ ] **Windows onto the engine: what is left.** All four seams passed on x64
@@ -369,6 +370,12 @@ From the UX audit of 2026-12-28.
       report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
       v1's offsets (a v2 session counts failures instead of dropping; enforce the check once that is
       settled). The .NET v2 path is frozen as it is.
+- [ ] **v2 questions no run has asked,** each `[X]` (`ps5-v2-control-plane.md`): how the console learns
+      `handshakeKey` when the launch spec carries none (§5); what it does when the rolled key disagrees, and
+      where the vendor commits it (§2); the bit meanings of `RP-SupportCmd`, `RP-Feature` and the other
+      enumerated values (§4).
+- [ ] **Slices per picture at 720p.** The 640x368 dumps give a mean of 2.0 to 2.3; whether that scales with
+      macroblock count is `[X]` (`ps5-av-stream.md`).
 - [ ] **Show the engine's `verify_dropped` count** in the diagnostics overlay, so a burst of rejected control
       packets is visible. The stats carry it; no client reads it.
 - [ ] **`protocol-lab`'s LAN commands on hardware.** `discover`, `pair`, `wake` and `connect` are in, on
@@ -377,6 +384,9 @@ From the UX audit of 2026-12-28.
 
 ### The Mac, iPhone, iPad and Apple TV
 
+- [ ] **The Apple clients cannot reach a PS4 through the account.** They have no PS4 wake call and address
+      every signaling message and command to `PS5` (`CloudClient.swift`); the dotnet client does both
+      (`ps5-cloud-session-api.md`).
 - [ ] **The Mac's sign-in has the dotnet client's token bugs** (fixed there on 2026-10-01): `restore()`
       clears the store on any service error, a 503 included; a background refresh is never stored; a restore
       whose account lookup fails, the network included, keeps the spent token; and nothing stops two restores

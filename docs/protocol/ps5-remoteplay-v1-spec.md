@@ -89,6 +89,8 @@ Two independent crypto systems:
   per-packet AES-128-GCM (§5). The streaminfo config that carries `handshakeKey` is itself encrypted with
   the control key `out1` (§4.3), so the stream layer bootstraps from the control layer.
 
+*Evidence:* `cap3`, `cap47`, `cap48`, `cap50`, `cap53`, `cap55`, `cap59`, `dll-5.5`, `rudp_control_setup`, `session8-wireshark`.
+
 ---
 
 ## 2. Session control — registration + HTTP header field crypto
@@ -498,9 +500,10 @@ class-specific offsets (from `FUN_100ce1a0`, **[C]**):
 > An earlier capture of ours shows a **23-byte** variant of the same base type: `[1..2]` a sequence
 > number (+3 per packet), `[3..4]` a 16-bit **90 kHz timestamp** (≈19 440 ticks per 216 ms interval,
 > matching the media clock), `[5..8]` a monotonic cumulative counter, `[9..12]` a per-interval count,
-> `[15..18]` GMAC, `[19..22]` keystream offset. So 15 bytes is not universal. The engine picks by control-plane
-> scheme, not by negotiated protocol version: 15 bytes on v1, the 23-byte form under the v2 control plane
-> ([`ps5-v2-control-plane.md`](ps5-v2-control-plane.md) §8); that the scheme is what decides it is **[I]**.
+> `[15..18]` GMAC, `[19..22]` keystream offset. So 15 bytes is not universal. The form follows the
+> control-plane scheme, not the negotiated protocol version **[W]**: both captures are PS5 sessions at
+> `RP-Version` 1.0, the 15-byte one on the v1 control plane and the 23-byte one on v2
+> ([`ps5-v2-control-plane.md`](ps5-v2-control-plane.md) §8).
 
 **Reliability:** reliable delivery is Takion's own DATA/SACK, carried in type-0 control packets (§8), and
 each class keeps its keystream offset in its own header, at the offsets tabulated above. Not a

@@ -161,6 +161,8 @@ both as in the capture. A console resting a while answered its first unicast `SR
 **The reverse (awake -> rest mode)** is not a discovery message: it is an empty `0x0050` frame on the binary
 control channel, acked `0x8050` **[V]** (`cap52`, 2026-08-03).
 
+*Evidence:* `cap49`, `cap52`, `handshake_9303`.
+
 ## PS4 — same protocol, family-parameterised  **[W]** from our own capture (2026-08-03)
 
 A PS4 remote-play session (account/PIN login, then LAN reconnects) captured on the same LAN shows the PS4
@@ -181,6 +183,8 @@ There are two distinct probes, exactly as on PS5: the 4-byte binary `SRC2`/`RES2
 sent before the TCP 9295 control connect (whether the console needs it is `[X]`, see below; in the capture,
 client→`.255:9295` `SRC2`, then console→client `RES2 01 05 00`), and the HTTP-like `SRCH * HTTP/1.1`
 discovery/wake broadcast on 987. Do not conflate them.
+
+*Evidence:* `arm_probe_survey.py`, `cap53`.
 
 ### The arm probe's source port and timing (2026-12-16)
 
@@ -220,6 +224,8 @@ which pins the field as a signed 32-bit decimal (a detail the positive PS5 sampl
 **987 wakes a PS4 `[V]` (four captures, 2026-08-03).** Each shows the console answering `SRCH` with
 `620 Server Standby` (resting), then, after a `WAKEUP` to `:987`, `200 Ok` (awake) ~20 s later, followed by a
 stream. A console with network-wake disabled drew zero replies.
+
+*Evidence:* `arm_probe_survey.py`, `cap53`, `cap54`, `cap55`, `cap56`, `cap57`, `run-2026-12-16b`.
 
 ### PS4 session control-field crypto — derived and validated **[V]** (2026-08-03)
 

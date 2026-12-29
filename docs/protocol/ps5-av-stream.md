@@ -139,6 +139,8 @@ IDRs are infrequent: one IDR picture in 1,214, and 89 IDR slices across 941 pict
 
 This 640×368 H.264 stream declares BT.601 (2026-10-02).
 
+*Evidence:* `run-2026-09-14`.
+
 ### What the PS5's HEVC streams declare
 
 Read from the parameter sets and SEI of our own decrypted dumps (ITU-T H.265).
@@ -175,16 +177,8 @@ payload. The codec is Opus; `ps5-remoteplay-v1-spec.md` §6 has the packet's con
 - **Down `0x00`**: includes a repeated, byte-identical short packet (~70 B), an idle heartbeat /
   no-op keepalive on the stream, plus a few larger control packets.
 - **Up `0x00` + sub-flags**: the client's reception feedback, described in the channel map above.
+  The loss report (base type 5) is specified in `ps5-remoteplay-v1-spec.md` §3 and §8.2, its 23-byte form
+  in `ps5-v2-control-plane.md` §8 and Takion's SACK in the v1 spec's §8; this reading has not been mapped
+  onto them `[X]`.
 
 These are the reliability/congestion-control plumbing of the stream.
-
-## What's still needed
-
-- The framing tables above remain structural inference from plaintext framing, and the fields marked
-  tentative there are still tentative.
-- Measure slices per picture at 720p. The 640×368 dumps give a mean of 2.0–2.3; whether that scales with
-  macroblock count is **[X]**.
-- The up-direction feedback is specified elsewhere: the loss report (base type 5) in
-  `ps5-remoteplay-v1-spec.md` §3 and §8.2, its 23-byte form in `ps5-v2-control-plane.md` §8, and Takion's
-  SACK in the v1 spec's §8. The "`0x00` + sub-flags" reading above has not been mapped onto them `[X]`.
-- Nail down the offset-2 counter and offset-3 tag semantics (shared with the input packet header).

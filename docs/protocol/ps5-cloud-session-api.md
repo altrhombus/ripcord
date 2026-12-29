@@ -32,6 +32,8 @@ not a person, and [`NOTICE`](../../NOTICE) describes it and holds the rule. Noth
 is committed, and no *user* credential is: the signed-in account's refresh token lives encrypted in the
 user's own `account.json`.
 
+*Evidence:* `cap96`, `cap105`, `cap107`.
+
 ## Why this matters
 
 Before the direct-console protocol (the UDP/RUDP or TCP session in the other specs) runs, the client makes
@@ -208,7 +210,7 @@ GET https://mobile-pushcl.np.communication.playstation.net/np/serveraddr?version
 Returns the specific push-front-end hostname the client should connect to, plus keepalive timing
 (client pings ~every 10 s; ~30-40 s timeouts). The client then opens a persistent WebSocket to that host
 on `/np/pushNotification` (the `pushNotification:webSocket.desktop.connect` scope). It carries the session's
-events to the client, the console's signaling included (see "What's still needed").
+events to the client, the console's signaling included (see "The push channel, STUN and `customData1`").
 
 ## The remote-play session manager (the core of "connect")
 
@@ -473,7 +475,7 @@ Key points:
   The client's OFFER was observed retried while the console wakes/joins. A second connection in the same
   session repeats the pair with the client's reqIds 3 and 4 (`AccountRendezvous.swift`, `negotiateMedia`). A
   `RESULT` carries the reqId of the message it acknowledges. There is no `ANSWER`: the console's candidates
-  arrive in its own `OFFER`, over the push/WebSocket side (see "What's still needed").
+  arrive in its own `OFFER`, over the push/WebSocket side (see "The push channel, STUN and `customData1`").
 - **The console offers first.** In the vendor client's connect the console's `OFFER` reached the push channel
   before the client's first `sessionMessage` POST `[W]`. Ripcord waits for the console's `OFFER` before posting
   its own, for account pairing and internet play alike: a client `OFFER` posted first is answered `TERMINATE`
@@ -527,7 +529,7 @@ listing and connecting to a console.
 - The `commands` seed material and the `sessionMessage` `skey` play no part in the direct-session key
   agreement. `data1`/`data2` deliver the no-PIN registration seed; what `skey` is remains `[X]`.
 
-## What's still needed
+## The push channel, STUN and `customData1`
 
 - **The push WebSocket [C]** (decoded 2026-08-07 from our own captures, one PS5 and one PS4). The endpoint is
   `GET /np/pushNotification` (Upgrade → `101`) on the `<n>-pushcl.np.communication.playstation.net`

@@ -164,7 +164,3 @@ There are three discovery mechanisms:
 - The RUDP header's "connection ID" is not a per-session identifier (`ps5-session-transport.md`).
 - Traffic-pattern analysis cannot recover the controller-input byte mapping: input goes out at a constant
   rate and size whether or not anything is pressed. Decryption did (`ps5-remoteplay-v1-spec.md` §6.3).
-
-## Still needed
-
-- What the tier-2 ICE/DTLS flow carries, and whether a media relay exists `[X]`.

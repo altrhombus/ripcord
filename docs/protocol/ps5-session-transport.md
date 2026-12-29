@@ -185,6 +185,7 @@ request to send, and the console only answers.
 | `0x02` | either | `seq`(2) · **payload** — HTTP/1.1 text, or a binary control frame |
 | `0x12` | console | `seq`(2) · 6 further bytes · **payload**: a data chunk the console repeats while it is unacknowledged, same `seq` and payload `[W]`. The six read `8A 04`, an attempt count (`01 00`, `02 00`), then a 16-bit value that grows with the wait `[I]`; what they mean is `[X]`, and bit `0x10` is no 24-byte cookie here. The engine skips them and acknowledges |
 | `0x24` | either | `seq`(2) · `ack`(2) · 2 further bytes, **[X] unexplained** (values 0x21–0xD2, no checksum or window relation found) |
+| `0x26` | console | `seq`(2) · `ack`(2) · 2 further bytes as in `0x24` · **payload**: an 8-byte control frame the console otherwise sends as a `0x24` and a `0x02`, seen once, and the client's next ack counted it as data `[W]`. Reading it as the `0x24` and `0x02` bits in one chunk is `[X]`. The engine reports an unknown type and neither delivers nor acknowledges it |
 | `0xC0` | either | no seq · zero(4) · the sender's connection tag: the teardown. The console sends it after each response it serves; no vendor client sends one in our captures `[W]`. Ripcord sends one with its own tag, in the console's shape `[X]`, when it ends a connection the console has not closed (`failure-signatures.md`, "Rendezvous route") |
 
 `05 82` = 1410 decimal, constant across every connection in the capture, in the position an MTU or receive
@@ -195,7 +196,7 @@ as a version/capability block.
 sent (an ack chunk carries the current value and spends none); the `ack` field carries the peer's next
 expected value.
 
-*Evidence:* `cap64`, `cap65`, `cap66`.
+*Evidence:* `cap64`, `cap65`, `cap66`, `cap124`.
 
 #### The library this framing belongs to `[C]`, 2026-09-03
 
@@ -440,9 +441,3 @@ transport carries it.
 same payload bytes) was sent three times in quick succession, each wrapped in an RUDP header
 carrying what looks like a small attempt counter (1, 2, 3). Read as forward redundancy rather than
 fragmentation, since all three payloads were byte-for-byte identical. Tentative.
-
-## What's still needed
-
-- A capture of the PS4 equivalent flow, once available, to identify what differs from PS5.
-- Whether the plain-TCP control-channel transport (`ps5-local-discovery.md`) is used under any
-  conditions beyond "console has no internet and was found via local SRCH broadcast."

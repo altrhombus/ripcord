@@ -21,6 +21,8 @@ hardware or implementation observation that carried no tag where it was recorded
 | Broadcast discovery never finds a console that answers a probe sent straight to its address. | The network filters broadcast between segments, commonly Wi-Fi to wired. A PS5 on such a network answered every unicast probe and never a broadcast, limited or subnet-directed. | When the console's address is known, send the probe to it directly. | `clients/apple/RipcordKit/Discovery/LANDiscovery.swift`, `search` |
 | A console that is on is shown as offline, and the wake flow finds nothing to wake. | The `SRCH` was sent once and the datagram was lost, which reads as a console that is not there. | Send it several times in each window. A console answers every `SRCH` it hears, so a repeat costs one more reply at worst. A probe of one console stops at its first answer; a scan keeps on. | `clients/windows/src/Ripcord.Protocol.Halyard.Common/Discovery/HalyardSearchClient.cs`, `SendsPerWindow` |
 
+*Evidence:* `cap49`, `cap53`.
+
 ## Registration
 
 | Symptom | Cause | Fix or check | See |

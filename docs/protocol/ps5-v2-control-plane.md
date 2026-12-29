@@ -21,6 +21,8 @@ failed to verify, so **v2 has not streamed from Ripcord**. The engine offers the
 vendor offers and sends the field the vendor sends (§6); no run has recorded what the console acks for that
 offer.
 
+*Evidence:* `run-2026-12-16c`.
+
 Section numbers are stable; code comments cite them.
 
 ---
@@ -68,6 +70,8 @@ Section numbers are stable; code comments cite them.
 - **v1 init** otherwise.
 - **Fallback:** a v2 attempt refused with `0x80108d6c` is retried as v1 **[C]**.
 
+*Evidence:* `dll-8.5`.
+
 ## 4. The control plane
 
 - **`/sess/init` request:** `RP-Registkey`, `RP-Pubkey` (P-521, 133 bytes: 180 base64 characters, two of
@@ -90,6 +94,8 @@ Section numbers are stable; code comments cite them.
   `RP-SupportCmd 120000`, `RP-StartBitrate 0`, `RP-Feature 1` **[W]**. What each bit means is **[X]**; the
   values are stable and sent as observed.
 
+*Evidence:* `003`, `004`, `009`, `rp_v2handshake`.
+
 ## 5. The launch spec
 
 - `launchSpecJson` is base64 of AES-128-OFB under the v1 control KDF's key and material (`RP-Nonce`, `RP-Key`),
@@ -101,6 +107,8 @@ Section numbers are stable; code comments cite them.
   `handshakeKey` field. How the console learns the value on this path is not established. Ripcord sends a fresh
   random `handshakeKey` in the launch spec, as v1 does.
 
+*Evidence:* `001`, `002`, `003`, `004`, `009`, `dll-8.5`, `streaminfo_config_decrypted.json`.
+
 ## 6. SESSION_REQUEST
 
 - On the v2 path the vendor offers stream protocol versions 9, 10, 11 and 13–20 and the console acks 20 **[W]**
@@ -109,6 +117,8 @@ Section numbers are stable; code comments cite them.
   key, field 6 the 32-byte signature), and **field 7 = the string `InvalidSessionId`** **[W]**. What field 7
   means is **[X]**. Version 20 uses P-521 **[W]**; 18 and 19 are **[X]**.
 - Ripcord's v2 path sends the same offer and field 7. What the console acks for it is not recorded.
+
+*Evidence:* `001`, `002`, `003`, `004`, `009`, `rp_sethk`, `rp_sethk8`, `rp_sethk9`.
 
 ## 7. Stream key agreement
 
@@ -137,6 +147,8 @@ Section numbers are stable; code comments cite them.
   (`ps5-remoteplay-v1-spec.md` §3 has its layout); its `[3..4]` is a 16-bit count on a 90 kHz clock **[W]**,
   which the engine fills from the time since the stream started **[X]**.
 
+*Evidence:* `003`, `004`, `rp_input_v2`, `rp_wan`, `session8-wireshark`.
+
 ## 9. RPCS: the control connection after `ctrl`
 
 - After `/sess/ctrl` the control connection stays open and carries `RPCS` messages, each sealed under the control
@@ -161,11 +173,15 @@ Section numbers are stable; code comments cite them.
   number is the heartbeat (`ps5-session-transport.md`), which the engine answers `0x01fe`, and the client's
   RPCS receive loop (`FUN_1801e64e0`) sends `0x01fe` on one path **[C]**.
 
+*Evidence:* `004`, `dll-8.5`.
+
 ## 10. Bandwidth probe
 
 Unchanged from v1 in shape (`bandwidth_probe.proto`): after the association and SESSION_REQUEST, the console sends
 test data and periodic reports whose target bitrate climbs in 2 Mbps steps; the client acknowledges **[W]**.
 The MTU/echo phase and the report's other fields are **[X]**.
+
+*Evidence:* `rudp_control_setup`.
 
 ## 11. Takion
 
@@ -174,19 +190,18 @@ protobuf, not in any SCTP field. On the LAN the bandwidth probe's association is
 (A/V and input) on UDP 9296, with the `/sess` exchange and RPCS on TCP 9295; over the internet the probe and
 the stream share UDP 9297 (§15).
 
+*Evidence:* `002`, `003`, `004`, `009`.
+
 ## 12. `RP-DevACha`
 
 The console sends `RP-DevACha`/`RP-DevAChaTag` in the `init` response. The 8.5 client has no code that answers it
 **[C]** and streams regardless, on the LAN and over the internet **[W]**. Ripcord does not answer it either.
 
+*Evidence:* `003`, `004`, `009`, `dll-8.5`, `rp_wan`.
+
 ## 13. Open items
 
-`ROADMAP.md` ("Streaming quality and the protocol") holds the open work: the stream signature that fails for
-Ripcord's own client, the RPCS send schedule and whether `0x0033` gates the stream. Not listed there:
-
-- The `handshakeKey` path on v2 (§5).
-- Key desync behaviour (§2).
-- The bit meanings of `RP-SupportCmd`, `RP-Feature` and the other enumerated values (§4).
+`ROADMAP.md` holds the open work ("Streaming quality and the protocol" and "The Rust engine").
 
 ## 14. (Not used)
 
