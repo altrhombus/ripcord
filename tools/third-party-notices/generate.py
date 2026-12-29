@@ -42,14 +42,26 @@ def app_packages():
     return found
 
 
+def shared_property(version):
+    """A version written as $(Name) is a property Directory.Build.props sets; return its value."""
+    m = re.fullmatch(r"\$\((\w+)\)", version)
+    if not m:
+        return version
+    props = (ROOT / "Directory.Build.props").read_text(encoding="utf-8")
+    value = re.search(rf"<{m.group(1)}>([^<]+)</{m.group(1)}>", props)
+    if not value:
+        sys.exit(f"{version} is not set in Directory.Build.props")
+    return value.group(1).strip()
+
+
 def native_packages():
     found = {}
     for proj in NATIVE:
         text = proj.read_text(encoding="utf-8")
         for m in re.finditer(r'<PackageReference Include="([^"]+)">\s*<Version>([^<]+)</Version>', text):
-            found[m.group(1)] = m.group(2)
+            found[m.group(1)] = shared_property(m.group(2))
         for m in re.finditer(r'<PackageReference Include="([^"]+)" Version="([^"]+)"', text):
-            found[m.group(1)] = m.group(2)
+            found[m.group(1)] = shared_property(m.group(2))
     return found
 
 

@@ -115,7 +115,7 @@ in [`protocol/failure-signatures.md`](protocol/failure-signatures.md); the ports
 | A bound button behaves as though it were unbound, or chains A to B to C. | The remap was applied twice. It is not idempotent. | Apply it once, in the router, and construct the session's merged source with an empty remap. | `src/Ripcord.App/Input/InputRouter.cs` |
 | A key held at alt-tab stays held: permanent full stick deflection until a reconnect. | A deactivated window is sent no key-up. | The stream page calls `ReleaseAllKeys` when the window is deactivated, which clears the keyboard translator. | `src/Ripcord.App/Pages/SessionPage.xaml.cs`, `src/Ripcord.Input/MergedInputSource.cs` |
 | Every settings load looks like a change to the bindings. | A record compares its dictionary members by reference, so two identical bindings are unequal. | Equality on the bindings is hand-written. | `src/Ripcord.Core/Input/InputBindings.cs` |
-| No Xbox pad is seen at all. | The GameInput runtime has never been installed on the machine. | The release carries `GameInputRedist.msi` beside the app, and the About page says when the runtime is missing (`IsRuntimeAvailable`). | `src/Ripcord.App/Ripcord.App.csproj`, `src/Ripcord.Input/GameInputControllerSource.cs` |
+| No Xbox pad is seen at all. | The GameInput runtime has never been installed on the machine. | The release carries the runtime (`GameInputRedist.dll` and its proxy) beside the executable, where GameInput 4 loads it; the About page says when none loaded (`IsRuntimeAvailable`). | `src/Ripcord.App/Ripcord.App.csproj`, `src/Ripcord.Input/GameInputControllerSource.cs` |
 
 ## Settings, storage and sign-in
 

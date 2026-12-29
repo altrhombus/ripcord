@@ -1171,7 +1171,7 @@ think the claim above it is conditional.</comment>
     <comment>First-run setup, console step: introduces the numbered list of settings to switch on at the console before pairing.</comment>
   </data>
   <data name="Setup_GameInputMissing" xml:space="preserve">
-    <value>Xbox controllers need Microsoft's GameInput, which isn't installed. Run GameInputRedist.msi from Ripcord's folder, then start Ripcord again. PlayStation controllers work without it.</value>
+    <value>Ripcord's GameInput files are missing, so an Xbox controller won't work. Download Ripcord again to restore them. PlayStation controllers work without them.</value>
     <comment>First-run setup: the controller step, when GameInput is not installed. Xbox, Microsoft, GameInput, GameInputRedist.msi, Ripcord and PlayStation are product or file names - do not translate.</comment>
   </data>
   <data name="Failure_PairingCodeRejected" xml:space="preserve">
