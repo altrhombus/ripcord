@@ -16,9 +16,8 @@ copy of any vendor product.
   which names are kept).
 - [`ps5-local-discovery.md`](ps5-local-discovery.md): LAN discovery, wake, the arm probe, the TCP control
   channel, and the PS4 console-family deltas.
-- [`ps5-controller-input-packet.md`](ps5-controller-input-packet.md), [`ps5-av-stream.md`](ps5-av-stream.md):
-  the first capture's plaintext reading of the input and A/V packets. The v1 spec's §6.3 and §6.1 govern
-  where they overlap; the A/V file's elementary-stream measurements are current.
+- [`ps5-av-stream.md`](ps5-av-stream.md): the first capture's plaintext reading of the A/V packets. The v1
+  spec's §6.1 and §6.3 govern where they overlap; its elementary-stream measurements are current.
 - [`dualsense-hid-report.md`](dualsense-hid-report.md): the controller's own HID report, as implemented.
 - [`ps5-v2-control-plane.md`](ps5-v2-control-plane.md): the v2 control plane (the GCM envelope, the rolling
   session key, RPCS) and how its stream plane differs from v1. Implemented in the Rust engine, opt-in; it
@@ -27,8 +26,8 @@ copy of any vendor product.
   association the account route runs it over.
 - [`failure-signatures.md`](failure-signatures.md): what a client sees when it gets one protocol detail
   wrong, as symptom / cause / fix tables by protocol stage.
-- [`ps5-cloud-session-api.md`](ps5-cloud-session-api.md), [`ps5-network-architecture.md`](ps5-network-architecture.md),
-  [`ps5-wan-relay.md`](ps5-wan-relay.md): the PSN cloud/account tier and WAN path. Partly current
+- [`ps5-cloud-session-api.md`](ps5-cloud-session-api.md), [`ps5-network-architecture.md`](ps5-network-architecture.md):
+  the PSN cloud/account tier and WAN path. Partly current
   (the cloud API shape is accurate), partly superseded speculation, flagged in place.
 
 ## The control-plane schemes, and what "v1" means

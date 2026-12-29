@@ -8,7 +8,6 @@ uncited: failure-signatures.md # Takion transport and stream handshake
 uncited: ps5-av-stream.md # The elementary stream itself **[W]**
 uncited: ps5-cloud-session-api.md # PS5 Remote Play — PSN cloud API (the decrypted tier-1 surface)
 not in research log: rp_cdd (ps5-cloud-session-api.md # The v2 `remotePlay` command and `customData1` — delivers the registration SEED (not the stream key) `[C]`)
-uncited: ps5-controller-input-packet.md # PS5 Remote Play — controller input packet (tentative)
 uncited: ps5-local-discovery.md # LAN wake (rest mode -> awake)  **[V]** from our own capture (2026-08-03)
 uncited: ps5-local-discovery.md # PS4 — same protocol, family-parameterised  **[W]** from our own capture (2026-08-03)
 uncited: ps5-local-discovery.md # The arm probe's source port and timing (2026-12-16)

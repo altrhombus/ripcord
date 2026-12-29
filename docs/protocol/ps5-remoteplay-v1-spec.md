@@ -1080,8 +1080,8 @@ off 0xc..  ...   AES-CTR-encrypted payload
 
 Stick **Y is inverted** relative to the GameInput convention: the console wire expects stick-up = negative
 **[V]** (the scripted "full up" excursion drove `[0x13]` to −32767). Remaining **[I]** items: the gyro/accel
-scale factors, the quaternion packing and the `[0x1b]=0xca` tail byte. This supersedes the "channel `0x0e`,
-66-byte" input-packet reading in `ps5-controller-input-packet.md`.
+scale factors, the quaternion packing and the `[0x1b]=0xca` tail byte. This supersedes the first capture's
+"channel `0x0e`, 66-byte" input-packet reading.
 
 **Send policy [W]** (timed from the same decrypted packets). State packets go out on a fixed
 **15 ms** period whether or not anything moved. A history

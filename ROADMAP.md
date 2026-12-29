@@ -301,7 +301,7 @@ From the UX audit of 2026-12-28.
       rotation window, and the A/V loop's allocation churn.
 - [ ] **`AdaptiveBandwidthController` blames the network for loss we caused ourselves** (a full A/V queue).
 - [ ] **WAN relay.** Rendezvous, push, STUN and cloud wake are done. A relayed session is unseen `[X]`: whether
-      one exists, and how its address would be delivered (`ps5-wan-relay.md`).
+      one exists, and how its address would be delivered (`ps5-network-architecture.md`).
 
 ### Controllers
 

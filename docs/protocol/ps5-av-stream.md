@@ -37,14 +37,13 @@ encrypted payload. The leading structure is the same across all channels:
 | Offset | Size | Field | Notes |
 |---|---|---|---|
 | 0 | 1 byte | **Channel / type** | Selects the sub-protocol (table below). This is the multiplexing key. |
-| 1 | 1 byte | Sub-flags | Usually `00` on media channels; other values seen on the feedback channel. Not fully decoded. On the input channel (`0x0e`) it is not a flag but a slow session-relative counter (`ps5-controller-input-packet.md`). |
+| 1 | 1 byte | Sub-flags | Usually `00` on media channels; other values seen on the feedback channel. Not fully decoded. On the input channel (`0x0e`) it is not a flag but a slow counter: `0x00` to `0x0a` over a ~200 s session, never wrapping. |
 | 2 | 1 byte | Counter | Slowly-incrementing byte, cadence not 1:1 with the sequence number below — possibly a key/epoch or per-channel counter. Tentative. |
 | 3 | 2 bytes | Tag/checksum | Differs on every packet, no visible pattern — a per-packet checksum or truncated MAC fragment. Tentative. |
 | 5 | 4 bytes | **Sequence number** | Big-endian, monotonic per channel. Gaps line up with packets of other channels interleaved on the wire, i.e. it is a per-channel sequence. |
 
-After offset 9 the layout is channel-specific. This common front matches the controller-input
-packet header documented separately (`ps5-controller-input-packet.md`): input is one channel of this
-same framing.
+After offset 9 the layout is channel-specific. Input is one channel of this same framing; its decrypted
+layout is `ps5-remoteplay-v1-spec.md` §6.3, which also found the "channel `0x0e`" labelling unreliable.
 
 ## Channel map (observed)
 
@@ -64,13 +63,16 @@ Byte 0 values seen, by direction:
 
 | Channel | Meaning (inferred) | Volume | Notes |
 |---|---|---|---|
-| `0x0e` | **Controller input** | ~130 pkts | See `ps5-controller-input-packet.md` |
+| `0x0e` | **Controller input** | ~130 pkts | Constant rate and size, pressed or idle. Layout: `ps5-remoteplay-v1-spec.md` §6.3 |
 | `0x00` (+ sub-flags) | Congestion / reliability feedback | ~100+ pkts | Receiver reports; occasional large packets (~0.9–1.3 kB) likely loss/NACK or corruption reports |
 | `0x05`, `0x01`, `0x03`, `0x08` | Per-channel ACK/feedback (tentative) | few each | Small; likely per-channel acknowledgement |
+| `0x06` (sub-flags `0x00`-`0x0a`) | Not characterized | rare on the LAN | On a WAN session the largest up-direction family, about 54 packets a second `[W]`; read as network-quality telemetry `[X]` |
 
 The feedback channel (up, `0x00` with non-zero sub-flags) is where the client reports reception
 quality back to the console. It carries small periodic reports and occasional large ones (candidate
 NACK/retransmit-request lists).
+
+*Evidence:* `remote-connect-search-internet-pair`.
 
 ## Video channel (`0x02`) — fragment/frame structure
 

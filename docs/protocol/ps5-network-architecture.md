@@ -1,8 +1,7 @@
 # PS5 Remote Play — end-to-end network architecture (overview)
 
 Status: draft. The overview that frames the per-flow specs (`ps5-session-transport.md`,
-`ps5-v2-control-plane.md`, `ps5-av-stream.md`, `ps5-controller-input-packet.md`,
-`ps5-local-discovery.md`, `ps5-wan-relay.md`, `ps5-cloud-session-api.md`). It is the first captures'
+`ps5-v2-control-plane.md`, `ps5-av-stream.md`, `ps5-local-discovery.md`, `ps5-cloud-session-api.md`). It is the first captures'
 packet-level reading of the vendor client's traffic; where a later spec has settled a point, this document
 says so and that spec governs.
 
@@ -74,8 +73,17 @@ cloud session manager's `sessionMessage` channel and the push WebSocket (`ps5-cl
 Ripcord plays over the internet with that and an ordinary STUN lookup, no ICE or DTLS.
 
 **A media relay is `[X]`.** A WAN capture showed a whole session going to this flow's address, on the
-direct session's ports and framing, and was read as that server relaying media. A relay path is otherwise
-unseen; see the note at the top of `ps5-wan-relay.md`.
+direct session's ports (9303, 9297) and framing, with that address in the `/sess` requests' `Host:`, and was
+read as that server relaying media. That it was a relay and not the console's own public address was
+assumed. A relay path is otherwise unseen: the only candidate types our signalling captures hold are `LOCAL`,
+`STATIC` and `STUN`, the vendor client's own WAN session reached the console at a public address, and
+Ripcord's off-network sessions are direct. Nothing has exercised a path where a direct one was impossible,
+and how a client would learn a relay's address is `[X]`.
+
+In the same capture the client sent a few `SRCH`-style probes (`ps5-local-discovery.md`) to one device on
+its own network that was not the console. Why is `[X]`.
+
+*Evidence:* `remote-connect-search-internet-pair`, `cap73`.
 
 **A probe from the session's ports.** In a second, shorter capture the client sent a single UDP packet to
 the same public address at connect time, from the source ports it then used for the direct LAN session.
@@ -154,8 +162,8 @@ There are three discovery mechanisms:
   format, so the difference is in the outer framing and handshake. `/sess/rgst` was skipped entirely on
   the TCP path in both early captures that used it.
 - The RUDP header's "connection ID" is not a per-session identifier (`ps5-session-transport.md`).
-- Traffic-pattern analysis cannot recover the controller-input byte mapping (`ps5-wan-relay.md`);
-  decryption did (`ps5-remoteplay-v1-spec.md` §6.3).
+- Traffic-pattern analysis cannot recover the controller-input byte mapping: input goes out at a constant
+  rate and size whether or not anything is pressed. Decryption did (`ps5-remoteplay-v1-spec.md` §6.3).
 
 ## Still needed
 
