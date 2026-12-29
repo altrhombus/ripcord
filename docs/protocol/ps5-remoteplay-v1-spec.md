@@ -1247,7 +1247,9 @@ datagrams (UDP length 96) with a leading little-endian type of 6 or 7, first to 
 before the INIT, on the socket and port the INIT then uses. They are the account route's prelude
 ([`ps5-session-transport.md`](ps5-session-transport.md), "Phase 1"): the layout matches field for field,
 tag pair swapped in the console's replies included, so the 20-byte fields are the two `localHashedId`
-values. An earlier reading of them here as IPv6 addresses is withdrawn. The vendor's direct LAN sessions
+values. An earlier reading of them here as IPv6 addresses is withdrawn: it took bytes 4 to 19 of the
+client's value, which in that capture happen to begin like a `fc00::/7` address, for a `sin6_addr`; the
+console's value does not. The vendor's direct LAN sessions
 carry no such datagrams, and the engine's direct LAN session sends none.
 
 *Evidence:* `cap3`, `cap47`, `cap48`, `cap50`, `cap53`, `cap55`, `cap59`, `dll-5.5`, `rudp_control_setup`, `session8-wireshark`.
