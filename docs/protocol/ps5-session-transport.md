@@ -42,7 +42,7 @@ WebRTC signaling channel, and this direct LAN link), see `ps5-network-architectu
 bits of an 11-bit length, not a flags byte; the length is that 11-bit field, not a byte of its own; and
 `24 4F 24 4F` is a pair of 16-bit port words (9295, the control port), not a fixed 4-byte magic.
 
-**Bootstrap sub-phase**: five to seven 88-byte datagrams ("Phase 1"). The 20-byte values are the two sides'
+**Bootstrap sub-phase**: 88-byte datagrams, their count not fixed ("Phase 1"). The 20-byte values are the two sides'
 `localHashedId` values from signaling, each known to the other in advance, not a cookie the console echoes.
 
 **Main sub-phase** (all subsequent packets):
@@ -74,7 +74,8 @@ per-frame ACK.
 
 ### Phase 1 — the 88-byte INIT/COOKIE prelude (types 6 and 7)
 
-Five to seven datagrams, all exactly **88 bytes**, sent before any chunk traffic. Layout (all fixed-size,
+Datagrams of exactly **88 bytes**, sent before any chunk traffic. Their count is not fixed: the opener repeats
+its `Init` until it is echoed, and three captures hold 6, 17 and 19 `[W]`. Layout (all fixed-size,
 little-endian for the leading type):
 
 | Offset | Size | Field |
@@ -85,13 +86,15 @@ little-endian for the leading type):
 | 36 | 20 | **Peer's `localHashedId`** — known in advance from the peer's OFFER |
 | 56 | 12 | Zero |
 | 68 | 4 | Two BE16 fields, `(a, b)`: the **tag pair**. The opener sends `(0x0001, X)`; the answering side replies with them **swapped**, and keeps that form for the rest of the association. This is how to tell which side opened: in a same-LAN vendor capture the client sent `0001dee0` and the console answered `dee00001`, i.e. the console *responded* |
-| 72 | 4 | **A counter, not a LAN/WAN discriminator** `[C]`. Zero in the console's `Init`; in a client's it is a small value that grows over the client's lifetime: across every 9303 capture we hold it takes `0x00`, `0x03`, `0x17`, `0x19`, `0x1c`, `0x1e`, `0x145`, `0x146`, rising within each capture series. Not `0x19` for WAN and `0x40` for same-LAN: the same-LAN no-PIN capture sends `0x145`, and `0x40` appears in no capture at all. It travels with the field below: an echo mirrors the pair `(this, the offset-76 value)` from the `Init` it answers |
+| 72 | 4 | **A counter, not a LAN/WAN discriminator** `[C]`. Zero in the console's `Init`; in a client's it is a small value that grows over the client's lifetime: across every 9303 capture we hold it takes `0x00`, `0x03`, `0x17`, `0x19`, `0x1c`, `0x1e`, `0x3f`, `0x145`, `0x146`, rising within each capture series. Not `0x19` for WAN and `0x40` for same-LAN: the same-LAN no-PIN capture sends `0x145`, and `0x40` appears in no capture of the vendor client. **Ripcord sends a fixed `0x40` when it opens and zero when it answers `[X]`**; a PS4 completed the prelude and paired with it. It travels with the field below: an echo mirrors the pair `(this, the offset-76 value)` from the `Init` it answers |
 | 76 | 4 | **The sender's own value in an `Init`, returned verbatim by the peer's echo.** In an `Init` it is the *sender's own* (the two sides announce different values); in the client's type-7 it is the *console's*. The console's is a microsecond timestamp, near-certainly: a live console's value rose by ~500,190 between `Init`s sent half a second apart, every time. So the exchange is a periodic RTT probe rather than a one-shot handshake: the peer probes for as long as the association lives (every 0.5s while opening, every 10s once established) and **each probe must be echoed**. A client that echoes once and goes quiet is dropped after about ten seconds. Not zero in the client's `Init`. What a client should put in its own `Init` is `[X]`: the engine sends a fixed random value |
 | 80 | 8 | **The sender's obfuscated view of the peer's own address and port** `[C]`. Zero in an `Init`; in a `CookieEcho`, `peerIPv4 XOR tagPair` (4 bytes) then `peerPort XOR tagPair >> 16` (2 bytes) then two zero bytes — the tag pair being the one in that same datagram. STUN's `XOR-MAPPED-ADDRESS` trick with the tag pair standing in for the magic cookie, and it does the same job: each side tells the other which address it is actually reached on. Confirmed on all six bytes against every echo in every capture we hold, both directions, LAN and WAN |
 
 **This is the join between the cloud signaling and the direct transport [C].** The 20-byte blobs are the
 `localHashedId` values from the two OFFERs. A client therefore cannot open this transport without having
 completed the candidate exchange; the console's `localHashedId` arrives only in its OFFER.
+
+*Evidence:* `app-startup-connect-and-pair-online-first-time-no-pin`, `cap64`, `cap65`, `cap124`, `cap131`.
 
 ### Phase 2 — the chunk layer
 
@@ -135,6 +138,11 @@ more to say must fragment; the 744-byte `rgst` POST fits. The engine's reader is
 `0xC0…`/`0xC1…` are just the high bits of that length, not distinct message types — a datagram of 286 bytes
 begins `C1 1E` (0x11E = 286). Concatenation is real and must be handled: the `rgst` POST arrives as a
 12-byte type-`0x20` chunk immediately followed by a 744-byte type-`0x02` chunk in one 756-byte datagram.
+That is a PS5 request from the vendor's Windows client, which sends neither `RP-Hmac` nor `RP-SupportCmd`; the
+newer client's request with both is 12 + 819 = 831 bytes (`ps5-remoteplay-v1-spec.md` §2.0.1) `[W]`. The ack
+may also travel in a datagram of its own, ahead of the data `[W]`.
+
+*Evidence:* `app-startup-connect-and-pair-online-first-time-no-pin`, `cap64`, `cap65`.
 
 #### The type byte is a flags bitmap `[C]`
 
@@ -175,8 +183,9 @@ request to send, and the console only answers.
 | `0xA0` | console | `seq`(2) · `ack`(2) · `0B 01 01 00 01 00` · console tag(4) · `05 82` |
 | `0x20` | either | `seq`(2) · `ack`(2) — a pure ack, typically prepended to a data chunk in the same datagram |
 | `0x02` | either | `seq`(2) · **payload** — HTTP/1.1 text, or a binary control frame |
+| `0x12` | console | `seq`(2) · 6 further bytes · **payload**: a data chunk the console repeats while it is unacknowledged, same `seq` and payload `[W]`. The six read `8A 04`, an attempt count (`01 00`, `02 00`), then a 16-bit value that grows with the wait `[I]`; what they mean is `[X]`, and bit `0x10` is no 24-byte cookie here. The engine skips them and acknowledges |
 | `0x24` | either | `seq`(2) · `ack`(2) · 2 further bytes, **[X] unexplained** (values 0x21–0xD2, no checksum or window relation found) |
-| `0xC0` | console | no seq · zero(4) · the console's connection tag — the teardown |
+| `0xC0` | either | no seq · zero(4) · the sender's connection tag: the teardown. The console sends it after each response it serves; no vendor client sends one in our captures `[W]`. Ripcord sends one with its own tag, in the console's shape `[X]`, when it ends a connection the console has not closed (`failure-signatures.md`, "Rendezvous route") |
 
 `05 82` = 1410 decimal, constant across every connection in the capture, in the position an MTU or receive
 window would occupy — **[X] read as MTU, unconfirmed.** `0B 01 01 00 01 00` is likewise constant and reads
@@ -185,6 +194,8 @@ as a version/capability block.
 **Sequence numbers are BE16.** Each side picks a random initial value and increments by one per data chunk
 sent (an ack chunk carries the current value and spends none); the `ack` field carries the peer's next
 expected value.
+
+*Evidence:* `cap64`, `cap65`, `cap66`.
 
 #### The library this framing belongs to `[C]`, 2026-09-03
 
@@ -242,7 +253,8 @@ A payload-carrying control frame is encrypted with the **§2.1 control-field cip
 **per-connection and shared across the whole direction**: the console's `/sess/ctrl` *response* spends
 counter 0, and every payload-carrying frame after it takes the next one, in arrival order. Heartbeats carry
 no payload and spend nothing. Each direction has its own counter starting at 0, which is why the client's
-first frame is counter 5 — its five `/sess/ctrl` request fields spent 0–4. The passcode's payload is its four
+first frame is counter 5: its five `/sess/ctrl` request fields spent 0–4. That is a PS5; a PS4's
+`/sess/ctrl` request spends four, so its first frame is counter 4 `[C]` (`ps5-remoteplay-v1-spec.md` §2.1). The passcode's payload is its four
 ASCII digits under the same context key as `RP-Auth` `[V]` (`cap50`, 2026-08-03). In the client the encrypt
 and decrypt counters are `conn+0xe48` and `conn+0xe50`, over the same key and material (2026-09-05).
 

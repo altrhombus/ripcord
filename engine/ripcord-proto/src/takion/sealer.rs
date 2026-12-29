@@ -7,7 +7,7 @@
 //! | Packet | Keystream offset | Tag | AAD zeroes |
 //! |---|---|---|---|
 //! | control | 9 | 5 | tag and keystream offset [V] |
-//! | loss report | 11 | 7 | tag and keystream offset [X], as control |
+//! | loss report | 11 | 7 | tag and keystream offset, as control; the offsets [V] (§3), the AAD rule [X] (§5.5) |
 //! | input | 4 | 8 | tag only, and the payload is CTR-encrypted first |
 //!
 //! Under the v2 control plane ([`Sealer::set_layout`]) the loss report is the 23-byte form (keystream

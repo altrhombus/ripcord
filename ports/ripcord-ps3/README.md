@@ -28,7 +28,6 @@ Does not work, or is not done:
 - **50 Hz displays** and **interlaced SD** (480i, 576i) are untested.
 - **Wi-Fi** is 802.11 b/g on every PS3 model. Prefer wired.
 - The DualShock 3 has no touchpad and no adaptive triggers. Motion is `[X]`.
-- Incoming GMAC tags on control packets are not verified `[X]`. A/V packets are authenticated.
 - Log rotation has not yet fired on hardware `[X]`.
 - The shell redesign in [`SHELL-DESIGN.md`](SHELL-DESIGN.md) is not built.
 

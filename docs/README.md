@@ -87,9 +87,7 @@ console, account or session are redacted to stable placeholders; public IPv4 add
 [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) documentation addresses. Two more conventions apply.
 **Private addresses are never taken from a real network either:** where a test or an
 example needs one, it comes from a synthetic LAN (`10.0.0.0/24`, `172.31.0.0/24` or `192.168.1.0/24`), or
-from an allowlist entry that says why not. And the one IPv6 endpoint value is replaced with a synthetic ULA
-rather than an RFC 3849 documentation address, because what the socket hands you is a ULA and the form is the
-interoperability fact. `PublishedTreeSweepTests` enforces the address rule in every spelling the protocol
+from an allowlist entry that says why not. `PublishedTreeSweepTests` enforces the address rule in every spelling the protocol
 uses (dotted, the Host header's padded columns, and byte arrays), and the leak guard below checks each commit
 against the real values themselves. A value in the published tree that identifies real hardware or a real
 account is a bug: report it as one, privately, per [`SECURITY.md`](../SECURITY.md).

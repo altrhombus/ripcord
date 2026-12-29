@@ -8,8 +8,8 @@ positions are documented here. Field meanings marked "tentative" are unconfirmed
 **Which document governs.** `ps5-remoteplay-v1-spec.md` §6.1 is the bit-exact A/V packet header, read
 from our own binary, and its §5 is the packet crypto. Where the tentative framing tables below
 disagree with it, §6.1 governs; they are kept as the first capture's plaintext reading. What this
-file still adds: the observed channel mix, volumes and rates, the measured elementary-stream
-parameters, and the open items on the up-direction feedback channel.
+file still adds: the observed channel mix, volumes and rates, and the measured elementary-stream
+parameters.
 
 Source: our own packet capture, on our own LAN, of traffic between a real PS5 and a connected client,
 at IP/port level plus the plaintext framing bytes, 2026-07-10. Same session as the
@@ -182,5 +182,7 @@ These are the reliability/congestion-control plumbing of the stream.
   tentative there are still tentative.
 - Measure slices per picture at 720p. The 640×368 dumps give a mean of 2.0–2.3; whether that scales with
   macroblock count is **[X]**.
-- Decode the up-direction feedback/report format (channel `0x00` + sub-flags).
+- The up-direction feedback is specified elsewhere: the loss report (base type 5) in
+  `ps5-remoteplay-v1-spec.md` §3 and §8.2, its 23-byte form in `ps5-v2-control-plane.md` §8, and Takion's
+  SACK in the v1 spec's §8. The "`0x00` + sub-flags" reading above has not been mapped onto them `[X]`.
 - Nail down the offset-2 counter and offset-3 tag semantics (shared with the input packet header).

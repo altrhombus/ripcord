@@ -46,7 +46,12 @@ flow, obtains an authorization code, and exchanges it for tokens:
 
 1. `GET ca.account.sony.com/api/v1/oauth/authorize?...` → `302` to the sign-in web UI on
    `my.account.sony.com`. (Interspersed POSTs to obfuscated `my.account.sony.com/...` paths are
-   Akamai bot-detection sensor traffic, not part of the auth protocol.)
+   Akamai bot-detection sensor traffic, not part of the auth protocol.) The vendor client's query `[W]`:
+   `service_entity=urn:service-entity:psn`, `response_type=code`, `client_id=<client-id>`, `redirect_uri`
+   (step 4), `device_type=PC_APP`, `duid=<duid>`, `scope` (space-separated), `request_locale` (`en_US`),
+   `ui=pr`, `service_logo=ps`, `layout_type=popup`, `smcid=remoteplay`, `prompt=always`, an empty
+   `PlatformPrivacyWs1`, `elements_visibility=no_aclink`, and no `state`. Ripcord sends the same without
+   `service_logo`, `layout_type`, `PlatformPrivacyWs1` and `elements_visibility` `[X]`.
 2. **Passkey / WebAuthn sign-in** (the QR-code-on-phone method): `POST
    ca.account.sony.com/api/authn/v3/sso/passkeyChallenge` → `201` returning a WebAuthn
    `credential_options` blob (`challenge` bytes, `rpId: my.account.sony.com`,
@@ -80,6 +85,8 @@ A **consent / data-reporting** step also runs here (the app prompts for a data-s
 settings. No obvious cloud *write* of the chosen level ("limited") was observed - it appears to be
 applied client-side as a telemetry flag (governing the `sbahn:pc.telemetry.publish` scope). Not
 protocol-relevant to remote play.
+
+*Evidence:* `session6-new-sign-in-with-remoteplay`.
 
 ## Auth: OAuth2 refresh-token grant (subsequent runs)
 
@@ -119,8 +126,8 @@ Run once per sign-in, in this order, before any console connection:
 | Purpose | Endpoint | Notes |
 |---|---|---|
 | Account info | `GET vl.api.np.km.playstation.net/vl/api/v1/s2s/users/me/info` | Returns account id, a hashed account id, **region**, language, online ID, and age/parental-control fields. Responded `201`. **This is an identity/account-context endpoint, not a key-management one** - see the correction note below. |
-| Profile base URL | `GET asm.np.community.playstation.net/asm/v1/apps/me/baseUrls/userProfile` | Service-discovery: returns the base URL to use for the profile call. |
-| User profile | `GET <profileBaseUrl>/userProfile/v1/users/<onlineId>/profile?fields=avatarUrl,personalDetail,plus&...` | Avatar, PS-Plus status, display details. |
+| Profile base URL | `GET asm.np.community.playstation.net/asm/v1/apps/me/baseUrls/userProfile` | Service-discovery: answers `{"url": "https://<fqdn>/userProfile"}` `[W]`. That `url`, `/userProfile` included, is `<profileBaseUrl>` below. |
+| User profile | `GET <profileBaseUrl>/v1/users/<onlineId>/profile?fields=avatarUrl,personalDetail,plus&avatarUrlScheme=secure` | Avatar, PS-Plus status, display details. |
 | Avatar image | `GET image.api.playstation.com/profile/images/...` | The avatar PNG. |
 
 **Ripcord's own profile call** (2026-12-28) [W]: `GET <profileBaseUrl>/v1/users/<onlineId>/profile?fields=avatarUrl&avatarUrlScheme=secure`
@@ -152,6 +159,9 @@ GET https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/clien
       "deviceProperties": [], "version": "7", "updatedDateTime": "..." }, ... ] }
 ```
 
+`limit=5` is the vendor client's `[W]`. Ripcord sends `limit=10` `[X]`; nothing in our captures says the value
+matters.
+
 **Asked for PS5s only, even for a PS4 (checked 2026-12-17).** Across our captures the vendor client asks this
 list with `platform=PS5` and nothing else, and that includes its session with a PS4: it
 asked for PS5s, then woke the PS4 through the PS4-only `remoteConsole/wakeUp?platform=PS4`. So the client does
@@ -172,6 +182,8 @@ are *configuration* (what the console is set up to permit), and neither says whe
 with the account service right now. A console signed out of PSN appears here exactly as a healthy one does,
 and the connect command is then accepted and never delivered; see the wake section below. So this endpoint
 answers "which consoles may I remote-play, and may I wake them", and not "can I reach them".
+
+*Evidence:* `cap124`.
 
 ## Client self-update check
 
@@ -215,7 +227,9 @@ Request body (structure):
 ```
 
 The client adds **itself** (`"me"` placeholders resolve server-side from the bearer token) and
-supplies a `pushContextId` tying this session to its push connection. Response body:
+supplies a `pushContextId` tying this session to its push connection. The push WebSocket is connected first:
+the vendor client opens it before this call `[W]`, and a session created before the upgrade answers `404` to
+every `sessionMessage` POST `[X]` (`failure-signatures.md`). Response body:
 
 ```json
 { "remotePlaySessions": [ {
@@ -230,6 +244,8 @@ member. The console is targeted separately, by its `duid`, in the *wake command*
 messages* documented below, both of which reference this session's `sessionId`. The console's connection
 details (its candidates) are not published in the session readback; they arrive in the console's own
 `OFFER`, a `sessionMessage` delivered over the push channel (see "Candidate exchange" below).
+
+*Evidence:* `cap66`.
 
 ### Read — `GET remotePlaySessions` (and `?view=v1.0`) → `200 OK`
 
@@ -335,8 +351,8 @@ decompilation:
 
 1. The client mints three ephemeral 16-byte values and sends them in the `remotePlay` `commands` call as
    `data1`, `data2`, `data3` — plus `supportCmd` (`"120000"`) and `protocolVer` (`"1.0"`). `data1`/`data2` are
-   the field-cipher key/material (from OpenSSL's random generator, `FUN_1d1da0`); `data3` is the control
-   companion `= K16` (a reading left open for a capture, 2026-12-21). Field order:
+   the field-cipher key/material (from OpenSSL's random generator, `FUN_1d1da0`); what `data3` is, is open
+   `[X]`: a third client ephemeral, read as a companion key and confirmed by no capture. Field order:
    `accountId, roomId, sessionId, clientType, data1, data2, supportCmd, protocolVer, data3` `[C]`.
 2. The console joins as the `PROSPERO` member and sets `customData1` (double-base64 over a 17-byte
    ciphertext), readable from `GET remotePlaySessions` as well as the push channel.
@@ -354,7 +370,10 @@ decompilation:
 > holds `X` only because it received it in the launchSpec (and then signs its stream pubkey with it).
 > `customData1 → seed` and `launchSpec.handshakeKey = random X` are two independent things.
 
-This command is what makes a *sleeping* console wake and connect (subject to
+**Ripcord does not send this form.** Its connect command is the two-ephemeral one above, for pairing and for
+play; `HalyardCloudClient.SendRemotePlayCommandV2Async` builds the v2 form and nothing but its test calls it.
+
+The `commands` call is what makes a *sleeping* console wake and connect (subject to
 `wakeupEnabledPowerModes` from the console-list call) `[V]` — but it is not reliable, and one cause of
 failure is known.
 
@@ -369,9 +388,9 @@ failure is known.
 > until it is restarted: leaving `members/me` does not evict the console, and deleting the session is
 > refused (405).
 >
-> **Not the PS4 wake endpoint.** `POST {userProfileBase}/userProfile/v1/users/{onlineId}/remoteConsole/
-> wakeUp?platform=PS4` exists and is a separate, dedicated wake call, reached after a
-> `GET asm/v1/apps/me/baseUrls/userProfile` lookup. It is **PS4-only**: the format string in the vendor
+> **Not the PS4 wake endpoint.** `POST <profileBaseUrl>/v1/users/<onlineId>/remoteConsole/wakeUp?platform=PS4`
+> exists and is a separate, dedicated wake call, reached after a `GET asm/v1/apps/me/baseUrls/userProfile`
+> lookup (its answer is `<profileBaseUrl>`, which ends `/userProfile`). It is **PS4-only**: the format string in the vendor
 > control library hard-codes `platform=PS4`, and no PS5 capture of ours contains the call. For PS5 the
 > `commands` POST above is the wake. Recorded so the endpoint is not mistaken for a missing PS5 step.
 >
@@ -442,7 +461,8 @@ The `payload` `body` JSON carries an `action` and, for the offer, a `connRequest
 Key points:
 - The client advertises **both** a `LOCAL` candidate (its LAN address) and a `STATIC` candidate (its
   public address, on the same port).
-- `natType` (what its values mean is `[X]`), `skey` (a session key field: 16 zero bytes in the client's
+- `natType` (`2` in the vendor client's OFFER and `0` in its ACCEPT `[W]`, and Ripcord sends the same; what
+  the values mean is `[X]`), `skey` (a session key field: 16 zero bytes in the client's
   OFFER and not filled in later, Ripcord's ACCEPT carries zeros too; the console's own OFFER carries a
   populated one), `localHashedId` round out the connection request. The console's `skey` is the same across
   two sessions of one pairing and differs per client device, on a PS4 and after a re-registration `[X]`
@@ -454,6 +474,11 @@ Key points:
   session repeats the pair with the client's reqIds 3 and 4 (`AccountRendezvous.swift`, `negotiateMedia`). A
   `RESULT` carries the reqId of the message it acknowledges. There is no `ANSWER`: the console's candidates
   arrive in its own `OFFER`, over the push/WebSocket side (see "What's still needed").
+- **The console offers first.** In the vendor client's connect the console's `OFFER` reached the push channel
+  before the client's first `sessionMessage` POST `[W]`. Ripcord waits for the console's `OFFER` before posting
+  its own, for account pairing and internet play alike: a client `OFFER` posted first is answered `TERMINATE`
+  `[X]` (`failure-signatures.md`). The lab-only `HalyardWanRendezvous` posts its `OFFER` first and repeats it
+  until the console's arrives.
 
   **Client-side detail, re-read 2026-08-07** (every HTTP request in the exchange is client→server):
   - In the requests this re-read covered, the client sends `OFFER` and `RESULT` only. The client does also
@@ -469,6 +494,8 @@ Key points:
   - An `ACCEPT`'s candidate is the selected pair, with the roles reversed from an `OFFER`'s: the sender puts
     the peer's endpoint in `addr`/`port` and its own in `mappedAddr`/`mappedPort`.
 
+*Evidence:* `cap66`, `cap124`.
+
 ## Full observed ordering (one connect cycle)
 
 0. *(First run only)* OAuth2 **authorization-code** flow with passkey/WebAuthn → initial tokens (see
@@ -483,9 +510,9 @@ Key points:
 8. `POST cloudAssistedNavigation/v2/users/me/commands` (`commandType: remotePlay`, targets console
    by `duid`, carries `sessionId` + seed material, and in the v2 command `supportCmd`/`protocolVer`) →
    wakes/triggers the console via SQS.
-9. `POST remotePlaySessions/<id>/sessionMessage` signaling: `OFFER` (with LAN+reflexive candidates,
-   retried), then `ACCEPT`, each acknowledged by the peer's `RESULT`; the console's candidates come back
-   in its own `OFFER` over the push channel.
+9. Signaling: the console's `OFFER` (its candidates) arrives over the push channel first; the client then
+   `POST`s its own `OFFER` (LAN+reflexive candidates, retried) and its `ACCEPT` to
+   `remotePlaySessions/<id>/sessionMessage`, each message acknowledged by the peer's `RESULT`.
 10. *(direct-console UDP/TCP session happens here — see the other specs; not visible to a TLS proxy)*
 11. `DELETE remotePlaySessions/<id>/members/me` (disconnect).
 

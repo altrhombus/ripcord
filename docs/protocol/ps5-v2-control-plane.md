@@ -61,7 +61,8 @@ Section numbers are stable; code comments cite them.
 
 `FUN_1801b8850` picks the init flavour and `FUN_1801e3e40` builds it **[C]**:
 
-- **v2 init** when a token is held: `RP-Registkey`, `Rp-Version`, `RP-SupportCmd`, `RP-Pubkey`, `RP-Hmac`,
+- **v2 init** when a token is held, its headers written by `FUN_180198a50`:
+  `RP-Registkey`, `Rp-Version`, `RP-SupportCmd`, `RP-Pubkey`, `RP-Hmac`,
   `RP-Feature`.
 - **`init2`**: `RP-VerifyKey`, sealed in `RP-Data`/`RP-Tag`, when the new key is non-zero.
 - **v1 init** otherwise.
@@ -69,7 +70,8 @@ Section numbers are stable; code comments cite them.
 
 ## 4. The control plane
 
-- **`/sess/init` request:** `RP-Registkey`, `RP-Pubkey` (P-521, 133 bytes), `RP-Hmac = HMAC-SHA256(K16, RP-Pubkey)`,
+- **`/sess/init` request:** `RP-Registkey`, `RP-Pubkey` (P-521, 133 bytes: 180 base64 characters, two of
+  them padding, from either side), `RP-Hmac = HMAC-SHA256(K16, RP-Pubkey)`,
   `RP-SupportCmd`, `RP-Feature`. **Response:** `RP-Nonce`, the console's `RP-Pubkey`, `RP-Hmac` over it under
   the same key, and `RP-DevACha`/`RP-DevAChaTag` (§12) **[W]**.
 - **Keys.** `Z` = the P-521 ECDH shared X coordinate (66 bytes).
@@ -131,7 +133,9 @@ Section numbers are stable; code comments cite them.
   the Cauchy Reed-Solomon FEC over the decrypted units (v1 spec §6.2), each reproduced byte for byte on vendor sessions.
 - **Client to console** rides the same Takion framing as v1 and authenticates under the client-direction key
   **[V]**. Controller input uses v1's input packets with the header moved: keystream offset at 12, GMAC at 16,
-  payload at 20; input events carry one extra trailing byte **[W]**. The loss report is the 23-byte form.
+  payload at 20; input events carry one extra trailing byte **[W]**. The loss report is the 23-byte form
+  (`ps5-remoteplay-v1-spec.md` §3 has its layout); its `[3..4]` is a 16-bit count on a 90 kHz clock **[W]**,
+  which the engine fills from the time since the stream started **[X]**.
 
 ## 9. RPCS: the control connection after `ctrl`
 
@@ -146,6 +150,16 @@ Section numbers are stable; code comments cite them.
   commands (`FUN_1801e5000`, with `FUN_1801e6a10`) handles 0x10, 0x15, 0x16, 0x17, 0x21, 0x22, 0x24, 0x26,
   0x32, 0x33, 0x34, 0x35, 0x41, 0x61 and 0xfe **[C]**. What most commands mean, and which of them a stream
   needs, is **[X]**.
+- **Payloads and replies:** `0x0036` carries `00 01 01 00` each time; the client's `0x0910` (four zero bytes)
+  drew `0x8910` with the same body; `seq` equals the envelope counter the frame was sealed under, so the first
+  frame each way is 1 **[W]**.
+- **Three of the dispatch's cases** **[C]**: `0x0003` takes 4 bytes and maps a console error code to one of
+  the client's own, `0x0035` takes one byte, `O` or `X`, and `0x00fe` takes none. The engine's names for the
+  first two (error status, dialog result) are **[X]**, and none of the three is in the session the commands
+  above were read from.
+- **`0x00fe` is read two ways.** The engine takes it as a teardown and ends the session **[X]**. On v1 the same
+  number is the heartbeat (`ps5-session-transport.md`), which the engine answers `0x01fe`, and the client's
+  RPCS receive loop (`FUN_1801e64e0`) sends `0x01fe` on one path **[C]**.
 
 ## 10. Bandwidth probe
 
@@ -167,9 +181,10 @@ The console sends `RP-DevACha`/`RP-DevAChaTag` in the `init` response. The 8.5 c
 
 ## 13. Open items
 
-- Why the console's stream signature fails for Ripcord's own client (the note at the top, §5, §6).
+`ROADMAP.md` ("Streaming quality and the protocol") holds the open work: the stream signature that fails for
+Ripcord's own client, the RPCS send schedule and whether `0x0033` gates the stream. Not listed there:
+
 - The `handshakeKey` path on v2 (§5).
-- The RPCS send schedule and which incoming commands gate the stream (§9).
 - Key desync behaviour (§2).
 - The bit meanings of `RP-SupportCmd`, `RP-Feature` and the other enumerated values (§4).
 

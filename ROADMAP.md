@@ -6,25 +6,12 @@ This is what's left to do. Finished work comes off the list; the commit records 
 
 ---
 
-## On hold: 1.0, while Windows moves onto the engine
+## 1.0 is back on
 
-1.0 is paused since 2026-11-30. The Rust engine is the reference implementation, and the dotnet client moves
-onto it before 1.0, so that 1.0 doesn't ship on an engine about to be left. The order:
-
-1. **Record the direction.** This section, [`docs/engine-plan.md`](docs/engine-plan.md) and the architecture doc.
-2. **Line the folders up with the languages:** `engine/` (Rust), `clients/windows/` (C# and C++),
-   `clients/apple/` (Swift), `ports/` (C, `libripcord` included). One mechanical move, no behaviour change.
-3. **Flip the reference.** The constants bundle moves under `engine/`, `Client-Type` gets one home in it,
-   `ripcord-kat` generates the vectors the .NET and C suites check against, and the v2 control plane gets
-   finished in Rust.
-4. **Windows onto the engine** (Phase 4), one seam at a time, each driven on hardware. All four seams
-   (discovery and the LAN wake, PIN pairing, the LAN session, the account route) passed on x64 hardware
-   between 2026-12-16 and 2026-12-21, and since 2026-12-21 the Rust engine is the only engine the app can
-   run. Pairing and streaming passed on ARM64 for both families on 2026-12-23 and the managed engine is
-   deleted ([`docs/engine-plan.md`](docs/engine-plan.md), "Retiring the managed engine"). The tag
-   `managed-engine-final` is on the last commit that had it.
-
-Then 1.0 resumes, below. Most of its hardware checks need running again on the engine.
+1.0 was paused from 2026-11-30 while the dotnet client moved onto the Rust engine. That move is done: the
+engine is the only one the app runs, and the managed engine is deleted (the tag `managed-engine-final` is on
+the last commit that had it). What it left open is under "The Rust engine" below. Most of 1.0's hardware
+checks need running again on the engine.
 
 ## 1.0: the short version
 
@@ -313,8 +300,8 @@ From the UX audit of 2026-12-28.
       flush, `CODECAPI_AVLowLatencyMode`, the unused `LatencyMode`, GHASH aggregation, caching the GMAC key per
       rotation window, and the A/V loop's allocation churn.
 - [ ] **`AdaptiveBandwidthController` blames the network for loss we caused ourselves** (a full A/V queue).
-- [ ] **WAN relay.** Rendezvous, push, STUN and cloud wake are done; the relay carries media at the same ports
-      and framing, so it's re-addressing, not a new transport. How a relay address is delivered is `[X]`.
+- [ ] **WAN relay.** Rendezvous, push, STUN and cloud wake are done. A relayed session is unseen `[X]`: whether
+      one exists, and how its address would be delivered (`ps5-wan-relay.md`).
 
 ### Controllers
 
@@ -342,14 +329,23 @@ From the UX audit of 2026-12-28.
 - [ ] **Which capture shows the client's signaling `ACCEPT`?** The 2026-08-07 re-read found the client sending
       `OFFER` and `RESULT` only, yet it does answer the console's `OFFER` with an `ACCEPT` `[X]`
       (`ps5-cloud-session-api.md`, "Candidate exchange / signaling"). Check it against a capture.
+- [ ] **Does a client OFFER posted before the console's always draw TERMINATE,** and does a session created
+      before the push channel connects always answer `404`? Both `[X]`: no recorded run backs either
+      (`ps5-cloud-session-api.md`, "Candidate exchange" and "Create / join").
+- [ ] **RPCS `0x00fe`: teardown or heartbeat?** The engine ends a v2 session on it; v1's `0x00fe` and the
+      vendor's `0x01fe` reply say heartbeat (`ps5-v2-control-plane.md` §9).
 - [ ] **Is `data3` the control companion?** `ps5-cloud-session-api.md` reads the v2 `remotePlay` command's
       `data3` that way; no capture has confirmed it.
 - [ ] **27 or 26 control-frame senders?** `ps5-session-transport.md` ("The client's frame senders") counts 27
       wrappers of `FUN_1020a0a0`; our own readings disagree by one. Settle it against a capture.
-- [ ] **The pre-SCTP version datagrams.** The v1 spec records `0x06`/`0x07` datagrams ahead of the Takion
-      `INIT` (§8); the engine's LAN sequence sends none and offers the version once Takion is up. Capture which
-      a console sees from the vendor client today.
-- [ ] **Windows onto the engine: what is left** (see "On hold" at the top). All four seams passed on x64
+- [ ] **The vendor's version offer omits 7, 8 and 12,** which its static table holds (v1 spec §8). Why is `[X]`.
+- [ ] **Does a console refuse an account-route `/sess/rgst` without `RP-SupportCmd` and `RP-Hmac`,** and does a
+      PS5 accept the all-zero `RP-Hmac`? Both `[X]` (v1 spec §2.0.1).
+- [ ] **Was the session with the 23-byte loss report on the v2 control plane?** The engine picks the form by
+      scheme; that the scheme decides it is `[I]` (v1 spec §3).
+- [ ] **What accelerometer value should a pad with no motion sensor send?** The engine sends `0x7fff` in all
+      six fields; our capture supports that for the gyro only (v1 spec §6.3).
+- [ ] **Windows onto the engine: what is left.** All four seams passed on x64
       hardware; pairing and streaming passed on ARM64 for both families. Left on ARM64: the LAN wake, the
       account route, and seam 1's address-change step, none run there by name. Left out of seam 3: v2
       sessions. The cloud half of the account route is still in .NET.
@@ -401,7 +397,7 @@ From the UX audit of 2026-12-28.
 
 - [ ] **Run the `ps3-v1.1` package on a PS3, then publish it.** The tag built a draft release. The shared
       core's frame layout and recovery and its input cadence changed after `ps3-v1.0` and haven't run on the
-      console. Incoming GMAC tags on control packets are still unverified there `[X]`.
+      console.
 - [ ] **The PS3 port reconnects on its own** after a stall, with bounded attempts and backoff, like
       `SessionController`'s watchdog.
 - [ ] **Pair a port from the desktop app.** Design note for review: [`docs/port-pairing.md`](docs/port-pairing.md).

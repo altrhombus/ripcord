@@ -110,4 +110,4 @@ Nothing has exercised a path where a direct one was impossible.
 - The rest-mode instruction is an empty `0x0050` frame on the binary control channel, acked `0x8050` **[V]**,
   and not the Takion `DISCONNECT` (`ps5-local-discovery.md`, "LAN wake").
 
-*Evidence:* `cap52`.
+*Evidence:* `remote-connect-search-internet-pair`, `cap52`, `cap73`.

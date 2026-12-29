@@ -55,16 +55,15 @@ going live.
 
 The spec flags these; all are optional on a clean LAN:
 
-- **FEC** (§6.2): with no packet loss the decoder never runs.
+- **FEC** (§6.2): with no packet loss the decoder never runs. The engine recovers frames of up to 64 units.
 - **Takion RTO / window / congestion tuning** (§8.2): a minimal in-order + timeout-retransmit of DATA/SACK
-  is enough on a LAN. Only the timing is unspecified.
+  is enough on a LAN. The vendor's timing is unspecified; §8.2 gives the engine's.
 - **Bandwidth / MTU probe** (§6, `bandwidth_probe.proto`): not required to stream on a LAN.
-- **The raw pre-SCTP `PROTOCOL_VERSION_REQUEST` / IPv6-token exchange** (§8): the tokens are the endpoints'
-  IPv6 addresses, so there is nothing to derive, and the engine's LAN sequence has no such step. The engine
-  does negotiate the version, on channel `0x0015` once Takion is established, and the acknowledged version
-  picks the curve (`start_keys` in `connect/session.rs`).
-- **`disableRPEncryption`** (§4.3/§5.5): honor the toggle on the sender, but v1 LAN runs encrypted; the
-  plaintext path is not needed for a first connection.
+- **The `0x06`/`0x07` datagrams before INIT** (§8): the account route's prelude
+  ([`ps5-session-transport.md`](ps5-session-transport.md), "Phase 1"), absent from a direct LAN session. The
+  version is negotiated on channel `0x0015` once Takion is established, and the acknowledged version picks
+  the curve (`start_keys` in `connect/session.rs`).
+- **`disableRPEncryption`** (§4.3/§5.5): the engine never sends or reads it and always encrypts.
 
 ## Definition of done for "first picture"
 

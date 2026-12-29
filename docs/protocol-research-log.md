@@ -86,7 +86,7 @@ clause of "not described" marks a name the specs cite that was never described i
 | `frida_ps4_regist_kdf.py` | 2026-08-05 | script | hook on the vendor client's PS4 registration key derivation |
 | `frida_ps4_regist_pathB.py` | 2026-08-05 | script | hook tracing the registration path the vendor client takes for a PS4 |
 | `probe_regist_runtime.py` | 2026-08-05 | script | compares a routine in the running vendor client with its bytes on disk |
-| `cap66` | 2026-08-20 | capture | an earlier dump of the account's push channel, taken with `cap67` |
+| `cap66` | 2026-08-20 | capture | an earlier dump of the account's push channel, taken with `cap67`, and the same session's UDP 9303 traffic |
 | `cap67` | 2026-08-20 | capture | an earlier dump of the account's push channel, taken with `cap66` |
 | `cap71` | 2026-08-20 | decrypted capture | push channel of a freshly installed Windows VM connecting to a paired PS5, through a proxy |
 | `cap71`-`cap81` | 2026-08-20 | memory dump | the run of attempts to read the no-code registration reply key out of the vendor client's memory |

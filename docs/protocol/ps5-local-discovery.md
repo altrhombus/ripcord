@@ -172,6 +172,7 @@ match. Only five wire values differ, and each is a straightforward console-famil
 |---|---|---|
 | Discovery + wake UDP port (`SRCH`/`WAKEUP`) | **987** | **9302** |
 | `device-discovery-protocol-version` (SRCH + WAKEUP) | **`00020020`** | **`00030010`** |
+| UDP source port of the `WAKEUP`, and of the `SRCH` polls after it `[W]` | **987**, then an ephemeral port | **9303** for both |
 | Control-listener-arming probe (UDP 9295, **from** UDP 9295) | **`SRC2`** → reply **`RES2`** | **`SRC3`** → reply **`RES3`** `[V]` (to the vendor's probes); what earns a reply is `[X]`, see below |
 | `/sess/*` URL family segment | **`/sie/ps4/rp/sess/…`** | `/sie/ps5/rp/sess/…` |
 | `RP-Version` header on `/sess/rgst` | **`10.0`** | `1.0` |
