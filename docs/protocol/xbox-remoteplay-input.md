@@ -106,7 +106,26 @@ source and default).
   input to the channel. It takes no buffer argument — the data is staged in the context by an enqueue step. Whether
   the queued bytes are this same 40-byte message (batched) or a different frame, and the enqueue/batch framing,
   are **`[X]`** (to derive next).
-- A mouse-button send (`FUN_0x134030`) exists; its layout is **`[X]`**. The inbound handler is decoded below.
+- A mouse-button send (`FUN_0x134030`) carries pointer buttons; it and the inbound handler are decoded below.
+
+*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## The mouse-button message `[C]`
+
+`FUN_0x134030` sends pointer-button state, not motion. It takes a button index and a state (`1` = press, else
+release), keeps a cumulative button byte in the context, and sends the whole current bitmap on each change. Each
+index maps to a wire bit, swapping 1 and 2 into the usual left/middle/right order:
+
+| Index | Bit | Conventional button `[X]` |
+|---|---|---|
+| 0 | 0 | left |
+| 1 | 2 | right |
+| 2 | 1 | middle |
+| 3 | 3 | X1 (back) |
+| 4 | 4 | X2 (forward) |
+
+The message reuses the gamepad envelope: the same `mode` selector (1 or 2), with the stream's session id attached
+in mode 2. As with the gamepad message this is the serializer's struct, not an observed packet.
 
 *Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
 
@@ -119,8 +138,11 @@ logs any other as unknown:
 
 | Type | Message | Body |
 |---|---|---|
-| `0x10` | server-to-client metadata | 8 bytes: two u32 fields (purpose `[X]`) |
-| `0x80` | rumble / vibration report | 11 bytes: a leading u8 that must be 0 (a sub-type/version gate), then u8 fields and two u16 motor intensities each clamped to `0..255`; exact field order `[X]` |
+| `0x10` | server-to-client metadata | 8 bytes: two u32, cached on the stream context (purpose `[X]`) |
+| `0x80` | rumble / vibration report | 11 bytes, read in order: a u8 gate that must be 0, five u8 fields `[X]`, two u16 motor intensities (clamped `0..255`), a trailing u8 `[X]` |
+
+The SDK forwards the rumble report to registered handlers (`FUN_0x12e270`) without interpreting its u8 fields, so
+their meaning stays `[X]`.
 
 The gamepad message above carries no in-band type in its serializer, so either a `u16` type prefixes it on this
 shared channel the way inbound messages do, or input rides a dedicated channel. Which of the two is `[X]`.
