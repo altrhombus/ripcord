@@ -106,7 +106,23 @@ source and default).
   input to the channel. It takes no buffer argument — the data is staged in the context by an enqueue step. Whether
   the queued bytes are this same 40-byte message (batched) or a different frame, and the enqueue/batch framing,
   are **`[X]`** (to derive next).
-- A mouse-button send (`FUN_0x134030`) and an inbound input-channel handler (`FUN_0x131950`, e.g. rumble) exist;
-  their layouts are **`[X]`**.
+- A mouse-button send (`FUN_0x134030`) exists; its layout is **`[X]`**. The inbound handler is decoded below.
+
+*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## The channel framing and inbound messages `[C]`
+
+Every message on the data channel is framed little-endian as a **`[u16 type]`** followed by a body. The inbound
+dispatcher (`FUN_0x131950`) reads the type with a u16 reader (`FUN_0x12cbe0`), then parses the body by type with
+u8 (`FUN_0x12cb60`), u16 and u32 (`FUN_0x12cc60`) field readers. It recognises two console-to-client types and
+logs any other as unknown:
+
+| Type | Message | Body |
+|---|---|---|
+| `0x10` | server-to-client metadata | 8 bytes: two u32 fields (purpose `[X]`) |
+| `0x80` | rumble / vibration report | 11 bytes: a leading u8 that must be 0 (a sub-type/version gate), then u8 fields and two u16 motor intensities each clamped to `0..255`; exact field order `[X]` |
+
+The gamepad message above carries no in-band type in its serializer, so either a `u16` type prefixes it on this
+shared channel the way inbound messages do, or input rides a dedicated channel — which, is `[X]`.
 
 *Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).

@@ -43,6 +43,8 @@ not in research log: rp-input-static (xbox-remoteplay-input.md # The gamepad mes
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The gamepad message (40 bytes) `[C]`)
 not in research log: rp-input-static (xbox-remoteplay-input.md # Send paths `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # Send paths `[C]`)
+not in research log: rp-input-static (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
 uncited: xbox-remoteplay-landscape.md # Xbox Remote Play (Lanyard) — landscape and derivation plan
 uncited: xbox-remoteplay-landscape.md # Derivation plan
 not in research log: docs/protocol-research-log.md (xbox-remoteplay-landscape.md # Naming)
