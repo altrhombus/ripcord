@@ -93,10 +93,23 @@ response**. The console re-derives the same secret from its certificate's privat
 carried in the (plaintext) unprotected payload. This is why discovery hands back the certificate: it is the
 console's half of the key agreement.
 
-### Connect response
+### Connect response `[C]`
 
-The console's reply. Field layout is `[X]` (not yet decompiled); it is expected to carry the console's participant
-id and the accepted parameters, and to be verified against the console certificate's signature.
+The console's reply, same framing (serializers at rva 0xf5180 unprotected, rva 0xf5310 protected):
+
+**Unprotected payload:** the initialization vector (as in the request).
+
+**Protected payload (encrypted):**
+
+| Field | Notes |
+|---|---|
+| connect result | the status of the connect attempt |
+| pairing state | the console's pairing/authorization state for this client |
+| participant id | the session id the console assigns the client; later messages carry it (a connect with none fails) |
+
+The response path builds its own crypto object and reads the IV, i.e. the console derives the shared key the same
+way (ECDH against the client public key from the request) to decrypt and verify. A `pairing state` field means the
+protocol has a notion of pairing/authorization beyond the per-session token; its values are `[X]`.
 
 *Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
 
