@@ -9,11 +9,11 @@ Scope and the independent-implementation discipline are as in
 analysis; nothing comes from any third-party implementation. Nothing here is legal advice, and Ripcord makes no
 claim about how any law applies to it.
 
-**Status.** Findings are **`[C]`** (derived by our own static analysis). **Nothing here is `[W]` or `[V]`:** the
-message below is the client's serializer, not yet an observed packet — a live capture confirmed only that the
-hook points are right, because the streaming input rides the queued path (below), not the per-state send.
-Vendor internals are cited by image-relative RVA (`FUN_<rva>`); vendor symbol names are not reproduced. `[X]` marks
-a value still to pin.
+**Status.** Most findings are **`[C]`** (our own static analysis); the **inbound rumble report is `[W]`**
+(observed on our own wire, below). The outbound messages are still the client's serializer, not yet observed
+packets: a live capture confirmed only that the hook points are right, because the streaming input rides the
+queued path (below), not the per-state send. Nothing here is `[V]`. Vendor internals are cited by image-relative
+RVA (`FUN_<rva>`); vendor symbol names are not reproduced. `[X]` marks a value still to pin.
 
 ## The source: a per-frame gamepad snapshot `[C]`
 
@@ -144,12 +144,13 @@ logs any other as unknown:
 | Type | Message | Body |
 |---|---|---|
 | `0x10` | server-to-client metadata | 8 bytes: two u32, cached on the stream context (purpose `[X]`) |
-| `0x80` | rumble / vibration report | 11 bytes, read in order: a u8 gate that must be 0, five u8 fields `[X]`, two u16 motor intensities (clamped `0..255`), a trailing u8 `[X]` |
+| `0x80` | rumble report `[W]` | 11 bytes: a u8 gate (0), a u8, then **four u8 per-actuator amplitudes** (seen ramping with the felt rumble), two u16 clamped `0..255`, a trailing u8. The four u8 carry the vibration; the two u16 and the trailing u8 held fixed within a rumble source, purpose `[X]` (and which u8 drives which actuator `[X]`) |
 
-The SDK forwards the rumble report to registered handlers (`FUN_0x12e270`) without interpreting its u8 fields, so
-their meaning stays `[X]`.
+The SDK forwards the rumble report to registered handlers (`FUN_0x12e270`) as-is. A live capture pinned the four
+u8 as the amplitudes; the rest of the body stays `[X]`.
 
 The gamepad message above carries no in-band type in its serializer, so either a `u16` type prefixes it on this
-shared channel the way inbound messages do, or input rides a dedicated channel. Which of the two is `[X]`.
+shared channel the way inbound messages do, or input rides a dedicated channel. Which of the two is `[X]`. The
+inbound `[u16 type][body]` framing is itself `[W]`: the rumble report arrived as `0x0080` + its 11-byte body.
 
-*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
+*Evidence:* the `rp-input-static` and `rp-input-live` rows in [`../protocol-research-log.md`](../protocol-research-log.md).
