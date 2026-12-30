@@ -587,6 +587,7 @@ public class PublishedTreeSweepTests
         { "{ { 192, 168, 1, 20 }, { 255, 255, 255, 0 } }", LineContext.Code, false, "a synthetic LAN address and its mask" },
         { "video_packet(10, 0, 2, 0, 0, &slice)", LineContext.Code, false, "small numbers in an argument list, not an address" },
         { "224.0.0.251", LineContext.Prose, false, "the mDNS multicast group" },
+        { "239.255.255.250", LineContext.Prose, false, "the SSDP multicast group, higher in the 224.0.0.0/4 range" },
         { "Version=\"1.0.0.0\"", LineContext.Prose, false, "a version quad, not an address - decided rather than discovered" },
         { "ITU-T H.264 sec 7.4.1.1", LineContext.Prose, false,
           "a four-part specification clause is not an address - ripcord-ps3 is full of them" },
@@ -817,7 +818,7 @@ public class PublishedTreeSweepTests
             192 when o[1] == 0 && o[2] == 2 => true,
             198 when o[1] == 51 && o[2] == 100 => true,
             203 when o[1] == 0 && o[2] == 113 => true,
-            224 => true,
+            >= 224 and <= 239 => true,   // multicast, the whole 224.0.0.0/4 (SSDP 239.255.255.250 included)
             8 when o[1] == 8 && o[2] == 8 && o[3] == 8 => true,
             1 when o[1] == 2 && o[2] == 3 && o[3] == 4 => true,
             _ => false,
