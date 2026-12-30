@@ -17,7 +17,7 @@ topic, so several cover the same subject from different angles.
 | What do the iPhone, iPad and Apple TV apps look like? | [`clients/apple/RipcordMobile/DESIGN.md`](../clients/apple/RipcordMobile/DESIGN.md) |
 | What does the Mac app look like, and what decides that? | [`clients/apple/DESIGN.md`](../clients/apple/DESIGN.md) |
 | How do I build, test and release the Mac app? | [`clients/apple/README.md`](../clients/apple/README.md) |
-| Which protocol engine does each client run, and how does the project get to one? | [`engine-plan.md`](engine-plan.md) |
+| Which protocol engine does each client run, and what rules does it keep? | [`engine-plan.md`](engine-plan.md) |
 | How do I build and test the Rust engine, what does it decide, and what is its C ABI? | [`engine/README.md`](../engine/README.md) |
 | What did the engine's measurement runs show? | [`engine/BRINGUP.md`](../engine/BRINGUP.md) |
 | **What is left to do?** | [`ROADMAP.md`](../ROADMAP.md) |

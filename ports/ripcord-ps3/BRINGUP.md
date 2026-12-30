@@ -4,17 +4,17 @@ This is the dated record of bringing the PS3 port up, in the order it happened. 
 an early one describes an earlier state. [`README.md`](README.md) has the current state, and the licensing
 section that used to close this file.
 
-[`SETUP.md`](SETUP.md) records what the toolchain install took, what it corrected, and — at some length —
+[`SETUP.md`](SETUP.md) records what the toolchain install took, what it corrected, and, at some length,
 the five runs it took to get a program to start at all. It is written for the same Linux box the 3DS and
 Vita ports are built on.
 
 > **Two claims were retired here on 2026-09-18, and are named rather than quietly deleted.** This section
 > said *"no PS3 on hand yet, which is fine: none of the work that comes first needs one"*, and that
-> *"everything above the seam — sockets, threads, decode"* was untouched by hardware. Both were true when
+> *"everything above the seam (sockets, threads, decode)"* was untouched by hardware. Both were true when
 > the port was scoped and neither survived it: there is a console, sockets and threads and decode are all
-> hardware-verified, and the port streams. The argument they were making — that a *toolchain* unblocks more
+> hardware-verified, and the port streams. The argument they were making, that a *toolchain* unblocks more
 > of a port than a console does, and that the first steps were chosen to need neither the core nor the
-> hardware — held up, which is why it is worth recording that it was made in advance rather than in
+> hardware, held up, which is why it is worth recording that it was made in advance rather than in
 > hindsight.
 >
 > The same paragraph also described this work as a branch sitting on `feat/ports-common`, with `ports/common`
@@ -53,9 +53,9 @@ console. A row is `[X]` on behaviour unless its note says it was confirmed on ha
 |---|---|---|
 | `rc_time_ms()` | Derived from the time base, **not** a wall clock | The seam forbids going backwards, and the PS3 has a user-settable date and an internet time sync. One monotonic source makes that property structural rather than hoped for |
 | `rc_sleep_ms()` | `sysUsleep(ms * 1000)` | **Microseconds, confirmed on hardware.** A 1000 ms sleep measured 79,800,986 ticks against an independently-reported 79.8 MHz time base, which only works out if the units are what the seam assumes |
-| `rc_tick()` / `rc_tick_hz()` | `mftb`, at whatever `sysGetTimebaseFrequency()` reports | **The 79.8 MHz magic number is gone** — lv2 answers it directly (syscall 147), and 79,800,000 survives only as the value the bring-up program cross-checks against. On the console the two agreed to 12 ppm, so the documented figure was right all along; the point is that the port no longer *depends* on it having been |
-| `rc_random_bytes()` | `sysGetRandomNumber`, in `source/platform/rc_random_ps3.c` | Resolves against `sysPrxForUser` — the always-resident library, so no `sysModuleLoad` first. Capped at 4096 bytes a call, so the body is a chunking loop. **Both of its `[X]`s are now closed on hardware:** zero does mean success, and lv2 *does* tolerate an unaligned destination — `rc_random_init()`'s probe asks for bytes at a deliberately odd address and it passed |
-| sockets | PSL1GHT BSD names after `netInitialize()` | **Confirmed on hardware.** UDP socket, broadcast, `bind()`, `sendto`, `recvfrom` — the PS3 found a real PS5 on the LAN. `netInitialize()` is required first, as predicted, and `sin_len` is the trap: the PS3's `sockaddr_in` carries the original BSD length byte that Linux and the 3DS dropped |
+| `rc_tick()` / `rc_tick_hz()` | `mftb`, at whatever `sysGetTimebaseFrequency()` reports | **The 79.8 MHz magic number is gone**: lv2 answers it directly (syscall 147), and 79,800,000 survives only as the value the bring-up program cross-checks against. On the console the two agreed to 12 ppm, so the documented figure was right all along; the point is that the port no longer *depends* on it having been |
+| `rc_random_bytes()` | `sysGetRandomNumber`, in `source/platform/rc_random_ps3.c` | Resolves against `sysPrxForUser`, the always-resident library, so no `sysModuleLoad` first. Capped at 4096 bytes a call, so the body is a chunking loop. **Both of its `[X]`s are now closed on hardware:** zero does mean success, and lv2 *does* tolerate an unaligned destination: `rc_random_init()`'s probe asks for bytes at a deliberately odd address and it passed |
+| sockets | PSL1GHT BSD names after `netInitialize()` | **Confirmed on hardware.** UDP socket, broadcast, `bind()`, `sendto`, `recvfrom`: the PS3 found a real PS5 on the LAN. `netInitialize()` is required first, as predicted, and `sin_len` is the trap: the PS3's `sockaddr_in` carries the original BSD length byte that Linux and the 3DS dropped |
 
 Three of the four functions read the PowerPC time base with one instruction, so the file's exposure to
 PSL1GHT is one sleep call and one frequency query. With the frequency asked of lv2, a disagreement in the
@@ -76,14 +76,14 @@ accepted both and replied to both.** `libripcord` needs no change.
 disc:  broadcasting SRCH for 3000 ms
        bind() to port 0: accepted
        sent 1 probe(s), 1 datagram(s) back, 1 parsed
-       192.168.1.42  PS5  MyConsoleName  id=...  sw=...  standby
+       <console-ip>  PS5  <hostname>  id=...  sw=...  standby
 ```
 
 `libripcord` builds the SRCH datagram and parses the reply, and `source/discovery/rc_discover.c`
 contributes sockets, a broadcast address and a deadline. The console answered from **standby**: discovery
 replies in rest mode with a different status line, which is what makes LAN wake possible.
 
-### The CSPRNG — implemented, and why it is a probe
+### The CSPRNG: implemented, and why it is a probe
 
 `source/platform/rc_random_ps3.c`, as of 2026-09-11.
 
@@ -102,7 +102,7 @@ the refusal to return a half-filled buffer, the gate before init, and the invers
 `rc_random_rng_callback`. They build `rc_random_ps3.c` unmodified against a stand-in for the SDK header,
 and prove nothing about lv2.
 
-### The main thread's stack — settled, and it cost two runs to settle
+### The main thread's stack: settled, and it cost two runs to settle
 
 `SYS_PROCESS_PARAM(1001, 0x100000)` in `source/app/main.c`, and **the second argument is a raw byte
 count**. This document previously said it was one of the `SYS_PROCESS_SPAWN_STACK_SIZE_32K` … `_1M`
@@ -119,7 +119,7 @@ well. No linker pin is needed.
 
 **Still open `[X]`:** the default the loader applies when the macro is absent. Never measured.
 
-### What lv2 does with SPU thread arguments — measured, and it cost four runs
+### What lv2 does with SPU thread arguments: measured, and it cost four runs
 
 `sysSpuThreadInitialize` takes a `sysSpuThreadArgument` with four `u64` fields, and every SPU `main` in
 PSL1GHT's samples is declared to receive four of them. **lv2 delivered `arg0`, `arg1` and `arg2` intact
@@ -137,7 +137,7 @@ The diagnostics that found it are still in the program: a heartbeat the SPE writ
 and a mirror of the job block as the SPE received it. Between them they separate "never ran", "ran and its
 DMA went nowhere", and "was handed the wrong address".
 
-### The shared core is byte-order clean — **measured, not argued**
+### The shared core is byte-order clean: **measured, not argued**
 
 `libripcord` is the code every port shares, and until 2026-09-12 every assertion in it had only ever run
 on little-endian x86. The PPE is big-endian.
@@ -177,19 +177,19 @@ above has all eleven.)
 | Concern | PS3 | Verdict |
 |---|---|---|
 | H.264 decode | openh264 on the PPE: **177.8 fps at 640x360**, measured on hardware. No SIMD, no SPEs | Was "the whole problem". Extrapolates to ~44 fps at 720p, which is 1.3x off 60 and inside 30. See [`DECODE.md`](DECODE.md) §1 |
-| Crypto | PPE trivially | Free — the New 3DS manages it at 268 MHz |
+| Crypto | PPE trivially | Free: the New 3DS manages it at 268 MHz |
 | Opus | Software, PPE | Free |
-| RAM | 256 MB XDR + 256 MB GDDR3 | Ample — a 720p NV12 frame is ~1.4 MB |
+| RAM | 256 MB XDR + 256 MB GDDR3 | Ample: a 720p NV12 frame is ~1.4 MB |
 | Colour convert + scale | RSX shaders | Free, and the right place for it |
 | Network, wired | Gigabit Ethernet | Ideal |
 | Network, Wi-Fi | **802.11 b/g only, every model** | ~20 Mbps real. Workable at the 10 Mbps default, poor headroom. Prefer wired |
-| Input | DualShock 3 | Needs a profile — no touchpad, no adaptive triggers, accelerometer + single-axis gyro `[X]` |
+| Input | DualShock 3 | Needs a profile: no touchpad, no adaptive triggers, accelerometer + single-axis gyro `[X]` |
 | Display | HDMI to 1080p | The first target where the screen is not the limiting factor |
 
 The 3DS port had a hardware decoder (MVD) and almost no CPU. This one was scoped as abundant CPU and no
 decoder. (Superseded: the console has its own decoder. See `DECODE.md` §6.)
 
-## What the console sends — measured
+## What the console sends: measured
 
 Parsed out of the two decrypted Annex-B dumps the 3DS port already wrote. Both agree; recorded in
 `docs/protocol/ps5-av-stream.md` as **[W]**, and in `DECODE.md` §2.
@@ -203,7 +203,7 @@ transform and scaling matrices.
 Slices per picture measured 1–2 in the steady state (the 22-slice maximum is the rare IDR). Both dumps are
 640×368, so **whether that scales at 720p is unmeasured `[X]`**.
 
-## The network track — measured, on hardware
+## The network track: measured, on hardware
 
 All of the below ran on a real PS3 against a real PS5.
 
@@ -311,7 +311,7 @@ Moving the display check to the front of the run, where it also failed, ruled ou
 openh264 and the decoder as causes. `rsxInit` is now **swept** across several size pairs, as the
 writable-directory probe is.
 
-## A PS5 stream, on a PS3, on a television — measured
+## A PS5 stream, on a PS3, on a television: measured
 
 On 2026-09-14 the whole thing ran end to end, unattended, for thirty seconds:
 
@@ -319,7 +319,7 @@ On 2026-09-14 the whole thing ran end to end, unattended, for thirty seconds:
 |---|---|
 | A/V packets | **6287 of 6287 authenticated** |
 | video frames demuxed | 893 |
-| units lost / loss events | 9 lost, **0 events** — FEC recovered every one |
+| units lost / loss events | 9 lost, **0 events**: FEC recovered every one |
 | decoded | **892 pictures from 893 frames, 0 errors** |
 | on screen | **891 pictures, 29 fps** |
 | decode | 11,731 µs per picture |
@@ -411,7 +411,7 @@ PSL1GHT exposes the PS3's own H.264 decoder (`codec/vdec.h`, `libvdec.a`, `SYSMO
 is the path to 1080p and would free the PPE almost entirely, the same shape as the 3DS port's MVD
 hardware path.
 
-## Senkusha's measurement legs — done, and they were not the bitrate
+## Senkusha's measurement legs: done, and they were not the bitrate
 
 At 720p the console sent ~1.35 Mbps while the launch spec asked for 8,000 kbps. The suspect was that the
 spec declared `rtt 0` and a default MTU, figures nobody had measured, so the echo and MTU legs were
@@ -439,7 +439,7 @@ Three details came from the reference and not from `ports/ripcord-3ds`:
 The MTU close is unconditional: past the open the console *is* in client-MTU mode with no other way of
 being cleared, and a sequential send that a timeout can unwind past leaves the console stuck.
 
-## Loss reports — done, and the bitrate was never the protocol
+## Loss reports: done, and the bitrate was never the protocol
 
 The reference sends a sealed 15-byte type-5 packet every 200 ms carrying received/lost unit counts, and
 describes it as what lets "the console's rate controller adapt the encoder bitrate to the link". This
@@ -478,7 +478,7 @@ must agree.
 **What is not done.** Incoming GMAC tags are verified and a packet that fails is dropped (`rc_connect.c`,
 `takion_channel_enable_verification`), so that gap is closed. Senkusha's echo and MTU legs run and the launch spec declares what they measure
 ("Senkusha's measurement legs", above), so that one is closed too. Log rotation is implemented in `libripcord`
-but **has not yet fired on hardware `[X]`** — the log has not reached the threshold.
+but **has not yet fired on hardware `[X]`**: the log has not reached the threshold.
 
 ## Failure signatures
 

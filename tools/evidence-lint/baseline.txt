@@ -1,9 +1,4 @@
 # Known gaps for tools/evidence-lint/check.py. Fix one, delete its line.
-uncited: failure-signatures.md # Failure signatures
-uncited: failure-signatures.md # Session control
-uncited: failure-signatures.md # Rendezvous route
-uncited: failure-signatures.md # Takion transport and stream handshake
-uncited: ps5-remoteplay-v1-spec.md # PS5 Remote Play — v1 (older protocol) full traffic specification
 uncited: ps5-remoteplay-v1-spec.md # 6. A/V media & FEC  **[W]/[C]/[I]**
 uncited: xbox-remoteplay-input.md # Xbox Remote Play — the controller input message
 not in research log: rp-input-static (xbox-remoteplay-input.md # The source: a per-frame gamepad snapshot `[C]`)

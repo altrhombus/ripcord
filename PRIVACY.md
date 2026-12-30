@@ -13,9 +13,10 @@ This page covers the dotnet client on Windows.
   remotely and connecting over the internet all go to Sony's servers, under Sony's own privacy policy. The
   sign-in page is Sony's, shown inside Ripcord. Signed in, Ripcord also asks Sony for your profile picture
   and downloads it from Sony's image servers, to show it in Settings.
-- **Public STUN servers**, only when you play over the internet: Google's and Cloudflare's. Before an internet
-  session, Ripcord asks two of them what your public address looks like from outside your router, comparing
-  the answers to learn how your router maps ports, so the console knows where to reach you. Each request
+- **Public STUN servers**, only when you play or pair through your account with a console that isn't on your
+  network: Google's and Cloudflare's. Before it connects, Ripcord asks them what your public address looks
+  like from outside your router, until two have answered, comparing the answers to learn how your router
+  maps ports, so the console knows where to reach you. Each request
   carries nothing but a random number; the servers see your public IP address, as any server you contact does.
 - **The sign-in page's own traffic**, while it is open. It is Sony's web page, shown in Microsoft's WebView2
   browser component, and it loads whatever Sony's page loads. WebView2 is part of Windows and makes its own
