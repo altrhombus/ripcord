@@ -140,14 +140,39 @@ stay `[X]` until the library's own routines are decompiled. Derived so far:
 
 *Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
 
-## Channels and session messages `[C]` surface, layouts `[X]`
+## Channels and session messages `[C]`
 
 After connect, a channel manager opens typed service channels (start/stop channel messages, acknowledge, disconnect,
 a reconnect policy) and the connection carries a state machine
 (disconnected/connecting/connected/disconnecting/reconnecting). The session message surface seen in the core:
 gamepad input, device sensors (accelerometer/gyrometer/compass), console status and active-title / active-surface
 state, a GameDVR record message, and a separate auxiliary stream with its own crypto processor (a media side-channel
-distinct from this control session). The type codes and per-message layouts are `[X]` (next to derive).
+distinct from this control session).
+
+**Two-layer typing.** Every standard session message constructor sets two fields, read back by two separate getters:
+
+- A shared constant **`0xD00D`** (one getter returns it directly). It is the same for every standard message, so it is
+  the connection-level category (what marks a frame as "a standard typed message", as opposed to the connect messages
+  above). `[C]`
+- A 16-bit **message-type word** at a fixed offset, read through a getter that masks it: `& 0x0fff` is a **12-bit type
+  code**, and the top bits are flags (`>> 0x0c & 1` and `>> 0x0d & 1`, two one-bit flags). `[C]` The flags' meaning is
+  `[X]`.
+
+The 12-bit type codes recovered from the message constructors:
+
+| Message | Type code (12-bit) |
+|---|---|
+| ConsoleStatus | `0x01e` |
+| StartChannelRequest | `0x026` |
+| StartChannelResponse | `0x027` |
+| StopChannel | `0x028` |
+| Disconnect | `0x02a` |
+| Gamepad | `0xf0a` |
+
+`AcknowledgeMessage` carries the same `0xD00D` constant but is laid out differently from the others, and its type code
+is `[X]`. The per-message body layouts (the fields after the type word) and the full message set beyond this list are
+`[X]`. Which getter feeds the connection header's `type` field (the `0xD00D` category vs the 12-bit code) is not yet
+pinned to a vtable slot and is `[X]`.
 
 *Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
 
@@ -158,6 +183,6 @@ distinct from this control session). The type codes and per-message layouts are 
 - **The crypto is standard and derivable:** ECDH over the console's discovery certificate, a hash KDF, AES for
   payloads and an HMAC for integrity — all standard primitives, all derivable from our own binary with no third-party
   description. The handshake needs no vendor secret, only the Xbox Live token the user already holds.
-- **The remaining work is layout, not architecture:** the session message type codes and bodies, the channel-open
-  messages, and the crypto specifics (curve literal, AES mode, KDF inputs). These are the
+- **The remaining work is layout, not architecture:** the per-message body layouts (the type codes are derived), the
+  two message-type flag bits, and the crypto specifics (curve literal, AES mode, KDF inputs). These are the
   next derivations.
