@@ -118,23 +118,29 @@ protocol has a notion of pairing/authorization beyond the per-session token; its
 The crypto is one class (impl of an `ICrypto` interface; vtable at rva 0x413938) over an in-house crypto library,
 not Windows CNG by name: the core carries no `BCrypt*`/`NCrypt*` or `ChainingMode*` strings, only the library's own
 `xCrypt*` vocabulary (e.g. `xCryptLibParamCurveName`, `xCryptLibParamKDFHashFunction`, `xCryptLibParamKDFSecretPrepend`
-/ `...Append`, `xCryptHashNameSHA256/384/512` and the `HMAC` variants) and a bundled `MinCert` certificate verifier.
-So the algorithm choices are the library's parameters, not named CNG handles, and the per-primitive specifics below
-stay `[X]` until the library's own routines are decompiled. Derived so far:
+/ `...Append`, `xCryptHashNameSHA256/384/512` and the `HMAC` variants) and a bundled `MinCert` certificate verifier
+(its diagnostics name `MINASN1` ASN.1 structures and `cbCoordinate` EC fields, i.e. a MinCrypt/SymCrypt-style portable
+library). The algorithm choices are the library's parameters, not named CNG handles. Derived:
 
-- **Key agreement: ECDH.** The curve is set through a curve-name parameter; the discovery certificate is EC P-256, so
-  the curve is P-256 `[C]` (the exact curve literal passed is `[X]`).
+- **Key agreement: ECDH over NIST P-256.** The curve is set through the curve-name parameter; the value passed is the
+  literal `"NIST P256 Curve"` `[C]` (the library also carries `"NIST P384 Curve"` and `"NIST P521 Curve"`, unused here).
+  This matches the EC P-256 discovery certificate the agreement runs against.
 - **Signatures: ECDSA**, with certificate/signature verification through the bundled `MinCert` verifier. The
   discovery-response signature check uses the same machinery.
-- **Key derivation:** a hash-based KDF over the ECDH shared secret, parameterised by a hash function plus
-  secret-prepend / secret-append values (the `xCryptLibParamKDF*` set). The hash is one of SHA-256/384/512; the
-  prepend/append byte strings are `[X]`.
-- **Record protection:** AES with a 16-byte block (from the padding step). The mode (CBC vs CFB) and how the
-  per-message random IV feeds it are `[X]` — there is no mode string to read, so it needs the cipher routine
-  decompiled. (The 360-generation companion uses AES-CBC, a lineage hint only, not evidence for this console.)
-- **Record integrity:** an HMAC (SHA-256/384/512 available) keyed by the derived MAC key — the "key hash pair" half
-  that is not the AES key. Whether the trailing signature is this HMAC or an ECDSA signature, and exactly what it
-  covers, is `[X]` (the pipeline computes it over the whole message).
+- **Key derivation:** a hash-based KDF over the ECDH shared secret (the derive routine at rva 0x20fa50). A caller-supplied
+  selector chooses the hash: `0` to SHA-256 (32-byte output), `1` to SHA-384 (48), `2` to SHA-512 (64) `[C]`. When an
+  HMAC key is supplied the KDF uses the **HMAC-SHA** variant of that hash as its hash function (an HMAC-based KDF),
+  otherwise the plain hash. It also takes optional secret-prepend and secret-append byte strings. Which selector and
+  which prepend/append/HMAC-key bytes the connect handshake passes are set at the call site and are `[X]`.
+- **Record protection:** AES on a 16-byte block (the encrypt-a-chunk routine at rva 0x221d70 rounds the plaintext length
+  up to a 16-byte boundary before enciphering). It runs the data through a cipher sub-object and a separate MAC
+  sub-object. The exact AES **mode (CBC vs CFB)** sits behind the cipher sub-object's own vtable (two more indirect hops
+  into the library, no mode string to read) and is `[X]`. (The 360-generation companion uses AES-CBC, a lineage hint
+  only, not evidence for this console.)
+- **Record integrity: a symmetric MAC**, not a signature. The verify path's failure is "chunk signature doesn't match
+  the data" (a MAC comparison), the MAC runs as the encrypt routine's second sub-object, and the KDF emits an HMAC key
+  alongside the AES key (the "key hash pair") — so the trailing "signature" is an **HMAC** `[C]`, keyed by the derived
+  MAC key. The exact HMAC hash and the byte range it covers are `[X]`.
 - A **random secret** is also generated during setup; its role (vs the ECDH secret) is `[X]`.
 - Some **RSA-OAEP** (label/salt parameters) is present; its role is `[X]`.
 
@@ -184,5 +190,6 @@ pinned to a vtable slot and is `[X]`.
   payloads and an HMAC for integrity — all standard primitives, all derivable from our own binary with no third-party
   description. The handshake needs no vendor secret, only the Xbox Live token the user already holds.
 - **The remaining work is layout, not architecture:** the per-message body layouts (the type codes are derived), the
-  two message-type flag bits, and the crypto specifics (curve literal, AES mode, KDF inputs). These are the
+  two message-type flag bits, and the last crypto specifics (the AES mode, and the KDF selector / secret bytes chosen at
+  the handshake's call site). These are the
   next derivations.
