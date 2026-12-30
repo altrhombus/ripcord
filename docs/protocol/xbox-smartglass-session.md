@@ -115,18 +115,23 @@ protocol has a notion of pairing/authorization beyond the per-session token; its
 
 ## Cryptography `[C]` (specifics `[X]`)
 
-The crypto is one class (impl of an `ICrypto` interface; vtable at rva 0x413938) over a thin "xCryptLib" wrapper of
-the platform CNG primitives. Derived so far:
+The crypto is one class (impl of an `ICrypto` interface; vtable at rva 0x413938) over an in-house crypto library,
+not Windows CNG by name: the core carries no `BCrypt*`/`NCrypt*` or `ChainingMode*` strings, only the library's own
+`xCrypt*` vocabulary (e.g. `xCryptLibParamCurveName`, `xCryptLibParamKDFHashFunction`, `xCryptLibParamKDFSecretPrepend`
+/ `...Append`, `xCryptHashNameSHA256/384/512` and the `HMAC` variants) and a bundled `MinCert` certificate verifier.
+So the algorithm choices are the library's parameters, not named CNG handles, and the per-primitive specifics below
+stay `[X]` until the library's own routines are decompiled. Derived so far:
 
-- **Key agreement: ECDH.** The curve is set by name; the discovery certificate is EC P-256, so the curve is P-256
-  `[C]` (the exact curve literal is `[X]`).
-- **Signatures: ECDSA**, with certificate/signature verification through a bundled minimal certificate verifier. The
+- **Key agreement: ECDH.** The curve is set through a curve-name parameter; the discovery certificate is EC P-256, so
+  the curve is P-256 `[C]` (the exact curve literal passed is `[X]`).
+- **Signatures: ECDSA**, with certificate/signature verification through the bundled `MinCert` verifier. The
   discovery-response signature check uses the same machinery.
-- **Key derivation:** a hash-based KDF over the ECDH shared secret (CNG `BCRYPT_KDF_HASH`-style: a hash function
-  plus secret-prepend / secret-append parameters). The hash is one of SHA-256/384/512. The prepend/append byte
-  strings are `[X]`.
+- **Key derivation:** a hash-based KDF over the ECDH shared secret, parameterised by a hash function plus
+  secret-prepend / secret-append values (the `xCryptLibParamKDF*` set). The hash is one of SHA-256/384/512; the
+  prepend/append byte strings are `[X]`.
 - **Record protection:** AES with a 16-byte block (from the padding step). The mode (CBC vs CFB) and how the
-  per-message random IV feeds it are `[X]`.
+  per-message random IV feeds it are `[X]` — there is no mode string to read, so it needs the cipher routine
+  decompiled. (The 360-generation companion uses AES-CBC, a lineage hint only, not evidence for this console.)
 - **Record integrity:** an HMAC (SHA-256/384/512 available) keyed by the derived MAC key — the "key hash pair" half
   that is not the AES key. Whether the trailing signature is this HMAC or an ECDSA signature, and exactly what it
   covers, is `[X]` (the pipeline computes it over the whole message).
@@ -151,8 +156,8 @@ distinct from this control session). The type codes and per-message layouts are 
 - **The LAN session is authenticated, not open.** A Lanyard SmartGlass session would need the full Xbox Live
   sign-in / XSTS flow — the same dependency Remote Play has. Only discovery is cloud-free.
 - **The crypto is standard and derivable:** ECDH over the console's discovery certificate, a hash KDF, AES for
-  payloads and an HMAC for integrity — all CNG primitives, all derivable from our own binary with no third-party
+  payloads and an HMAC for integrity — all standard primitives, all derivable from our own binary with no third-party
   description. The handshake needs no vendor secret, only the Xbox Live token the user already holds.
-- **The remaining work is layout, not architecture:** connect-response fields, the session message type codes and
-  bodies, the channel-open messages, and the crypto specifics (curve literal, AES mode, KDF inputs). These are the
+- **The remaining work is layout, not architecture:** the session message type codes and bodies, the channel-open
+  messages, and the crypto specifics (curve literal, AES mode, KDF inputs). These are the
   next derivations.
