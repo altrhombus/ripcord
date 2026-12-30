@@ -32,11 +32,11 @@ New 3DS only. The original 3DS has no video decode hardware and is not a target.
 
 | | Budget | Assessment |
 |---|---|---|
-| CPU | ARM11 MPCore @ 804 MHz, no crypto extensions | **Measured: ~25 µs per control-field encryption** (HMAC-SHA256 + one AES-128 block) — the control plane is free; the A/V path's AES-128-CTR is a real cost, extrapolated affordable at low bitrate but not yet measured directly |
-| Video | MVD hardware H.264 decoder (New 3DS only) | H.264 only — HEVC must be refused at negotiation |
+| CPU | ARM11 MPCore @ 804 MHz, no crypto extensions | **Measured: ~25 µs per control-field encryption** (HMAC-SHA256 + one AES-128 block): the control plane is free; the A/V path's AES-128-CTR is a real cost, extrapolated affordable at low bitrate but not yet measured directly |
+| Video | MVD hardware H.264 decoder (New 3DS only) | H.264 only: HEVC must be refused at negotiation |
 | Colour | Y2R hardware YUV→RGB | The established homebrew path: MVD → Y2R → PICA200 texture |
 | Screen | 400×240 | Everything downscales; quality loss is free |
-| Wi-Fi | 802.11b/g, 2.4 GHz | **Measured (UDP receive, idle): 2.16% loss at 2 Mbps, 4.33% at 3 Mbps** — not the blocker it was assumed to be, at the bottom rung's actual target |
+| Wi-Fi | 802.11b/g, 2.4 GHz | **Measured (UDP receive, idle): 2.16% loss at 2 Mbps, 4.33% at 3 Mbps**: not the blocker it was assumed to be, at the bottom rung's actual target |
 | Audio | Opus in software + DSP | Affordable |
 
 The table is as first written. The per-packet A/V crypto cost has since been measured on hardware
@@ -238,18 +238,17 @@ steps:
       exercised the transport, so it has no hardware evidence either way. The transport itself is confirmed
       through the connect flow. [`HARDWARE-PROBES.md`](HARDWARE-PROBES.md), "Probe 3", says why a failure
       against a console would prove little
-- [ ] Opus audio: built, not validated on hardware
-- [ ] Input mapping, including touchscreen → touchpad and gyro → gyro: built, not validated on hardware
+- [x] Opus audio. Since done (README, Status)
+- [x] Input mapping, including touchscreen → touchpad and gyro → gyro. Since done (README, Status)
 - [ ] Pairing-record import from a desktop Ripcord install
 - [ ] **For later discussion:** on-device PIN-based pairing. Distinct from record import: this would perform
       pairing on this port. The PIN route (spec §2.0) rides the same plain-TCP 9295 connection Phase 4 built
       `rc_tcp` for, and its KDF is a 32-entry table XOR-folded with the on-screen PIN, sealed with the
       AES-128-CFB/HMAC-SHA256 primitives already ported. Nothing in it is OAuth/TLS-shaped, unlike the
-      account-based/no-PIN route. Two open questions before it is buildable: (a) the registration table
-      isn't a bundled constant yet (captures-folder only), and bundling it needs the same deliberate NOTICE
-      amendment already made twice, a project-owner call; (b) the spec's request-body plaintext includes
-      `Np-AccountId` even on the PIN route, so the client may need to already know its own PSN account ID
-      from somewhere. Unresolved
+      account-based/no-PIN route. One open question before it is buildable (the other, the registration
+      table not being a bundled constant, is closed: it is in the committed bundle, see `NOTICE`): the spec's
+      request-body plaintext includes `Np-AccountId` even on the PIN route, so the client may need to
+      already know its own PSN account ID from somewhere. Unresolved
 
 The summary written before the hardware runs, kept for its distinctions:
 

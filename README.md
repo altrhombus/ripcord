@@ -2,151 +2,114 @@
 
 **Your PlayStation, on more screens than you'd think.**
 
-Ripcord is an independent PlayStation Remote Play client. It talks straight to your PS5 or PS4,
-over your home network or across the internet, and puts the game on whatever you're holding: a Windows PC, a
-Mac, and (because it seemed like a good idea at the time) a **PlayStation 3**.
+Ripcord is an independent PlayStation Remote Play client. It connects to your own PS5 or PS4, at home or
+across the internet, and puts the game on the screen in front of you: a Windows PC, a Mac, and (because it
+seemed like a good idea at the time) a PlayStation 3.
 
-There's no vendor code here. [Provenance](#provenance) below explains how the protocol specification in
-[`docs/protocol/`](docs/protocol/) was worked out.
+It's written from scratch, with no vendor code. [Provenance](#provenance) says how.
 
 > **Not affiliated with Sony Interactive Entertainment.** "PlayStation", "PS5", "PS4" and "Remote Play" are
 > their trademarks, used here only to describe compatibility. See [`NOTICE`](NOTICE).
 
 ---
 
-## The good stuff
+## What it does
 
-### A PlayStation 3 streams a PS5
+The Windows app is the main one, and the one heading for 1.0. It has been played on real PS5 and PS4
+consoles.
 
-The PS3 port streams 720p at 60 frames a second from a PS5 or a PS4. The console's own hardware decoder
-handles the video and the RSX scales it, so the whole video path costs 113 µs of a 16,667 µs frame (0.68%).
-It pairs using the PS3's on-screen keyboard, and if the PS3 is signed in to your PlayStation Network account
-it finds your account id on its own, so you never type 19 digits with a controller. Its home screen looks at
-home on the XMB. The `ps3-v1.1` package is waiting on a run against the console; until it's published, the
-port builds from [`ports/ripcord-ps3`](ports/ripcord-ps3).
-
-It also measured the clock every timeout in the protocol depends on: 79,800,986 Hz against the 79,800,000
-we expected, twelve parts per million out.
-
-### The dotnet client, on Windows
-
-This is the flagship, and the one heading for 1.0. It's been run against real consoles, **PS5 and PS4**:
-
-- **1080p60 at 23 Mbps,** with 0.4% packet loss, a 2.1 ms handshake, 6.5 ms round trips, and 18 ms from
-  unpacking the stream to the frame on screen. Video is decoded on the GPU (H.264 and HEVC, 10-bit and HDR
-  included) and presented through D3D12.
-- **Play from anywhere.** Across the internet, both ends behind NAT, no port forwarding: it finds a direct
-  peer-to-peer path. It has streamed from a phone hotspot, though not every attempt from one connects yet.
-- **Pairing every way.** Type the console's code, or sign in to PlayStation Network and pick your console. It
-  wakes a console from rest, locally or over the internet, and handles a locked profile's passcode.
-- **The controller you already have.** An Xbox pad, a DualSense over USB or Bluetooth (PS button and touchpad
-  click included), or the keyboard with your own bindings. Use two pads at once, or swap mid-game.
-- **A Windows 11 app that looks like one,** designed as a Fluent showcase rather than a sample.
-- **No telemetry.** Ripcord talks to your console, to PlayStation Network if you sign in, and to two public STUN
+- **Play at home or away.** Up to 1080p at 60 frames a second on your home network. Sign in to PlayStation
+  Network and it reaches your console across the internet too, with no port forwarding.
+- **Pair the way you like.** Type the code your console shows, or sign in and pick the console from your
+  account.
+- **It wakes the console for you.** A console in rest mode is woken when you connect, and a profile with a
+  passcode is asked for it.
+- **Use the controller you already have.** An Xbox pad, a DualSense over USB or Bluetooth, or the keyboard
+  with your own key bindings. Pick up a different one mid-game and it just works.
+- **HDR from a PS5,** on an HDR display or converted for an ordinary one.
+- **A Windows 11 app that looks like one.**
+- **No telemetry.** Ripcord talks to your console, to PlayStation Network if you sign in, and to public STUN
   servers when you play over the internet. That's it. See [`PRIVACY.md`](PRIVACY.md).
 
-### One engine to run them all
+### On other screens
 
-The protocol lives in a Rust engine (`engine/`), the one engine under every first-class client: the dotnet
-client and the Apple clients both run on it. It's about fourteen times faster per packet than the C core it
-grew from (0.53 µs against 7.7 µs), it's fuzzed every night across ten targets with Miri watching over its C
-interface, and its first session on real hardware streamed 1080p60 HEVC for twenty seconds without losing a
-packet.
-
-### A Mac app, with iPhone and Apple TV on the way
-
-The Mac app runs on that engine: a library of your consoles, pairing by sign-in or code, a stream window
-with an inspector, Picture in Picture, recording, a menu bar extra, widgets, and Siri and Shortcuts actions.
-The Mac has streamed from a real PS5, on the LAN and over the internet, through its lab tool `ripcord-lab`.
-The app itself hasn't met a console yet; that's the next hardware session. iPhone, iPad and Apple TV share
-the same code, and their app builds but hasn't run on a device yet ([the plan](docs/ios-plan.md)).
-
-### And the rest
-
-- **A New 3DS** streams a PS5. It was the first port: a second client, in another language, built from the
-  spec.
-- **A PS Vita** port is under way; it isn't in the repository yet.
-- **Built with care.** Every pull request runs a dozen CI jobs across Windows, Linux and macOS, and the engine
-  is fuzzed and checked with Miri every night. The C core is fuzzed too (its very first CI run found a real
-  bug). A leak guard at commit time and a sweep of the published tree keep personal details out, and the lab
-  tools print placeholders instead of real addresses, so a test run can be written up safely.
-
----
+- **Mac.** A library of your consoles, pairing by sign-in or code, a stream window, Picture in Picture,
+  recording, a menu bar extra, widgets and Shortcuts actions. Its command-line tool has streamed from a real
+  PS5; the app itself hasn't met a console yet. iPhone, iPad and Apple TV share its code and build, but
+  haven't run on a device ([the plan](docs/ios-plan.md)).
+- **PlayStation 3.** Yes, really: a PS3 that runs homebrew streams 720p at 60 frames a second from a PS5 or
+  PS4, on your home network. It pairs with the PS3's own on-screen keyboard, and its home screen looks at
+  home on the XMB. See [`ports/ripcord-ps3`](ports/ripcord-ps3).
+- **New 3DS.** The first port, and it streams a PS5. See [`ports/ripcord-3ds`](ports/ripcord-3ds).
 
 ## Where things stand
 
 | Client | State |
 |---|---|
-| **Windows** (the dotnet client) | Streams PS5 and PS4, on the LAN and over the internet. Heading for **1.0**: no download yet |
+| **Windows** | Streams PS5 and PS4, at home and over the internet. Heading for **1.0**: no download yet |
 | **PlayStation 3** | Streams 720p60 from a PS5 or PS4. Builds from source; the `ps3-v1.1` package is waiting on a console run |
 | **New 3DS** | Streams a PS5 |
-| **macOS** | On the Rust engine. Streams from its lab tool; the app is waiting for its first hardware session |
+| **macOS** | Streams from its command-line tool; the app is waiting for its first run against a console |
 | **iPhone, iPad, Apple TV** | Builds for all three; not yet run on a device |
 | **PS Vita** | Under way, not yet in the repository |
-| **Linux** | Planned, on the Rust engine |
+| **Linux** | Planned |
 
 ### What doesn't work yet
 
-- **Your PlayStation Network account.** Signing in uses your account from software Sony didn't make and
-  doesn't support. Sony decides what it allows on its network, and Ripcord can't promise how it treats an
-  unofficial client. If that's a concern, play on your own network without signing in: pairing by code and
-  local streaming need no account.
-- **IPv6-only networks.** Everything is IPv4, including the STUN path internet play depends on.
-- **DualSense output and motion:** haptics, adaptive triggers, lightbar and gyro.
-- **Following a console paired by typed address** after its DHCP lease changes. Every other pairing route can.
-- **HDR after dragging the window** between an HDR display and an SDR one mid-stream hasn't been checked since
-  Ripcord started tone-mapping HDR itself. Starting the stream on the display you'll watch it on is the tested
-  path.
-- **Xbox consoles.** They're named in the app so the design has room for them, and there's nothing behind that
-  yet.
 - **A Windows download.** Build from source for now; the release zip is part of 1.0.
+- **DualSense extras:** haptics, adaptive triggers, the lightbar, motion and touchpad swipes. The buttons,
+  sticks, triggers, PS button and touchpad click all work.
+- **Two players.** Two controllers at once act as one player.
+- **Playing away from home without signing in.** Internet play goes through your PlayStation Network account,
+  and a PS5 has to be linked to it (pair by sign-in, or link it afterwards). With more than one PS4, only
+  one can be woken from away.
+- **Some networks.** Internet play needs a direct path between you and the console. Most home networks allow
+  one; some phone hotspots and guest networks don't, or not every time. IPv6-only networks aren't supported.
+- **A console paired by typed address** isn't followed when your router gives it a new address. Every other
+  way of pairing is.
+- **Dragging the window between an HDR display and an SDR one** mid-stream hasn't been checked. Start the
+  stream on the display you'll watch it on.
+- **Xbox consoles.** They're named in the app so the design has room for them, and there's nothing behind
+  that yet.
+- **Languages other than English.**
 
-### Your first ten minutes with the dotnet client
+One more thing to weigh. Signing in uses your PlayStation Network account from software Sony didn't make
+and doesn't support. Sony decides what it allows on its network, and Ripcord can't promise how it treats an
+unofficial client. If that's a concern, play on your own network without signing in: pairing by code and
+local streaming need no account.
 
-There's no download yet, so this describes the release zip that 1.0 will ship, and what a first run meets:
+### Your first ten minutes on Windows
 
-- **Unzip it somewhere it can stay,** not Downloads, and run `Ripcord.exe` from the `Ripcord` folder. Desktop
-  shortcuts and the taskbar's jump list remember where it is.
-- **Windows 11, 25H2 or later.** The zip doesn't check, so an older Windows 11 may start it, but that isn't
-  supported.
-- **SmartScreen will warn you** the first time you run it, because the zip isn't signed yet. Choose **More
-  info**, then **Run anyway**.
-- **Smart App Control blocks it outright.** It can be on by default on a new PC or a fresh Windows 11 install,
-  and it refuses unsigned apps with no way round. Ripcord won't start on that PC until it's signed, which is
-  planned.
-- **If your PS5 has HDR on,** choose **Best picture** when Ripcord first asks, or turn on **HEVC** and
-  **Request HDR** in Settings. With HDR on, the console's ordinary (SDR) stream loses the detail in bright skies
-  and highlights; asking for HDR keeps it, and Ripcord converts it for an SDR screen. HEVC needs Microsoft's
-  HEVC Video Extensions: many PCs have them already, and they're in the Microsoft Store otherwise. Without
-  them, Ripcord connects with H.264 and says so.
-- **Xbox controllers work through Microsoft's GameInput**, which ships in Ripcord's folder: there is nothing
-  to install. **About**, beside Settings, says whether it loaded. A DualSense doesn't need it.
-- **English only.** The strings are ready for translation, but no other language ships yet.
+There's no download yet, so this describes the zip that 1.0 will ship.
+
+- **Windows 11, 25H2 or later.** An older Windows 11 may start it, but that isn't supported.
+- **Unzip it somewhere it can stay,** not Downloads, and run `Ripcord.exe` from the `Ripcord` folder.
+- **SmartScreen will warn you** the first time, because the zip isn't signed yet. Choose **More info**, then
+  **Run anyway**.
+- **Smart App Control blocks it outright.** It can be on by default on a new PC, and it refuses unsigned apps
+  with no way round. Ripcord won't start on that PC until it's signed, which is planned.
 - **Windows Firewall may ask about Ripcord** the first time it looks for your console. Allow it, at least on
-  private networks. If the search finds nothing, check Windows Security > Firewall & network protection > Allow
-  an app through firewall, and whether your network is set to Public.
+  private networks. If the search finds nothing, check whether your network is set to Public.
 - **Turn on Remote Play on the console first.** Ripcord notices when it's off and tells you where the setting
   is, but it can't flip it for you.
-- **Pairing by code** needs the console awake, on the same network, with its 8-digit code on screen (the app
-  tells you where to find it). **Pairing by sign-in** needs no code, using a PlayStation Network sign-in that
-  opens inside the app; Ripcord still finds the console on your network first.
-- **Waking from rest** needs the console's rest-mode network options turned on. A wake sent through your
-  account shows as *asked*, not *woken*, because PlayStation Network accepting it doesn't mean the console
-  heard.
+- **Pairing by code** needs the console awake, on the same network, with its 8-digit code on screen. The app
+  tells you where to find it. **Pairing by sign-in** needs no code.
+- **Waking from rest** needs the console's rest-mode network options turned on.
+- **If your PS5 has HDR on,** choose **Best picture** when Ripcord first asks. It needs Microsoft's HEVC Video
+  Extensions: many PCs have them already, and they're in the Microsoft Store otherwise. Without them, Ripcord
+  falls back to the most compatible picture and says so.
+- **Xbox controllers need nothing installed.** **About**, beside Settings, says whether controller support
+  loaded.
 - **An Xbox pad has no PS button,** and Windows keeps the Guide button for itself. The on-screen controls have
   a PS button for exactly this.
 
 ### What's next
 
-1. **Finishing the dotnet client's move to the Rust engine,** which comes before 1.0. The app already runs
-   on nothing else, and the managed engine is deleted (the order is at the top of [`ROADMAP.md`](ROADMAP.md)).
-2. **The dotnet client's 1.0:** a download a stranger can install, pair and play with. The short version and
-   the checklist are in [`ROADMAP.md`](ROADMAP.md#10-the-short-version).
-3. **The Mac app's first hardware session,** then its first release.
-4. **iPhone, iPad and Apple TV** on real devices ([`docs/ios-plan.md`](docs/ios-plan.md)).
-5. **A Linux client,** on the same Rust engine as the Mac ([`docs/engine-plan.md`](docs/engine-plan.md)).
-6. **Pairing a console port from your desktop,** so a PS3 never needs its own keyboard dance
-   ([`docs/port-pairing.md`](docs/port-pairing.md)).
+1. **1.0 for Windows:** a download a stranger can install, pair and play with.
+2. **The Mac app's first run against a console,** then its first release.
+3. **iPhone, iPad and Apple TV** on real devices.
+4. **A Linux client.**
+5. **Pairing a console port from your desktop,** so a PS3 never needs its own keyboard dance.
 
 [`ROADMAP.md`](ROADMAP.md) is the whole backlog, and [`docs/README.md`](docs/README.md) maps the rest of the
 documentation.
@@ -176,9 +139,7 @@ msbuild Ripcord.slnx -restore -p:Platform=x64 -p:Configuration=Release
 dotnet publish clients/windows/src/Ripcord.App/Ripcord.App.csproj -c Release -p:Platform=x64
 ```
 
-The dotnet client runs on the Rust engine: discovery, wake, pairing and sessions, on the LAN and through your
-account ([`docs/engine-plan.md`](docs/engine-plan.md), Phase 4). There's no second engine to switch to; if
-`ripcord_engine.dll` is missing, the app says so and stops.
+If `ripcord_engine.dll` is missing, the app says so and stops.
 
 Build Release for handhelds: Debug builds of the native DLLs link the Visual C++ debug runtime, which a
 machine without Visual Studio doesn't have. From WSL, pass `--artifacts-path` to keep build output off the
@@ -202,6 +163,7 @@ cd engine && cargo test --workspace --all-features                  # the Rust e
 make -C ports/libripcord/tests                                            # the C core
 dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
 dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj
 ```
 
 The .NET suites need no console, GPU or Windows, and run anywhere, Linux and WSL included. A few tests check
@@ -212,28 +174,17 @@ need them. The console ports build with their own toolchains; each port's README
 
 ## Layout
 
-Dependencies run one way: platform-specific, then shared, then core. `Ripcord.Core` knows nothing about
-PlayStation.
-
 | Where | What |
 |---|---|
-| `clients/windows/src/Ripcord.Core`, `Ripcord.Core.Net` | Platform-neutral contracts, and transport primitives |
-| `clients/windows/src/Ripcord.Cloud.Halyard` | The PSN cloud client: OAuth2, the console list, wake and the internet rendezvous |
-| `clients/windows/src/Ripcord.Protocol.Halyard*` | The protocol: message codec, crypto, the Takion transport, and the session |
-| `clients/windows/src/Ripcord.Media*`, `Ripcord.Input*` | D3D12 video and WASAPI audio; controllers, merged into one stream |
-| `clients/windows/src/Ripcord.Client`, `Ripcord.Presentation*` | The headless session owner, and the portable app layer with its PlayStation backend |
-| `clients/windows/src/Ripcord.App` | The WinUI 3 app |
-| `clients/windows/src/Ripcord.Diagnostics` | Metrics, and the redactor behind the labs' output |
-| `clients/apple` | The Apple clients: the Mac app, `ripcord-lab`, and iPhone, iPad and Apple TV |
-| `engine/` | The Rust engine, its C interface, and its fuzzers |
-| `ports/libripcord/` | The protocol in portable C, the console ports' core |
-| `ports/ripcord-ps3`, `ports/ripcord-3ds` | The console ports |
-| `clients/windows/tools` | `ProtocolLab` (the harness) and `HidCapture` |
-| `tools/` | The leak guard, and other repository tooling |
+| `clients/windows` | The dotnet client: the WinUI 3 app, its libraries, tests and tools |
+| `clients/apple` | The Mac app, `ripcord-lab`, and iPhone, iPad and Apple TV |
+| `engine/` | The Rust engine every first-class client runs on |
+| `ports/` | The console ports, and the portable C core they share (`libripcord`) |
+| `docs/` | The documentation, with the protocol specification in [`docs/protocol/`](docs/protocol/) |
+| `tools/` | Repository tooling |
 
-`Halyard`, `Takion` and `Senkusha` are the codenames used throughout. Only `Halyard` is ours; the other two
-are the vendor's own names, kept as protocol terminology. [`docs/architecture.md`](docs/architecture.md) has
-the naming table and the reasoning.
+[`docs/architecture.md`](docs/architecture.md) has the project-by-project layout and the codenames
+(`Halyard`, `Takion`, `Senkusha`) used throughout.
 
 ---
 
@@ -292,6 +243,5 @@ and derived properly.
 
 [Apache-2.0](LICENSE). See [`NOTICE`](NOTICE) for the interoperability and non-affiliation statement.
 
-Apache-2.0 was chosen over a simpler permissive licence for its express patent grant and patent-retaliation
-clause, which cover what contributors license to each other (they grant nothing on anyone else's patents), and
-over a copyleft licence for compatibility with MSIX and Microsoft Store distribution.
+Apache-2.0 was chosen for its patent grant between contributors, and because it is compatible with Microsoft
+Store distribution.

@@ -98,9 +98,9 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
         CancellationToken cancellationToken)
     {
         // initialParams is itself a JSON string inside the command body. Fields and order match a captured
-        // vendor command exactly: accountId, roomId, sessionId, clientType, data1, data2, and nothing else. No
-        // capture shows supportCmd/protocolVer/data3 here; those belong to the direct handshake. seeds.Data3 is
-        // unused (the command carries only two).
+        // vendor command exactly: accountId, roomId, sessionId, clientType, data1, data2, and nothing else. The
+        // v2 form adds supportCmd/protocolVer/data3 (SendRemotePlayCommandV2Async); nothing sends it. seeds.Data3
+        // is unused (the command carries only two).
         //
         // Composed by hand because accountId is a JSON number, not a string: every capture shows a bare 19-digit
         // integer. The comma spacing matches the captures too. Each string is escaped through the serializer;
@@ -251,8 +251,9 @@ public sealed class HalyardCloudClient(HttpClient http, HalyardTokenProvider tok
 
     /// <summary>
     /// Send the v2 <c>remotePlay</c> command: the v1 <see cref="SendConnectCommandAsync"/> plus three
-    /// <c>initialParams</c> fields that the v2 session flow carries and v1 pairing does not: <c>data3</c> (the
-    /// third client ephemeral, the stream companion / K16), <c>supportCmd</c> and <c>protocolVer</c>. Field order
+    /// <c>initialParams</c> fields that the v2 session flow carries and v1 pairing does not: <c>data3</c> (open
+    /// <c>[X]</c>: a third client ephemeral, read as a companion key and confirmed by no capture),
+    /// <c>supportCmd</c> and <c>protocolVer</c>. No caller outside the tests: the app sends the v1 form. Field order
     /// and comma spacing match our own single-session v2 capture exactly (accountId, roomId, sessionId,
     /// clientType, data1, data2, supportCmd, protocolVer, data3). accountId is a bare JSON number, as in the v1
     /// method.

@@ -3,19 +3,13 @@
 The macOS client, on macOS 26 and Apple Silicon. What it is, what it is built on and in what order are
 in [`docs/macos-plan.md`](../../docs/macos-plan.md). This file covers the tree and the build.
 
-**Status: on the Rust engine (Phase 3 of [`docs/engine-plan.md`](../../docs/engine-plan.md)).** RipcordKit
-reaches the protocol only through the engine's generated header: the connect sequence, discovery, wake,
-registration and the account seed. Key agreement runs on CryptoKit behind the engine's backend table and
-matches the engine's known-answer vectors, and `ripcord-lab` can discover, pair, wake and connect. The C core
-is no longer built here.
+RipcordKit reaches the protocol only through the Rust engine's generated header. Key agreement runs on
+CryptoKit behind the engine's backend table.
 
-**The app** (steps 4–9 of the plan, written 2026-09-26) has the library, pairing (sign-in and code),
-Settings, the stream window with its inspector, capture, Picture in Picture and recording, the menu bar
-extra, App Intents, a widget and a Control, and a notarized release line. [`DESIGN.md`](DESIGN.md) settles
-its surfaces. None of it has met a console yet: the hardware pass is batched, and what it has to check is in
-[`ROADMAP.md`](../../ROADMAP.md). It streams on the LAN only. The account route streamed from `ripcord-lab`
-on the C core (2026-09-25) and is in the engine, tested against scripted consoles; the app offers it once
-the engine's route has run on hardware. Only `--route internet` still ends at the console's candidates.
+The app has the library, pairing (sign-in and code), Settings, the stream window with its inspector,
+capture, Picture in Picture and recording, the menu bar extra, App Intents, a widget and a Control.
+[`DESIGN.md`](DESIGN.md) settles its surfaces. It has not met a console yet, and it streams on the LAN only;
+[`ROADMAP.md`](../../ROADMAP.md) has what its hardware pass must check.
 
 ## Layout
 
@@ -31,7 +25,7 @@ the engine's route has run on hardware. Only `--route internet` still ends at th
 | `RipcordAppLogic/` | What the apps share that needs no window: the health verdict, grid and pad navigation, the network watch, settings, the audio output and the video hand-off. Compiled into the Mac app, the mobile app and `RipcordAppTests`, so no test launches an app |
 | `RipcordAppTests/` | Swift Testing suites for that logic. They run with RipcordKit's, from the RipcordKit scheme |
 | `RipcordWidgets/` | The widget extension: the Consoles widget and the Connect control |
-| `RipcordMobile/` | The app for iPhone, iPad and Apple TV: scaffolding, described in `docs/ios-plan.md` |
+| `RipcordMobile/` | The app for iPhone, iPad and Apple TV (`docs/ios-plan.md`, [`RipcordMobile/DESIGN.md`](RipcordMobile/DESIGN.md)) |
 | `Shared/` | Compiled into the app and the widget extension both: the App Intents, the snapshot they share, the one String Catalog, and the generated menu bar mark. `RIPCORD_APP` tells a file which target it is in |
 | `DESIGN.md` | What each surface is, and why |
 
@@ -52,7 +46,7 @@ engine generates from the one committed bundle.
 
 **Pairings are kept by the host.** The lab keeps them in an owner-only `pairings.json`
 (`PairingFileStore`); the app keeps them in the Keychain (`KeychainPairingStore`), and can bring in what the
-lab paired. The lab imported the C core's old `pairing.txt` once, leaving it as `pairing.txt.imported`.
+lab paired.
 
 ## Building
 
@@ -70,7 +64,7 @@ xcodebuild -project Ripcord.xcodeproj -scheme RipcordKit -destination 'platform=
 
 cd ../..
 clients/apple/build/Build/Products/Debug/ripcord-lab check
-clients/apple/build/Build/Products/Debug/ripcord-lab discover
+clients/apple/build/Build/Products/Debug/ripcord-lab discover      # ripcord-lab help lists the rest
 ```
 
 Or open `Ripcord.xcodeproj` in Xcode. The shared schemes run from the repository root, so the lab finds its
@@ -85,6 +79,7 @@ install's device support is behind Xcode itself. It does not affect a macOS buil
 ```sh
 cd clients/apple
 xcodebuild -project Ripcord.xcodeproj -scheme Ripcord -derivedDataPath build build
+xcodebuild -project Ripcord.xcodeproj -scheme RipcordMobile -derivedDataPath build build   # iPhone, iPad, Apple TV
 ```
 
 **Signing is ad hoc** until distribution is set up, which has two consequences:
@@ -104,33 +99,9 @@ surfaces (`docs/macos-plan.md`, "The App Store").
 it on each build. From the command line, run `./sync-strings.sh`, which builds and then merges the keys the
 compiler extracted. A string no longer in the source is marked stale, and its translations are kept.
 
-## Size
-
-Measured 2026-09-27, stripped, Release. Dead-code stripping (`Config/Project.xcconfig`) took `ripcord-lab` from
-2.86 MB to 1.72 MB and the app's executable from 3.71 MB to 2.64 MB. `engine/README.md` has the engine's side.
-
-In the stripped lab, RipcordKit's own Swift is the largest part, at 641 KB. It has no hotspot: the largest
-function is 3.9 KB, and the cost spreads across the account and cloud tier (rendezvous, models, the cloud
-client, account pairing, the push channel: well over half). By kind:
-
-| Kind | Share of RipcordKit |
-|---|---|
-| Plain functions and methods | 31% |
-| Async continuations (842 resume functions, mostly the cloud tier's `async` code) | 22% |
-| Generic specialisations | 12% |
-| Type metadata, conformances, witness tables | 12% |
-| Outlined copies and value witnesses | 10% |
-| Synthesised `Codable` | 9% |
-| Closures and thunks | 5% |
-
-The one cheap lever is `SWIFT_OPTIMIZATION_LEVEL = -Osize`: the lab 1.68 MB (41 KB less) and the app 2.50 MB
-(144 KB less). Not taken yet: the per-packet work is the engine's, so the cost should be small, but it has
-not been measured. The rest would take restructuring the async cloud code, which size alone does not justify.
-
 ## Releasing
 
 A `macos-v*` tag runs all of CI. The `mac` job then signs the app with the Developer ID, notarizes and
 staples it, and `mac-release` attaches the zip to a **draft** release, for a person to write the notes and
-publish. `.github/workflows/ci.yml` lists the six secrets it needs. None of them existed when it was
-written, so the first tag is its first run. The version is the tag without its prefix: `macos-v0.1` gives
+publish. `.github/workflows/ci.yml` lists the six secrets it needs. No tag has run it yet. The version is the tag without its prefix: `macos-v0.1` gives
 0.1.

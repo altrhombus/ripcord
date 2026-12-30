@@ -19,7 +19,7 @@ pub const INIT_STREAMS: u16 = 0x0064;
 pub const COOKIE_SIZE: usize = 32;
 
 pub const DATA_FLAG_ENDING: u8 = 0x01;
-/// Per-class channel ids, wire-confirmed. Server replies ride channel 0.
+/// Per-class channel ids, wire-confirmed. A PS5's replies ride channel 0; a PS4's ride per-class channels.
 pub const CHANNEL_SERVER_REPLY: u16 = 0x0000;
 pub const CHANNEL_SESSION: u16 = 0x0001;
 pub const CHANNEL_BANDWIDTH: u16 = 0x0008;

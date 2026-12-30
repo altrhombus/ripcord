@@ -43,7 +43,7 @@ pub const TOGGLE: u16 = 0x0005;
 pub const SESSION_ID: u16 = 0x0033;
 /// An on-screen dialog's result.
 pub const DIALOG_RESULT: u16 = 0x0035;
-/// Teardown, no payload.
+/// Read as a teardown [X], no payload [C]. On v1 this number is the heartbeat (§9).
 pub const TEARDOWN: u16 = 0x00fe;
 
 /// The keepalive's body as captured: `00 01 01 00`, unchanged each time [W].

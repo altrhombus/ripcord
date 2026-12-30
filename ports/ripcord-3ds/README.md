@@ -5,22 +5,18 @@ A PS5 Remote Play client for modded Nintendo 3DS hardware, in C. It runs from th
 
 ## Status
 
-`ripcord-3ds-connect.3dsx` streams from a real PS5. It runs the whole connect flow: discovery,
-`/sess/init` → `/sess/ctrl`, the binary control channel, senkusha, the Takion handshake on UDP 9296, and
-the `SESSION_REQUEST`/`SESSION_REPLY` ECDH exchange. It then derives the per-direction keys, seals its own
-control traffic with GMAC and acks `STREAM_INFO`.
+`ripcord-3ds-connect.3dsx` streams from a real PS5: the whole connect flow, from discovery to video, audio
+and input.
 
 | Area | State |
 |---|---|
-| Video | H.264 decoded by the New 3DS's MVD block onto the top screen. H.264 only; HEVC must be refused at negotiation. The stream is requested at 960x540. |
+| Video | H.264 decoded by the New 3DS's MVD block onto the top screen. H.264 only; HEVC must be refused at negotiation. The stream is requested at 640x360 unless the record says otherwise. |
 | Audio | Opus decodes to NDSP. |
 | Input | The pad sends state snapshots and button history back up the stream socket. |
-| Senkusha | Measures RTT and MTU, so the launch spec declares measured figures. Measured: RTT 2 ms from 10/10 echoes, MTU 1454 in both directions. |
+| Senkusha | Measures RTT and MTU, so the launch spec declares measured figures. |
 | Pairing | Not done on the device. The connect flow reads a `pairing.txt` from the SD card; see below. |
 
-The last measured window is from the 2026-08-13 build at 640x360, over 60 seconds: 1,782 pictures, 0
-process errors, 0 render errors, 29.7 fps presented, 2 units lost in 5,397. It has not been re-measured at
-960x540.
+[`BRINGUP.md`](BRINGUP.md) has the measurements. 960x540 has not been measured.
 
 Not done:
 
@@ -80,22 +76,9 @@ source/mvdreplay/   decoder replay harness (ripcord-3ds-mvdreplay.3dsx)
 
 ### Host tests
 
-These need no 3DS and no devkitPro, only a C compiler. They check the shared core against known-answer
-vectors written by the Rust engine. The tests are in [`ports/libripcord/tests`](../libripcord/tests) and
-cover every port.
-
-```sh
-# 1. Generate the vectors from the Rust engine (once, from the repo root)
-cargo run --manifest-path engine/Cargo.toml -p ripcord-protocol-lab -- vectors
-
-# 2. Build and run the C against them
-make -C ports/libripcord/tests
-
-# 3. Compile every portable file, including the ones no runner links
-make -C ports/libripcord/tests compile
-```
-
-`make -C ports/ripcord-3ds test` forwards to the same place.
+The shared core's tests need no 3DS and no devkitPro, only a C compiler:
+[`ports/libripcord/README.md`](../libripcord/README.md) has the steps. `make -C ports/ripcord-3ds test`
+forwards to them.
 
 ### The 3DS build
 
@@ -113,7 +96,7 @@ This produces seven Homebrew Launcher binaries. `make -C ports/ripcord-3ds <targ
 | Binary | Target | What it does |
 |---|---|---|
 | `ripcord-3ds.3dsx` | | Round-trips the ciphers on the device and times a control-field encryption. |
-| `ripcord-3ds-linktest.3dsx` | `linktest` | UDP link test against `tools/udp_link_test_sender.py`; see [`SETUP.md`](SETUP.md). |
+| `ripcord-3ds-linktest.3dsx` | `linktest` | UDP link test against `ports/libripcord/tools/udp_link_test_sender.py`; see [`SETUP.md`](SETUP.md). |
 | `ripcord-3ds-discovery.3dsx` | `discovery` | Broadcasts the SRCH probe for both console families and lists each console that answers within four seconds. |
 | `ripcord-3ds-session.3dsx` | `session` | Arms the control listener, runs `/sess/init` → `/sess/ctrl` from `pairing.txt`, and answers heartbeats on the control channel. |
 | `ripcord-3ds-takion.3dsx` | `takion` | Drives the SCTP handshake against a `takion.txt`-configured host:port and exchanges a synthetic message. |
@@ -129,20 +112,8 @@ card.
 The build enforces `-Wframe-larger-than=8192` under `-Werror`. libctru's default main-thread stack for a
 `.3dsx` is 32 KB, so large state belongs in `.bss` or on the heap.
 
-### Not part of `Ripcord.slnx`, deliberately
-
-`dotnet build` cannot build this. Sharing a repository with Ripcord gives shared specs, shared constants
-and shared test vectors. It does not mean sharing a build system with a cross-compiler targeting a
-different CPU and a different OS.
-
-## The interop constants are generated, never copied
-
-This port keeps no copy of `engine/data/halyard-v1-constants.json`, the committed interop constants
-bundle. `ports/libripcord/tools/gen_constants.py` reads that file at build time and generates a C
-translation unit into `build/`, which is gitignored.
-
-The vector files are handled the same way. Everything under `ports/libripcord/tests/vectors/` is generated,
-gitignored, and regenerated with the `vectors` command above.
+The port is not part of `Ripcord.slnx`, and it keeps no copy of the interop constants: the build generates
+them, as [`libripcord`](../libripcord/README.md) describes.
 
 ## Further reading
 

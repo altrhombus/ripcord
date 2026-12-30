@@ -6,8 +6,9 @@
 //! only; a PS5 speaks either (§1).
 //!
 //! **Nothing here has streamed on hardware.** The derivations are byte-exact against our own captures of
-//! the vendor client (the spec's [V] items, and the capture-backed tests below); the engine's own v2
-//! session has never met a console.
+//! the vendor client (the spec's [V] items, and the capture-backed tests below). A PS5 accepted the engine's
+//! own v2 registration, init, init2 and ctrl, then its stream-key signature failed to verify (the spec's
+//! "Where Ripcord stands").
 
 use aes::Aes128;
 use aes_gcm::aead::consts::U16;
@@ -28,8 +29,8 @@ pub const PURPOSE_CONSOLE_TO_CLIENT: u8 = 0x08;
 pub const TOKEN_LENGTH: usize = 16;
 /// The full GCM tag, appended to every envelope.
 pub const GCM_TAG_LENGTH: usize = 16;
-/// The uncompressed P-521 point both `RP-Hmac` and the control ECDH read. A console's `RP-Pubkey` can
-/// decode to more (135 bytes on the wire [W]); only the first 133 count.
+/// The uncompressed P-521 point both `RP-Hmac` and the control ECDH read (§4). A longer decoded
+/// `RP-Pubkey` is cut to its first 133 [X]: every capture checked decodes to exactly 133 [W].
 pub const CONTROL_POINT_LENGTH: usize = 133;
 /// The control ECDH is always P-521 (§4).
 pub const CONTROL_CURVE: Curve = Curve::P521;

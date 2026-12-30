@@ -193,7 +193,8 @@ pub struct SessionRequest<'a> {
     pub ecdh_public_key: Option<&'a [u8]>,
     pub ecdh_signature: Option<&'a [u8]>,
     /// Field 7, `sessionId`: the v2 control plane's request carries the literal `InvalidSessionId` here
-    /// [W] (`ps5-v2-control-plane.md` §6); what it means is [X]. v1 sends none.
+    /// [W] (`ps5-v2-control-plane.md` §6); what it means is [X]. v1 sends a PS4 the id it issued [W] (§4.3),
+    /// and a PS5 none.
     pub session_id: Option<&'a [u8]>,
 }
 

@@ -10,7 +10,8 @@ Called by the hooks in .githooks (`git config core.hooksPath .githooks` turns th
                              record an exception in the captures folder's leak-allow.tsv
 
 It reads docs/protocol/captures/leak-denylist.tsv, which build-denylist.py writes from the captures folder and which
-is never committed. With no captures folder, as in any clone but the owner's, it does nothing. PublishedTreeSweepTests
+is never committed. With no captures folder, as in any clone but the owner's, it does nothing; a linked worktree has
+none of its own and uses the main checkout's. PublishedTreeSweepTests
 is the check that needs no secrets and runs in CI; this is the one that knows the real values.
 
 A match is reported by where it is and what kind of value it is, never by the value, so the report is safe to
@@ -33,8 +34,9 @@ import re
 import subprocess
 import sys
 
-DENYLIST = os.path.join("docs", "protocol", "captures", "leak-denylist.tsv")
-ALLOWLIST = os.path.join("docs", "protocol", "captures", "leak-allow.tsv")
+CAPTURES = os.path.join("docs", "protocol", "captures")
+DENYLIST = os.path.join(CAPTURES, "leak-denylist.tsv")
+ALLOWLIST = os.path.join(CAPTURES, "leak-allow.tsv")
 CATEGORIES = ("ipv4", "account-id", "number", "online-id", "name", "ssid", "mac", "email", "hex")
 ZERO = "0" * 40
 
@@ -47,8 +49,9 @@ HEX_RUN = re.compile(r"[0-9a-fA-F](?:[ :,._-]?[0-9a-fA-F])*")
 DIGITS = re.compile(r"(?<!\d)\d{19}(?!\d)")
 
 
-def read_allowed(path=ALLOWLIST):
+def read_allowed(path=None):
     """(category, value) pairs excepted from the denylist, each recorded with its reason."""
+    path = path or ALLOWLIST
     allowed = set()
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -117,6 +120,19 @@ class Denylist:
 
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, check=True).stdout.decode("utf-8", "replace")
+
+
+def find_captures():
+    """Point DENYLIST and ALLOWLIST at the captures folder and return its path: this checkout's, or for a linked
+    worktree, which never has one, the main checkout's. The path may not exist."""
+    global DENYLIST, ALLOWLIST
+    here = git("rev-parse", "--show-toplevel").strip()
+    main = os.path.dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    own = os.path.lexists(os.path.join(here, CAPTURES)) or not os.path.lexists(os.path.join(main, CAPTURES))
+    captures = os.path.join(here if own else main, CAPTURES)
+    DENYLIST = os.path.join(captures, "leak-denylist.tsv")
+    ALLOWLIST = os.path.join(captures, "leak-allow.tsv")
+    return captures
 
 
 def added_lines(patch):
@@ -207,9 +223,8 @@ def warn_if_stale(captures):
 
 
 def main():
-    root = git("rev-parse", "--show-toplevel").strip()
-    os.chdir(root)
-    captures = os.path.join("docs", "protocol", "captures")
+    os.chdir(git("rev-parse", "--show-toplevel").strip())
+    captures = find_captures()
     if not os.path.lexists(captures):
         return 0   # a clone without the captures folder: nothing to check against
     if not os.path.isdir(captures):
