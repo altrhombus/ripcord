@@ -163,6 +163,7 @@ cd engine && cargo test --workspace --all-features                  # the Rust e
 make -C ports/libripcord/tests                                            # the C core
 dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
 dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj
 ```
 
 The .NET suites need no console, GPU or Windows, and run anywhere, Linux and WSL included. A few tests check

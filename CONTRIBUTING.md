@@ -6,14 +6,14 @@ Thanks for wanting to help! Here's the quick version, then the details.
 
 1. **Open an issue first** for anything big, so we don't build the same thing twice.
    [`ROADMAP.md`](ROADMAP.md) has what's planned, and [`docs/README.md`](docs/README.md) maps everything else.
-2. **Build it.** The Windows app needs Windows, the .NET 10 SDK, a C++ toolchain and Rust (it builds the
+2. **Build it.** The dotnet client needs Windows, the .NET 10 SDK, a C++ toolchain and Rust (it builds the
    engine); the Rust engine, the C core and the .NET test suites build anywhere, Linux and macOS included,
    and need Rust too, since the protocol suite reaches the engine. [`README.md`](README.md) has the
    commands.
 3. **Sign off every commit** with `git commit -s` (see [§1](#1-sign-off)).
 4. **Touching protocol or crypto code?** Read [§2](#2-the-independence-rule) first. It's the one rule here that
    really matters.
-5. **Run both test suites after you commit,** then push:
+5. **Run the three test suites after you commit,** then push:
 
    ```
    dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
@@ -105,7 +105,7 @@ unflagged one found later puts every line around it under suspicion.
 
 ## 3. Practical bits
 
-- **Tests.** Keep both suites green and add coverage for what you change. Some tests read real captures held
+- **Tests.** Keep the suites green and add coverage for what you change. Some tests read real captures held
   outside the repository and skip themselves when they're missing, which is expected.
 - **Never commit** captures, key material or vendor binaries. `docs/protocol/captures/` is gitignored and stays
   that way. The test is **generic versus personal**: anything tied to one console, account or session stays

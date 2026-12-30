@@ -172,8 +172,8 @@ From the UX audit of 2026-12-28.
 - [ ] **A two-word name trims on a regular card at 150% text** ("Bedroom PS4" shows as "Bedroom…"): at that
       size the card has room for one line of name. Nothing is lost (the status line is kept, and the full name
       is in the tooltip). A design call: taller cards, or a smaller name at large text sizes.
-- [ ] **Pad focus inside dialogs.** Directional focus doesn't reach into `ContentDialog`s: the rename dialog,
-      the remove confirmation and `LoginPinDialog`.
+- [ ] **Pad focus inside dialogs.** Directional focus doesn't reach into `ContentDialog`s: the rename dialog
+      and `LoginPinDialog`.
 - [ ] **The page renames** from the app plan: `ConsolesPage` → `HomePage`, `AddConsolePage` → `PairPage`,
       `KeyBindingsPage` → `ControlsPage`. After the hardware pass, so they don't move what it's checking.
 - [ ] **A keyframe the decoder couldn't start from** is invisible today: the controller counts encoded frames,
@@ -229,6 +229,10 @@ From the UX audit of 2026-12-28.
             yet once joined 15 s after a stream ended. Find what separates them before building a wait for it.
       - [ ] **Hardware:** pairing through the account from a network that maps per destination; an "Added" row on
             the add page landing on its card; the Link dialog, which only a console renamed since pairing offers.
+      - [ ] **Open in the design, each `[X]`** (`docs/console-flow.md`): whether a console always offers a
+            LOCAL candidate; whether it refuses a second registration from the same PC or retires the old
+            credential, and whether re-pairing repairs `80108b26`; whether a code-paired PS4's account route
+            holds across runs; whether to shorten the 30 s join wait or re-send the command.
       - [ ] **A console at its sign-in screen** says so in seconds, from a capture of the vendor client against one.
       - [x] **A PS4 pairs through the account, without a code: the key.** Done 2026-12-21, confirmed on hardware
             (paired and streamed). The 403 `80108b09` was the PS4 account material wrap: the engine applied the
@@ -308,6 +312,8 @@ From the UX audit of 2026-12-28.
 
 ### The Rust engine
 
+- [ ] **Write `docs/session-contract.md`,** the table from the engine's stages, end reasons and stats clocks to
+      what a person must be told (`docs/engine-plan.md`, "What each client must agree on").
 - [ ] **Windows ARM64 per-packet figure** (x64 is done). `engine/README.md` has the three commands.
 - [ ] **The probes and rate control against a console,** and the rendezvous route on the engine.
 - [ ] **Every LAN connect waits ~2.2 s for an arm-probe reply that doesn't come.** Sending from 9295 (since
@@ -342,7 +348,7 @@ From the UX audit of 2026-12-28.
 - [ ] **Windows onto the engine: what is left.** All four seams passed on x64
       hardware; pairing and streaming passed on ARM64 for both families. Left on ARM64: the LAN wake, the
       account route, and seam 1's address-change step, none run there by name. Left out of seam 3: v2
-      sessions. The cloud half of the account route is still in .NET.
+      sessions.
 - [ ] **A console going into rest mode still answers discovery as awake,** so a connect in that window skips
       the wake, times out once (17-20 s) and only then wakes it. Seen on both families and both engines.
 - [ ] **The Apple clients send SRCH once per window** (`LANDiscovery.swift`), so one lost datagram reads as a
@@ -351,10 +357,9 @@ From the UX audit of 2026-12-28.
 - [ ] **A powered-off console's failure misleads.** It says "This console is on your network", retries for about
       a minute, and ends by pointing at the firewall or another device streaming. When the console never
       answered discovery, say it looks off or unreachable, and fail sooner.
-- [ ] **The pairing trace doesn't record PIN pairing,** on either engine; it covers connects, the account route
+- [ ] **The pairing trace doesn't record PIN pairing;** it covers connects, the account route
       and the passcode prompt.
-- [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat` from both
-      generators, the LAN sequence, the v2 packet layout and the v2 PIN registration (`PinParams::v2`, off by
+- [ ] **The v2 control plane in the engine: what is left.** The derivations, `v2-control.kat`, the LAN sequence, the v2 packet layout and the v2 PIN registration (`PinParams::v2`, off by
       default; `protocol-lab pair --v2`) are in, and `protocol-lab connect --v2` keeps the rolled token with the
       pairing. A PS5 answers the engine's PIN `RP-Hmac` with `RP-SupportGcm` (2026-12-16), so the dotnet client
       and the Mac now ask for v2 when pairing a PS5. None of it has streamed. Still to do: v2 on the rendezvous

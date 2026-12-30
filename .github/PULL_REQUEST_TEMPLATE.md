@@ -7,7 +7,7 @@
 <!-- Delete what does not apply. "Builds and passes tests" is not verification for anything
      touching hardware, the UI, or the wire — say what you actually observed. -->
 
-- [ ] `dotnet test` — both suites green
+- [ ] `dotnet test` — the suites green
 - [ ] Driven against a real console (say which: PS5 / PS4, LAN / internet)
 - [ ] Driven through the app's UI, not only tests or the harness
 - [ ] Checked on ARM64 as well as x64

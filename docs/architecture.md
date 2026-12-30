@@ -7,13 +7,12 @@ moving a type between layers, or touching anything in `Ripcord.Presentation`.
 ## The one rule everything else follows
 
 Dependency direction is strictly **platform-specific → shared → `Ripcord.Core`**. `Ripcord.Core` and
-`Ripcord.Core.Net` carry no PlayStation *types and no references upward* — both declare zero project
-references — and protocol and platform code sits above them and depends downward, never the reverse.
+`Ripcord.Core.Net` have zero project references and no PlayStation types; protocol and platform code sits
+above them and depends downward, never the reverse.
 
-Precisely what that claims: their `ConsolePlatform` enum uses this project's own codenames (`Halyard`,
-`Lanyard`) so the neutral layer never names a console, and some comments there cross-reference the layers
-above to explain why a primitive is shaped as it is. A comment is not a dependency; a `using` or a type
-would be, and neither project has a project reference that could supply one.
+Their `ConsolePlatform` enum uses this project's own codenames (`Halyard`, `HalyardLegacy`, `Lanyard`) so
+the neutral layer never names a console. A comment there explaining a layer above is fine; a `using` or a
+type is not.
 
 ```
   FRONT ENDS      Ripcord.App            clients/apple          ports/ripcord-3ds  (C, devkitARM)
@@ -23,33 +22,31 @@ would be, and neither project has a project reference that could supply one.
              Ripcord.Presentation.Halyard        ▼                    libripcord     portable C99,
                          │                    RipcordKit                  ╷          every port's core
                          ▼                       │                        ╷
-  PORTABLE APP   Ripcord.Presentation            ▼                        ╷ ported from,
-                         │                engine/ (Rust)                  ╷ not linked
-                         ▼                ripcord-ffi → ripcord-net       ╷ against
-                   Ripcord.Client           → ripcord-proto  ◀╶╶╶╶╶╶╶╶╶╶╶╶╯
-                         │                        ▲
-                         ▼                        │ ripcord_engine.dll
-  PROTOCOL     Ripcord.Protocol.Halyard.Native ───┘          the only session path
-                    │            │
-                    ▼            ▼
-       Ripcord.Protocol.Halyard  .Common      Ripcord.Cloud.Halyard
-                    │            │                 │
-                    └─────┬──────┴─────────────────┘
-                          ▼
+  PROTOCOL   Ripcord.Protocol.Halyard.Native     ▼                        ╷ ported from,
+                     │        │     └────▶ engine/ (Rust)                 ╷ not linked
+                     │        │           ripcord-ffi → ripcord-net       ╷ against
+                     │        ▼             → ripcord-proto  ◀╶╶╶╶╶╶╶╶╶╶╶╶╯
+                     │   Ripcord.Protocol.Halyard, .Common ──▶ Ripcord.Cloud.Halyard
+                     ▼                   │                               │
+  PORTABLE APP   Ripcord.Presentation    │                               │
+                         │               │                               │
+                         ▼               │                               │
+                   Ripcord.Client        │                               │
+                         │               │                               │
+                         └───────┬───────┴───────────────────────────────┘
+                                 ▼
   FOUNDATION    Ripcord.Core  ·  Ripcord.Core.Net       no PlayStation knowledge
 ```
 
 Solid arrows are assembly references on the managed side, Swift and Cargo dependencies on the Apple side, and
-ordinary compilation on the ports side. The dotted line is porting, not linking: the C core is ported from
-the engine's protocol, and `.Native` loads the engine as a library. The Rust engine is the reference
-implementation: its `protocol-lab vectors` generates the known-answer vectors every implementation is tested
-against ([`engine-plan.md`](engine-plan.md), "The reference implementation"). The C core checks itself
-against those vectors, and the engine checks itself against our captures. There is no managed engine; it is
-in git history ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine").
+ordinary compilation on the ports side, except the one into `engine/`: `.Native` loads the engine as a
+library, and it is the only session path. The dotted line is porting, not linking. The Rust engine is the
+reference implementation: its `protocol-lab vectors` generates the known-answer vectors the C core and the
+Apple clients' key agreement check themselves against, and the engine checks itself against our captures
+([`engine-plan.md`](engine-plan.md), "The reference implementation"). There is no managed engine; it is in
+git history ([`engine-plan.md`](engine-plan.md), "Retiring the managed engine").
 
-The ports exist partly as completeness tests for the specification: it has to produce a working
-implementation for someone who wasn't there when it was written. A port contains its platform (video, audio,
-input, storage, a shell) and nothing else.
+A port contains its platform (video, audio, input, storage, a shell) and nothing else.
 
 Media (`Ripcord.Media*`), input (`Ripcord.Input*`) and diagnostics (`Ripcord.Diagnostics`) hang off the
 front end rather than the protocol stack, and reach native code through their `.Interop` halves.
@@ -73,48 +70,48 @@ Each top-level folder holds one language's work, so where a file lives says what
 
 What each project is responsible for:
 
-- **`Ripcord.Core`** — platform-neutral session/input/settings contracts (`IStreamingSession`,
-  `IControllerSource`, credential store abstractions), plus local persistence for settings and the paired-
-  console list (`Consoles/`, `Settings/`). No PS knowledge — `PairedConsole` is a plain credential holder, and
+- **`Ripcord.Core`**: platform-neutral session/input/settings contracts (`IStreamingSession`,
+  `ISessionInputSink`, credential store abstractions), plus local persistence for settings and the paired-
+  console list (`Consoles/`, `Settings/`). No PS knowledge: `PairedConsole` is a plain credential holder, and
   turning one into a Halyard pairing record is an extension method on the Halyard side.
-- **`Ripcord.Core.Net`** — transport primitives: the UDP channel, the WebSocket channel, STUN and the local-route
+- **`Ripcord.Core.Net`**: transport primitives: the UDP channel, the WebSocket channel, STUN and the local-route
   lookup. No PS knowledge and no cryptography.
-- **`Ripcord.Cloud.Halyard`** — the PSN cloud REST client (OAuth2, console list, session
-  create/wake/signaling). Pure HTTPS/JSON.
+- **`Ripcord.Cloud.Halyard`**: the PSN cloud client (OAuth2, console list, session create/wake, the push
+  channel and rendezvous signaling).
 - **`Ripcord.Protocol.Halyard.Common`**: the pairing record (the format stored credentials are kept in),
   and the search and wake clients.
 - **`Ripcord.Protocol.Halyard`**: the LAN discovery service, console candidates, device identity, the
   pairing credential store and the account route's cloud half.
-- **`Ripcord.Protocol.Halyard.Native`** — the Rust engine in the dotnet client
+- **`Ripcord.Protocol.Halyard.Native`**: the Rust engine in the dotnet client
   ([`engine-plan.md`](engine-plan.md), Phase 4): the generated bindings, the platform's key agreement for the
   engine (CNG), the load-time layout check, and native implementations of the seams `Ripcord.Presentation`
   defines. Building it runs cargo; the app ships the engine as `ripcord_engine.dll`.
   `HalyardAppServices.Create` builds these and nothing else; when the library can't load it throws
   `EngineUnavailableException`, and the shell shows the reason and exits.
-- **`Ripcord.Media` / `Ripcord.Media.Audio` / `Ripcord.Media.Interop`** — D3D12 video decode/present
+- **`Ripcord.Media` / `Ripcord.Media.Audio` / `Ripcord.Media.Interop`**: D3D12 video decode/present
   pipeline and WASAPI audio; `.Interop` is the native C++/WinRT half.
-- **`Ripcord.Input` / `Ripcord.Input.Common` / `Ripcord.Input.Interop`** — controller sources
+- **`Ripcord.Input` / `Ripcord.Input.Common` / `Ripcord.Input.Interop`**: controller sources
   (DualSense HID, GameInput via native interop, keyboard), merged into one composite input stream. GameInput's
   runtime ships beside the app.
-- **`Ripcord.Client`** — headless `SessionController`, the app-facing session lifecycle owner (connect,
+- **`Ripcord.Client`**: headless `SessionController`, the app-facing session lifecycle owner (connect,
   reconnect/watchdog, stats) independent of any UI.
-- **`Ripcord.Presentation`** — the portable app layer: view-models, flow state machines, and everything that
-  decides *what a surface says*. Plain `net10.0`, and **no UI framework type may cross into it** — no `Brush`,
+- **`Ripcord.Presentation`**: the portable app layer: view-models, flow state machines, and everything that
+  decides *what a surface says*. Plain `net10.0`, and **no UI framework type may cross into it**: no `Brush`,
   no `Visibility`, no `DispatcherQueue`. Presentation concerns are portable enums and bools that each front end
   maps to its own types (`AccentRole`, `StatusTone`, `ActionGlyph`). `PresentationPortabilityTests` enforces
   the rule.
-- **`Ripcord.Presentation.Halyard`** — the PlayStation backend for that layer, and the one place a front end
-  names Halyard at all: implementations of the discovery, registration, reachability and wake seams, plus
-  `HalyardAppServices.Create`, which builds the whole graph. Same seam-and-stub shape as the crypto seam.
-- **`Ripcord.App`** — the WinUI 3 shell (pages, settings, the streaming session page/HUD). Increasingly thin:
+- **`Ripcord.Presentation.Halyard`**: the PlayStation backend for that layer, and the one place a front end
+  names Halyard at all: the session source and its route choice, the account route's sessions and pairing,
+  plus `HalyardAppServices.Create`, which builds the whole graph.
+- **`Ripcord.App`**: the WinUI 3 shell (pages, settings, the streaming session page/HUD). Increasingly thin:
   pages render an immutable state record and turn input back into view-model calls.
-- **`Ripcord.Diagnostics`** — tracing/metrics (`RipcordEventSource`, `MetricHistory`) used directly by
+- **`Ripcord.Diagnostics`**: tracing/metrics (`RipcordEventSource`, `MetricHistory`) used directly by
   the app for the diagnostics overlay, and `IdentifierRedactor`, which makes the labs print placeholders
   instead of real addresses and ids.
-- **`clients/windows/tools/Ripcord.ProtocolLab`** — the console harness: drives the connect flow against a real PS5 and
-  replays captures through the parsers. The iteration/verification tool for every protocol stage.
-- **`clients/windows/tools/Ripcord.HidCapture`** — standalone HID capture utility for controller RE work.
-- **`tools/leak-guard`** — the commit- and push-time check against the real values the captures folder holds, and
+- **`clients/windows/tools/Ripcord.ProtocolLab`**: the console harness: drives the connect flow against a real
+  console and replays captures through the engine's demuxer.
+- **`clients/windows/tools/Ripcord.HidCapture`**: standalone HID capture utility for controller RE work.
+- **`tools/leak-guard`**: the commit- and push-time check against the real values the captures folder holds, and
   **`tools/third-party-notices`**, which generates the Windows build's notices from its packages.
 
 ## The Rust engine and the Apple clients
@@ -124,9 +121,10 @@ client runs it behind the interfaces `Ripcord.Presentation` defines.
 
 - **`engine/`** is a Cargo workspace: `ripcord-proto` (sans-IO, `#![forbid(unsafe_code)]`), `ripcord-net` (the
   `std::net` driver that runs the connect sequence on the caller's thread), `ripcord-ffi` (the C ABI and the only
-  crate that uses `unsafe`; its `build.rs` generates `ripcord.h` and `NativeMethods.g.cs`, never committed),
-  `ripcord-kat` (the known-answer runner), `ripcord-protocol-lab` (the harness, and the vectors' writer),
-  `ripcord-diff` (differential tests against the C core) and `hosts/dotnet/` (the .NET harness).
+  crate a host links that uses `unsafe`; its `build.rs` generates `ripcord.h` and `NativeMethods.g.cs`, never
+  committed), `ripcord-kat` (the known-answer runner), `ripcord-protocol-lab` (the harness, and the vectors'
+  writer), `ripcord-diff` (differential tests against the C core), `ripcord-lanyard` (the Lanyard research
+  lab, a separate backend) and `hosts/dotnet/` (the .NET harness).
   [`engine/README.md`](../engine/README.md) has the build.
 - **`clients/apple`** is one Xcode project for every Apple client. `RipcordKit` is the Swift layer over the
   engine's C ABI (no C type reaches its callers), plus the cloud tier and pairing stores. `RipcordApp/` is the
@@ -139,28 +137,26 @@ client runs it behind the interfaces `Ripcord.Presentation` defines.
 `ports/` holds from-scratch C clients for consoles the .NET stack cannot run on. They share a protocol
 core, `ports/libripcord/`, with each other, and nothing with `clients/` at link time.
 
-- **`libripcord`** — the protocol in portable C99: `crypto/`, `halyard/` (the control KDF and the field
+- **`libripcord`**: the protocol in portable C99: `crypto/`, `halyard/` (the control KDF and the field
   ciphers), `session/`, `discovery/`, `takion/`, `stream/` (A/V framing and Cauchy Reed-Solomon FEC over
-  GF(2^8)), `input/`, `net/`, `util/`, plus `tests/` — a host-side known-answer suite that needs no
-  console, no GPU and no hardware.
-- **`ports/libripcord/platform/rc_platform.h`** — the seam, and the only header in the core that names an OS:
+  GF(2^8)), `input/`, `net/`, `client/`, `ui/`, `util/`, plus `tests/`: a host-side known-answer suite that
+  needs no console, no GPU and no hardware.
+- **`ports/libripcord/platform/rc_platform.h`**: the seam, and the only header in the core that names an OS:
   a monotonic millisecond clock, a sleep, a high-resolution tick, a CSPRNG. Sockets are not in it; they
-  are called as plain BSD names, which needed no seam even on Vita.
+  are called as plain BSD names.
   **Nothing goes in that header that only one platform needs.** A seam earns its place by having at
   least two real implementations, and anything a single port wants belongs in that port's tree behind a
   callback the port installs. That is why decode, audio and present are absent from it.
-- **`ports/ripcord-3ds`** — modded New 3DS, devkitARM. Streams decoded video from a real PS5.
-- **`ports/ripcord-ps3`** — PS3 homebrew, ps3dev/PSL1GHT. Decodes on the console's own `cellVdec`, scales
-  on the SPEs, presents through the RSX, and pairs from the console with the system keyboard.
+- **`ports/ripcord-3ds`**: modded New 3DS, devkitARM.
+- **`ports/ripcord-ps3`**: PS3 homebrew, ps3dev/PSL1GHT. Decodes on the console's own `cellVdec`, scales
+  on the RSX (or the SPEs), and pairs from the console with the system keyboard.
 
 Dependency direction inside the core matches the .NET side's: `halyard/` depends on `crypto/` and never
 the reverse, and `crypto/` knows nothing about PlayStation.
 
-**The independence rule does not apply between Ripcord's own front ends.** A port may read, port and
-directly adapt code from `clients/` or `engine/` at will — that is this project's own code, not the
-external source the rule exists to keep out. [`CONTRIBUTING.md`](../CONTRIBUTING.md) states the exception
-too. Citing what a file was ported from is good practice, because it tells the next reader where to look when
-the two diverge, but it is a courtesy rather than an obligation.
+**The independence rule does not apply between Ripcord's own front ends.** A port may read, port and adapt
+code from `clients/` or `engine/` at will ([`CONTRIBUTING.md`](../CONTRIBUTING.md)). Citing what a file was
+ported from is a courtesy.
 
 A Vita port exists, built against an older core, and isn't in this tree.
 
@@ -172,35 +168,31 @@ extending the protocol stack, prefer seam-and-stub over coupling new work to not
 
 ## The app layer: four rules
 
-These are the standing rules for a page, a view-model or anything in `Ripcord.Presentation`. The rationale
-for each lives in the file that implements it; what follows is what you have to obey.
+These are the standing rules for a page, a view-model or anything in `Ripcord.Presentation`.
 
 1. **One immutable state record per view-model, recomposed whole.** Derive from `ObservableState<TState>` and
    override `Compose()`; mutate through `Mutate(...)`, which is the only place a change is applied and notified.
-   There is exactly one notifying property (`State`) plus an `IObservable<TState>`, so a half-updated view-model
-   is unrepresentable and record value equality answers "did anything change?" once, centrally. Do **not**
-   reintroduce per-property notification, and do not reach for an MVVM framework to generate the cascade this
-   pattern exists to delete. Collections are the one exception: `ObservableCollection<T>` stays, because
-   in-place list updates are what keep gamepad focus from being destroyed on every refresh.
+   There is exactly one notifying property (`State`) plus an `IObservable<TState>`. Do **not** reintroduce
+   per-property notification or an MVVM framework. Collections are the one exception:
+   `ObservableCollection<T>` stays, because in-place list updates are what keep gamepad focus from being
+   destroyed on every refresh.
 2. **One threading seam, and nothing in the layer takes a lock.** `IUiDispatcher` is the only marshalling
-   point; view-models never marshal at their call sites. Every field is therefore read and written on the
-   dispatcher thread alone. `Mutate` runs inline when already on that thread and **posts otherwise** — so
-   anything a posted closure reads is read *later*. Decide freshness questions synchronously and capture the
-   answer; a guard evaluated inside a posted closure is a bug.
-   *The one lock in the layer is at its boundary, not inside it:* `ScanSink` in `RipcordAppServices`
-   accumulates `IObserver` callbacks that arrive off the dispatcher thread, so the "one thread only" premise
-   does not hold for it and a lock is the correct answer. That exception is named here so the rule stays
-   literally true — if you want a lock on a *view-model* field, the answer is the dispatcher, not the lock.
+   point; view-models never marshal at their call sites. `Mutate` runs inline when already on the dispatcher
+   thread and **posts otherwise**, so anything a posted closure reads is read *later*. Decide freshness
+   questions synchronously and capture the answer; a guard evaluated inside a posted closure is a bug.
+   *The one lock is at the layer's boundary:* `ScanSink` in `RipcordAppServices` accumulates `IObserver`
+   callbacks that arrive off the dispatcher thread. For a *view-model* field, the answer is the dispatcher,
+   not a lock.
    *Outside the layer,* where the UI thread meets a device or session thread (`SimpleObservable`,
    `CompositeControllerSource`, `MergedInputSource`, `Subject`), the guard is `SpinGate`, never `lock`. A
    contended `lock` on the WinUI UI thread waits in `CoWaitForMultipleHandles`, which pumps messages, and XAML
    re-entered that way fails fast with a stowed `E_UNEXPECTED`.
 3. **A device gets a seam; data does not.** Anything touching a GPU, a driver, a presenter or a native handle
-   is reached through an interface implemented in the front end (`IVideoPipelineStats`,
+   is reached through an interface implemented outside the layer (`IVideoPipelineStats`,
    `IVideoCapabilitiesProbe`, `IConsoleReachabilityProbe`, `IConsoleScanner`, `IConsoleRegistrar`,
-   `IConsoleWakeCoordinator`, `IShellNavigator`). Plain values are passed as parameters instead — see
-   `SessionTelemetry`. Implementations may throw; the portable side guards each answer independently and
-   degrades, because these surfaces are where a user goes to fix a bad configuration.
+   `IConsoleWakeCoordinator`, `IShellNavigator`). Plain values are passed as parameters instead (see
+   `SessionTelemetry`). Implementations may throw; the portable side guards each answer independently and
+   degrades.
 4. **The composition root owns construction.** `RipcordAppServices` (portable) is built once by
    `HalyardAppServices.Create(...)` at startup. Nothing else `new`s a store, a scanner or a probe; surfaces
    take what they need and hold that. There is deliberately no container and no `Resolve<T>()`.
@@ -209,29 +201,26 @@ for each lives in the file that implements it; what follows is what you have to 
 
 | Code name | Origin | Real-world referent |
 |---|---|---|
-| Halyard | **Ours** — invented | The Sony console backend (`Ripcord.Cloud.Halyard`, `Ripcord.Protocol.Halyard*`) |
-| HalyardLegacy | **Ours** — invented | The same backend's older console generation (`ConsolePlatform`) |
-| Lanyard | **Ours** — invented, provisional | The Xbox streaming backend — reserved in `ConsolePlatform`, not implemented |
+| Halyard | **Ours**, invented | The Sony console backend (`Ripcord.Cloud.Halyard`, `Ripcord.Protocol.Halyard*`) |
+| HalyardLegacy | **Ours**, invented | The same backend's older console generation (`ConsolePlatform`) |
+| Lanyard | **Ours**, invented, provisional | The Xbox streaming backend: reserved in `ConsolePlatform`, not implemented |
 | Takion | **Vendor's own codename**, retained | The SCTP-over-UDP transport layer inside Halyard |
 | Senkusha | **Vendor's own codename**, retained | The echo/MTU/bandwidth probe sub-protocol |
 
-`Halyard` replaces Sony's product name and is our invention. `Takion` and `Senkusha` are **Sony's own
-internal codenames**, recovered from strings in our own copy of the vendor binary — not names we coined. They
-are retained deliberately as protocol terminology: the engine's and the C core's modules carry them, and
-renaming them buys little once their provenance is stated. **This is a stated exception
-to the "never the vendor's own symbol/string names" rule** in [`docs/protocol/README.md`](protocol/README.md)
-— the rule still governs everything else. Do not extend the exception without recording it here.
+`Takion` and `Senkusha` are **the vendor's own internal codenames**, recovered from strings in our own copy
+of the vendor binary, and kept as protocol terminology: the engine's and the C core's modules carry them.
+**This is a stated exception to the "never the vendor's own symbol/string names" rule** in
+[`docs/protocol/README.md`](protocol/README.md). Do not extend the exception without recording it here.
 
-For protobuf **message and enum** names the rule is two-tier, and `docs/protocol/README.md` states it in
-full: the vendor's *coined or arbitrary* names are renamed (`BIG`/`BANG` → `SESSION_REQUEST`/
-`SESSION_REPLY`, `SENKUSHA` → `BANDWIDTH_PROBE`, `XMBCOMMAND` → `SYSTEM_MENU_COMMAND`, `GKTRACE` →
-`TRACE`), while names that are *purely the plain-English description* of the field (`CursorPayload`,
-`PacketLossPayload`, `VIDEO_DECODE`) are retained as interface labels — about two-thirds of the schema.
-Field numbers and enum values are never changed. Vendor **symbol** names (C++ classes, functions, log
-strings) are never used: name the thing for what it does and cite the vendor by RVA.
+For protobuf **message and enum** names, `docs/protocol/README.md` has the rule in full: the vendor's
+*coined or arbitrary* names are renamed (`BIG`/`BANG` → `SESSION_REQUEST`/`SESSION_REPLY`, `SENKUSHA` →
+`BANDWIDTH_PROBE`), while names that are *purely the plain-English description* of the field
+(`CursorPayload`, `PacketLossPayload`, `VIDEO_DECODE`) are kept. Field numbers and enum values are never
+changed. Vendor **symbol** names (C++ classes, functions, log strings) are never used: name the thing for
+what it does and cite the vendor by RVA.
 
 Required on-wire values (hostnames, the `"PS5"` platform tag, `RP-*` HTTP headers, JSON config keys like
-`handshakeKey`) stay verbatim in code as protocol constants — those are interoperability facts, not
+`handshakeKey`) stay verbatim in code as protocol constants: those are interoperability facts, not
 naming choices.
 
 ## Where the rules are enforced

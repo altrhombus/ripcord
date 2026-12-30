@@ -83,7 +83,7 @@ public static class HalyardAppServices
         IPairedConsoleStore resolvedConsoles = consoles ?? new PairedConsoleStore(resolvedPaths);
 
         // The protocol engine is the Rust engine, for all four seams (docs/engine-plan.md, "Retiring the managed
-        // engine"); mDNS and the cloud tier are .NET. There is no second engine to fall back to, so a library that
+        // engine"); the cloud tier is .NET. There is no second engine to fall back to, so a library that
         // is missing or was built for another ABI stops the app here with the reason. Asked only when a seam is
         // built here: a caller that supplies them all never loads the library.
         bool buildsAnEngineSeam = sessions is null || scanner is null || registrar is null
