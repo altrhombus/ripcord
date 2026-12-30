@@ -35,6 +35,31 @@ telemetry activity (box-art images and the like), unrelated to the stream `[W]`.
 `xbox-cap03-game-stream`) and the `xbox-frida` row in
 [`../protocol-research-log.md`](../protocol-research-log.md).
 
+## Discovery and addressing
+
+There is no LAN discovery protocol: a console is found through the account and reached on the LAN by ICE `[W]`.
+
+- **No client LAN probe.** The client sends no Xbox-specific broadcast or multicast to find a console. Its only
+  LAN multicast is generic OS traffic (mDNS for unrelated services, NetBIOS, LLMNR, Windows' own UPnP), and it
+  never mDNS-queries for the console. With the cloud unreachable the app shows no consoles; there is no LAN
+  fallback.
+- **Enumeration is cloud-side** (`xccs.xboxlive.com`, the console list), not LAN-side.
+- **The console's LAN address comes from the cloud SDP.** Its LAN IPv4 and IPv6-ULA addresses arrive as ICE
+  `host` candidates in its SDP answer; the client gathers a server-reflexive candidate from a Microsoft STUN
+  server, then ICE connectivity checks validate the direct LAN path. So even the LAN path is bootstrapped by
+  cloud-provided addresses.
+- **The console self-advertises over mDNS** `_xboxda._tcp.local` (Xbox Device Association), and nothing else: one
+  SRV to `<console>.local:5000` (TCP) plus a TXT record of `fn` (friendly name), `md` (model, e.g. `XboxSeriesX`),
+  `vs` (OS build) and `id` (an 8-byte device id). It probes then announces when it comes online. The TXT alone is
+  enough to list and identify a console on the LAN without the cloud. But **nothing connected to port 5000 in any
+  capture**, so what that service speaks was not on our wire. That `_xboxda`
+  service is the Xbox companion (SmartGlass) path, derivable from our own installed copy with no third-party
+  description: [`xbox-smartglass-lan.md`](xbox-smartglass-lan.md) derives its discovery and wake (UDP 5050) from the
+  companion app's own core, and its connect phase is the next target `[X]`.
+
+*Evidence:* the `xbox-cap01-lan-session`, `xbox-cap02-lan-wake` and `xbox-frida` rows (2026-12-29) in
+[`../protocol-research-log.md`](../protocol-research-log.md).
+
 ## Wake
 
 A resting console is woken without any packet to it on the LAN:
@@ -117,8 +142,10 @@ in [`../protocol-research-log.md`](../protocol-research-log.md).
 - **A session is authorized by Xbox Live, not a protocol secret.** It is created with a channel-bound XSTS bearer
   token the client already holds; a MITM cannot stand in (so the signaling was read in-process, not by proxy). A
   Lanyard client needs the Xbox Live sign-in / XSTS flow to reach the service at all.
+- **No LAN discovery to build:** a console is enumerated via the account and reached by ICE, so Lanyard needs the
+  cloud path even for a same-LAN session.
 - **The remaining unknowns are narrow:** the data-channel (`mid:2`) payload, what the console selects from each
-  offer, LAN discovery, and confirming DTLS-SRTP keying from our own media.
+  offer, and confirming DTLS-SRTP keying from our own media.
 
 ## Still open
 
@@ -126,7 +153,8 @@ Each `[X]`, and tracked against the open-question list in [`xbox-remoteplay-land
 
 - The `mid:2` SCTP data channel's payload: how controller input and control messages are framed.
 - What the console selects from the offer (its answer SDP), and whether later client versions offer HEVC/AV1.
-- LAN discovery (how the client finds a console before signaling).
+- Cloud-independent LAN presence exists via the SmartGlass UDP 5050 probe (`xbox-smartglass-lan.md`); whether the
+  console's `_xboxda` mDNS advertisement is a second, passive route to the same is still open.
 - Confirming DTLS-SRTP keying against our own media, and the exact SRTP crypto profile.
 - How the ULA addresses are assigned (router-advertised prefix, or a Microsoft IPv6 transition mechanism — a
   single Teredo frame appears in each capture, unexplained).

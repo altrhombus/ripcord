@@ -115,8 +115,9 @@ the vendor client is not yet obtained for static analysis). The signaling plane 
 (question 4) are written up in [`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md): Xbox Remote Play is
 WebRTC (SDP offer/answer over an HTTPS REST signaling service, H.264/Opus, DTLS-SRTP, ICE). Reading it needed
 in-process capture rather than a proxy, because the XSTS token is channel-bound; the method is in the research log.
-Still open: LAN discovery (question 1), pairing/authorization (question 3), and the input / data-channel payload
-(question 8).
+LAN discovery (question 1) is also characterized: there is none for Remote Play, a console is enumerated via the
+account and reached by ICE candidates from the cloud SDP (see the transport doc). Still open:
+pairing/authorization (question 3) and the input / data-channel payload (question 8).
 
 - **Phase 0 — evidence base.** Stand up capture of our own console and the vendor app on our own network
   (Wireshark/tshark for the wire; the leak guard and redaction placeholders apply from the first capture, per
