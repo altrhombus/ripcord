@@ -17,6 +17,7 @@ not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # Sen
 not in research log: rp-input-static (xbox-remoteplay-input.md # The mouse-button message `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The mouse-button message `[C]`)
 not in research log: rp-input-static (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
+not in research log: rp-input-live (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
 uncited: xbox-remoteplay-landscape.md # Xbox Remote Play (Lanyard) — landscape and derivation plan
 uncited: xbox-remoteplay-landscape.md # Derivation plan
