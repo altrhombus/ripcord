@@ -1,0 +1,15 @@
+[package]
+name = "ripcord-lanyard"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Lanyard (Xbox) SmartGlass protocol lab: LAN discovery and wake, and the connect-phase builder scaffolding"
+
+[lib]
+name = "ripcord_lanyard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lanyard-lab"
+path = "src/main.rs"
