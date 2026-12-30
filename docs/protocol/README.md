@@ -32,7 +32,7 @@ product.
   the PSN cloud/account tier and WAN path. Partly current
   (the cloud API shape is accurate), partly superseded speculation, flagged in place.
 - [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md), [`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md),
-  [`xbox-remoteplay-input.md`](xbox-remoteplay-input.md),
+  [`xbox-remoteplay-input.md`](xbox-remoteplay-input.md), [`xbox-remoteplay-control.md`](xbox-remoteplay-control.md),
   [`xbox-smartglass-lan.md`](xbox-smartglass-lan.md), [`xbox-smartglass-session.md`](xbox-smartglass-session.md),
   [`xbox-smartglass-360.md`](xbox-smartglass-360.md)
   — **the Xbox backend (Lanyard).** The landscape doc is orientation: scope, which sources may and may not be used,
