@@ -133,10 +133,11 @@ library). The algorithm choices are the library's parameters, not named CNG hand
   otherwise the plain hash. It also takes optional secret-prepend and secret-append byte strings. Which selector and
   which prepend/append/HMAC-key bytes the connect handshake passes are set at the call site and are `[X]`.
 - **Record protection:** AES on a 16-byte block (the encrypt-a-chunk routine at rva 0x221d70 rounds the plaintext length
-  up to a 16-byte boundary before enciphering). It runs the data through a cipher sub-object and a separate MAC
-  sub-object. The exact AES **mode (CBC vs CFB)** sits behind the cipher sub-object's own vtable (two more indirect hops
-  into the library, no mode string to read) and is `[X]`. (The 360-generation companion uses AES-CBC, a lineage hint
-  only, not evidence for this console.)
+  up to a 16-byte boundary before enciphering). The symmetric-key import (rva 0x1863a0) takes a key-size selector: `0`
+  to 16 bytes (AES-128), `1` to 24 (AES-192), `2` to 32 (AES-256) `[C]`; which the handshake uses is a call-site choice
+  and `[X]`. Encrypt runs the data through a cipher sub-object and a separate MAC sub-object. The exact AES **mode (CBC
+  vs CFB)** sits behind the cipher sub-object's own vtable (further indirect hops into the library, no mode string to
+  read) and is `[X]`. (The 360-generation companion uses AES-CBC, a lineage hint only, not evidence for this console.)
 - **Record integrity: a symmetric MAC**, not a signature. The verify path's failure is "chunk signature doesn't match
   the data" (a MAC comparison), the MAC runs as the encrypt routine's second sub-object, and the KDF emits an HMAC key
   alongside the AES key (the "key hash pair") — so the trailing "signature" is an **HMAC** `[C]`, keyed by the derived
