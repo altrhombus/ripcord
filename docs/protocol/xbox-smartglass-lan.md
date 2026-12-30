@@ -1,12 +1,13 @@
 # Xbox SmartGlass LAN companion protocol — discovery and wake
 
-A second, **cloud-free LAN path** to an Xbox console, separate from Remote Play. Remote Play
+A second LAN path to an Xbox console, separate from Remote Play. Remote Play
 ([`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md)) is cloud-brokered WebRTC with no LAN discovery;
 this is the legacy SmartGlass companion protocol, which *does* run on the LAN: a console announces itself over it,
-and a later phase (not yet specified here) establishes a direct connection. There is also a LAN wake message, but
-this console does not honor it (see Wake), so wake stays cloud-mediated as in Remote Play. SmartGlass discovery is
-the only cloud-independent way found so far to find and reach a console by address alone, so it matters to Lanyard
-even though it is not the Remote Play stream.
+and a later, Xbox Live-authenticated phase opens an encrypted session (see The connect/session phase, specified in
+[`xbox-smartglass-session.md`](xbox-smartglass-session.md)). There is also a LAN wake message, but this console does
+not honor it (see Wake), so wake stays cloud-mediated as in Remote Play. **Discovery is the cloud-free part** — it
+finds and identifies a console by address alone, with its certificate; the session itself needs Xbox Live sign-in.
+It matters to Lanyard even though it is not the Remote Play stream.
 
 Scope and the independent-implementation discipline are as in
 [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md). Everything below is derived from our own analysis
@@ -127,12 +128,13 @@ would be the id if the wake were honored (id string vs certificate CN) is theref
 *Evidence:* the `sg-core-static` and `sg-lan-discovery-wake` rows (2026-12-29) in
 [`../protocol-research-log.md`](../protocol-research-log.md).
 
-## The connect/crypto phase `[X]`
+## The connect/session phase
 
-Beyond discovery and wake, the protocol has a connect phase that establishes an encrypted session (the native core
-carries EC prime-curve routines and an AES implementation, and the message framing has protected-payload and
-signature paths that discovery does not use). None of it is derived yet: the ECDH curve and key schedule, the AES
-mode and IV derivation, the signature coverage, and the message set are all open. This is the next target.
+Beyond discovery and wake the protocol opens an authenticated, encrypted session, specified separately in
+[`xbox-smartglass-session.md`](xbox-smartglass-session.md): an 8-byte connection header, AES-encrypted protected
+payloads with an appended signature, and a connect handshake whose key agreement uses the certificate from the
+discovery response. Unlike discovery it is **Xbox Live (XSTS) authenticated**, so it is not cloud-free. Its
+architecture is derived `[C]`; several byte layouts are still `[X]`.
 
 ## What this means for Lanyard
 

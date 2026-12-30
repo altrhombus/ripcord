@@ -1,0 +1,145 @@
+# Xbox SmartGlass LAN companion protocol — the connect/session phase
+
+The authenticated session that follows discovery ([`xbox-smartglass-lan.md`](xbox-smartglass-lan.md)). Discovery is
+plaintext and cloud-free; **the session is not** — it is gated by Xbox Live authentication, and its payloads are
+encrypted and signed. This document is the framing, the connect handshake and the cryptography, derived from our own
+installed copy of the companion app's native core.
+
+Scope and the independent-implementation discipline are as in
+[`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md). Everything below is derived from our own static
+analysis; nothing comes from any third-party implementation. Nothing here is legal advice, and Ripcord makes no
+claim about how any law applies to it.
+
+**Status.** Findings are **`[C]`** (derived by our own static analysis of our own installed copy of the companion
+app's native core). **Nothing here is `[W]` or `[V]`:** no connect has been driven on the wire or by a finished
+Ripcord client, so every layout is the serializer's, not yet an observed packet. Vendor internals are cited by
+image-relative RVA (`FUN_<rva>`); vendor symbol names are not reproduced. `[X]` marks a value still to pin.
+
+## The authentication gate `[C]`
+
+Unlike discovery, the connect phase requires **Xbox Live authentication**. The core carries an XSTS WS-Trust
+request to `activeauth.xboxlive.com` (Bearer token, SAML 2.0), an auth-ticket holder, and failure states
+`SG_E_AUTHREQUIRED`, `Failure - User authentication failed`, `Failure - Anonymous connections disabled`,
+`Auth ticket error`/`changed`. The connect request carries that token (see below). So a LAN session needs Xbox Live
+sign-in even though no cloud is in the media path; an anonymous mode may exist but can be refused by the console.
+This matches Remote Play, whose session is likewise authorized by a channel-bound XSTS token, not a protocol secret.
+
+*Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## Connection message framing `[C]`
+
+A session message is **not** the 6-byte discovery frame. It is an 8-byte header, then two payload regions, then a
+signature:
+
+```
+[ header (8 bytes) ] [ unprotected payload ] [ protected payload (encrypted) ] [ signature ]
+```
+
+**Header (8 bytes, big-endian, serializer at rva 0xf1380, each field via the u16-BE writer at rva 0x7ffa0):**
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | u16 | message type |
+| 2 | u16 | unprotected payload length |
+| 4 | u16 | protected payload length |
+| 6 | u16 | version |
+
+**The serialize pipeline (rva 0xf7220)** runs these stages in order (named by the core's own error strings):
+
+1. Generate a **fresh random IV** for this message.
+2. Write the 8-byte header.
+3. Write the **unprotected payload** (plaintext).
+4. Write the **protected payload**, then pad it to a 16-byte boundary (`len + 0xf & ~0xf`, so the block cipher is
+   16-byte-block AES).
+5. **Encrypt** the protected payload. This requires a key + MAC pair ("key hash pair"); without the session keys the
+   serialize fails.
+6. **Compute and append a signature** over the whole message.
+
+So the protected region is confidentiality-protected (AES) and the whole message is integrity-protected (the
+trailing signature). The per-message IV means each message is independently encrypted.
+
+*Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## The connect handshake `[C]`
+
+### Connect request
+
+The first session message. Its own serializers name every field (unprotected at rva 0xf32a0, protected at
+rva 0xf36f0):
+
+**Unprotected payload (plaintext, so the console can key the session before decrypting):**
+
+| Field | Notes |
+|---|---|
+| client device id | a uuid (writer at rva 0x81cc0) |
+| client public key | the client's ephemeral ECDH public key (writer at rva 0xf1ea0) |
+| initialization vector | 16 bytes, written raw |
+
+**Protected payload (encrypted):**
+
+| Field | Notes |
+|---|---|
+| user hash | length-prefixed string (the signed-in user's hash) |
+| authorization | length-prefixed string: the **XSTS token** |
+| sequence number | u32 big-endian, only when header version > 1 |
+| sequence begin | u32 big-endian, only when header version > 1 |
+| sequence end | u32 big-endian, only when header version > 1 |
+
+Then the appended signature.
+
+**Why the protected payload can be encrypted in the very first message:** the session key is derived by ECDH between
+the client's ephemeral private key and the **console's public key, taken from the certificate in the discovery
+response**. The console re-derives the same secret from its certificate's private key and the client public key
+carried in the (plaintext) unprotected payload. This is why discovery hands back the certificate: it is the
+console's half of the key agreement.
+
+### Connect response
+
+The console's reply. Field layout is `[X]` (not yet decompiled); it is expected to carry the console's participant
+id and the accepted parameters, and to be verified against the console certificate's signature.
+
+*Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## Cryptography `[C]` (specifics `[X]`)
+
+The crypto is one class (impl of an `ICrypto` interface; vtable at rva 0x413938) over a thin "xCryptLib" wrapper of
+the platform CNG primitives. Derived so far:
+
+- **Key agreement: ECDH.** The curve is set by name; the discovery certificate is EC P-256, so the curve is P-256
+  `[C]` (the exact curve literal is `[X]`).
+- **Signatures: ECDSA**, with certificate/signature verification through a bundled minimal certificate verifier. The
+  discovery-response signature check uses the same machinery.
+- **Key derivation:** a hash-based KDF over the ECDH shared secret (CNG `BCRYPT_KDF_HASH`-style: a hash function
+  plus secret-prepend / secret-append parameters). The hash is one of SHA-256/384/512. The prepend/append byte
+  strings are `[X]`.
+- **Record protection:** AES with a 16-byte block (from the padding step). The mode (CBC vs CFB) and how the
+  per-message random IV feeds it are `[X]`.
+- **Record integrity:** an HMAC (SHA-256/384/512 available) keyed by the derived MAC key — the "key hash pair" half
+  that is not the AES key. Whether the trailing signature is this HMAC or an ECDSA signature, and exactly what it
+  covers, is `[X]` (the pipeline computes it over the whole message).
+- A **random secret** is also generated during setup; its role (vs the ECDH secret) is `[X]`.
+- Some **RSA-OAEP** (label/salt parameters) is present; its role is `[X]`.
+
+*Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## Channels and session messages `[C]` surface, layouts `[X]`
+
+After connect, a channel manager opens typed service channels (start/stop channel messages, acknowledge, disconnect,
+a reconnect policy) and the connection carries a state machine
+(disconnected/connecting/connected/disconnecting/reconnecting). The session message surface seen in the core:
+gamepad input, device sensors (accelerometer/gyrometer/compass), console status and active-title / active-surface
+state, a GameDVR record message, and a separate auxiliary stream with its own crypto processor (a media side-channel
+distinct from this control session). The type codes and per-message layouts are `[X]` (next to derive).
+
+*Evidence:* the `sg-core-static` row (2026-12-29) in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## What this means for Lanyard
+
+- **The LAN session is authenticated, not open.** A Lanyard SmartGlass session would need the full Xbox Live
+  sign-in / XSTS flow — the same dependency Remote Play has. Only discovery is cloud-free.
+- **The crypto is standard and derivable:** ECDH over the console's discovery certificate, a hash KDF, AES for
+  payloads and an HMAC for integrity — all CNG primitives, all derivable from our own binary with no third-party
+  description. The handshake needs no vendor secret, only the Xbox Live token the user already holds.
+- **The remaining work is layout, not architecture:** connect-response fields, the session message type codes and
+  bodies, the channel-open messages, and the crypto specifics (curve literal, AES mode, KDF inputs). These are the
+  next derivations.
