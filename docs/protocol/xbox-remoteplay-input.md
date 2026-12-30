@@ -123,6 +123,6 @@ logs any other as unknown:
 | `0x80` | rumble / vibration report | 11 bytes: a leading u8 that must be 0 (a sub-type/version gate), then u8 fields and two u16 motor intensities each clamped to `0..255`; exact field order `[X]` |
 
 The gamepad message above carries no in-band type in its serializer, so either a `u16` type prefixes it on this
-shared channel the way inbound messages do, or input rides a dedicated channel — which, is `[X]`.
+shared channel the way inbound messages do, or input rides a dedicated channel. Which of the two is `[X]`.
 
 *Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
