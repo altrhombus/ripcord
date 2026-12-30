@@ -561,6 +561,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ripcord-lanyard"
+version = "0.1.0"
+
+[[package]]
 name = "ripcord-net"
 version = "0.1.0"
 dependencies = [

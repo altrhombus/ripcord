@@ -24,6 +24,8 @@ topic, so several cover the same subject from different angles.
 | **What are the sources behind each part of the spec?** | [`protocol-research-log.md`](protocol-research-log.md) |
 | How does the PS5 Remote Play protocol actually work? | [`protocol/`](protocol/) |
 | How does the v2 control plane (the PS5's GCM scheme) work, and how far is it implemented? | [`protocol/ps5-v2-control-plane.md`](protocol/ps5-v2-control-plane.md) |
+| How would an Xbox (Lanyard) backend work, and where does that stand? (research-stage) | [`protocol/xbox-remoteplay-landscape.md`](protocol/xbox-remoteplay-landscape.md) |
+| What do our own Xbox Remote Play captures show about the session and media? (observed) | [`protocol/xbox-remoteplay-transport.md`](protocol/xbox-remoteplay-transport.md) |
 | In what order would I build a client from the spec? | [`protocol/IMPLEMENTATION.md`](protocol/IMPLEMENTATION.md) |
 | My client gets this far and then fails; what does that symptom usually mean? | [`protocol/failure-signatures.md`](protocol/failure-signatures.md) |
 | The dotnet client or a build fails in a way I half recognise; what does that symptom usually mean? | [`failure-signatures.md`](failure-signatures.md) |
@@ -151,7 +153,9 @@ docs/
   protocol/                    the wire-protocol specification
     README.md                  spec index and provenance
     IMPLEMENTATION.md          build order and definition of done
-    ps5-*.md                   the specification proper
+    ps5-*.md                   PlayStation (Halyard) specification
+    xbox-remoteplay-landscape.md  Xbox (Lanyard) research-stage landscape and plan
+    xbox-remoteplay-transport.md  Xbox (Lanyard) observed session/media, from our captures
     dualsense-hid-report.md    controller HID report formats
     *.proto                    schemas, compiled into the build
     captures/                  CAPTURES FOLDER — gitignored, never published
