@@ -28,9 +28,10 @@ What's left, in order:
    nobody sees until it's published. Those are what the next two steps install.
 3. **Smoke-check it on ARM64.** The full run passed on 2026-10-05 from a local build, so the CI-built ARM64 zip
    only needs to start and stream on the Surface.
-4. **Install it on a clean machine.** Pair, stream, sign in, and use a pad with and without GameInput, from the
-   zip CI built. It's also the first fresh install of the first-run setup. On a PC that can decode HEVC it
-   preselects HEVC with HDR, and Skip setup leaves the defaults (1080p60 at 20 Mbps, H.264). Try both.
+4. **Install it on a clean machine.** Pair, stream, sign in, and use an Xbox pad on a PC that has never had
+   GameInput installed, from the zip CI built. It's also the first fresh install of the first-run setup. On a
+   PC that can decode HEVC it preselects HEVC with HDR, and Skip setup leaves the defaults (1080p60 at
+   20 Mbps, H.264). Try both.
 5. **Tag `v1.0`,** with `SECURITY.md`'s version row and the release notes.
 
 Everything else in this file can wait.
@@ -145,7 +146,7 @@ From the UX audit of 2026-12-28.
         code pairing asks for a numeric account id with no way to find one signed out, and cannot be
         cancelled; settings errors sit in the collapsed Advanced section; Sign out and Reset to defaults act at
         once; a missing WebView2 gives no way forward; a
-        desktop shortcut breaks on rename and a failed `--play` is silent; the GameInput notice has no button.
+        desktop shortcut breaks on rename and a failed `--play` is silent.
       - Keyboard and pad: sign-in cannot be finished with a pad; forms don't submit on Enter; key rebinding has no Esc cancel; the soft
         keyboard is append-only with no echo; shortcuts are not named in tooltips and there is no Alt+Enter;
         Undo lasts 12 s with no Ctrl+Z.
@@ -309,6 +310,10 @@ From the UX audit of 2026-12-28.
 - [ ] **Unconfirmed input values:** motion full scale, orientation packing, and the history parser's last 35%.
       None affect streaming today.
 - [ ] **DualSense output:** haptics, adaptive triggers, lightbar, gyro calibration, touchpad drag.
+- [ ] **Read a DualSense through GameInput 4, beside our own reader.** The interop still uses the v3 API. v4
+      adds touch surfaces and system buttons as readings, and the 4.1 notes name the DualSense's touchpad
+      button. Log what a DualSense over USB, one over Bluetooth and a DualShock 4 report through it. If it
+      matches our reader for input, retire the reader and keep `dualsense-hid-report.md` for output.
 
 ### The Rust engine
 
