@@ -132,6 +132,25 @@ class LeakGuardTests(unittest.TestCase):
         self.assertIn("leak.txt:1", err)
         self.assertNotIn("Traceback", err)
 
+    def test_a_linked_worktree_uses_the_main_checkouts_captures_folder(self):
+        # A worktree holds the tracked files only, so it has no captures folder. Doing nothing there, as in a
+        # clone, would leave every commit made in one unchecked.
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "the checker")
+        tree = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tree, True)
+        self.git("worktree", "add", "-q", os.path.join(tree, "wt"))
+        wt = os.path.join(tree, "wt")
+        os.makedirs(os.path.join(wt, "tools", "leak-guard"), exist_ok=True)
+        shutil.copy(CHECK, os.path.join(wt, "tools", "leak-guard", "check.py"))
+        with open(os.path.join(wt, "change.txt"), "w") as f:
+            f.write(f"host={dotted(ADDRESS)}\n")
+        subprocess.run(["git", "add", "change.txt"], cwd=wt, check=True)
+        run = subprocess.run([sys.executable, os.path.join("tools", "leak-guard", "check.py"), "--staged"],
+                             cwd=wt, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("change.txt:1", run.stderr)
+
     # --- what must pass ---
 
     def test_synthetic_and_ordinary_values_pass(self):

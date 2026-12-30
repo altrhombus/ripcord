@@ -175,7 +175,7 @@ jobs:
       # Against a synthetic captures folder: CI has no real one, so the hooks do nothing here.
       - name: The leak guard's checker
         if: runner.os == 'Linux'
-        run: python3 tools/leak-guard/test_check.py
+        run: python3 tools/leak-guard/test_check.py && python3 tools/leak-guard/test_gh.py
       # Every marked spec section names its evidence, and every name is in the research log. Known gaps are in
       # tools/evidence-lint/baseline.txt; CI has no captures folder, so the on-disk check is skipped.
       - name: The specs cite their evidence
