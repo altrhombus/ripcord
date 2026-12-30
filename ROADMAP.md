@@ -51,7 +51,8 @@ Everything else in this file can wait.
 CI is green on every job, the nightly engine run (Miri plus the fuzzers) passes daily, and the engine
 measures 0.92 µs a packet on Windows x64.
 
-Out of scope: PS Plus cloud streaming, which is a hosted instance and not your own console.
+Out of scope: PS Plus cloud streaming, and Xbox Cloud Gaming (xCloud), each a hosted instance and not your
+own console.
 
 ---
 
@@ -441,6 +442,43 @@ From the UX audit of 2026-12-28.
       - [ ] whether the loader honours `sceUserMainThreadStackSize`;
       - [ ] whether `sceKernelGetRandomNumber` short-fills past 64 bytes (P-521 keys are 66);
       - [ ] whether `bind()` to port 0 is accepted `[X]`.
+
+---
+
+## The Xbox backend (Lanyard)
+
+Research stage. Scope, which sources may and may not be used, the open-question agenda and the derivation plan
+are in [`docs/protocol/xbox-remoteplay-landscape.md`](docs/protocol/xbox-remoteplay-landscape.md); the backend
+is already reserved as `ConsolePlatform.Lanyard`. The target is consumer Xbox Remote Play (the user's own
+console); Xbox Cloud Gaming (xCloud) is out of scope, as PS Plus cloud streaming is.
+
+Captures of our own console, the vendor app and our own client are in hand. Remote Play signaling is read
+([`docs/protocol/xbox-remoteplay-transport.md`](docs/protocol/xbox-remoteplay-transport.md)): cloud-brokered
+WebRTC. The legacy SmartGlass LAN companion is documented separately
+([`xbox-smartglass-lan.md`](docs/protocol/xbox-smartglass-lan.md),
+[`-session.md`](docs/protocol/xbox-smartglass-session.md), [`-360.md`](docs/protocol/xbox-smartglass-360.md)),
+with a research lab (`engine/ripcord-lanyard`); its discovery is confirmed on our own console `[W]`, the rest
+`[C]`/`[X]`.
+
+Microsoft publishes part of the substrate as Open Specifications (`MS-RDPEUDP` and siblings), usable as public
+references. Third-party reimplementations (OpenXbox, Greenlight, xbox-xcloud-player) are off-limits, as any
+other project's code is, and the laundered-provenance risk is sharper here because that work is in model
+training data.
+
+In order:
+
+- [x] **Phase 0:** capture of our own console and the vendor app on our own network, and our own copy of the
+      client for analysis. Leak guard and redaction placeholders apply from the first capture.
+- [x] **Phase 1:** discovery and wake. Remote Play has no LAN discovery and a cloud-mediated wake; the legacy
+      SmartGlass companion's discovery is confirmed `[W]` and its wake derived `[C]` (not honored here).
+- [ ] **Phase 2:** pairing and authorization, and the seam for it.
+- [ ] **Phase 3:** transport and the control channel. Cross-check against a Microsoft Open Specification only
+      if a capture shows one applies.
+- [ ] **Phase 4:** crypto, media and input, the stream itself.
+  - The gamepad input message on the session data channel is derived `[C]`
+    (`docs/protocol/xbox-remoteplay-input.md`): a 40-byte frame, two button bitmaps, float axes. Still `[X]`:
+    the ~60 Hz queued/batched send framing and any data-channel message-type tag, the mouse-button and inbound
+    (rumble) message layouts, and how the Xbox/Nexus button is carried (absent from the gamepad message).
 
 ---
 

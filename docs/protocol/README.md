@@ -1,8 +1,10 @@
-# `docs/protocol/` — PS5 Remote Play protocol specification (independent implementation)
+# `docs/protocol/` — Remote Play protocol specifications (independent implementation)
 
-This directory holds Ripcord's independent specification of the PS5 Remote Play wire protocol, written
-to build an interoperable client for hardware the user owns. It is engineering documentation, not a
-copy of any vendor product.
+This directory holds Ripcord's independent specifications of the Remote Play wire protocols it targets, written
+to build interoperable clients for hardware the user owns. Two consoles, treated equally: **PlayStation**
+(backend Halyard, the `ps5-*` files) and **Xbox** (backend Lanyard, the `xbox-*` files). The PlayStation spec is
+the more complete so far, by history, not by priority. It is engineering documentation, not a copy of any vendor
+product.
 
 ## What's here
 
@@ -29,6 +31,20 @@ copy of any vendor product.
 - [`ps5-cloud-session-api.md`](ps5-cloud-session-api.md), [`ps5-network-architecture.md`](ps5-network-architecture.md):
   the PSN cloud/account tier and WAN path. Partly current
   (the cloud API shape is accurate), partly superseded speculation, flagged in place.
+- [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md), [`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md),
+  [`xbox-remoteplay-input.md`](xbox-remoteplay-input.md),
+  [`xbox-smartglass-lan.md`](xbox-smartglass-lan.md), [`xbox-smartglass-session.md`](xbox-smartglass-session.md),
+  [`xbox-smartglass-360.md`](xbox-smartglass-360.md)
+  — **the Xbox backend (Lanyard).** The landscape doc is orientation: scope, which sources may and may not be used,
+  the open-question agenda, and the derivation plan. The transport doc is the first findings from our own LAN
+  captures: the two-plane architecture, the cloud-mediated wake, the WebRTC REST signaling (SDP/ICE) and the
+  SRTP media. The input doc is the session data channel's gamepad message, derived from our own static analysis
+  (`[C]`). The three SmartGlass docs are the legacy LAN companion path, derived from our own installed copies: the
+  LAN doc is discovery (cloud-free, confirmed `[W]`) and wake (derived, not honored); the session doc is the
+  Xbox Live-authenticated connect phase (framing, handshake and crypto, architecture `[C]`, layouts partly `[X]`); the
+  360 doc is the previous generation's companion protocol, a lineage reference derived from our own copy (all `[C]`).
+  All Xbox findings are `[W]`/`[C]`/`[X]` only; nothing Xbox is `[V]` yet. The `ps5-*` files above are the
+  PlayStation backend (Halyard).
 
 ## The control-plane schemes, and what "v1" means
 

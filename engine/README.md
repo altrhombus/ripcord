@@ -15,6 +15,7 @@ what is open in [`ROADMAP.md`](../ROADMAP.md).
 | `ripcord-protocol-lab/` | The harness, binary `protocol-lab`. `vectors [--out <dir>]` writes the nine `.kat` files and is their only writer; the LAN commands drive a console ([below](#the-labs-lan-commands)) | forbidden |
 | `ripcord-kat/` | Runs the `.kat` files | forbidden |
 | `ripcord-diff/` | Differential tests: builds the C core from `ports/libripcord/` and runs it beside the engine on generated inputs | in its wrappers only; never linked into a host |
+| `ripcord-lanyard/` | The Lanyard (Xbox) SmartGlass lab, binary `lanyard-lab`: LAN discovery and wake, and the connect builder (record crypto behind a seam). A separate backend, not the PlayStation engine | forbidden |
 | `hosts/dotnet/` | The .NET harness: the engine through its generated C# bindings, and the per-packet benchmark | n/a |
 | `fuzz/` | The cargo-fuzz targets. Its own workspace; needs nightly | n/a |
 | `deny.toml` | The dependency policy `cargo deny check` enforces | n/a |

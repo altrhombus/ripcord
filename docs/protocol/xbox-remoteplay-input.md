@@ -1,0 +1,112 @@
+# Xbox Remote Play — the controller input message
+
+The payload of the session's SCTP data channel (`mid:2` in [`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md)),
+for controller input. The transport doc leaves this channel's payload open; this document fills the gamepad part,
+derived from static analysis of our own installed copy of the Remote Play client's game-streaming module.
+
+Scope and the independent-implementation discipline are as in
+[`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md). Everything below is derived from our own static
+analysis; nothing comes from any third-party implementation. Nothing here is legal advice, and Ripcord makes no
+claim about how any law applies to it.
+
+**Status.** Findings are **`[C]`** (derived by our own static analysis). **Nothing here is `[W]` or `[V]`:** the
+message below is the client's serializer, not yet an observed packet — a live capture confirmed only that the
+hook points are right, because the streaming input rides the queued path (below), not the per-state send.
+Vendor internals are cited by image-relative RVA (`FUN_<rva>`); vendor symbol names are not reproduced. `[X]` marks
+a value still to pin.
+
+## The source: a per-frame gamepad snapshot `[C]`
+
+Input originates as the public `Windows.Gaming.Input` gamepad reading. The client holds it in a flat snapshot
+struct — one `byte` per button (1 = pressed), six `float` axes, and a mode selector — and the per-state serializer
+(`FUN_0x133650`) turns it into the data-channel message below. Snapshot layout:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | byte | DPadLeft |
+| 0x01 | byte | DPadRight |
+| 0x02 | byte | LeftShoulder |
+| 0x03 | byte | RightShoulder |
+| 0x04 | byte | A |
+| 0x05 | byte | B |
+| 0x06 | byte | Paddle1 |
+| 0x07 | byte | Paddle2 |
+| 0x08 | byte | LeftThumbstick (press) |
+| 0x09 | byte | RightThumbstick (press) |
+| 0x0a | byte | View |
+| 0x0b | byte | unused in this message `[X]` |
+| 0x0c | byte | X |
+| 0x0d | byte | Y |
+| 0x0e | byte | DPadUp |
+| 0x0f | byte | DPadDown |
+| 0x10 | f32 | left stick X |
+| 0x14 | f32 | left stick Y |
+| 0x18 | f32 | right stick X |
+| 0x1c | f32 | right stick Y |
+| 0x20 | f32 | left trigger |
+| 0x24 | f32 | right trigger |
+| 0x28 | byte | button-map mode (1 or 2, see below) |
+
+The **Xbox/Nexus (guide) button is not in this message.** No snapshot byte carries it and the public `Menu`
+flag (`0x1`) is never mapped; it is routed by some other channel message `[X]`.
+
+*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## The gamepad message (40 bytes) `[C]`
+
+`FUN_0x133650` assembles a fixed 40-byte little-endian message and hands it to the WebRTC data-channel send:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | u16 | controller index (0-based slot) |
+| 0x02 | u16 | **button bitmap A** — the raw `GamepadButtons` flags (below) |
+| 0x04 | f32 | left stick X |
+| 0x08 | f32 | left stick Y, sign-flipped (`^ 0x80000000`) |
+| 0x0c | f32 | right stick X |
+| 0x10 | f32 | right stick Y, sign-flipped |
+| 0x14 | f32 | left trigger, clamped to `[0,1]` |
+| 0x18 | f32 | right trigger, clamped to `[0,1]` |
+| 0x1c | u32 | **button bitmap B**, mode 1 (remapped; below). Populated iff mode == 1, else 0 |
+| 0x20 | u32 | **button bitmap B**, mode 2 (remapped; below). Populated iff mode == 2, else 0 |
+| 0x24 | u8 | mode flag: 1 iff snapshot mode == 2 |
+| 0x25 | 3 | padding `[X]` |
+
+There is **no opcode or length prefix** in this body; any type/multiplexing tag that marks it as input on the
+shared data channel is added by the layer above and is `[X]`.
+
+The two button bitmaps are redundant encodings of the same presses. **Bitmap A** (0x02) is the `GamepadButtons`
+value unchanged. **Bitmap B** (0x1c / 0x20) remaps each flag through `FUN_0x1311f0` and adds axis-active bits; the
+`mode` byte (snapshot 0x28) selects which 32-bit slot receives it.
+
+**Button → bitmap B bit** (`FUN_0x1311f0`, from the public `GamepadButtons` flags):
+
+| Button | Flag | B bit | Button | Flag | B bit |
+|---|---|---|---|---|---|
+| DPadLeft | 0x0100 | 0 | A | 0x0004 | 4 |
+| DPadRight | 0x0200 | 1 | B | 0x0008 | 5 |
+| LeftShoulder | 0x0400 | 2 | Paddle1 | 0x4000 | 6 |
+| RightShoulder | 0x0800 | 3 | Paddle2 | 0x8000 | 7 |
+| LeftThumbstick | 0x1000 | 8 | View | 0x0002 | 10 |
+| RightThumbstick | 0x2000 | 9 | X | 0x0010 | 12 |
+| DPadUp | 0x0040 | 14 | Y | 0x0020 | 13 |
+| DPadDown | 0x0080 | 15 | | | |
+
+Bit 11 is unassigned; `Menu` has no bit (as above). The upper bits of bitmap B are **axis-active flags**, OR'd in
+when an axis leaves its deadzone: left stick → bits 18-19 (`0xc0000`), right stick → bits 20-21 (`0x300000`), left
+trigger > 0 → bit 16, right trigger > 0 → bit 17. The stick deadzone radius is a configured value (`[X]` its
+source and default).
+
+*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## Send paths `[C]`
+
+- **Per-state (`FUN_0x133650`)** builds and sends one message as above. In a live capture it fired once (at
+  connect), not per input.
+- **Queued/batched (`FUN_0x134570`)** is the streaming path: it runs at ~60 Hz and flushes an internally queued
+  input to the channel. It takes no buffer argument — the data is staged in the context by an enqueue step. Whether
+  the queued bytes are this same 40-byte message (batched) or a different frame, and the enqueue/batch framing,
+  are **`[X]`** (to derive next).
+- A mouse-button send (`FUN_0x134030`) and an inbound input-channel handler (`FUN_0x131950`, e.g. rumble) exist;
+  their layouts are **`[X]`**.
+
+*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
