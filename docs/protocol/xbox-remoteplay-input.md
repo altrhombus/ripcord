@@ -47,8 +47,10 @@ struct — one `byte` per button (1 = pressed), six `float` axes, and a mode sel
 | 0x24 | f32 | right trigger |
 | 0x28 | byte | button-map mode (1 or 2, see below) |
 
-The **Xbox/Nexus (guide) button is not in this message.** No snapshot byte carries it and the public `Menu`
-flag (`0x1`) is never mapped; it is routed by some other channel message `[X]`.
+The **Xbox/Nexus (guide) button is never sent as input.** No snapshot byte carries it, the public `Menu` flag
+(`0x1`) is never mapped, and the client has no send path for it at all: the guide button is not surfaced by the
+public gamepad API, and shell interactions ride a separate system-UI control channel, not this one. A backend
+should not expect a guide button on the input channel.
 
 *Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
 
@@ -107,6 +109,9 @@ source and default).
   the queued bytes are this same 40-byte message (batched) or a different frame, and the enqueue/batch framing,
   are **`[X]`** (to derive next).
 - A mouse-button send (`FUN_0x134030`) carries pointer buttons; it and the inbound handler are decoded below.
+- The same context sends further input kinds (flight stick, keyboard key, mouse motion and wheel, touch); only
+  the gamepad and mouse-button messages are decoded here. The send surface is complete, and none of it is a
+  guide/Nexus button.
 
 *Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
 
