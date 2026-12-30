@@ -475,9 +475,10 @@ In order:
   - The gamepad input message on the session data channel is derived `[C]`
     (`docs/protocol/xbox-remoteplay-input.md`): a 40-byte frame, two button bitmaps, float axes. The channel
     frames messages as `[u16 type][body]`; the inbound side decodes type `0x10` (server metadata) and `0x80`
-    (rumble), both body field orders derived, and the mouse-button message is derived `[C]`. Still `[X]`: the
-    ~60 Hz queued/batched send framing and the gamepad message's own type tag, the inbound fields' meaning, and
-    how the Xbox/Nexus button is carried (absent from the gamepad message).
+    (rumble), both body field orders derived, and the mouse-button message is derived `[C]`. The input send
+    surface is complete (gamepad, flight stick, keyboard, mouse, touch); the Xbox/Nexus button has no send path
+    and is never sent as input. Still `[X]`: the ~60 Hz queued/batched send framing and the gamepad message's
+    own type tag, and the inbound fields' meaning.
 
 ---
 
