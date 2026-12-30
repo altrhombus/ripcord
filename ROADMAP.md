@@ -444,8 +444,15 @@ From the UX audit of 2026-12-28.
 Research stage. Scope, which sources may and may not be used, the open-question agenda and the derivation plan
 are in [`docs/protocol/xbox-remoteplay-landscape.md`](docs/protocol/xbox-remoteplay-landscape.md); the backend
 is already reserved as `ConsolePlatform.Lanyard`. The target is consumer Xbox Remote Play (the user's own
-console); Xbox Cloud Gaming (xCloud) is out of scope, as PS Plus cloud streaming is. Nothing is captured or
-confirmed yet, so every item is `[X]`.
+console); Xbox Cloud Gaming (xCloud) is out of scope, as PS Plus cloud streaming is.
+
+Captures of our own console, the vendor app and our own client are in hand. Remote Play signaling is read
+([`docs/protocol/xbox-remoteplay-transport.md`](docs/protocol/xbox-remoteplay-transport.md)): cloud-brokered
+WebRTC. The legacy SmartGlass LAN companion is documented separately
+([`xbox-smartglass-lan.md`](docs/protocol/xbox-smartglass-lan.md),
+[`-session.md`](docs/protocol/xbox-smartglass-session.md), [`-360.md`](docs/protocol/xbox-smartglass-360.md)),
+with a research lab (`engine/ripcord-lanyard`); its discovery is confirmed on our own console `[W]`, the rest
+`[C]`/`[X]`.
 
 Microsoft publishes part of the substrate as Open Specifications (`MS-RDPEUDP` and siblings), usable as public
 references. Third-party reimplementations (OpenXbox, Greenlight, xbox-xcloud-player) are off-limits, as any
@@ -454,9 +461,10 @@ training data.
 
 In order:
 
-- [ ] **Phase 0:** capture of our own console and the vendor app on our own network, and our own copy of the
+- [x] **Phase 0:** capture of our own console and the vendor app on our own network, and our own copy of the
       client for analysis. Leak guard and redaction placeholders apply from the first capture.
-- [ ] **Phase 1:** discovery and wake, from LAN captures.
+- [x] **Phase 1:** discovery and wake. Remote Play has no LAN discovery and a cloud-mediated wake; the legacy
+      SmartGlass companion's discovery is confirmed `[W]` and its wake derived `[C]` (not honored here).
 - [ ] **Phase 2:** pairing and authorization, and the seam for it.
 - [ ] **Phase 3:** transport and the control channel. Cross-check against a Microsoft Open Specification only
       if a capture shows one applies.
