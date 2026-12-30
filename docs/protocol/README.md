@@ -33,12 +33,14 @@ product.
   [`ps5-wan-relay.md`](ps5-wan-relay.md) — the PSN cloud/account tier and WAN path. Partly current
   (the cloud API shape is accurate), partly superseded speculation, flagged in place.
 - [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md), [`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md),
+  [`xbox-remoteplay-input.md`](xbox-remoteplay-input.md),
   [`xbox-smartglass-lan.md`](xbox-smartglass-lan.md), [`xbox-smartglass-session.md`](xbox-smartglass-session.md),
   [`xbox-smartglass-360.md`](xbox-smartglass-360.md)
   — **the Xbox backend (Lanyard).** The landscape doc is orientation: scope, which sources may and may not be used,
   the open-question agenda, and the derivation plan. The transport doc is the first findings from our own LAN
   captures: the two-plane architecture, the cloud-mediated wake, the WebRTC REST signaling (SDP/ICE) and the
-  SRTP media. The three SmartGlass docs are the legacy LAN companion path, derived from our own installed copies: the
+  SRTP media. The input doc is the session data channel's gamepad message, derived from our own static analysis
+  (`[C]`). The three SmartGlass docs are the legacy LAN companion path, derived from our own installed copies: the
   LAN doc is discovery (cloud-free, confirmed `[W]`) and wake (derived, not honored); the session doc is the
   Xbox Live-authenticated connect phase (framing, handshake and crypto, architecture `[C]`, layouts partly `[X]`); the
   360 doc is the previous generation's companion protocol, a lineage reference derived from our own copy (all `[C]`).

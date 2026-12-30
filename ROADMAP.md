@@ -469,6 +469,10 @@ In order:
 - [ ] **Phase 3:** transport and the control channel. Cross-check against a Microsoft Open Specification only
       if a capture shows one applies.
 - [ ] **Phase 4:** crypto, media and input, the stream itself.
+  - The gamepad input message on the session data channel is derived `[C]`
+    (`docs/protocol/xbox-remoteplay-input.md`): a 40-byte frame, two button bitmaps, float axes. Still `[X]`:
+    the ~60 Hz queued/batched send framing and any data-channel message-type tag, the mouse-button and inbound
+    (rumble) message layouts, and how the Xbox/Nexus button is carried (absent from the gamepad message).
 
 ---
 

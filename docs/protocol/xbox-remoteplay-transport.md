@@ -151,7 +151,9 @@ in [`../protocol-research-log.md`](../protocol-research-log.md).
 
 Each `[X]`, and tracked against the open-question list in [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md):
 
-- The `mid:2` SCTP data channel's payload: how controller input and control messages are framed.
+- The `mid:2` SCTP data channel's payload: the gamepad input message is now derived
+  ([`xbox-remoteplay-input.md`](xbox-remoteplay-input.md) `[C]`); the batched/queued framing, any message-type tag,
+  and the non-gamepad control messages are still open.
 - What the console selects from the offer (its answer SDP), and whether later client versions offer HEVC/AV1.
 - Cloud-independent LAN presence exists via the SmartGlass UDP 5050 probe (`xbox-smartglass-lan.md`); whether the
   console's `_xboxda` mDNS advertisement is a second, passive route to the same is still open.
