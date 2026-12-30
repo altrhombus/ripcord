@@ -37,10 +37,8 @@ JSON config **keys** (`handshakeKey`, `sessionId`, `streamResolutions`, `disable
 HTTP **header names** (`RP-Auth`, `RP-Did`, `RP-Nonce`, `RP-OSType`, …). Vendor code is cited by relative
 virtual address (`FUN_<rva>`) only. Nothing here is legal advice, and Ripcord makes no claim about how any law applies to it.
 
-Confidence tags used below: **[V]** verified byte-for-byte against a live capture · **[C]** confirmed from
-our decompiled code · **[W]** observed on the wire · **[I]** inferred / not yet pinned · **[X]** assumed —
-adopted provisionally and never confirmed against the console. An `[X]` value with no accompanying
-`[C]`/`[V]`/`[W]` tag is **not settled**: it is a working assumption that happens to interoperate, and each
+Confidence tags are defined in [`README.md`](README.md), "Provenance & method". A value tagged `[X]` and
+nothing stronger is **not settled**: it is a working assumption that happens to interoperate, and each
 one is a candidate cause if something misbehaves. There is deliberately no central list: grep for `[X]`.
 
 ---

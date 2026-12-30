@@ -55,7 +55,7 @@ clause of "not described" marks a name the specs cite that was never described i
 | `pin-regist/feedback_decrypted.txt` | 2026-07-29 | decrypted capture | the input packets of `cap48`, decrypted with that session's dumped stream keys |
 | `cap47` | 2026-08-01 | capture | folder `20260722-1`: vendor client streaming from a PS5 on a clean LAN, no keys held |
 | `gmac_aad_rule.py` | 2026-08-02 | script | recomputes the authentication tags of a keyed capture's control packets |
-| `session8-wireshark` | 2026-08-02 | capture | a session with a PS5 on the LAN, read for packet type, direction, size and timing only |
+| `session8-wireshark` | 2026-08-02 | capture | a v2 control plane session with a PS5 on the LAN, read for packet type, direction, size and timing only |
 | `stream_crypto_reimpl` | 2026-08-02 | script | our reference reimplementation of the stream key schedule |
 | `validate_stream_keys.py` | 2026-08-02 | script | tries each dumped secret and handshake key pair against the dumped stream cipher objects |
 | `cap49` | 2026-08-03 | capture | vendor client waking a PS5 over the LAN with the console's internet access blocked |

@@ -255,21 +255,13 @@ From the UX audit of 2026-12-28.
 
 ### Streaming quality and the protocol
 
-- [ ] **v2 (the PS5 GCM control plane): get the stream up,** now on the Rust engine, where it is implemented
-      and opt-in (`Config::control_v2`, the ABI's `control_v2`). On hardware (2026-12-16) it stops where the .NET
-      attempt did: after a fresh PIN pairing with v2 first, `/sess/init`, init2 and `/sess/ctrl` were accepted,
-      no RPCS session id came in 5 s, and the console's `SESSION_REPLY` failed its signature check. Specified in
-      [`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md). The .NET attempt
-      (`RIPCORD_V2_HANDSHAKE`, frozen) got through `/sess/rgst`, `init`, `init2`, `ctrl`, RPCS and senkusha on
-      2026-10-22, then stopped at SESSION_REPLY: the console's stream-pubkey signature didn't verify. Its
-      packet path also had three defects the engine's layout type rules out: A/V opened at the v1 offsets, and
-      a 15-byte loss report and a 12-byte input header that its own v2 sealer leaves unsealed. Since
-      2026-12-16 the dotnet client's native session asks for it under the same `RIPCORD_V2_HANDSHAKE` (LAN, PS5),
-      passes the pairing's rolled token, and keeps the token it rolls to once the stream is up; the console list's
-      own writes no longer put an older credential back. Next: pair by PIN (the engine records
-      `RP-SupportGcm`), connect with `RIPCORD_V2_HANDSHAKE=1` as the pairing's first session, capture it, and see
-      what the console acks for the version offer and why the signature fails; then connect again on the kept
-      token.
+- [ ] **v2 (the PS5 GCM control plane): get the stream up.** It is in the engine and opt-in
+      (`Config::control_v2`, the ABI's `control_v2`; `RIPCORD_V2_HANDSHAKE` in the dotnet client, LAN, PS5).
+      On hardware it stops after `/sess/ctrl`: no RPCS session id came in 5 s, and the console's
+      `SESSION_REPLY` failed its signature check
+      ([`docs/protocol/ps5-v2-control-plane.md`](docs/protocol/ps5-v2-control-plane.md)). Next: pair by PIN,
+      connect with `RIPCORD_V2_HANDSHAKE=1` as the pairing's first session, capture it, and see what the
+      console acks for the version offer and why the signature fails; then connect again on the kept token.
 - [ ] **Do the senkusha probes succeed, or fall back silently?** `MtuConfirmed` answers the MTU half in two
       minutes; the echo half needs a new signal, since the RTT always has a fallback behind it.
 - [ ] **Capture `BANDWIDTH_COMMAND`**, the one senkusha piece never seen (absent from two LAN captures). Try
@@ -370,7 +362,7 @@ From the UX audit of 2026-12-28.
       RPCS's send schedule, whether 0x0033 gates the stream, the v2 input header's bytes 1 to 11 and the loss
       report's counters, a locked console on v2, and whether v2's console-to-client control packets verify at
       v1's offsets (a v2 session counts failures instead of dropping; enforce the check once that is
-      settled). The .NET v2 path is frozen as it is.
+      settled), and whether the bandwidth probe keeps v1's shape (§10).
 - [ ] **v2 questions no run has asked,** each `[X]` (`ps5-v2-control-plane.md`): how the console learns
       `handshakeKey` when the launch spec carries none (§5); what it does when the rolled key disagrees, and
       where the vendor commits it (§2); the bit meanings of `RP-SupportCmd`, `RP-Feature` and the other

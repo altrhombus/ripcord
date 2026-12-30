@@ -173,13 +173,14 @@ Section numbers are stable; code comments cite them.
   number is the heartbeat (`ps5-session-transport.md`), which the engine answers `0x01fe`, and the client's
   RPCS receive loop (`FUN_1801e64e0`) sends `0x01fe` on one path **[C]**.
 
-*Evidence:* `004`, `dll-8.5`.
+*Evidence:* `004`, `dll-8.5`, `rp_v2stream*`.
 
 ## 10. Bandwidth probe
 
-Unchanged from v1 in shape (`bandwidth_probe.proto`): after the association and SESSION_REQUEST, the console sends
-test data and periodic reports whose target bitrate climbs in 2 Mbps steps; the client acknowledges **[W]**.
-The MTU/echo phase and the report's other fields are **[X]**.
+Taken as unchanged from v1 in shape (`bandwidth_probe.proto`) **[I]**; no v2 session has been read for it. On
+v1, after the association and SESSION_REQUEST, the console sends test data and periodic reports whose target
+bitrate climbs in 2 Mbps steps, and the client acknowledges **[W]**. The MTU/echo phase and the report's other
+fields are **[X]**.
 
 *Evidence:* `rudp_control_setup`.
 
