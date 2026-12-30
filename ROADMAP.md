@@ -469,8 +469,16 @@ In order:
 - [x] **Phase 1:** discovery and wake. Remote Play has no LAN discovery and a cloud-mediated wake; the legacy
       SmartGlass companion's discovery is confirmed `[W]` and its wake derived `[C]` (not honored here).
 - [ ] **Phase 2:** pairing and authorization, and the seam for it.
+  - There is no client pairing or console-registration handshake `[C]`: authorization is the account sign-in the
+    client already holds (MSA sign-in, then a streaming bearer minted at `/v2/login/user`, presented on the
+    `sessions/home` session create). Nothing new to build beyond the Xbox Live sign-in; see the transport doc's
+    `[W]` authorization. The seam is that sign-in, not a protocol handshake.
 - [ ] **Phase 3:** transport and the control channel. Cross-check against a Microsoft Open Specification only
       if a capture shows one applies.
+  - The `mid:2` SCTP association carries several labelled data channels `[C]`
+    (`docs/protocol/xbox-remoteplay-control.md`): besides the binary input channel, a message channel of
+    `(route, payload)` string pairs (payload JSON or empty), request/response for some, over a `/streaming/*`
+    route vocabulary. Still `[X]`: the on-wire serialization of the pair and the per-route payload shapes.
 - [ ] **Phase 4:** crypto, media and input, the stream itself.
   - The gamepad input message on the session data channel is derived `[C]`
     (`docs/protocol/xbox-remoteplay-input.md`): a 40-byte frame, two button bitmaps, float axes. The channel

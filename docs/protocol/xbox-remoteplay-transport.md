@@ -93,8 +93,9 @@ Standard WebRTC offer/answer, carried over an HTTPS REST API, with the client as
 - **One BUNDLE, four m-lines `[W]`,** all `rtcp-mux` + `rtcp-rsize`, grouped `a=group:BUNDLE 0 1 2 3`:
   - `mid:0` audio, `recvonly` — console → client program audio.
   - `mid:1` video, `recvonly` — console → client video.
-  - `mid:2` `application UDP/DTLS/SCTP webrtc-datachannel`, `a=sctp-port:5000` — the control / input channel.
-    Its payload protocol is not yet read `[X]`.
+  - `mid:2` `application UDP/DTLS/SCTP webrtc-datachannel`, `a=sctp-port:5000` — the control / input channel. It
+    carries several labelled data channels: the binary input channel ([`xbox-remoteplay-input.md`](xbox-remoteplay-input.md))
+    and a JSON message channel ([`xbox-remoteplay-control.md`](xbox-remoteplay-control.md)).
   - `mid:3` audio, `sendonly` — client → console audio (microphone / chat).
 - **ICE and keying `[W]`.** `renomination`; both media sections carry `ice-ufrag` / `ice-pwd` and a `sha-256`
   DTLS `fingerprint`. Candidates are `host` (LAN IPv4 and IPv6), `srflx` (STUN server-reflexive) and `tcp`
@@ -151,9 +152,11 @@ in [`../protocol-research-log.md`](../protocol-research-log.md).
 
 Each `[X]`, and tracked against the open-question list in [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md):
 
-- The `mid:2` SCTP data channel's payload: the gamepad input message is now derived
-  ([`xbox-remoteplay-input.md`](xbox-remoteplay-input.md) `[C]`); the batched/queued framing, any message-type tag,
-  and the non-gamepad control messages are still open.
+- The `mid:2` SCTP data channel's payload: the gamepad input message
+  ([`xbox-remoteplay-input.md`](xbox-remoteplay-input.md) `[C]`) and the message channel's `(route, JSON)` control
+  model ([`xbox-remoteplay-control.md`](xbox-remoteplay-control.md) `[C]`) are derived; the input channel's
+  batched/queued framing and message-type tag, and the control messages' on-wire serialization and per-route
+  payloads, are still open.
 - What the console selects from the offer (its answer SDP), and whether later client versions offer HEVC/AV1.
 - Cloud-independent LAN presence exists via the SmartGlass UDP 5050 probe (`xbox-smartglass-lan.md`); whether the
   console's `_xboxda` mDNS advertisement is a second, passive route to the same is still open.
