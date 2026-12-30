@@ -131,10 +131,15 @@ know, and it runs only where the captures folder exists, which is the owner's ma
   spelling the protocol uses and hex through any separators. A refusal names the file, line and kind of
   value, never the value.
 - **Turning it on** is one command in a clone that has the captures folder: `git config core.hooksPath .githooks`.
+  A linked worktree has no captures folder of its own and is checked against the main checkout's.
   `git commit --no-verify` skips the commit-time checks, and the push check still runs.
   `check.py --history` checks every local branch and tag by hand. GitHub keeps every pull request's commits
   reachable, so that scan does not cover what is published. `tools/leak-guard/test_check.py` tests the
   checker against a synthetic captures folder, and CI runs it, since CI has no real one.
+- **`tools/leak-guard/gh.py`** is `gh issue` and `gh pr` behind the same check: it refuses to post a title,
+  body or comment that carries one of those values, and refuses outright where there is no denylist.
+  `python3 tools/leak-guard/gh.py issue create --title "..." --body-file notes.md`. Nothing enforces it:
+  the web form and a bare `gh` post unchecked. `test_gh.py` tests it, and CI runs that too.
 - **When a refusal is wrong**, for a synthetic fixture that happens to match or a server address you mean
   to cite, record an exception: `python3 tools/leak-guard/check.py --allow CATEGORY VALUE "reason"`. It goes in
   `docs/protocol/captures/leak-allow.tsv`, beside the denylist and just as uncommitted, and takes effect at
