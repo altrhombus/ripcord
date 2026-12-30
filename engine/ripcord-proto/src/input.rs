@@ -88,8 +88,8 @@ pub struct State {
     pub right_y: i16,
     pub left_trigger: u8,
     pub right_trigger: u8,
-    /// Gyro x, y, z then accelerometer x, y, z, as the wire's u16 with 0x7fff at rest. `None` sends the
-    /// resting values, which the spec allows for a pad without a motion sensor.
+    /// Gyro x, y, z then accelerometer x, y, z, as the wire's u16. `None` sends 0x7fff in all six: the
+    /// gyro's captured resting value, and for the accelerometer an assumption [X] (spec §6.3).
     pub motion: Option<[u16; 6]>,
 }
 

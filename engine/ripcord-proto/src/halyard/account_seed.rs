@@ -3,8 +3,8 @@
 //! The client sends two ephemeral 16-byte values in the cloud `commands` call, data1 (the field-cipher
 //! key) and data2 (the material). The console field-encrypts its seed under them, counter 0, and
 //! publishes the ciphertext as customData1, double base64. The cloud traffic is the host's; everything
-//! from the customData1 string to the seed is here. [C] against captured pairings and [V] live on a PS5;
-//! the PS4 family is [X].
+//! from the customData1 string to the seed is here. [C] against captured pairings and [V] live on a PS5
+//! and a PS4 (§2.0.2).
 
 use super::control::ControlField;
 use super::registration::{FIELD_COUNTER, seed_context_key};

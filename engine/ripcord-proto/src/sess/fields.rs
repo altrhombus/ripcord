@@ -16,7 +16,7 @@ pub const COUNTER_CONSOLE_START: u64 = 1;
 /// The console's `RP-Server-Type` in the /sess/ctrl answer is sealed at its counter 0.
 pub const COUNTER_SERVER_TYPE: u64 = 0;
 
-/// `RP-Server-Type` of a PS4 that is not a Pro [W]; a Pro answered 1 and a PS5 2 (§4.3).
+/// `RP-Server-Type` of a PS4 that is not a Pro [W]; a Pro answered 1 and a PS5 2 (§2.1).
 pub const SERVER_TYPE_PS4: u8 = 0;
 
 /// The value of a decoded `RP-Server-Type`: 16 bytes, the first the type and the rest zero. Anything else

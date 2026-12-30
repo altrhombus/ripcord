@@ -18,7 +18,7 @@ topic, so several cover the same subject from different angles.
 | What does the Mac app look like, and what decides that? | [`clients/apple/DESIGN.md`](../clients/apple/DESIGN.md) |
 | How do I build, test and release the Mac app? | [`clients/apple/README.md`](../clients/apple/README.md) |
 | Which protocol engine does each client run, and how does the project get to one? | [`engine-plan.md`](engine-plan.md) |
-| How do I build and test the Rust engine, and where does it differ from .NET and C? | [`engine/README.md`](../engine/README.md) |
+| How do I build and test the Rust engine, what does it decide, and what is its C ABI? | [`engine/README.md`](../engine/README.md) |
 | What did the engine's measurement runs show? | [`engine/BRINGUP.md`](../engine/BRINGUP.md) |
 | **What is left to do?** | [`ROADMAP.md`](../ROADMAP.md) |
 | **What are the sources behind each part of the spec?** | [`protocol-research-log.md`](protocol-research-log.md) |
@@ -70,8 +70,7 @@ may be shared with `clients/`; these answer "what is it, and how do I build it".
 
 `docs/protocol/captures/`, the "captures folder", is gitignored and never published. It holds raw packet
 captures, the working lab notebook with unredacted values, vendor↔ours name mappings, and
-provenance-audit findings. Documents in the published tree cite it by filename so the trail is followable
-by anyone who has their own captures, but its contents do not ship.
+provenance-audit findings. Specs name its files only on their `*Evidence:*` lines, through the index.
 
 **Don't cite commit hashes in these documents.** A hash that no longer resolves looks checkable and isn't.
 Cite a date and a document section instead, and let `git log` find the change. The repository was recreated
@@ -81,6 +80,7 @@ on 2026-11-17 with rewritten history, so hashes and pull request numbers from be
 
 ```
 dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Tests/Ripcord.Protocol.Halyard.Tests.csproj
+dotnet test clients/windows/tests/Ripcord.Protocol.Halyard.Native.Tests/Ripcord.Protocol.Halyard.Native.Tests.csproj
 dotnet test clients/windows/tests/Ripcord.Presentation.Tests/Ripcord.Presentation.Tests.csproj
 ```
 
@@ -89,9 +89,7 @@ console, account or session are redacted to stable placeholders; public IPv4 add
 [RFC 5737](https://www.rfc-editor.org/rfc/rfc5737) documentation addresses. Two more conventions apply.
 **Private addresses are never taken from a real network either:** where a test or an
 example needs one, it comes from a synthetic LAN (`10.0.0.0/24`, `172.31.0.0/24` or `192.168.1.0/24`), or
-from an allowlist entry that says why not. And the one IPv6 endpoint value is replaced with a synthetic ULA
-rather than an RFC 3849 documentation address, because what the socket hands you is a ULA and the form is the
-interoperability fact. `PublishedTreeSweepTests` enforces the address rule in every spelling the protocol
+from an allowlist entry that says why not. `PublishedTreeSweepTests` enforces the address rule in every spelling the protocol
 uses (dotted, the Host header's padded columns, and byte arrays), and the leak guard below checks each commit
 against the real values themselves. A value in the published tree that identifies real hardware or a real
 account is a bug: report it as one, privately, per [`SECURITY.md`](../SECURITY.md).
@@ -142,24 +140,3 @@ know, and it runs only where the captures folder exists, which is the owner's ma
   `docs/protocol/captures/leak-allow.tsv`, beside the denylist and just as uncommitted, and takes effect at
   once. `LEAK_GUARD_SHOW=1` makes a refusal name the value on your own terminal, for a line long enough
   that the kind alone does not say which.
-
-## Layout
-
-```
-docs/
-  README.md                    this file
-  architecture.md              how the code is arranged
-  protocol-research-log.md     provenance: the index of evidence the specs cite
-  protocol/                    the wire-protocol specification
-    README.md                  spec index and provenance
-    IMPLEMENTATION.md          build order and definition of done
-    ps5-*.md                   PlayStation (Halyard) specification
-    xbox-remoteplay-landscape.md  Xbox (Lanyard) research-stage landscape and plan
-    xbox-remoteplay-transport.md  Xbox (Lanyard) observed session/media, from our captures
-    dualsense-hid-report.md    controller HID report formats
-    *.proto                    schemas, compiled into the build
-    captures/                  CAPTURES FOLDER — gitignored, never published
-```
-
-Port documentation is not under `docs/`. It lives beside each port in `ports/*/`; see
-[The console ports](#the-console-ports) for why.

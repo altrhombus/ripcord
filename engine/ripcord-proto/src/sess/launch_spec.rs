@@ -16,7 +16,7 @@ pub struct Params {
     /// network.rtt; 0 when senkusha produced no sample.
     pub rtt_ms: i32,
     pub hevc: bool,
-    /// "HDR" is an inference, never observed.
+    /// The console honours "HDR" [V] (`ps5-av-stream.md`).
     pub hdr: bool,
     /// Offer the requested resolution alone, scored 10, as the vendor does to a PS4 [W]. A PS4 offered the
     /// ladder can accept the session and never describe the stream.

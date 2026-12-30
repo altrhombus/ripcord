@@ -202,7 +202,7 @@ What was missing on 2026-12-16, before the changes below:
    always offer one is unconfirmed.
 4. **Add from anywhere** (built 2026-12-16, changed 2026-12-17). `AccountConsoleAdder` scans first, because
    pairing on this network is quicker and needs no STUN, and a console found here is paired at Add. The
-   vendor's relay (`ps5-wan-relay.md`) is out of scope here.
+   vendor's relay (`ps5-network-architecture.md`, `[X]`) is out of scope here.
 
    **Changed 2026-12-17: away, Add pairs nothing.** As first built, a scan miss paired from away. The hardware
    run showed the console often ignoring a connect that comes within about half a minute of a session it was

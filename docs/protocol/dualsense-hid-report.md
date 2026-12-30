@@ -1,7 +1,7 @@
 # DualSense HID input report
 
-Status: USB and Bluetooth both confirmed from live captures (`054C:0CE6`: 37,437 USB reports, 47,804 BT
-reports). The parts tagged `[X]` below are not: Bluetooth's full report `0x31`, and the Edge's id.
+Status: USB and Bluetooth both confirmed from live captures (`054C:0CE6`). The parts tagged `[X]` below are
+not: Bluetooth's full report `0x31`, and the Edge's id.
 The DualSense Edge is matched as `054C:0DF2` `[X]`: no Edge has been captured or connected
 (`clients/windows/src/Ripcord.Input/DualSenseHidControllerSource.cs`).
 
@@ -28,11 +28,9 @@ The generic gamepad API stays the baseline for standard pads; this raw-HID path 
 
 ## How it was reversed
 
-Differential analysis of the capture (`clients/windows/tools/Ripcord.HidCapture` → `[u16 len][bytes]`
-records): for each byte, how many distinct values it took and its range, plus the distinct values of the
-button bytes while every control was exercised. That pins each field to the byte/bit it moves. The parser
-(`clients/windows/src/Ripcord.Input.Common/DualSenseReportParser.cs`) encodes this; tests use synthesized
-reports (no capture bytes committed).
+Differential analysis of our own captures (`clients/windows/tools/Ripcord.HidCapture` writes `[u16 len][bytes]`
+records) while every control was exercised. The parser is
+`clients/windows/src/Ripcord.Input.Common/DualSenseReportParser.cs`; its tests use synthesized reports.
 
 ## Full report field block (USB id `0x01` / Bluetooth-full id `0x31`)
 

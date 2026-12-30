@@ -1,4 +1,4 @@
-# libripcord — the portable protocol core
+# libripcord: the portable protocol core
 
 The PS5 Remote Play protocol in portable C99, shared by every Ripcord port. No console SDK, no platform
 headers, no `#ifdef` naming a target.
@@ -12,15 +12,12 @@ when the last port moves off it or is retired.
 The Rust engine is the reference implementation: it writes the known-answer vectors this core checks itself
 against, and `engine/ripcord-diff` tests the engine differentially against this core.
 
-Older records call it `ports/common`, its path until 2026-09-24. The macOS client
-([`docs/macos-plan.md`](../../docs/macos-plan.md)) used it until 2026-09-26, when it moved to the Rust engine.
-
-It was extracted from the [3DS port](../ripcord-3ds), where 71 of 88 source files referenced no operating
-system. The coupling was three libctru calls in three files, plus sockets.
+Older records call it `ports/common`.
 
 ## What's here
 
 ```
+client/     halyard_client.h, the whole connect sequence behind one contract, and its policy
 crypto/     AES-128, SHA-256, HMAC, GCM/GMAC, cipher modes, the ECDH seam
 halyard/    the control KDF, field IV derivation, field ciphers, registration (PIN and account), the account seed
 session/    /sess/rgst (PIN and account), /sess/init -> /sess/ctrl, the binary control channel, launchSpec, pairing records;
@@ -37,7 +34,8 @@ net/        rc_tcp.c, a minimal TCP client; rc_udp.c; rc_stun*.c, the STUN refle
             the NAT classification (rc_stun_mapping.c)
 util/       base64, hex, text/header parsing, logging, program-dir resolution
 platform/   rc_platform.h - the seam, and the ONLY thing here that names an OS
-tests/      the host-side known-answer suite (4,702 assertions on 2026-09-25), plus the host seam implementation
+ui/         the menu and session-state models the ports' shells share
+tests/      the host-side known-answer suite, plus the host seam implementation
 tools/      gen_constants.py, udp_link_test_sender.py, build-mbedtls.sh + its minimal config
 ```
 
@@ -57,16 +55,15 @@ two real implementations. Anything a single port wants belongs in that port's tr
 the port installs. That is how the media path works, and why decode, audio and present are absent from the
 seam.
 
-Three implementations have been written. Two are in this tree:
+The implementations:
 
 | | |
 |---|---|
-| `ports/ripcord-3ds/source/platform/rc_platform_3ds.c` | libctru — the hardware-verified one |
+| `ports/ripcord-3ds/source/platform/rc_platform_3ds.c` | libctru |
+| `ports/ripcord-ps3/source/platform/rc_platform_ps3.c` | PSL1GHT |
 | `tests/rc_platform_host.c` | plain POSIX, for the host tests |
-| *`rc_platform_vita.c`, on the Vita branch* | vitasdk — compiles and links; never run |
 
-The third is not in this tree and arrives when that port does. Two findings below came from it: sockets need
-no seam, and `inet_aton` is a BSD extension, not C99.
+A vitasdk one exists outside this tree and arrives with that port.
 
 The host implementation is what makes this a seam: the host build notices when a "portable" file grows a
 dependency on a console.
@@ -108,9 +105,7 @@ vendored into this tree, on the same reasoning that keeps the interop constants 
 | `none` | Skips the ECDH cases; `ecdh_test` reports a skip and exits 0 |
 
 A build can supply its own backend. Defining `RC_ECDH_EXTERNAL_BACKEND` compiles only the backend-neutral
-half of `rc_ecdh.c`, and the build provides the five backend entry points itself. The macOS client did this
-with CryptoKit, checked by running this tree's `tests/ecdh_test.c` against it. The seam stays for any port
-whose platform has its own implementation.
+half of `rc_ecdh.c`, and the build provides the five backend entry points itself. `tests/ecdh_test.c` checks whatever is supplied.
 
 The version is pinned to 2.28.8 because that is what devkitPro packages as `3ds-mbedtls`: one version, one
 `rc_ecdh.c`, two ports.
@@ -144,12 +139,9 @@ coverage-guided run, and CI does it on Linux for 60 seconds per harness.
 
 ## The interop constants are generated, never copied
 
-`engine/data/halyard-v1-constants.json` is committed under a specific, narrow
-argument in the repository `NOTICE`, made once about one file. This tree keeps **no copy**:
-`tools/gen_constants.py` reads that one file at build time and generates a C translation unit into a
-gitignored `build/`. A second checked-in copy would quietly turn one bounded exception into two, and the
-second would carry no argument at all. Everything under `tests/vectors/` is generated and gitignored on
-the same reasoning.
+`engine/data/halyard-v1-constants.json` is the one committed bundle ([`NOTICE`](../../NOTICE)). This tree
+keeps **no copy**: `tools/gen_constants.py` reads it at build time and generates a C translation unit into a
+gitignored `build/`. Everything under `tests/vectors/` is generated and gitignored too.
 
 ## Not part of `Ripcord.slnx`
 
