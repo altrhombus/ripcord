@@ -36,3 +36,56 @@ uncited: ps5-v2-control-plane.md # 9. RPCS: the control connection after `ctrl`
 uncited: ps5-v2-control-plane.md # 10. Bandwidth probe
 uncited: ps5-v2-control-plane.md # 11. Takion
 uncited: ps5-v2-control-plane.md # 12. `RP-DevACha`
+uncited: xbox-remoteplay-input.md # Xbox Remote Play — the controller input message
+not in research log: rp-input-static (xbox-remoteplay-input.md # The source: a per-frame gamepad snapshot `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The source: a per-frame gamepad snapshot `[C]`)
+not in research log: rp-input-static (xbox-remoteplay-input.md # The gamepad message (40 bytes) `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The gamepad message (40 bytes) `[C]`)
+not in research log: rp-input-static (xbox-remoteplay-input.md # Send paths `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # Send paths `[C]`)
+uncited: xbox-remoteplay-landscape.md # Xbox Remote Play (Lanyard) — landscape and derivation plan
+uncited: xbox-remoteplay-landscape.md # Derivation plan
+not in research log: docs/protocol-research-log.md (xbox-remoteplay-landscape.md # Naming)
+uncited: xbox-remoteplay-transport.md # Xbox Remote Play — session architecture and media transport (observed)
+not in research log: xbox-cap01-lan-session (xbox-remoteplay-transport.md # Two planes)
+not in research log: xbox-cap02-lan-wake (xbox-remoteplay-transport.md # Two planes)
+not in research log: xbox-cap01-lan-session (xbox-remoteplay-transport.md # Discovery and addressing)
+not in research log: xbox-cap02-lan-wake (xbox-remoteplay-transport.md # Discovery and addressing)
+not in research log: xbox-frida (xbox-remoteplay-transport.md # Discovery and addressing)
+not in research log: xbox-cap02-lan-wake (xbox-remoteplay-transport.md # Wake)
+not in research log: xbox-frida (xbox-remoteplay-transport.md # Wake)
+not in research log: xbox-frida (xbox-remoteplay-transport.md # The signaling plane)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-transport.md # The signaling plane)
+not in research log: xbox-cap01-lan-session (xbox-remoteplay-transport.md # The media plane)
+not in research log: xbox-cap03-game-stream (xbox-remoteplay-transport.md # The media plane)
+not in research log: xbox-frida (xbox-remoteplay-transport.md # The media plane)
+uncited: xbox-remoteplay-transport.md # Still open
+uncited: xbox-smartglass-360.md # Xbox 360 SmartGlass (Xbox Companion) LAN companion protocol
+not in research log: sg-360-static (xbox-smartglass-360.md # Open questions `[X]`)
+not in research log: ../protocol-research-log.md (xbox-smartglass-360.md # Open questions `[X]`)
+uncited: xbox-smartglass-lan.md # Xbox SmartGlass LAN companion protocol — discovery and wake
+not in research log: sg-core-static (xbox-smartglass-lan.md # Transport)
+not in research log: sg-lan-discovery-wake (xbox-smartglass-lan.md # Transport)
+not in research log: sg-core-static (xbox-smartglass-lan.md # Message framing `[C]`)
+not in research log: sg-lan-discovery-wake (xbox-smartglass-lan.md # Message framing `[C]`)
+not in research log: sg-core-static (xbox-smartglass-lan.md # Discovery request (type `0xDD00`) `[C]/[W]`)
+not in research log: sg-lan-discovery-wake (xbox-smartglass-lan.md # Discovery request (type `0xDD00`) `[C]/[W]`)
+not in research log: sg-core-static (xbox-smartglass-lan.md # Discovery response (type `0xDD01`) `[C]/[W]`)
+not in research log: sg-lan-discovery-wake (xbox-smartglass-lan.md # Discovery response (type `0xDD01`) `[C]/[W]`)
+not in research log: sg-core-static (xbox-smartglass-lan.md # Wake (type `0xDD02`) — format `[C]`, not honored `[W]`)
+not in research log: sg-lan-discovery-wake (xbox-smartglass-lan.md # Wake (type `0xDD02`) — format `[C]`, not honored `[W]`)
+uncited: xbox-smartglass-lan.md # The connect/session phase
+not in research log: sg-core-static (xbox-smartglass-lan.md # What this means for Lanyard)
+not in research log: sg-lan-discovery-wake (xbox-smartglass-lan.md # What this means for Lanyard)
+uncited: xbox-smartglass-session.md # Xbox SmartGlass LAN companion protocol — the connect/session phase
+not in research log: sg-core-static (xbox-smartglass-session.md # The authentication gate `[C]`)
+not in research log: ../protocol-research-log.md (xbox-smartglass-session.md # The authentication gate `[C]`)
+not in research log: sg-core-static (xbox-smartglass-session.md # Connection message framing `[C]`)
+not in research log: ../protocol-research-log.md (xbox-smartglass-session.md # Connection message framing `[C]`)
+uncited: xbox-smartglass-session.md # The connect handshake `[C]`
+not in research log: sg-core-static (xbox-smartglass-session.md # Connect response `[C]`)
+not in research log: ../protocol-research-log.md (xbox-smartglass-session.md # Connect response `[C]`)
+not in research log: sg-core-static (xbox-smartglass-session.md # Cryptography `[C]` (specifics `[X]`))
+not in research log: ../protocol-research-log.md (xbox-smartglass-session.md # Cryptography `[C]` (specifics `[X]`))
+not in research log: sg-core-static (xbox-smartglass-session.md # Channels and session messages `[C]`)
+not in research log: ../protocol-research-log.md (xbox-smartglass-session.md # Channels and session messages `[C]`)
