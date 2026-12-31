@@ -9,8 +9,8 @@ Scope and the independent-implementation discipline are as in
 analysis; nothing comes from any third-party implementation. Nothing here is legal advice, and Ripcord makes no
 claim about how any law applies to it.
 
-**Status.** Most findings are **`[C]`** (our own static analysis); the **inbound rumble report is `[W]`**
-(observed on our own wire, below). The outbound messages are still the client's serializer, not yet observed
+**Status.** Most findings are **`[C]`** (our own static analysis), the inbound rumble report included; its
+body was also observed on our own wire (`[W]`, below). The outbound messages are still the client's serializer, not yet observed
 packets: a live capture confirmed only that the hook points are right, because the streaming input rides the
 queued path (below), not the per-state send. Nothing here is `[V]`. Vendor internals are cited by image-relative
 RVA (`FUN_<rva>`); vendor symbol names are not reproduced. `[X]` marks a value still to pin.
@@ -144,10 +144,28 @@ logs any other as unknown:
 | Type | Message | Body |
 |---|---|---|
 | `0x10` | server-to-client metadata | 8 bytes: two u32, cached on the stream context (purpose `[X]`) |
-| `0x80` | rumble report `[W]` | 11 bytes: a u8 gate (0), a u8, then **four u8 per-actuator amplitudes** (seen ramping with the felt rumble), two u16 clamped `0..255`, a trailing u8. The four u8 carry the vibration; the two u16 and the trailing u8 held fixed within a rumble source, purpose `[X]` (and which u8 drives which actuator `[X]`) |
+| `0x80` | rumble report `[C]` | 11 bytes: a u8 gate (0), a u8 target device id, four u8 actuator amplitudes (a percent, `value/100`), then two u16 and a trailing u8 of pulse timing. Fields below. |
 
-The SDK forwards the rumble report to registered handlers (`FUN_0x12e270`) as-is. A live capture pinned the four
-u8 as the amplitudes; the rest of the body stays `[X]`.
+The dispatcher parses the body (`FUN_0x132990`), fans it out to registered handlers (`FUN_0x12e270`), and a
+handler scales it onto the platform vibration API. The fields map onto the standard gamepad actuators, confirmed
+against the public `Windows.Gaming.Input` `GamepadVibration` (`LeftMotor`, `RightMotor`, `LeftTrigger`,
+`RightTrigger`) and `XINPUT_VIBRATION` layouts (`FUN_0x148250`, `FUN_0x155000`):
+
+| Byte | Field |
+|---|---|
+| off0 | gate (must be 0) |
+| off1 | target device id |
+| off2 | low-frequency motor amplitude |
+| off3 | high-frequency motor amplitude |
+| off4 | left trigger amplitude |
+| off5 | right trigger amplitude |
+| off6:7 | u16 pulse duration |
+| off8:9 | u16 pulse delay/period |
+| off10 | repeat count |
+
+Amplitudes are a percent (`0..100`, taken `value/100`); a live capture saw the four ramp with the felt rumble.
+The three timing fields drive a pulse schedule on the XInput path, their units `[X]`; the `Windows.Gaming.Input`
+path consumes only the amplitudes.
 
 The gamepad message above carries no in-band type in its serializer, so either a `u16` type prefixes it on this
 shared channel the way inbound messages do, or input rides a dedicated channel. Which of the two is `[X]`. The
