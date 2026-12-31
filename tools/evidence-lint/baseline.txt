@@ -1,21 +1,27 @@
 # Known gaps for tools/evidence-lint/check.py. Fix one, delete its line.
 uncited: ps5-remoteplay-v1-spec.md # 6. A/V media & FEC  **[W]/[C]/[I]**
-uncited: xbox-remoteplay-control.md # Xbox Remote Play — the session control (message) channel
+uncited: xbox-remoteplay-control.md # Xbox Remote Play — the session control channels
 not in research log: rp-input-static (xbox-remoteplay-control.md # Channel topology `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-control.md # Channel topology `[C]`)
 not in research log: rp-input-static (xbox-remoteplay-control.md # The message model `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-control.md # The message model `[C]`)
 not in research log: rp-input-static (xbox-remoteplay-control.md # The route vocabulary `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-control.md # The route vocabulary `[C]`)
-uncited: xbox-remoteplay-input.md # Xbox Remote Play — the controller input message
+not in research log: rp-input-static (xbox-remoteplay-control.md # The control channel `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-control.md # The control channel `[C]`)
+uncited: xbox-remoteplay-input.md # Xbox Remote Play — the input messages
 not in research log: rp-input-static (xbox-remoteplay-input.md # The source: a per-frame gamepad snapshot `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The source: a per-frame gamepad snapshot `[C]`)
 not in research log: rp-input-static (xbox-remoteplay-input.md # The gamepad message (40 bytes) `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The gamepad message (40 bytes) `[C]`)
 not in research log: rp-input-static (xbox-remoteplay-input.md # Send paths `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # Send paths `[C]`)
-not in research log: rp-input-static (xbox-remoteplay-input.md # The mouse-button message `[C]`)
-not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The mouse-button message `[C]`)
+not in research log: rp-input-static (xbox-remoteplay-input.md # The pointer (mouse) messages `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The pointer (mouse) messages `[C]`)
+not in research log: rp-input-static (xbox-remoteplay-input.md # The keyboard message `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The keyboard message `[C]`)
+not in research log: rp-input-static (xbox-remoteplay-input.md # The touch message `[C]`)
+not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The touch message `[C]`)
 not in research log: rp-input-static (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
 not in research log: rp-input-live (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
 not in research log: ../protocol-research-log.md (xbox-remoteplay-input.md # The channel framing and inbound messages `[C]`)
