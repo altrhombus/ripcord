@@ -1,8 +1,9 @@
-# Xbox Remote Play — the controller input message
+# Xbox Remote Play — the input messages
 
-The payload of the session's SCTP data channel (`mid:2` in [`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md)),
-for controller input. The transport doc leaves this channel's payload open; this document fills the gamepad part,
-derived from static analysis of our own installed copy of the Remote Play client's game-streaming module.
+The payload of the session's dedicated binary input channel, one of the WebRTC data channels on the `mid:2` SCTP
+association ([`xbox-remoteplay-transport.md`](xbox-remoteplay-transport.md)). The transport doc leaves this
+channel's payload open; this document fills it in (gamepad, pointer, keyboard, touch, and the inbound rumble
+report), derived from static analysis of our own installed copy of the Remote Play client's game-streaming module.
 
 Scope and the independent-implementation discipline are as in
 [`xbox-remoteplay-landscape.md`](xbox-remoteplay-landscape.md). Everything below is derived from our own static
@@ -73,8 +74,9 @@ should not expect a guide button on the input channel.
 | 0x24 | u8 | mode flag: 1 iff snapshot mode == 2 |
 | 0x25 | 3 | padding `[X]` |
 
-There is **no opcode or length prefix** in this body; any type/multiplexing tag that marks it as input on the
-shared data channel is added by the layer above and is `[X]`.
+There is **no opcode or length prefix** in this body; the `[u16 type]` tag that marks it as input is added by
+the channel layer below the serializer, and its value for each outbound kind is `[X]` (input is a dedicated
+channel; see below).
 
 The two button bitmaps are redundant encodings of the same presses. **Bitmap A** (0x02) is the `GamepadButtons`
 value unchanged. **Bitmap B** (0x1c / 0x20) remaps each flag through `FUN_0x1311f0` and adds axis-active bits; the
@@ -108,18 +110,31 @@ source and default).
   input to the channel. It takes no buffer argument — the data is staged in the context by an enqueue step. Whether
   the queued bytes are this same 40-byte message (batched) or a different frame, and the enqueue/batch framing,
   are **`[X]`** (to derive next).
-- A mouse-button send (`FUN_0x134030`) carries pointer buttons; it and the inbound handler are decoded below.
-- The same context sends further input kinds (flight stick, keyboard key, mouse motion and wheel, touch); only
-  the gamepad and mouse-button messages are decoded here. The send surface is complete, and none of it is a
-  guide/Nexus button.
+- The pointer, keyboard and touch sends are decoded below. A client-metadata send (`FUN_0x1330f0`) carries a
+  single byte, meaning `[X]`.
+- Two kinds are not transcribed here: a flight stick (`FUN_0x133310`) and a user-requested resolution alias
+  (`FUN_0x135110`). The send surface is complete, and none of it is a guide/Nexus button.
 
 *Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
 
-## The mouse-button message `[C]`
+## The pointer (mouse) messages `[C]`
 
-`FUN_0x134030` sends pointer-button state, not motion. It takes a button index and a state (`1` = press, else
-release), keeps a cumulative button byte in the context, and sends the whole current bitmap on each change. Each
-index maps to a wire bit, swapping 1 and 2 into the usual left/middle/right order:
+Pointer input is one 24-byte message, built for relative motion (`FUN_0x134780`), absolute motion
+(`FUN_0x132e80`), wheel (`FUN_0x1342f0`) and button changes (`FUN_0x134030`). All four assemble the same struct
+and differ only in which fields they set:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | i32 | x: relative delta, or absolute position |
+| 0x04 | i32 | y |
+| 0x08 | i32 | wheel, horizontal |
+| 0x0c | i32 | wheel, vertical |
+| 0x10 | u32 | button bitmap (cumulative) |
+| 0x14 | u32 | mode: 1 = relative, 2 = absolute |
+
+In absolute mode the client fills x and y with the last absolute cursor position it cached; in relative mode they
+are the delta. The button send takes a button index and a state (`1` = press, else release), keeps a cumulative
+bitmap in the context, and sends the whole current value on each change. Each index maps to a wire bit:
 
 | Index | Bit | Conventional button `[X]` |
 |---|---|---|
@@ -129,8 +144,40 @@ index maps to a wire bit, swapping 1 and 2 into the usual left/middle/right orde
 | 3 | 3 | X1 (back) |
 | 4 | 4 | X2 (forward) |
 
-The message reuses the gamepad envelope: the same `mode` selector (1 or 2), with the stream's session id attached
-in mode 2. As with the gamepad message this is the serializer's struct, not an observed packet.
+As with the gamepad message, these are the serializer's structs, not observed packets.
+
+*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## The keyboard message `[C]`
+
+A key event (`FUN_0x133db0`) is a 6-byte body: a `u32` constant `3` (meaning `[X]`), then a `u8` key code and a
+`u8` state, both taken from the public keyboard input as single bytes.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | u32 | constant `3` `[X]` |
+| 0x04 | u8 | key code |
+| 0x05 | u8 | state |
+
+*Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
+
+## The touch message `[C]`
+
+A touch send (`FUN_0x1349e0`) carries a count and an array of fixed 20-byte contact records (up to 255 contacts).
+Per record:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | i16 | x, scaled `[X]` |
+| 0x02 | i16 | y, scaled `[X]` |
+| 0x04 | u8 | pressure (`0..255`) |
+| 0x07 | u32 | contact id |
+| 0x0b | i32 | x in pixels (surface width × normalized x) |
+| 0x0f | i32 | y in pixels (surface height × normalized y) |
+| 0x13 | u8 | phase/state (`FUN_0x136a70`) |
+
+The client tracks a contact id per finger and defaults the surface to 1080×1920 when a size is not supplied.
+Bytes 0x05-0x06 are unused `[X]`.
 
 *Evidence:* the `rp-input-static` row in [`../protocol-research-log.md`](../protocol-research-log.md).
 
@@ -167,8 +214,11 @@ Amplitudes are a percent (`0..100`, taken `value/100`); a live capture saw the f
 The three timing fields drive a pulse schedule on the XInput path, their units `[X]`; the `Windows.Gaming.Input`
 path consumes only the amplitudes.
 
-The gamepad message above carries no in-band type in its serializer, so either a `u16` type prefixes it on this
-shared channel the way inbound messages do, or input rides a dedicated channel. Which of the two is `[X]`. The
-inbound `[u16 type][body]` framing is itself `[W]`: the rumble report arrived as `0x0080` + its 11-byte body.
+Input rides a **dedicated binary data channel**, separate from the control plane: the client prefers an
+unreliable channel and falls back to a reliable one, and the channel negotiates a version (the flight-stick kind
+needs version 8 or newer). Both directions use the `[u16 type][body]` framing. The outbound serializers above
+build the body only; the channel layer prepends the `[u16 type]` one virtual call below the serializer, so each
+outbound kind's type value is `[X]`. The inbound framing is `[W]`: the rumble report arrived as `0x0080` + its
+11-byte body.
 
 *Evidence:* the `rp-input-static` and `rp-input-live` rows in [`../protocol-research-log.md`](../protocol-research-log.md).

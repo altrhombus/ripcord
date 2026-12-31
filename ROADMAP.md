@@ -481,17 +481,17 @@ In order:
 - [ ] **Phase 3:** transport and the control channel. Cross-check against a Microsoft Open Specification only
       if a capture shows one applies.
   - The `mid:2` SCTP association carries several labelled data channels `[C]`
-    (`docs/protocol/xbox-remoteplay-control.md`): besides the binary input channel, a message channel of
-    `(route, payload)` string pairs (payload JSON or empty), request/response for some, over a `/streaming/*`
-    route vocabulary. Still `[X]`: the on-wire serialization of the pair and the per-route payload shapes.
+    (`docs/protocol/xbox-remoteplay-control.md`): besides the binary input channel, a control channel and a
+    message channel, both compact UTF-8 JSON (a `(route, payload)` over a `/streaming/*` route vocabulary on the
+    message channel; device-connect events on the control channel), sent as text with a 16 KiB message cap. Still
+    `[X]`: the JSON envelope's field layout and the per-route payload shapes.
 - [ ] **Phase 4:** crypto, media and input, the stream itself.
-  - The gamepad input message on the session data channel is derived `[C]`
-    (`docs/protocol/xbox-remoteplay-input.md`): a 40-byte frame, two button bitmaps, float axes. The channel
-    frames messages as `[u16 type][body]`; the inbound side decodes type `0x10` (server metadata) and `0x80`
-    (rumble), both body field orders derived, and the mouse-button message is derived `[C]`. The input send
-    surface is complete (gamepad, flight stick, keyboard, mouse, touch); the Xbox/Nexus button has no send path
-    and is never sent as input. Still `[X]`: the ~60 Hz queued/batched send framing and the gamepad message's
-    own type tag, and the inbound fields' meaning.
+  - The input messages on the dedicated binary input channel are derived `[C]`
+    (`docs/protocol/xbox-remoteplay-input.md`): the gamepad frame (40 bytes, two button bitmaps, float axes), the
+    pointer, keyboard and touch messages, and the inbound rumble report (`0x80`, mapped to the actuators). The
+    channel frames messages as `[u16 type][body]` (unreliable-preferred, versioned); the inbound side also decodes
+    type `0x10` server metadata. The Xbox/Nexus button has no send path and is never sent as input. Still `[X]`:
+    each outbound kind's `[u16 type]` value and the ~60 Hz queued/batch framing, and the `0x10` metadata's meaning.
 
 ---
 
