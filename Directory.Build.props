@@ -27,7 +27,7 @@
     <Authors>altrhombus</Authors>
     <Copyright>Copyright 2026 altrhombus</Copyright>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <RepositoryUrl>https://github.com/altrhombus/ripcord</RepositoryUrl>
+    <RepositoryUrl>https://github.com/ripcord-project/ripcord</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
 

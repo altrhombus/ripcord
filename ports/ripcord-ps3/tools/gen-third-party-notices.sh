@@ -60,7 +60,7 @@ This package links the components below statically. Each is governed by its own
 licence, reproduced here in full where that licence asks for it.
 
 Ripcord itself is Apache-2.0; see LICENSE and NOTICE in the source repository at
-https://github.com/altrhombus/ripcord
+https://github.com/ripcord-project/ripcord
 
 This file is generated at package time from the licence texts shipped with the
 exact versions linked into this binary. It is not maintained by hand.

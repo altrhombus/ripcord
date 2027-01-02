@@ -190,7 +190,7 @@
                                     -->
                                     <HyperlinkButton
                                         x:Uid="AboutPage_SourceCodeGithub"
-                                        NavigateUri="https://github.com/altrhombus/Ripcord">
+                                        NavigateUri="https://github.com/ripcord-project/ripcord">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <FontIcon FontSize="{ThemeResource RipcordIconSizeBody}" Glyph="&#xE8A7;" />
                                             <TextBlock x:Uid="AboutPage_Source" />
@@ -198,7 +198,7 @@
                                     </HyperlinkButton>
                                     <HyperlinkButton
                                         x:Uid="AboutPage_ReportIssueGithub"
-                                        NavigateUri="https://github.com/altrhombus/Ripcord/issues/new">
+                                        NavigateUri="https://github.com/ripcord-project/ripcord/issues/new">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <FontIcon FontSize="{ThemeResource RipcordIconSizeBody}" Glyph="&#xEBE8;" />
                                             <TextBlock x:Uid="AboutPage_ReportIssue" />
@@ -206,7 +206,7 @@
                                     </HyperlinkButton>
                                     <HyperlinkButton
                                         x:Uid="AboutPage_ProtocolSpecification"
-                                        NavigateUri="https://github.com/altrhombus/Ripcord/tree/main/docs/protocol">
+                                        NavigateUri="https://github.com/ripcord-project/ripcord/tree/main/docs/protocol">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <FontIcon FontSize="{ThemeResource RipcordIconSizeBody}" Glyph="&#xE8A5;" />
                                             <TextBlock x:Uid="AboutPage_ProtocolSpec" />
