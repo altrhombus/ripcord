@@ -2364,7 +2364,7 @@ static void build_about(void)
     (void)add_row(SH_ID_NONE, "Licence", NULL);
     rc_menu_set_value(&s_menu, s_menu.count - 1, "Apache 2.0");
     (void)add_row(SH_ID_NONE, "Source and contributors", NULL);
-    rc_menu_set_value(&s_menu, s_menu.count - 1, "github.com/altrhombus/ripcord");
+    rc_menu_set_value(&s_menu, s_menu.count - 1, "github.com/ripcord-project/ripcord");
 
     (void)add_row(SH_ID_NONE, "openh264", NULL);
     rc_menu_set_value(&s_menu, s_menu.count - 1, "2.6.0, Cisco, BSD");
